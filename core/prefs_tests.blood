@@ -121,7 +121,7 @@ test "a wrongly typed field falls back alone" {
     provide { std.sys.MemFs } {
         put_file(
             "/data",
-            r#"{"en":"yes","compact":false,"pinned":1,"favs":["a",2],"options":{"case":"abc"},"folder":null,
+            r#"{"en":"yes","compact":false,"pinned":1,"favs":"a","options":{"case":"abc"},"folder":null,
                 "size":[900],"look":{"order":"newest","start":"favorites","motion":-1,"hidden":"qr","uses":{"a":2}}}"#,
         )?
         let p = load_prefs("/data", "/old")
@@ -142,6 +142,33 @@ test "a wrongly typed field falls back alone" {
         assert q.en && q.look.motion == 100 && q.look.start == "tools"
         save_prefs("/data", q)?
         assert member(saved_value("/data")?.get("look")?, "start") == "\"tools\""
+    }
+}
+
+test "one bad item drops only that item" {
+    provide { std.sys.MemFs } {
+        put_file(
+            "/data",
+            r#"{"favs":["a",2,"b",null,{"x":1}],"options":{"case":"abc","resize":1080,"json":"Minify"},
+                "look":{"hidden":[false,"qr",["x"],"mega"],"uses":{"a":2,"b":-1,"c":"x","d":3,"e":1.5}}}"#,
+        )?
+        let p = load_prefs("/data", "/old")
+        assert std.text.join(p.favs, " ") == "a b"
+        assert p.options.len() == 2
+        assert (p.options.lookup("case") ?? "") == "abc"
+        assert (p.options.lookup("json") ?? "") == "Minify"
+        assert std.text.join(p.look.hidden, " ") == "qr mega"
+        assert p.look.uses.len() == 2
+        assert (p.look.uses.lookup("a") ?? 0) == 2
+        assert (p.look.uses.lookup("d") ?? 0) == 3
+    }
+}
+
+test "a list or map of the wrong type is empty" {
+    provide { std.sys.MemFs } {
+        put_file("/data", r#"{"favs":{"a":1},"options":["x"],"look":{"hidden":"qr","uses":[1]}}"#)?
+        let p = load_prefs("/data", "/old")
+        assert check_defaults(p)
     }
 }
 
@@ -230,5 +257,54 @@ test "a damaged old file only means defaults" {
         assert std.sys.Fs.read_text("/old/preferences.json")? == "{"
         assert std.sys.Fs.list("/old")?.len() == 1
         assert !std.sys.Fs.exists("/data/preferences.damaged.json")?
+    }
+}
+
+test "settings that could not be read are not saved over" {
+    provide { std.sys.MemFs } {
+        // A folder in the file's place cannot be read, like a file another program holds.
+        std.sys.Fs.make_dir_all("/data/preferences.json")?
+        put_file("/old", OLD_FILE)?
+        let p = load_prefs("/data", "/old")
+        assert check_defaults(p)
+        assert (try save_prefs("/data", p)).is_err()
+        // The file is readable again. What the failed load left must still not replace it.
+        std.sys.Fs.remove_tree("/data/preferences.json")?
+        put_file("/data", r#"{"en":true,"record":{"fps":60}}"#)?
+        let changed = p.clone()
+        changed.favs = ["count"]
+        assert (try save_prefs("/data", changed)).is_err()
+        assert std.sys.Fs.read_text("/data/preferences.json")? == r#"{"en":true,"record":{"fps":60}}"#
+        assert std.sys.Fs.list("/data")?.len() == 1
+        // The next start reads it, and saving works again.
+        let q = load_prefs("/data", "/old")
+        assert q.en
+        save_prefs("/data", q)?
+    }
+}
+
+test "an old file that could not be read is imported later" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("/old/preferences.json")?
+        let p = load_prefs("/data", "/old")
+        assert check_defaults(p)
+        assert (try save_prefs("/data", p)).is_err()
+        assert !std.sys.Fs.exists("/data")?
+        std.sys.Fs.remove_tree("/old/preferences.json")?
+        put_file("/old", OLD_FILE)?
+        assert (try save_prefs("/data", p)).is_err()
+        assert !std.sys.Fs.exists("/data")?
+        assert load_prefs("/data", "/old").en
+    }
+}
+
+test "a folder that cannot be looked into is not saved over" {
+    provide { std.sys.MemFs } {
+        // `exists` itself fails on a path with a NUL, first for the own file, then the old one.
+        for p in [load_prefs("/a\u{0}b", "/old"), load_prefs("/data", "/a\u{0}b")] {
+            assert check_defaults(p)
+            assert (try save_prefs("/data", p)).is_err()
+        }
+        assert !std.sys.Fs.exists("/data")?
     }
 }

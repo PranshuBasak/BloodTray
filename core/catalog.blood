@@ -182,12 +182,13 @@ pub fn matches(t: Tool, query: str) -> bool {
     text.contains(word)
 }
 
-/// The indexes of `tools` in the order of the home page.
-pub fn ordered(tools: Vec<Tool>, prefs: Prefs) -> Vec<u64> {
+/// The indexes of `tools` in the order the settings ask for. `grouped` keeps the home page's
+/// groups together; the favourites page and a search go without them.
+pub fn ordered(tools: Vec<Tool>, prefs: Prefs, grouped: bool) -> Vec<u64> {
     let order: Vec<u64> = [i for i in 0..tools.len()]
     if prefs.look.order == .Name {
         order.sort_by_key { i => fold(tools[i].title) }
-    } else {
+    } else if grouped {
         order.sort_by_key { i => home_group(tools[i].id) }
     }
     // These sorts are stable: within equal keys the order above stays.

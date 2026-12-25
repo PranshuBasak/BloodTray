@@ -163,7 +163,7 @@ test "choices come in the order QUANT shows them" {
 test "the default order keeps the home page's groups" {
     provide { std.sys.SystemFs } {
         let en = asset_catalog("en")?
-        let order = ordered(en, default_prefs())
+        let order = ordered(en, default_prefs(), true)
         assert order.len() == 103
         assert en[order[0]].id == "capture"
         assert en[order[1]].id == "clipping"
@@ -184,7 +184,7 @@ test "favourites come first" {
         let prefs = default_prefs()
         prefs.favs = ["uuid"]
         prefs.look.order = .Favorites
-        let order = ordered(en, prefs)
+        let order = ordered(en, prefs, true)
         assert order.len() == 103
         assert en[order[0]].id == "uuid"
         assert en[order[1]].id == "capture"
@@ -198,7 +198,7 @@ test "the most used tools come first" {
         prefs.look.order = .Used
         prefs.look.uses.insert("uuid", 3)
         prefs.look.uses.insert("count", 7)
-        let order = ordered(en, prefs)
+        let order = ordered(en, prefs, true)
         assert order.len() == 103
         assert en[order[0]].id == "count"
         assert en[order[1]].id == "uuid"
@@ -213,6 +213,50 @@ test "name order sorts by the folded title" {
     )?
     let prefs = default_prefs()
     prefs.look.order = .Name
-    let ids: Vec<str> = [tools[i].id.clone() for i in ordered(tools, prefs)]
+    let ids: Vec<str> = [tools[i].id.clone() for i in ordered(tools, prefs, true)]
     assert std.text.join(ids, " ") == "a b c capture z"
+}
+
+test "without the groups the catalogue's order stays" {
+    provide { std.sys.SystemFs } {
+        let en = asset_catalog("en")?
+        let order = ordered(en, default_prefs(), false)
+        assert order.len() == 103
+        for i in 0..103 {
+            assert order[i] == i
+        }
+    }
+}
+
+test "favourites and the most used also lead without the groups" {
+    provide { std.sys.SystemFs } {
+        let en = asset_catalog("en")?
+        let prefs = default_prefs()
+        prefs.favs = ["uuid"]
+        prefs.look.order = .Favorites
+        let favorites: Vec<str> = [en[i].id.clone() for i in ordered(en, prefs, false)]
+        assert favorites[0] == "uuid"
+        // The rest keeps the catalogue's order, where `clicker` precedes `clipboard`.
+        assert place(favorites, "clicker")? < place(favorites, "clipboard")?
+
+        prefs.look.order = .Used
+        prefs.look.uses.insert("count", 7)
+        let used: Vec<str> = [en[i].id.clone() for i in ordered(en, prefs, false)]
+        assert used[0] == "count"
+        assert used[1] == en[0].id
+        assert place(used, "clicker")? < place(used, "clipboard")?
+    }
+}
+
+test "name order is the same with and without the groups" {
+    provide { std.sys.SystemFs } {
+        let en = asset_catalog("en")?
+        let prefs = default_prefs()
+        prefs.look.order = .Name
+        let grouped = ordered(en, prefs, true)
+        let plain = ordered(en, prefs, false)
+        for i in 0..103 {
+            assert grouped[i] == plain[i]
+        }
+    }
 }

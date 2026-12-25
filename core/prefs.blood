@@ -21,6 +21,7 @@ pub struct Prefs {
     pub compact_size: (f32, f32) = COMPACT_SIZE,
     pub look: Look,
     /// The file as it was read. A save keeps everything in it that is not above.
+    /// `null` if there was a file that could not be read, and then nothing is saved.
     priv raw: std.json.Value,
 }
 
@@ -39,26 +40,47 @@ pub fn default_prefs() -> Prefs {
 }
 
 /// The settings in `dir`, or else the ones QUANT left in `old_dir`, or else the defaults.
-/// A damaged file in `dir` is copied to `preferences.damaged.json`.
+/// A damaged file in `dir` is copied to `preferences.damaged.json`. A file that cannot be read
+/// gives defaults that `save_prefs` refuses, so that they never replace it.
 pub fn load_prefs(dir: str, old_dir: str) -> Prefs needs { std.sys.Fs } {
     try {
-        keep_damaged(dir)?
-        let own = std.path.join(dir, PREFS_FILE)
-        let path = if std.sys.Fs.exists(own)? { own } else { std.path.join(old_dir, PREFS_FILE) }
-        if parse_object(std.sys.Fs.read(path)?) is .Some(raw) {
-            prefs_from(move raw)
-        } else {
-            default_prefs()
-        }
+        read_prefs(dir, old_dir)?
     } catch {
-        // No file, one that cannot be read, or a damaged one that cannot be copied: none of them
-        // may stop the start. `save_prefs` does not overwrite a damaged file without its copy.
-        std.sys.IoError { .. } => default_prefs()
+        std.sys.IoError { .. } => unread_prefs()
     }
+}
+
+/// Fails when it cannot tell whether a settings file is there, or what it holds.
+priv fn read_prefs(dir: str, old_dir: str) -> Prefs needs { std.sys.Fs } fails { std.sys.IoError } {
+    let own = std.path.join(dir, PREFS_FILE)
+    let path = if std.sys.Fs.exists(own)? { own } else { std.path.join(old_dir, PREFS_FILE) }
+    if !std.sys.Fs.exists(path)? {
+        default_prefs()
+    } else if parse_object(std.sys.Fs.read(path)?) is .Some(raw) {
+        prefs_from(move raw)
+    } else {
+        // Damaged. A copy that cannot be made must not stop the start: `save_prefs` makes it
+        // or does not overwrite the file.
+        try {
+            keep_damaged(dir)?
+            default_prefs()
+        } catch {
+            std.sys.IoError { .. } => default_prefs()
+        }
+    }
+}
+
+priv fn unread_prefs() -> Prefs {
+    let p = default_prefs()
+    p.raw = .Null
+    p
 }
 
 /// Writes `p` to `dir`. The file is replaced as a whole, so it is never left half written.
 pub fn save_prefs(dir: str, p: Prefs) needs { std.sys.Fs } fails { std.sys.IoError } {
+    if p.raw.is_null() {
+        fail std.sys.io(std.sys.IoKind.Denied, std.path.join(dir, PREFS_FILE))
+    }
     std.sys.Fs.make_dir_all(dir)?
     keep_damaged(dir)?
     let text = std.bytes.Bytes.new()
@@ -89,16 +111,45 @@ priv fn parse_object(bytes: Vec<u8>) -> Option<std.json.Value> {
     }
 }
 
+/// `value` as a `T`, or `.None` if it is not one.
+priv fn value_as<T: std.Json>(value: std.json.Value) -> Option<T> {
+    (try std.json.decode<T>(std.json.encode(value))).ok()
+}
+
 /// The member `key` of `object`, or `.None` if it is missing or not a `T`.
 priv fn member_as<T: std.Json>(object: std.json.Value, key: str) -> Option<T> {
     if object.get_view(key) is .Some(value) {
-        (try std.json.decode<T>(std.json.encode(value))).ok()
+        value_as<T>(value)
     } else {
         .None
     }
 }
 
-/// A missing or wrongly typed setting gets its default, on its own.
+/// The items of the list `key` that are a `T`. Without a list there are none.
+priv fn list_of<T: std.Json>(object: std.json.Value, key: str) -> Vec<T> {
+    let out: Vec<T> = []
+    for item in member_as<Vec<std.json.Value>>(object, key) ?? [] {
+        if value_as<T>(item) is .Some(x) {
+            out.push(move x)
+        }
+    }
+    out
+}
+
+/// The members of the object `key` that are a `T`. Without an object there are none.
+priv fn map_of<T: std.Json>(object: std.json.Value, key: str) -> Map<str, T> {
+    let out: Map<str, T> = Map.new()
+    let members = members_of(member_as<std.json.Value>(object, key) ?? .Null)
+    for name in members.keys_view() {
+        if members.lookup(name) is .Some(value) && value_as<T>(value) is .Some(x) {
+            out.insert(name.clone(), move x)
+        }
+    }
+    out
+}
+
+/// A missing or wrongly typed setting gets its default, on its own. A list or a map loses only
+/// its wrongly typed items.
 priv fn prefs_from(move raw: std.json.Value) -> Prefs {
     let p = default_prefs()
     p.en = member_as<bool>(raw, "en") ?? p.en
@@ -106,8 +157,8 @@ priv fn prefs_from(move raw: std.json.Value) -> Prefs {
     p.free_size = member_as<bool>(raw, "free_size") ?? p.free_size
     p.pinned = member_as<bool>(raw, "pinned") ?? p.pinned
     p.reveal_result = member_as<bool>(raw, "reveal_result") ?? p.reveal_result
-    p.favs = member_as<Vec<str>>(raw, "favs") ?? []
-    p.options = member_as<Map<str, str>>(raw, "options") ?? Map.new()
+    p.favs = list_of<str>(raw, "favs")
+    p.options = map_of<str>(raw, "options")
     p.folder = member_as<str>(raw, "folder") ?? ""
     p.size = window_size(raw, "size", p.size)
     p.compact_size = window_size(raw, "compact_size", p.compact_size)
@@ -117,8 +168,8 @@ priv fn prefs_from(move raw: std.json.Value) -> Prefs {
         p.look.start = start
     }
     p.look.motion = member_as<u64>(look, "motion") ?? p.look.motion
-    p.look.hidden = member_as<Vec<str>>(look, "hidden") ?? []
-    p.look.uses = member_as<Map<str, u64>>(look, "uses") ?? Map.new()
+    p.look.hidden = list_of<str>(look, "hidden")
+    p.look.uses = map_of<u64>(look, "uses")
     p.raw = move raw
     p
 }
