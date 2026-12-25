@@ -12,22 +12,26 @@ priv fn has_tabs(s: State) -> bool {
     s.page == .Tools && !s.searching
 }
 
-/// Whether the home page or the Favorites page has a card for `t`.
-priv fn listed_on_page(s: State, t: traylit.core.Tool) -> bool {
+/// Whether the home page or the Favorites page has a card for `t`. `tabs` is `chosen_tabs(s)`
+/// where the page shows its tabs.
+priv fn listed_on_page(s: State, t: traylit.core.Tool, tabs: Option<Filter>) -> bool {
     if s.page == .Favorites && !s.prefs.favs.contains(t.id) {
-        false
-    } else if has_tabs(s) && (s.prefs.look.hidden.contains(t.id) || !in_category(s, t)) {
-        // Hidden tools stay reachable through the search and the favorites.
-        false
-    } else {
-        traylit.core.matches(t, s.search)
+        return false
     }
+    // Hidden tools stay reachable through the search and the favorites.
+    if has_tabs(s) && s.prefs.look.hidden.contains(t.id) {
+        return false
+    }
+    if tabs is .Some(filter) && !passes(filter, t) {
+        return false
+    }
+    s.search.is_empty() || traylit.core.matches(t, s.search)
 }
 
-/// The key of the list of cards. A list of other cards starts at its top.
+/// The key of the list's scroll view. `update` numbers the list anew when it shows something else,
+/// so that starts at its top, and coming back to the same list finds it where it was left.
 priv fn list_key(s: State) -> str {
-    let favorites = s.page == .Favorites
-    "cards ${s.category} ${s.group} $favorites ${s.searching} ${s.search}"
+    "cards ${s.list_rev}"
 }
 
 /// The id of the card of the tool `id`.
@@ -51,9 +55,10 @@ priv fn draw_home(s: State, mut v: ui.View<Msg>, compact: bool, width: f32, room
         if has_tabs(s) {
             draw_tabs(s, mut v, compact, content)
         }
+        let tabs: Option<Filter> = if has_tabs(s) { chosen_tabs(s) } else { .None }
         let shown: Vec<u64> = []
         for i in traylit.core.ordered(s.tools, s.prefs, s.page == .Tools && s.search.is_empty()) {
-            if listed_on_page(s, s.tools[i]) {
+            if listed_on_page(s, s.tools[i], tabs) {
                 shown.push(i)
             }
         }
@@ -127,18 +132,28 @@ priv fn tint_of(t: traylit.core.Tool) -> ui.Color {
     }
 }
 
-/// A tool's icon on a rounded tile, or the first letter of its title until there is one.
+/// A tool's icon, or the first letter of its title until there is one: on a tinted tile in the
+/// wide layout, bare in the compact one. The Online tab draws all its tools with the icons of the
+/// YouTube ones, as the original does.
 priv fn draw_tile(s: State, mut v: ui.View<Msg>, t: traylit.core.Tool, compact: bool, hovered: bool) {
+    let audio = t.category == "online" && t.id.ends_with("audio")
+    let icon = if has_tabs(s) && s.category == ONLINE {
+        if audio { "ytaudio" } else { "ytvideo" }
+    } else {
+        t.id.clone()
+    }
     let side = if compact { 22.0 } else { 35.0 }
     let size = if compact { 18.0 } else { 23.0 }
     let tint = tint_of(t)
-    let fill = v.style(ui.Style {
-        bg: .Some(ui.Color.mix_srgb(panel(), tint, if hovered { 0.24 } else { 0.12 })),
-        radius: if compact { 6.0 } else { 10.0 },
-    })
-    let letter = text_style(mut v, bold(if compact { 12.0 } else { 16.0 }), tint)
-    v.row("tile", ui.Box { w: .Fixed(side), h: .Fixed(side), align: .Center, justify: .Center, style: fill }) { mut v =>
-        if s.icons.lookup(t.id) is .Some(image) {
+    let fill = if compact {
+        ui.StyleId.none()
+    } else {
+        v.style(ui.Style { bg: .Some(ui.Color.mix_srgb(panel(), tint, if hovered { 0.24 } else { 0.12 })), radius: 10.0 })
+    }
+    let letter = text_style(mut v, bold(if compact { 14.0 } else { 16.0 }), tint)
+    let key = if compact { "mark" } else { "tile" }
+    v.row(key, ui.Box { w: .Fixed(side), h: .Fixed(side), align: .Center, justify: .Center, style: fill }) { mut v =>
+        if s.icons.lookup(icon) is .Some(image) {
             v.image("icon", ui.Size { w: size, h: size }, image)
         } else {
             let first = ""
@@ -174,7 +189,7 @@ priv fn draw_card(s: State, mut v: ui.View<Msg>, tool: u64, t: traylit.core.Tool
     let name_style = text_style(mut v, name_font, ink())
     let about_style = text_style(mut v, about_font, muted())
     let name = fit(mut v, t.title, name_font, room)
-    let about = if compact { "" } else { fit(mut v, t.sub, about_font, room) }
+    let about = fit(mut v, t.sub, about_font, room)
 
     v.col(t.id, ui.Box { h: .Fixed(height), style: card }) { mut v =>
         // The line under a compact card takes one point.
@@ -182,20 +197,18 @@ priv fn draw_card(s: State, mut v: ui.View<Msg>, tool: u64, t: traylit.core.Tool
         v.row("body", ui.Box { h: .Fixed(body) }) { mut v =>
             v.stack("open", ui.Box { h: .Fill }) { mut v =>
                 hit_area(mut v, t.title, ui.Style { radius }, .Open(tool))
-                report_hover(mut v, tool, hovered, 0.0, cell, body)
+                report_hover(mut v, tool, hovered, true, star_area)
                 v.describe(0, t.sub)
                 v.row("face", ui.Box { h: .Fill, align: .Center, gap: tile_gap, pad: ui.Insets { left, top: 0.0, right: 0.0, bottom: 0.0 } }) { mut v =>
                     v.decorative()
                     draw_tile(s, mut v, t, compact, hovered)
-                    v.col("words", ui.Box { gap: 2.0 }) { mut v =>
+                    v.col("words", ui.Box { gap: if compact { 1.0 } else { 2.0 } }) { mut v =>
                         v.text("title", name, name_style)
-                        if !compact {
-                            v.text("sub", about, about_style)
-                        }
+                        v.text("sub", about, about_style)
                     }
                 }
             }
-            draw_star(s, mut v, tool, t, star_area, cell, body)
+            draw_star(s, mut v, tool, t, star_area, cell - star_area)
         }
         if compact {
             let rule = v.style(ui.Style { bg: .Some(rgb(30, 30, 35)) })
@@ -205,24 +218,27 @@ priv fn draw_card(s: State, mut v: ui.View<Msg>, tool: u64, t: traylit.core.Tool
 }
 
 /// Makes the button just drawn tell the window when the pointer comes onto its card or goes off
-/// it. The button starts `from` points into the card, which is `width` by `height`. Going from
-/// one button of a card to the other is neither: `Leave` says where the pointer went.
-priv fn report_hover(mut v: ui.View<Msg>, tool: u64, hovered: bool, from: f32, width: f32, height: f32) {
+/// it. The card's other button is `other` points wide and lies to the right of this one if
+/// `right`, else to the left. Going there is neither coming nor going; `Leave` says where the
+/// pointer went. Anywhere else is off the card, a part of it that is scrolled out of sight included.
+priv fn report_hover(mut v: ui.View<Msg>, tool: u64, hovered: bool, right: bool, other: f32) {
     v.on_input({ move event =>
         match event.kind {
             .Move => if hovered { .Pass } else { .Send(.Hover(.Some(tool))) },
             .Leave => {
-                let x = from + event.x
-                let stays = x >= 0.0 && event.y >= 0.0 && x < width && event.y < height
-                if hovered && !stays { .Send(.Hover(.None)) } else { .Pass }
+                // Where the pointer is, counted from the other button's left edge.
+                let x = if right { event.x - event.rect.w } else { event.x + other }
+                let there = x >= 0.0 && x < other && event.y >= 0.0 && event.y < event.rect.h
+                if hovered && !there { .Send(.Hover(.None)) } else { .Pass }
             }
             _ => .Pass,
         }
     })
 }
 
-/// The star of the card of `tool`, `area` points wide at the end of the card.
-priv fn draw_star(s: State, mut v: ui.View<Msg>, tool: u64, t: traylit.core.Tool, area: f32, card_width: f32, card_height: f32) {
+/// The star of the card of `tool`, `area` points wide at the end of the card. The tool's button
+/// takes the `rest` of it.
+priv fn draw_star(s: State, mut v: ui.View<Msg>, tool: u64, t: traylit.core.Tool, area: f32, rest: f32) {
     let en = s.prefs.en
     let hovered = s.hover == .Some(tool)
     let starred = s.prefs.favs.contains(t.id)
@@ -230,7 +246,7 @@ priv fn draw_star(s: State, mut v: ui.View<Msg>, tool: u64, t: traylit.core.Tool
     v.stack("star", ui.Box { w: .Fixed(area), h: .Fill }) { mut v =>
         let over = v.is_hovered(v.scope_id().child("hit"))
         hit_area(mut v, tr(en, "Oblíbené", "Favorite"), ui.Style { radius: 7.0 }, .Star(tool))
-        report_hover(mut v, tool, hovered, card_width - area, card_width, card_height)
+        report_hover(mut v, tool, hovered, false, rest)
         v.describe_switch(starred)
         v.describe(0, t.title)
         let color = if starred { rgb(255, 205, 118) } else if over { ink() } else { rgb(145, 145, 159) }

@@ -1,0 +1,55 @@
+namespace traylit.app
+
+// The menu of a card.
+
+/// The size of the menu.
+priv const MENU_WIDTH: f32 = 190.0
+priv const MENU_HEIGHT: f32 = 40.0
+
+/// How far the menu keeps from the window's edges.
+priv const MENU_MARGIN: f32 = 4.0
+
+/// The id of the menu of a card.
+priv fn menu_id() -> ui.Id {
+    ui.key("shell").child("menu").child("beside").child("place").child("panel")
+}
+
+/// The menu of a card, over everything else. A press beside it closes it.
+priv fn draw_menu(s: State, mut v: ui.View<Msg>, width: f32, height: f32) {
+    let .Some(menu) = s.menu else { return }
+    if menu.tool >= s.tools.len() {
+        return
+    }
+    let en = s.prefs.en
+    let label = if s.prefs.look.hidden.contains(s.tools[menu.tool].id) {
+        tr(en, "Zobrazit v nabídce", "Show in the menu")
+    } else {
+        tr(en, "Skrýt z nabídky", "Hide from the menu")
+    }
+    let x = std.f32.clamp(menu.x, MENU_MARGIN, std.f32.max(MENU_MARGIN, width - MENU_WIDTH - MENU_MARGIN))
+    let y = std.f32.clamp(menu.y, MENU_MARGIN, std.f32.max(MENU_MARGIN, height - MENU_HEIGHT - MENU_MARGIN))
+    let over = v.style(ui.Style { overlay: true })
+    let unseen = text_style(mut v, regular(SMALL_SIZE), ui.Color.clear())
+    let box = v.style(ui.Style { bg: .Some(panel()), border_w: 1.0, border: .Some(line()), radius: WIDGET_RADIUS })
+    let item = v.style(ui.Style {
+        bg: .Some(panel()),
+        hover_bg: .Some(rgb(41, 41, 47)),
+        color: .Some(ink()),
+        font: regular(13.0),
+        radius: 6.0,
+    })
+    v.stack("menu", ui.Box { h: .Fill, style: over }) { mut v =>
+        // All of the window is one button that closes the menu, with the menu inside it.
+        v.stack("beside", ui.Box { h: .Fill }) { mut v =>
+            v.on_click(.Back)
+            // Screen readers take the button's name from this.
+            v.text("name", tr(en, "Zavřít", "Close"), unseen)
+            v.col("place", ui.Box { h: .Fill, pad: ui.Insets { left: x, top: y, right: 0.0, bottom: 0.0 } }) { mut v =>
+                v.col("panel", ui.Box { w: .Fixed(MENU_WIDTH), h: .Fixed(MENU_HEIGHT), pad: ui.Insets.all(5.0), style: box }) { mut v =>
+                    v.button_box("hide", label, .Fill, .Fill, item, .Hide(menu.tool))
+                }
+            }
+        }
+        v.key(.Escape, ui.Mods {}, .Back)
+    }
+}

@@ -5,6 +5,12 @@ priv const SHOW_HOTKEY: u32 = 3
 
 /// Applies `msg` to `s` and returns what has to be done outside.
 pub fn update(mut s: State, move msg: Msg) -> Vec<Ask> {
+    let asks = apply(mut s, move msg)
+    follow_list(mut s)
+    asks
+}
+
+priv fn apply(mut s: State, move msg: Msg) -> Vec<Ask> {
     match move msg {
         .Go(page) => {
             go(mut s, page)
@@ -15,12 +21,12 @@ pub fn update(mut s: State, move msg: Msg) -> Vec<Ask> {
         .Category(category) => {
             s.category = category
             s.group = 0
-            s.hover = .None
+            forget_cards(mut s)
             []
         }
         .Group(group) => {
             s.group = group
-            s.hover = .None
+            forget_cards(mut s)
             []
         }
         .Star(tool) => star(mut s, tool),
@@ -35,6 +41,7 @@ pub fn update(mut s: State, move msg: Msg) -> Vec<Ask> {
         .Quit => [.Quit],
         .DismissNotice => {
             s.notice = .None
+            forget_cards(mut s)
             []
         }
         .Hover(tool) => {
@@ -50,6 +57,33 @@ pub fn update(mut s: State, move msg: Msg) -> Vec<Ask> {
             [.FocusSearch]
         }
         .OpenOutput => open_output(s),
+        .Resized(width, height) => resized(mut s, width, height),
+    }
+}
+
+/// The cards are about to change or to move. What was known about the one under the pointer, the
+/// menu of a card included, no longer holds.
+priv fn forget_cards(mut s: State) {
+    s.menu = .None
+    s.hover = .None
+}
+
+/// Everything that decides which cards the home page or the Favorites page lists.
+priv fn list_of(s: State) -> str {
+    let favorites = s.page == .Favorites
+    "$favorites ${s.searching} ${s.category} ${s.group} ${s.search}"
+}
+
+/// Numbers the list of cards anew when it comes to show something else. A visit to a tool or to
+/// Settings and back shows the same list, unless a search was left behind.
+priv fn follow_list(mut s: State) {
+    if s.page != .Tools && s.page != .Favorites {
+        return
+    }
+    let list = list_of(s)
+    if list != s.list {
+        s.list = list
+        s.list_rev += 1
     }
 }
 
@@ -59,8 +93,7 @@ priv fn go(mut s: State, page: Page) {
     s.searching = false
     s.search = ""
     s.notice = .None
-    s.menu = .None
-    s.hover = .None
+    forget_cards(mut s)
 }
 
 priv fn open_tool(mut s: State, tool: u64) -> Vec<Ask> {
@@ -82,13 +115,12 @@ priv fn start_search(mut s: State) {
         go(mut s, .Tools)
         s.searching = true
     }
-    s.menu = .None
+    forget_cards(mut s)
 }
 
 priv fn search_for(mut s: State, text: str) -> Vec<Ask> {
     start_search(mut s)
     s.search = text.clone()
-    s.hover = .None
     // Clearing the field with its button leaves the keyboard on a button that is gone.
     if text.is_empty() { [.FocusSearch] } else { [] }
 }
@@ -98,12 +130,12 @@ priv fn star(mut s: State, tool: u64) -> Vec<Ask> {
         return []
     }
     toggle(mut s.prefs.favs, s.tools[tool].id)
+    forget_cards(mut s)
     [.SavePrefs]
 }
 
 priv fn hide(mut s: State, tool: u64) -> Vec<Ask> {
-    s.menu = .None
-    s.hover = .None
+    forget_cards(mut s)
     if tool >= s.tools.len() {
         return []
     }
@@ -130,30 +162,58 @@ priv fn toggle_language(mut s: State) -> Vec<Ask> {
             s.tool = i
         }
     }
-    s.menu = .None
-    s.hover = .None
+    let failed = s.notice is .Some(notice) && is_save_failed(notice)
+    if failed {
+        s.notice = .Some(save_failed_notice(s.prefs.en))
+    }
+    forget_cards(mut s)
     [.SavePrefs]
 }
 
 /// Changes between the two layouts and gives the window the size the new one had last.
 priv fn toggle_size(mut s: State) -> Vec<Ask> {
     s.prefs.compact = !s.prefs.compact
-    s.menu = .None
-    s.hover = .None
+    forget_cards(mut s)
     let (width, height) = if s.prefs.compact { s.prefs.compact_size } else { s.prefs.size }
     [.Resize(width, height), .SavePrefs]
 }
 
-priv fn close_menu(mut s: State) {
-    s.menu = .None
-    // The pointer may have moved off the card while the menu lay over it.
-    s.hover = .None
+/// Whether a window of this layout can have this size. The limits are the original's.
+priv fn fits(compact: bool, free_size: bool, width: f32, height: f32) -> bool {
+    let (least_width, least_height) = if free_size || compact { (476.0f32, 300.0f32) } else { (820.0f32, 480.0f32) }
+    let (most_width, most_height) = if !free_size && compact { (560.0f32, 760.0f32) } else { (1.0e9f32, 1.0e9f32) }
+    // Within a point of a limit is at the limit.
+    width > least_width - 1.0 && width < most_width + 1.0
+        && height > least_height - 1.0 && height < most_height + 1.0
+}
+
+/// Keeps the size the window has settled at for the layout it shows. A window that sizes freely
+/// takes its layout from its width.
+priv fn resized(mut s: State, width: f32, height: f32) -> Vec<Ask> {
+    let compact = if s.prefs.free_size { width < NARROW } else { s.prefs.compact }
+    // A minimized window, or one still on its way to the size of the other layout.
+    if !fits(compact, s.prefs.free_size, width, height) {
+        return []
+    }
+    let size = (width, height)
+    let stored = if compact { s.prefs.compact_size } else { s.prefs.size }
+    if compact == s.prefs.compact && stored == size {
+        return []
+    }
+    s.prefs.compact = compact
+    if compact {
+        s.prefs.compact_size = size
+    } else {
+        s.prefs.size = size
+    }
+    forget_cards(mut s)
+    [.SavePrefs]
 }
 
 /// One step back: out of the menu, out of a page or a search, and at last out of sight.
 priv fn back(mut s: State) -> Vec<Ask> {
     if s.menu.is_some() {
-        close_menu(mut s)
+        forget_cards(mut s)
         []
     } else if s.page != .Tools || s.searching {
         go(mut s, .Tools)
@@ -167,8 +227,7 @@ priv fn back(mut s: State) -> Vec<Ask> {
 
 priv fn hide_window(mut s: State) -> Vec<Ask> {
     s.visible = false
-    s.menu = .None
-    s.hover = .None
+    forget_cards(mut s)
     [.ShowWindow(false)]
 }
 
@@ -214,7 +273,7 @@ priv fn handle_host(mut s: State, event: traylit.host.Event) -> Vec<Ask> {
 /// open is a click beside it.
 priv fn open_menu(mut s: State, x: f32, y: f32) {
     if s.menu.is_some() {
-        close_menu(mut s)
+        forget_cards(mut s)
         return
     }
     if s.page != .Tools && s.page != .Favorites {
@@ -225,12 +284,21 @@ priv fn open_menu(mut s: State, x: f32, y: f32) {
     }
 }
 
-/// Says once that the settings were not written, in the language of the window.
+/// The one notice of a failed save, in the language of the window.
+priv fn save_failed_notice(en: bool) -> Notice {
+    Notice { text: tr(en, "Nastavení se nepodařilo uložit.", "Settings could not be saved."), bad: true }
+}
+
+priv fn is_save_failed(notice: Notice) -> bool {
+    notice.text == save_failed_notice(true).text || notice.text == save_failed_notice(false).text
+}
+
+/// Says once that the settings were not written.
 priv fn save_failed(mut s: State) {
-    let czech = "Nastavení se nepodařilo uložit."
-    let english = "Settings could not be saved."
-    if s.notice is .Some(notice) && (notice.text == czech || notice.text == english) {
-        return
+    let showing = s.notice is .Some(notice) && is_save_failed(notice)
+    if !showing {
+        s.notice = .Some(save_failed_notice(s.prefs.en))
+        // The banner pushes the cards down.
+        forget_cards(mut s)
     }
-    s.notice = .Some(Notice { text: tr(s.prefs.en, czech, english), bad: true })
 }

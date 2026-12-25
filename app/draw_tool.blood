@@ -1,0 +1,50 @@
+namespace traylit.app
+
+// The page of one tool, and the frame that it shares with the other pages beside the home page.
+
+/// The widest a page other than the home page gets.
+priv const PAGE_WIDTH: f32 = 972.0
+
+/// The name of the scroll view of the open tool's page.
+priv fn tool_page_key(s: State) -> str {
+    "tool ${s.tools[s.tool].id}"
+}
+
+/// The id of the description on the open tool's page.
+priv fn about_tool_id(s: State) -> ui.Id {
+    ui.key("shell").child("frame").child("main").child(tool_page_key(s)).child("card").child("sub")
+}
+
+/// A scrolling page other than the home page, `body` in the middle of it, on a card if there is
+/// room. `page` names its scroll view, so that no page starts where another was left.
+priv fn draw_page(mut v: ui.View<Msg>, page: str, compact: bool, room: f32, body: |mut ui.View<Msg>| -> ()) {
+    let width = std.f32.min(room, PAGE_WIDTH)
+    let framed = !compact && width > 360.0
+    let card = if framed {
+        v.style(ui.Style { bg: .Some(panel()), border_w: 1.0, border: .Some(line()), radius: 12.0 })
+    } else {
+        ui.StyleId.none()
+    }
+    let inner = if framed { ui.Insets.all(24.0) } else { ui.Insets.zero() }
+    v.scroll(page, ui.Box { h: .Fill, pad: ui.Insets.xy((room - width) / 2.0, 0.0) }) { mut v =>
+        v.col("card", ui.Box { gap: 10.0, pad: inner, style: card }) { mut v =>
+            body(mut v)
+        }
+    }
+}
+
+/// The page of the open tool. A tool that is not in `PORTED` says that it comes later. The pages of
+/// the others go below its description, and until then it is all they show.
+priv fn draw_tool(s: State, mut v: ui.View<Msg>, compact: bool, room: f32) {
+    if s.tool >= s.tools.len() {
+        return
+    }
+    let about = text_style(mut v, regular(body_size(compact)), muted())
+    let later = text_style(mut v, bold(body_size(compact)), ink())
+    draw_page(mut v, tool_page_key(s), compact, room, { mut v =>
+        v.text("sub", s.tools[s.tool].sub, about)
+        if !traylit.core.is_ported(s.tools[s.tool].id) {
+            v.text("later", tr(s.prefs.en, "Přijde v některé z dalších verzí", "Coming in a later version"), later)
+        }
+    })
+}

@@ -40,26 +40,39 @@ priv fn groups_of(category: u64, en: bool) -> Vec<Group> {
     }
 }
 
-/// Whether `t` is in the chosen category and in the chosen tab of it. An online tool belongs to a
-/// platform by the start of its id.
-priv fn in_category(s: State, t: traylit.core.Tool) -> bool {
+/// What the chosen tabs let through.
+priv struct Filter {
+    /// As the catalogue names the category.
+    priv category: str,
+    /// The group or platform within it, `""` for all.
+    priv group: str,
+    /// An online tool belongs to a platform by the start of its id.
+    priv by_id: bool,
+}
+
+/// The filter of the chosen tabs, or `.None` when every tool passes.
+priv fn chosen_tabs(s: State) -> Option<Filter> {
     let category = match s.category {
         ONLINE => "online",
         MEDIA => "media",
         IMAGES => "images",
         OTHER => "other",
-        _ => return true,
-    }
-    if t.category != category {
-        return false
+        _ => return .None,
     }
     let groups = groups_of(s.category, s.prefs.en)
-    if s.group >= groups.len() {
+    let group = if s.group < groups.len() { groups[s.group].key.clone() } else { "" }
+    .Some(Filter { category: category.clone(), group, by_id: s.category == ONLINE })
+}
+
+priv fn passes(f: Filter, t: traylit.core.Tool) -> bool {
+    if t.category != f.category {
+        false
+    } else if f.group.is_empty() {
         true
-    } else if s.category == ONLINE {
-        t.id.starts_with(groups[s.group].key)
+    } else if f.by_id {
+        t.id.starts_with(f.group)
     } else {
-        t.group == groups[s.group].key
+        t.group == f.group
     }
 }
 

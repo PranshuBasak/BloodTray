@@ -1,17 +1,7 @@
 namespace traylit.app
 
-// The frame around every page: the sidebar, the header, the banner, the menu of a card and the
-// window's shortcuts.
-
-/// The size of the menu of a card.
-priv const MENU_WIDTH: f32 = 190.0
-priv const MENU_HEIGHT: f32 = 40.0
-
-/// How far the menu keeps from the window's edges.
-priv const MENU_MARGIN: f32 = 4.0
-
-/// The widest a page other than the home page gets.
-priv const PAGE_WIDTH: f32 = 972.0
+// The frame around every page: the sidebar, the header, the banner and the window's shortcuts.
+// The card menu is in `draw_menu`, the tool page in `draw_tool`.
 
 /// Draws the window.
 pub fn draw(s: State, mut v: ui.View<Msg>) {
@@ -37,7 +27,7 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
                     .Tools | .Favorites => draw_home(s, mut v, compact, width, room),
                     .Tool => draw_tool(s, mut v, compact, room),
                     // The settings page goes here. Until then it is an empty card.
-                    .Settings => draw_page(mut v, compact, room, { _ => {} }),
+                    .Settings => draw_page(mut v, "settings", compact, room, { _ => {} }),
                 }
             }
         }
@@ -52,11 +42,6 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
 /// The id of the search field, for `Ask.FocusSearch`.
 pub fn search_id() -> ui.Id {
     ui.key("shell").child("frame").child("main").child("header").child("search")
-}
-
-/// The id of the menu of a card.
-priv fn menu_id() -> ui.Id {
-    ui.key("shell").child("menu").child("beside").child("place").child("panel")
 }
 
 /// The icon `name`, or an empty place of its size while there is no bitmap for it.
@@ -174,7 +159,8 @@ priv fn header_button(s: State, mut v: ui.View<Msg>, b: HeaderButton, compact: b
 /// The index of the first tool in the catalogue that the search finds.
 priv fn first_match(s: State) -> Option<u64> {
     for i in 0..s.tools.len() {
-        if listed_on_page(s, s.tools[i]) {
+        // A search has no tabs.
+        if listed_on_page(s, s.tools[i], .None) {
             return .Some(i)
         }
     }
@@ -204,9 +190,13 @@ priv fn draw_header(s: State, mut v: ui.View<Msg>, compact: bool, width: f32, ro
             header_button(s, mut v, HeaderButton { key: "back", name, icon: "back", glyph: "←", width: button }, compact, .Back)
         }
 
-        // The mode button is for windows that keep to the two layouts.
-        let mode = !s.prefs.free_size && !(compact && s.searching)
-        let mode_width = if compact {
+        // The mode button is for windows that keep to the two layouts. During a compact search it
+        // is only its icon, to leave room for the field.
+        let mode = !s.prefs.free_size
+        let bare_mode = compact && s.searching
+        let mode_width = if bare_mode {
+            33.0
+        } else if compact {
             if en { 77.0 } else { 96.0 }
         } else if width < 760.0 {
             93.0
@@ -245,9 +235,19 @@ priv fn draw_header(s: State, mut v: ui.View<Msg>, compact: bool, width: f32, ro
             let taken = search_width + gap
                 + (if mode { mode_width + gap } else { 0.0 })
                 + (if back { button + gap } else { 0.0 })
-            let font = bold(if compact { 16.0 } else { 23.0 })
+            // A long title shrinks, down to 12 points, before it is cut.
+            let nominal = if compact { 16.0 } else { 23.0 }
+            let free = room - taken
+            let wide = v.measure_text(page_title(s), bold(nominal))
+            let size = if wide > free {
+                // Half points, rounded down.
+                std.f32.clamp(std.f32.floor(2.0 * nominal * free / wide) / 2.0, 12.0, nominal)
+            } else {
+                nominal
+            }
+            let font = bold(size)
             let st = text_style(mut v, font, ink())
-            let title = fit(mut v, page_title(s), font, room - taken)
+            let title = fit(mut v, page_title(s), font, free)
             v.col("title", ui.Box {}) { mut v =>
                 v.text("words", title, st)
                 v.describe_heading()
@@ -255,9 +255,11 @@ priv fn draw_header(s: State, mut v: ui.View<Msg>, compact: bool, width: f32, ro
         }
 
         if mode {
-            let words = if s.prefs.compact { tr(en, "Velké okno", "Expand") } else { tr(en, "Malé menu", "Compact") }
+            let name = if s.prefs.compact { tr(en, "Velké okno", "Expand") } else { tr(en, "Malé menu", "Compact") }
             let icon = if s.prefs.compact { "expand" } else { "compact" }
-            let face = HeaderButton { key: "mode", name: words.clone(), icon: icon.clone(), words: words.clone(), width: mode_width, framed: true }
+            let glyph = if s.prefs.compact { "⤢" } else { "⤡" }
+            let words = if bare_mode { "" } else { name.clone() }
+            let face = HeaderButton { key: "mode", name: name.clone(), icon: icon.clone(), glyph: glyph.clone(), words, width: mode_width, framed: true }
             header_button(s, mut v, face, compact, .ToggleSize)
         }
         let search = tr(en, "Hledat", "Search")
@@ -307,79 +309,5 @@ priv fn draw_notice(s: State, mut v: ui.View<Msg>, compact: bool) {
             }
         }
         v.spacer("below", .Fill, .Fixed(if compact { 6.0 } else { 10.0 }))
-    }
-}
-
-/// A scrolling page other than the home page, `body` in the middle of it, on a card if there is
-/// room.
-priv fn draw_page(mut v: ui.View<Msg>, compact: bool, room: f32, body: |mut ui.View<Msg>| -> ()) {
-    let width = std.f32.min(room, PAGE_WIDTH)
-    let framed = !compact && width > 360.0
-    let card = if framed {
-        v.style(ui.Style { bg: .Some(panel()), border_w: 1.0, border: .Some(line()), radius: 12.0 })
-    } else {
-        ui.StyleId.none()
-    }
-    let inner = if framed { ui.Insets.all(24.0) } else { ui.Insets.zero() }
-    v.scroll("body", ui.Box { h: .Fill, pad: ui.Insets.xy((room - width) / 2.0, 0.0) }) { mut v =>
-        v.col("card", ui.Box { gap: 10.0, pad: inner, style: card }) { mut v =>
-            body(mut v)
-        }
-    }
-}
-
-/// The page of the open tool. A tool that is not in `PORTED` says that it comes later. The pages of
-/// the others go below its description, and until then it is all they show.
-priv fn draw_tool(s: State, mut v: ui.View<Msg>, compact: bool, room: f32) {
-    if s.tool >= s.tools.len() {
-        return
-    }
-    let about = text_style(mut v, regular(body_size(compact)), muted())
-    let later = text_style(mut v, bold(body_size(compact)), ink())
-    draw_page(mut v, compact, room, { mut v =>
-        v.text("sub", s.tools[s.tool].sub, about)
-        if !traylit.core.is_ported(s.tools[s.tool].id) {
-            v.text("later", tr(s.prefs.en, "Přijde v některé z dalších verzí", "Coming in a later version"), later)
-        }
-    })
-}
-
-/// The menu of a card, over everything else. A press beside it closes it.
-priv fn draw_menu(s: State, mut v: ui.View<Msg>, width: f32, height: f32) {
-    let .Some(menu) = s.menu else { return }
-    if menu.tool >= s.tools.len() {
-        return
-    }
-    let en = s.prefs.en
-    let label = if s.prefs.look.hidden.contains(s.tools[menu.tool].id) {
-        tr(en, "Zobrazit v nabídce", "Show in the menu")
-    } else {
-        tr(en, "Skrýt z nabídky", "Hide from the menu")
-    }
-    let x = std.f32.clamp(menu.x, MENU_MARGIN, std.f32.max(MENU_MARGIN, width - MENU_WIDTH - MENU_MARGIN))
-    let y = std.f32.clamp(menu.y, MENU_MARGIN, std.f32.max(MENU_MARGIN, height - MENU_HEIGHT - MENU_MARGIN))
-    let over = v.style(ui.Style { overlay: true })
-    let unseen = text_style(mut v, regular(SMALL_SIZE), ui.Color.clear())
-    let box = v.style(ui.Style { bg: .Some(panel()), border_w: 1.0, border: .Some(line()), radius: WIDGET_RADIUS })
-    let item = v.style(ui.Style {
-        bg: .Some(panel()),
-        hover_bg: .Some(rgb(41, 41, 47)),
-        color: .Some(ink()),
-        font: regular(13.0),
-        radius: 6.0,
-    })
-    v.stack("menu", ui.Box { h: .Fill, style: over }) { mut v =>
-        // All of the window is one button that closes the menu, with the menu inside it.
-        v.stack("beside", ui.Box { h: .Fill }) { mut v =>
-            v.on_click(.Back)
-            // Screen readers take the button's name from this.
-            v.text("name", tr(en, "Zavřít", "Close"), unseen)
-            v.col("place", ui.Box { h: .Fill, pad: ui.Insets { left: x, top: y, right: 0.0, bottom: 0.0 } }) { mut v =>
-                v.col("panel", ui.Box { w: .Fixed(MENU_WIDTH), h: .Fixed(MENU_HEIGHT), pad: ui.Insets.all(5.0), style: box }) { mut v =>
-                    v.button_box("hide", label, .Fill, .Fill, item, .Hide(menu.tool))
-                }
-            }
-        }
-        v.key(.Escape, ui.Mods {}, .Back)
     }
 }

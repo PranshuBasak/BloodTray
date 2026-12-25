@@ -611,11 +611,12 @@ test "a failed save shows one notice until it is dismissed" {
         let czech = open_rig(state_in(false, true)?, 476.0, 300.0)
         deliver(mut czech, .SaveFailed)
         assert shows(czech, "Nastavení se nepodařilo uložit.")
-        // Not again in the other language while it is still showing.
+        // It follows the language, and is still the one notice.
         deliver(mut czech, .ToggleLanguage)
+        assert shows(czech, "Settings could not be saved.")
+        assert !shows(czech, "Nastavení se nepodařilo uložit.")
         deliver(mut czech, .SaveFailed)
-        assert shows(czech, "Nastavení se nepodařilo uložit.")
-        assert !shows(czech, "Settings could not be saved.")
+        assert all_named(czech, "Settings could not be saved.").len() == 1
     }
 }
 
@@ -645,7 +646,7 @@ test "tools are ordered as the settings ask, grouped only on the Tools page with
     }
 }
 
-test "below 580 points there is one column without descriptions" {
+test "below 580 points there is one column of compact cards" {
     provide { std.sys.SystemFs } {
         for width in [476.0f32, 579.0] {
             let rig = open_rig(state_in(true, true)?, width, 660.0)
@@ -654,7 +655,10 @@ test "below 580 points there is one column without descriptions" {
             for id in ["clipping", "narration", "voice", "clicker"] {
                 assert card_rect(rig, id).x == first.x
             }
-            assert rig.scene.rect_of(about_id(rig.app.state, "capture")).is_none()
+            assert rig.scene.rect_of(about_id(rig.app.state, "capture")).is_some()
+            let face = card_id(rig.app.state, "capture").child("body").child("open").child("face")
+            assert rig.scene.rect_of(face.child("mark")).is_some()
+            assert rig.scene.rect_of(face.child("tile")).is_none()
         }
         let columns: Vec<(f32, u64)> = [(580.0, 1), (980.0, 2), (1600.0, 4)]
         for (width, count) in columns {
@@ -694,33 +698,41 @@ priv fn lint(rig: Rig) -> Vec<str> {
     found
 }
 
+/// Fails the test on any finding of the layout check, after printing them all.
+priv fn expect_clean(rig: Rig) {
+    let found = lint(rig)
+    if !found.is_empty() {
+        let _ = dbg(found.clone())
+    }
+    assert found.is_empty()
+}
+
 test "the layout check finds nothing at any width" {
     provide { std.sys.SystemFs } {
         let sizes: Vec<(f32, f32)> = [(476.0, 300.0), (579.0, 420.0), (580.0, 420.0), (980.0, 660.0), (1600.0, 900.0)]
         for (width, height) in sizes {
             for en in [true, false] {
                 let rig = open_rig(state_in(en, true)?, width, height)
-                let problems = lint(rig)
-                assert problems.is_empty() || dbg(problems.clone()).is_empty()
+                expect_clean(rig)
                 deliver(mut rig, .Category(1))
-                assert lint(rig).is_empty() || dbg(lint(rig)).is_empty()
+                expect_clean(rig)
                 deliver(mut rig, .Category(4))
-                assert lint(rig).is_empty() || dbg(lint(rig)).is_empty()
+                expect_clean(rig)
                 deliver(mut rig, .Category(0))
                 deliver(mut rig, .Star(index_of(rig, "uuid")))
                 point_at(mut rig, "capture")
                 deliver(mut rig, .Host(.RightClick { x: width - 2.0, y: height - 2.0 }))
-                assert lint(rig).is_empty() || dbg(lint(rig)).is_empty()
+                expect_clean(rig)
                 deliver(mut rig, .Back)
                 deliver(mut rig, .SaveFailed)
                 deliver(mut rig, .Search("no such tool"))
-                assert lint(rig).is_empty() || dbg(lint(rig)).is_empty()
+                expect_clean(rig)
                 deliver(mut rig, .Go(.Favorites))
-                assert lint(rig).is_empty() || dbg(lint(rig)).is_empty()
+                expect_clean(rig)
                 deliver(mut rig, .Open(index_of(rig, "capture")))
-                assert lint(rig).is_empty() || dbg(lint(rig)).is_empty()
+                expect_clean(rig)
                 deliver(mut rig, .Go(.Settings))
-                assert lint(rig).is_empty() || dbg(lint(rig)).is_empty()
+                expect_clean(rig)
             }
         }
     }
@@ -748,23 +760,263 @@ test "every button and field has a name" {
     }
 }
 
+/// The names of the first `count` Tab stops. Fails the test on a stop without a name.
+priv fn tab_stops(mut rig: Rig, count: u64) -> Vec<str> {
+    let reached: Vec<str> = []
+    for stop in 0..count {
+        press(mut rig, .Tab, ui.Mods {})
+        let id = rig.scene.focused()
+        for node in heard(rig) {
+            if node.id == id && !node.name.is_empty() {
+                reached.push(node.name.clone())
+            }
+        }
+        assert reached.len() == stop + 1
+    }
+    reached
+}
+
+priv fn expect_stops(mut rig: Rig, count: u64, names: [str]) {
+    let reached = tab_stops(mut rig, count)
+    for name in names {
+        if !reached.contains(name) {
+            let _ = dbg(name.clone())
+        }
+        assert reached.contains(name)
+    }
+}
+
 test "every control is reached with Tab" {
     provide { std.sys.SystemFs } {
-        let rig = english()?
-        let reached: Vec<str> = []
-        for stop in 0..24u64 {
-            press(mut rig, .Tab, ui.Mods {})
-            let id = rig.scene.focused()
-            for node in heard(rig) {
-                if node.id == id && !node.name.is_empty() {
-                    reached.push(node.name.clone())
-                }
+        let home = english()?
+        home.app.state.prefs.free_size = false
+        deliver(mut home, .SaveFailed)
+        expect_stops(mut home, 24, ["Tools", "Favorites", "Output", "Settings", "English", "Expand", "Search", "Dismiss", "All", "Media", "Recording", "Favorite"])
+
+        let search = english()?
+        deliver(mut search, .Search("uuid"))
+        expect_stops(mut search, 12, ["Search tools…", "Clear search", "UUID generator", "Favorite"])
+
+        let tool = english()?
+        deliver(mut tool, .Open(index_of(tool, "uuid")))
+        expect_stops(mut tool, 8, ["Back", "Search"])
+
+        let menu = english()?
+        right_click(mut menu, "clicker")
+        expect_stops(mut menu, 2, ["Close", "Hide from the menu"])
+    }
+}
+
+/// Each message that changes which cards are shown, or where they are.
+priv fn moving_messages() -> Vec<Msg> {
+    [
+        .Star(1),
+        .Hide(1),
+        .Search("a"),
+        .Category(2),
+        .Group(1),
+        .Go(.Favorites),
+        .ToggleLanguage,
+        .ToggleSize,
+        .Resized(700.0, 500.0),
+        .SaveFailed,
+        .DismissNotice,
+    ]
+}
+
+test "what moves the cards forgets the card under the pointer and closes the menu" {
+    provide { std.sys.SystemFs } {
+        for msg in moving_messages() {
+            let rig = english()?
+            if msg is .DismissNotice {
+                deliver(mut rig, .SaveFailed)
             }
-            // No stop is on something without a name.
-            assert reached.len() == stop + 1
+            right_click(mut rig, "voice")
+            assert rig.app.state.menu.is_some() && rig.app.state.hover.is_some()
+            deliver(mut rig, msg.clone())
+            assert rig.app.state.menu.is_none()
+            assert rig.app.state.hover.is_none()
         }
-        for name in ["Tools", "Favorites", "Output", "Settings", "English", "Search", "All", "Media", "Recording", "Favorite"] {
-            assert reached.contains(name)
+    }
+}
+
+test "unstarring the only favorite leaves no card to right click" {
+    provide { std.sys.SystemFs } {
+        let rig = english()?
+        deliver(mut rig, .Star(index_of(rig, "clicker")))
+        deliver(mut rig, .Go(.Favorites))
+        let star = rig.scene.rect_of(star_id(rig.app.state, "clicker")) ?? ui.Rect.zero()
+        let x = star.x + star.w / 2.0
+        let y = star.y + star.h / 2.0
+        input(mut rig, .Move { x, y })
+        click_at(mut rig, x, y)
+        assert rig.app.state.prefs.favs.is_empty()
+        input(mut rig, .Move { x: 500.0, y: 400.0 })
+        deliver(mut rig, .Host(.RightClick { x: 500.0, y: 400.0 }))
+        assert rig.app.state.menu.is_none()
+    }
+}
+
+/// Turns the wheel over the list; a positive `by` goes down it.
+priv fn wheel(mut rig: Rig, by: f32) {
+    input(mut rig, .Wheel { x: 500.0, y: 400.0, dy: by })
+}
+
+test "moving off a half hidden card ends the hover" {
+    provide { std.sys.SystemFs } {
+        let rig = english()?
+        let top = card_rect(rig, "capture").y
+        wheel(mut rig, 30.0)
+        let card = card_rect(rig, "capture")
+        assert card.y < top
+        // From the tool's button and from the star up to the tabs, where the card is cut off.
+        for x in [card.x + 40.0, card.x + card.w - 20.0] {
+            input(mut rig, .Move { x, y: top + 10.0 })
+            assert rig.app.state.hover == .Some(index_of(rig, "capture"))
+            input(mut rig, .Move { x, y: top - 6.0 })
+            assert rig.app.state.hover.is_none()
         }
+    }
+}
+
+test "a resize is remembered for the layout it gives" {
+    provide { std.sys.SystemFs } {
+        let rig = english()?
+        // A window that sizes freely takes its layout from its width.
+        deliver(mut rig, .Resized(800.0, 500.0))
+        assert !rig.app.state.prefs.compact
+        assert rig.app.state.prefs.size == (800.0, 500.0)
+        assert taken(mut rig) == [Ask.SavePrefs]
+        deliver(mut rig, .Resized(800.0, 500.0))
+        assert taken(mut rig).is_empty()
+        deliver(mut rig, .Resized(579.0, 400.0))
+        assert rig.app.state.prefs.compact
+        assert rig.app.state.prefs.compact_size == (579.0, 400.0)
+        assert rig.app.state.prefs.size == (800.0, 500.0)
+        assert taken(mut rig) == [Ask.SavePrefs]
+        // So the switch starts from what is on screen.
+        deliver(mut rig, .ToggleSize)
+        assert taken(mut rig) == [Ask.Resize(800.0, 500.0), Ask.SavePrefs]
+
+        // Smaller than a window can be, as a minimized one reports: not a size.
+        deliver(mut rig, .Resized(0.0, 0.0))
+        assert !rig.app.state.prefs.compact
+        assert rig.app.state.prefs.size == (800.0, 500.0)
+        assert taken(mut rig).is_empty()
+    }
+}
+
+test "a window that keeps to the two layouts stores only the sizes its layout allows" {
+    provide { std.sys.SystemFs } {
+        let rig = english()?
+        rig.app.state.prefs.free_size = false
+        deliver(mut rig, .Resized(540.0, 500.0))
+        assert rig.app.state.prefs.compact
+        assert rig.app.state.prefs.compact_size == (540.0, 500.0)
+        assert taken(mut rig) == [Ask.SavePrefs]
+        // The size of the other layout, on its way there.
+        deliver(mut rig, .Resized(980.0, 660.0))
+        assert rig.app.state.prefs.compact && rig.app.state.prefs.compact_size == (540.0, 500.0)
+        assert taken(mut rig).is_empty()
+
+        rig.app.state.prefs.compact = false
+        deliver(mut rig, .Resized(540.0, 500.0))
+        assert !rig.app.state.prefs.compact && rig.app.state.prefs.size == (980.0, 660.0)
+        assert taken(mut rig).is_empty()
+        deliver(mut rig, .Resized(900.0, 600.0))
+        assert rig.app.state.prefs.size == (900.0, 600.0)
+    }
+}
+
+test "the Online tab draws its tools with the video and audio icons" {
+    provide { std.sys.SystemFs } {
+        let rig = english()?
+        rig.app.state.icons.insert("ytvideo", ui.ImageId { raw: 7 })
+        frame(mut rig)
+        deliver(mut rig, .Category(1))
+        deliver(mut rig, .Group(1))
+        let video = card_id(rig.app.state, "tiktokvideo").child("body").child("open").child("face").child("tile")
+        assert rig.scene.rect_of(video.child("icon")).is_some()
+        assert rig.scene.rect_of(video.child("letter")).is_none()
+        let audio = card_id(rig.app.state, "tiktokaudio").child("body").child("open").child("face").child("tile")
+        assert rig.scene.rect_of(audio.child("letter")).is_some()
+
+        // Elsewhere a tool has its own icon.
+        deliver(mut rig, .Search("tiktok"))
+        let found = card_id(rig.app.state, "tiktokvideo").child("body").child("open").child("face").child("tile")
+        assert rig.scene.rect_of(found.child("letter")).is_some()
+    }
+}
+
+test "the mode button stays during a compact search, and a long title shrinks before it is cut" {
+    provide { std.sys.SystemFs } {
+        // At this width the Czech title fits the header at 12 points and not at 16.
+        let rig = open_rig(state_in(false, true)?, 460.0, 300.0)
+        rig.app.state.prefs.free_size = false
+        deliver(mut rig, .Search("a"))
+        assert shows(rig, "Velké okno")
+
+        deliver(mut rig, .Open(index_of(rig, "wifimic")))
+        assert shows(rig, "Virtuální mikrofon")
+        assert shows(rig, "Velké okno")
+    }
+}
+
+test "a list of other cards starts at its top, and a visit to a tool keeps the place" {
+    provide { std.sys.SystemFs } {
+        let rig = english()?
+        let top = card_rect(rig, "capture").y
+        wheel(mut rig, 300.0)
+        let scrolled = card_rect(rig, "capture").y
+        assert scrolled < top
+
+        deliver(mut rig, .Open(index_of(rig, "uuid")))
+        deliver(mut rig, .Back)
+        assert card_rect(rig, "capture").y == scrolled
+
+        // A category, and back to it.
+        deliver(mut rig, .Category(2))
+        deliver(mut rig, .Category(0))
+        assert card_rect(rig, "capture").y == top
+
+        // A group.
+        deliver(mut rig, .Category(2))
+        let first = card_rect(rig, "mega").y
+        wheel(mut rig, 300.0)
+        assert card_rect(rig, "mega").y < first
+        deliver(mut rig, .Group(1))
+        deliver(mut rig, .Group(0))
+        assert card_rect(rig, "mega").y == first
+
+        // The Favorites page and back.
+        deliver(mut rig, .Category(0))
+        wheel(mut rig, 300.0)
+        deliver(mut rig, .Go(.Favorites))
+        deliver(mut rig, .Go(.Tools))
+        assert card_rect(rig, "capture").y == top
+
+        // A search that changes and changes back.
+        deliver(mut rig, .Search("e"))
+        let found = card_rect(rig, "capture").y
+        wheel(mut rig, 300.0)
+        assert card_rect(rig, "capture").y < found
+        deliver(mut rig, .Search("ec"))
+        deliver(mut rig, .Search("e"))
+        assert card_rect(rig, "capture").y == found
+    }
+}
+
+test "the page of one tool does not start where another was left" {
+    provide { std.sys.SystemFs } {
+        // So low that even these short pages scroll.
+        let rig = open_rig(state_in(true, true)?, 476.0, 70.0)
+        deliver(mut rig, .Open(index_of(rig, "capture")))
+        let top = rig.scene.rect_of(about_tool_id(rig.app.state)) ?? ui.Rect.zero()
+        input(mut rig, .Wheel { x: 300.0, y: 60.0, dy: 100.0 })
+        let scrolled = rig.scene.rect_of(about_tool_id(rig.app.state)) ?? ui.Rect.zero()
+        assert top.w > 0.0 && scrolled.y < top.y
+        deliver(mut rig, .Open(index_of(rig, "clipping")))
+        let other = rig.scene.rect_of(about_tool_id(rig.app.state)) ?? ui.Rect.zero()
+        assert other.y == top.y
     }
 }
