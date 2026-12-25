@@ -6,7 +6,7 @@
 
 **Architecture:** Four Blood packages. `traylit.core` is pure logic, `traylit.engine` runs ffmpeg jobs, `traylit.host` is a thin C++ shim for Windows features Blood's UI lacks, and `traylit.app` holds the UI state, drawing and `main`. One worker task runs jobs and reports to the window through a channel that the UI polls every 50 ms.
 
-**Tech Stack:** Blood 0.0.23, `ui`, `ui.app` and `ui.desktop` from the same release, LLVM 23.1.7, MSVC Build Tools, Windows SDK 10.0.26100 from NuGet, ffmpeg.
+**Tech Stack:** Blood 0.0.23, `ui` and `ui.app` from the same release, LLVM 23.1.7, MSVC Build Tools, Windows SDK 10.0.26100 from NuGet, ffmpeg.
 
 **Spec:** the original source at commit `4d9a823c13bc51b5db1326f2fc35e24f56b58af8`, cloned by Task 1 into `.reference/quant`, plus the [roadmap](2026-12-25-traylit-roadmap.md). `ref:` below means a path in that clone.
 
@@ -325,9 +325,9 @@
   - A tool outside `PORTED` opens a page with `Coming in a later version` / `Přijde v některé z dalších verzí`.
   - Esc goes back to Tools. A second Esc asks for `ShowWindow(false)`. Ctrl+K focuses search. Ctrl+M switches size.
   - `CloseWindow` asks for `ShowWindow(false)`, not `Quit`.
-  - At widths 476, 579, 580, 980 and 1600, `ui.lint_layout` reports nothing. Below 580 there is one column and no descriptions.
+  - At widths 476, 579, 580, 980 and 1600, `ui.lint_layout` reports nothing. Below 580 there is one column, still with descriptions.
 - [ ] **Step 2:** Run `tools\b.cmd blood test app`. Expected: refused.
-- [ ] **Step 3:** Implement. Dependencies: `ui` (with `allow_ffi: true` and `allow_callbacks: ["blood_ui_live_relayout_cb"]`), `ui.app`, `ui.desktop`, `traylit.core`, `traylit.engine`, `traylit.host`. Colours in sRGB: background `11,11,14`, panel `19,19,22`, field `25,25,29`, line `40,40,46`, text `247,247,250`, muted `182,182,191`, accent `96,229,160`, red `255,116,126`, sidebar `16,16,19`. Fonts: Segoe UI, body 14 (13 compact), small 12. Radii: widgets 8, cards 13 (7 compact). Sidebar 129 pt compact, else 19.3 % of the width clamped to 140 to 189. Cards at least 302 pt wide, 1 to 4 columns. Layout reference: `ref:src/layout.rs:506-1500`.
+- [ ] **Step 3:** Implement. Dependencies: `ui` (with `allow_ffi: true` and `allow_callbacks: ["blood_ui_live_relayout_cb"]`), `ui.app`, `traylit.core`, `traylit.engine`, `traylit.host`. Colours in sRGB: background `11,11,14`, panel `19,19,22`, field `25,25,29`, line `40,40,46`, text `247,247,250`, muted `182,182,191`, accent `96,229,160`, red `255,116,126`, sidebar `16,16,19`. Fonts: Segoe UI, body 14 (13 compact), small 12. Radii: widgets 8, cards 13 (7 compact). Sidebar 129 pt compact, else 19.3 % of the width clamped to 140 to 189. Cards at least 302 pt wide, 1 to 4 columns. Layout reference: `ref:src/layout.rs:506-1500`.
 - [ ] **Step 4:** Run the tests. Expected: all pass. Commit `feat(app): add the shell, home page and search`.
 
 ### Task 13: Tool icons
@@ -363,6 +363,24 @@
 - [ ] **Step 3:** Implement. Input and output are multi-line `v.editor` fields. The colour picker is a hue, saturation and value set of sliders plus a hex field.
 - [ ] **Step 4:** Run the tests. Expected: all pass. Commit `feat(app): add text, clock, colour and symbol pages`.
 
+### Task 14: Pickers, reveal and clipboard in the shim
+
+*Runs between Tasks 10 and 11. Added during execution: `ui.desktop` 0.0.23 does not compile on this PC.*
+
+**Files:** Modify `host/host.blood`, `host/native/host.cpp`, `host/host_tests.blood`, `probe/main.blood`; Create `host/native/shell.cpp` if `host.cpp` would pass about 700 lines
+
+**Interfaces:**
+- Produces, in `traylit.host`:
+  - `Event` variants `Picked { paths: Vec<str> }` (empty when cancelled) and `FolderPicked { path: str }` (empty when cancelled); wire kinds `picked` and `folder`
+  - `pub fn pick_files(title: str, extensions: Vec<str>, many: bool) -> bool`, `pub fn pick_folder(title: str, start: str) -> bool`: true when the dialog opens, false when one is already open. The answer arrives through `next_event`
+  - `pub fn reveal(path: str) -> bool` (selects the file in Explorer), `pub fn open_folder(path: str) -> bool`
+  - `pub fn copy_text(text: str) -> bool`
+- [ ] **Step 1:** Write failing `decode` tests for both kinds, including cancelled ones, and a `copy_text` round trip in the probe that restores the previous clipboard text.
+- [ ] **Step 2:** Run them. Expected: refused.
+- [ ] **Step 3:** Implement with `IFileOpenDialog` on its own STA thread, owned by the main window, so the UI keeps drawing. `stop` closes an open dialog. `reveal` uses `SHOpenFolderAndSelectItems` and never runs the file; `open_folder` refuses anything that is not a folder.
+- [ ] **Step 4:** On `WM_RBUTTONUP`, pass a `WM_MOUSEMOVE` with the same position to the window before queueing the event, so the UI's hover is current after a wheel scroll.
+- [ ] **Step 5:** Run tests and probe. Expected: all pass. Commit `feat(host): add pickers, reveal and clipboard`.
+
 ### Task 11: File job page and settings
 
 **Files:** Create `app/draw_job.blood`, `app/draw_settings.blood`; Modify `app/state.blood`, `app/update.blood`; Test `app/job_page_tests.blood`
@@ -391,7 +409,7 @@
 - Produces: `out\Traylit.exe` with `assets\` beside it.
 
 - [ ] **Step 1:** Write `main.blood`:
-  - Provide `ui.WindowHost`, `traylit.host.HostSys`, `ui.desktop.Host.Live`, `std.sys.Host` and `std.tasks.PoolTasks`.
+  - Provide `ui.WindowHost`, `traylit.host.HostSys`, `std.sys.Host` and `std.tasks.PoolTasks`.
   - If `first_instance()` is false, exit 0.
   - `worker(jobs, results, cancel)` is its own function that loops on `jobs.recv()` until the channel closes.
   - Use `ui.app.Runner` with `QuitPolicy.Explicit`, one window titled `Traylit`, `on_close` sending `CloseWindow`, and `every("poll", 50 ms)`. The poll drains `next_event()` and `results`, and sends `Tick` only while a clock runs.
