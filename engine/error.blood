@@ -1,0 +1,47 @@
+namespace traylit.engine
+
+/// Why a job could not give a result.
+@derive(Eq)
+pub enum Error {
+    MissingFile,
+    InvalidOption,
+    InvalidFormat,
+    InvalidVolume,
+    InvalidFrameTime,
+    PastEnd,
+    MissingTrack,
+    CantStart { name: str },
+    Cancelled,
+    EmptyResult,
+    TooManyNames,
+    UnknownTool,
+    /// What the program itself said went wrong.
+    Tool { line: str },
+    /// What the system said when a file or a folder failed.
+    Io { detail: str },
+}
+
+/// What the user reads about `e`, in English or in Czech.
+pub fn message(e: Error, en: bool) -> str {
+    match e {
+        .MissingFile => tr(en, "Vyber existující místní soubor.", "Choose a file that exists on this PC."),
+        .InvalidOption => tr(en, "Neplatná volba.", "Invalid option."),
+        .InvalidFormat => tr(en, "Neplatný formát.", "Invalid format."),
+        .InvalidVolume => tr(en, "Neplatná hlasitost.", "Invalid volume."),
+        .InvalidFrameTime => tr(en, "Neplatný čas snímku.", "Invalid frame time."),
+        .PastEnd => tr(en, "Čas je za koncem videa. Zvol dřívější snímek.", "The time is past the end. Choose an earlier frame."),
+        .MissingTrack => tr(en, "Soubor neobsahuje požadovanou stopu.", "The file doesn't have the needed track."),
+        .CantStart { name } => "${tr(en, "Nelze spustit", "Can't start")} $name",
+        .Cancelled => tr(en, "Zrušeno", "Cancelled"),
+        .EmptyResult => tr(en, "Výsledek je prázdný.", "The result is empty."),
+        .TooManyNames => tr(en, "Příliš mnoho souborů se stejným názvem.", "Too many files with the same name."),
+        .UnknownTool => tr(en, "Neznámý nástroj.", "Unknown tool."),
+        .Tool { line } => line.clone(),
+        .Io { detail } => detail.clone(),
+    }
+}
+
+/// The Czech or the English wording.
+priv fn tr(en: bool, cs: str, english: str) -> str {
+    if en { english.clone() } else { cs.clone() }
+}

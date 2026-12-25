@@ -1,0 +1,214 @@
+namespace traylit.engine
+
+/// One run of one tool: the tool's id, the file it reads and its chosen option.
+@derive(Eq)
+pub struct Job {
+    pub kind: str,
+    pub source: str,
+    pub option: str,
+}
+
+/// The file name of the result for a source file named `stem`, without its extension.
+pub fn output_name(kind: str, option: str, stem: str) -> str fails { Error } {
+    let tail: str = match kind {
+        "speed" | "fps" | "vsize" | "turn" | "vcrop" | "repeat" | "mp4" => "${kind}.mp4",
+        "normalize" | "denoise" | "mono" | "tempo" | "bass" | "fade" | "silence" => "${kind}.mp3",
+        "frame" => "snimek.png",
+        "volume" => "hlasitost.mp3",
+        "gif" => "animace.gif",
+        "mute" => "bez zvuku.mp4",
+        "compress" => "mensi.mp4",
+        "extract" => match option {
+            "mp3" | "wav" | "flac" => "zvuk.$option",
+            _ => fail .InvalidFormat,
+        },
+        _ => fail .UnknownTool,
+    }
+    "$stem - $tail"
+}
+
+/// ffmpeg's arguments, without the program's name, that turn `job.source` into the file `out`.
+/// Only fixed text, checked options and the two paths go into them.
+pub fn ffmpeg_args(job: Job, out: str) -> Vec<str> fails { Error } {
+    let args: Vec<str> = ["-hide_banner", "-nostdin", "-v", "error", "-n", "-protocol_whitelist", "file,pipe"]
+    // These two say how to read the input, so they come before it.
+    if job.kind == "frame" {
+        args.append_move(["-ss", frame_time(job.option)?])
+    }
+    if job.kind == "repeat" {
+        args.append_move(["-stream_loop", extra_loops(job.option)?])
+    }
+    args.append_move(["-i", job.source.clone()])
+    add_output_args(mut args, job.kind, job.option)?
+    args.push(out.clone())
+    args
+}
+
+/// Appends what says how to turn the input into the result.
+priv fn add_output_args(mut args: Vec<str>, kind: str, option: str) fails { Error } {
+    match kind {
+        "speed" | "fps" | "vsize" | "turn" | "vcrop" | "repeat" | "mp4" => add_video_args(mut args, kind, option)?,
+        "normalize" | "denoise" | "mono" | "tempo" | "bass" | "fade" | "silence" => add_mp3_args(mut args, audio_filter(kind, option)?),
+        "frame" => args.append_move(["-map", "0:V:0", "-frames:v", "1", "-an", "-update", "1"]),
+        "volume" => add_volume_args(mut args, option)?,
+        "gif" => {
+            check_listed(option, ["3", "5", "10"])?
+            args.append_move(["-t", option.clone(), "-map", "0:V:0", "-an"])
+            args.append_move(["-vf", r"fps=12,scale=min(640\,iw):-1:flags=lanczos,split[a][b];[a]palettegen[p];[b][p]paletteuse", "-loop", "0"])
+        }
+        "mute" => {
+            args.append_move(["-map", "0:V:0", "-an", "-vf", "pad=ceil(iw/2)*2:ceil(ih/2)*2"])
+            args.append_move(["-c:v", "libx264", "-preset", "veryfast", "-crf", "18", "-pix_fmt", "yuv420p", "-movflags", "+faststart"])
+        }
+        "compress" => {
+            check_listed(option, ["23", "28", "33"])?
+            args.append_move(["-map", "0:V:0", "-map", "0:a:0?", "-vf", "scale=trunc(iw/2)*2:trunc(ih/2)*2"])
+            args.append_move(["-c:v", "libx264", "-pix_fmt", "yuv420p", "-preset", "veryfast", "-crf", option.clone(), "-threads", "6"])
+            args.append_move(["-c:a", "aac", "-b:a", "128k", "-movflags", "+faststart"])
+        }
+        "extract" => add_extract_args(mut args, option)?,
+        _ => fail .UnknownTool,
+    }
+}
+
+/// The tools that re-encode the picture as H.264 and keep the sound, if there is any, as AAC.
+priv fn add_video_args(mut args: Vec<str>, kind: str, option: str) fails { Error } {
+    let filter: str = match kind {
+        "speed" => {
+            let speed = rate(option)?
+            args.append_move(["-af", "atempo=$speed"])
+            "setpts=(PTS-STARTPTS)/$speed"
+        }
+        "fps" => "fps=${number(option, [24, 30, 50, 60])?}",
+        "vsize" => "scale=-2:${number(option, [480, 720, 1080, 1440])?}",
+        "turn" => turn_filter(option)?,
+        "vcrop" => crop_filter(option)?,
+        // These two leave the picture as it is.
+        "repeat" | "mp4" => "null",
+        _ => fail .UnknownTool,
+    }
+    args.append_move(["-map", "0:V:0", "-map", "0:a:0?", "-vf", "$filter,pad=ceil(iw/2)*2:ceil(ih/2)*2"])
+    args.append_move(["-c:v", "libx264", "-preset", "veryfast", "-threads", "4", "-crf", "19", "-pix_fmt", "yuv420p"])
+    args.append_move(["-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart"])
+}
+
+/// The filter of one of the sound tools.
+priv fn audio_filter(kind: str, option: str) -> str fails { Error } {
+    match kind {
+        "normalize" => "loudnorm=I=-${number(option, [14, 16, 19])?}:TP=-1.5:LRA=11",
+        "denoise" => "afftdn=nr=${number(option, [6, 12, 20])?}:nf=-35:tn=1",
+        "mono" => match option {
+            "mix" => "aformat=channel_layouts=mono",
+            "left" => "pan=mono|c0=c0",
+            "right" => "pan=mono|c0=c1",
+            _ => fail .InvalidOption,
+        },
+        "tempo" => "atempo=${rate(option)?}",
+        // `latency` makes up for the 5 ms that alimiter delays the sound.
+        "bass" => "bass=g=${number(option, [3, 6, 9])?}:f=100,alimiter=limit=0.96:level=false:latency=true",
+        "fade" => "afade=t=in:st=0:d=${number(option, [1, 2, 5])?}",
+        "silence" => {
+            let level = number(option, [30, 40, 50])?
+            "silenceremove=start_periods=1:start_duration=0.05:start_threshold=-${level}dB:stop_periods=-1:stop_duration=0.7:stop_threshold=-${level}dB:stop_silence=0.18"
+        }
+        _ => fail .UnknownTool,
+    }
+}
+
+/// Appends the arguments that write the sound, run through `filter`, as an MP3.
+priv fn add_mp3_args(mut args: Vec<str>, move filter: str) {
+    args.append_move(["-map", "0:a:0", "-vn", "-af", filter, "-ar", "48000", "-c:a", "libmp3lame", "-q:a", "2"])
+}
+
+/// `option` is the new volume in per cent, 1 to 400.
+priv fn add_volume_args(mut args: Vec<str>, option: str) fails { Error } {
+    let percent = (try std.num.parse_u64(option)).ok() ?? 0
+    if percent < 1 || percent > 400 {
+        fail .InvalidVolume
+    }
+    let filter: str = "volume="
+    filter.push_f64(percent.to_f64() / 100.0, 2)
+    filter.push(",alimiter=limit=0.97:level=false:latency=true")
+    args.append_move(["-map", "0:a:0", "-vn", "-af", filter, "-c:a", "libmp3lame", "-q:a", "2"])
+}
+
+/// `option` is the format to take the sound out as.
+priv fn add_extract_args(mut args: Vec<str>, option: str) fails { Error } {
+    args.append_move(["-map", "0:a:0", "-vn"])
+    match option {
+        "mp3" => args.append_move(["-c:a", "libmp3lame", "-q:a", "2"]),
+        "wav" => args.append_move(["-c:a", "pcm_s16le"]),
+        "flac" => args.append_move(["-c:a", "flac"]),
+        _ => fail .InvalidFormat,
+    }
+}
+
+/// `option` is the time of the frame in seconds, 0 to 86400. It comes back with three decimals.
+priv fn frame_time(option: str) -> str fails { Error } {
+    let seconds = (try std.num.parse_f64(option)).ok() ?? -1.0
+    // NaN fails both comparisons.
+    if !(seconds >= 0.0 && seconds <= 86400.0) {
+        fail .InvalidFrameTime
+    }
+    let time: str = ""
+    time.push_f64_ties_even(seconds, 3)
+    time
+}
+
+/// `option` is how many times the video plays. ffmpeg wants the number of times after the first.
+priv fn extra_loops(option: str) -> str fails { Error } {
+    "${number(option, [2, 3, 5])? - 1}"
+}
+
+/// The option as one of the `allowed` numbers.
+priv fn number(option: str, allowed: Vec<u64>) -> u64 fails { Error } {
+    let parsed = (try std.num.parse_u64(option)).ok()
+    if parsed is .Some(n) && allowed.contains(n) {
+        n
+    } else {
+        fail .InvalidOption
+    }
+}
+
+/// Refuses an option that is not written exactly as one of `allowed`.
+priv fn check_listed(option: str, allowed: Vec<str>) fails { Error } {
+    for one in allowed {
+        if one == option {
+            return
+        }
+    }
+    fail .InvalidOption
+}
+
+/// How fast a speed option plays, as ffmpeg reads it.
+priv fn rate(option: str) -> str fails { Error } {
+    match option {
+        "half" => "0.5",
+        "slow" => "0.75",
+        "fast" => "1.5",
+        "double" => "2",
+        _ => fail .InvalidOption,
+    }
+}
+
+priv fn turn_filter(option: str) -> str fails { Error } {
+    match option {
+        "left" => "transpose=cclock",
+        "right" => "transpose=clock",
+        "half" => "hflip,vflip",
+        "mirror" => "hflip",
+        _ => fail .InvalidOption,
+    }
+}
+
+/// Cuts the middle of the picture to the shape `option` names.
+priv fn crop_filter(option: str) -> str fails { Error } {
+    let (wide, high): (u64, u64) = match option {
+        "square" => (1, 1),
+        "wide" => (16, 9),
+        "tall" => (9, 16),
+        "post" => (4, 5),
+        _ => fail .InvalidOption,
+    }
+    "crop='min(iw,ih*$wide/$high)':'min(ih,iw*$high/$wide)'"
+}

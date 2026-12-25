@@ -1,0 +1,261 @@
+namespace traylit.engine
+
+priv const SOURCE: str = "C:\\clips\\my clip & me.mp4"
+priv const OUT: str = "C:\\out\\result.bin"
+
+/// What every argument list starts with.
+priv const HEAD: str = "-hide_banner -nostdin -v error -n -protocol_whitelist file,pipe"
+
+priv fn args_for(kind: str, option: str) -> Vec<str> fails { Error } {
+    ffmpeg_args(Job { kind: kind.clone(), source: SOURCE.clone(), option: option.clone() }, OUT)?
+}
+
+/// Appends the space-separated arguments of `line`. No argument in these tests holds a space.
+priv fn add_words(mut list: Vec<str>, line: str) {
+    for word in line.split(" ") {
+        if !word.is_empty() {
+            list.push(word.clone())
+        }
+    }
+}
+
+/// Checks the whole argument list: the common start, `before`, the input, `after`, the output.
+priv fn expect_args(kind: str, option: str, before: str, after: str) fails { Error } {
+    let expected: Vec<str> = []
+    add_words(mut expected, HEAD)
+    add_words(mut expected, before)
+    expected.push("-i")
+    expected.push(SOURCE.clone())
+    add_words(mut expected, after)
+    expected.push(OUT.clone())
+    assert args_for(kind, option)? == expected
+}
+
+/// The argument that directly follows `flag`.
+priv fn value_after(args: Vec<str>, flag: str) -> str {
+    for i in 1..args.len() {
+        if args[i - 1] == flag {
+            return args[i].clone()
+        }
+    }
+    ""
+}
+
+priv fn refusal(kind: str, option: str) -> Option<Error> {
+    (try args_for(kind, option)).err()
+}
+
+/// The middle of the list for a tool that makes an MP3 with the audio filter `af`.
+priv fn mp3_with(af: str) -> str {
+    "-map 0:a:0 -vn -af $af -ar 48000 -c:a libmp3lame -q:a 2"
+}
+
+/// The middle of the list for a tool that re-encodes the picture with the video filter `vf`.
+priv fn mp4_with(vf: str) -> str {
+    "-map 0:V:0 -map 0:a:0? -vf $vf,pad=ceil(iw/2)*2:ceil(ih/2)*2 -c:v libx264 -preset veryfast -threads 4 -crf 19 -pix_fmt yuv420p -c:a aac -b:a 192k -movflags +faststart"
+}
+
+test "video tools" {
+    expect_args("speed", "double", "", "-af atempo=2 ${mp4_with("setpts=(PTS-STARTPTS)/2")}")?
+    expect_args("fps", "30", "", mp4_with("fps=30"))?
+    expect_args("vsize", "720", "", mp4_with("scale=-2:720"))?
+    expect_args("turn", "half", "", mp4_with("hflip,vflip"))?
+    expect_args("vcrop", "tall", "", mp4_with("crop='min(iw,ih*9/16)':'min(ih,iw*16/9)'"))?
+    expect_args("repeat", "3", "-stream_loop 2", mp4_with("null"))?
+    expect_args("mp4", "", "", mp4_with("null"))?
+}
+
+test "audio filter tools" {
+    expect_args("normalize", "16", "", mp3_with("loudnorm=I=-16:TP=-1.5:LRA=11"))?
+    expect_args("denoise", "12", "", mp3_with("afftdn=nr=12:nf=-35:tn=1"))?
+    expect_args("mono", "mix", "", mp3_with("aformat=channel_layouts=mono"))?
+    expect_args("tempo", "slow", "", mp3_with("atempo=0.75"))?
+    expect_args("bass", "3", "", mp3_with("bass=g=3:f=100,alimiter=limit=0.96:level=false:latency=true"))?
+    expect_args("fade", "2", "", mp3_with("afade=t=in:st=0:d=2"))?
+    expect_args("silence", "40", "", mp3_with("silenceremove=start_periods=1:start_duration=0.05:start_threshold=-40dB:stop_periods=-1:stop_duration=0.7:stop_threshold=-40dB:stop_silence=0.18"))?
+}
+
+test "frame, volume, gif, mute, compress and extract" {
+    expect_args("frame", "0.5", "-ss 0.500", "-map 0:V:0 -frames:v 1 -an -update 1")?
+    expect_args("volume", "150", "", "-map 0:a:0 -vn -af volume=1.50,alimiter=limit=0.97:level=false:latency=true -c:a libmp3lame -q:a 2")?
+    expect_args("gif", "5", "", r"-t 5 -map 0:V:0 -an -vf fps=12,scale=min(640\,iw):-1:flags=lanczos,split[a][b];[a]palettegen[p];[b][p]paletteuse -loop 0")?
+    expect_args("mute", "", "", "-map 0:V:0 -an -vf pad=ceil(iw/2)*2:ceil(ih/2)*2 -c:v libx264 -preset veryfast -crf 18 -pix_fmt yuv420p -movflags +faststart")?
+    expect_args("compress", "28", "", "-map 0:V:0 -map 0:a:0? -vf scale=trunc(iw/2)*2:trunc(ih/2)*2 -c:v libx264 -pix_fmt yuv420p -preset veryfast -crf 28 -threads 6 -c:a aac -b:a 128k -movflags +faststart")?
+    expect_args("extract", "mp3", "", "-map 0:a:0 -vn -c:a libmp3lame -q:a 2")?
+    expect_args("extract", "wav", "", "-map 0:a:0 -vn -c:a pcm_s16le")?
+    expect_args("extract", "flac", "", "-map 0:a:0 -vn -c:a flac")?
+}
+
+/// Checks that the option turns into exactly this filter after `flag`.
+priv fn expect_filter(kind: str, option: str, flag: str, filter: str) fails { Error } {
+    let args = args_for(kind, option)?
+    assert value_after(args, flag) == filter
+}
+
+test "each preset picks its own value" {
+    let pad = "pad=ceil(iw/2)*2:ceil(ih/2)*2"
+    expect_filter("speed", "half", "-af", "atempo=0.5")?
+    expect_filter("speed", "half", "-vf", "setpts=(PTS-STARTPTS)/0.5,$pad")?
+    expect_filter("speed", "fast", "-af", "atempo=1.5")?
+    expect_filter("tempo", "double", "-af", "atempo=2")?
+    expect_filter("turn", "left", "-vf", "transpose=cclock,$pad")?
+    expect_filter("turn", "right", "-vf", "transpose=clock,$pad")?
+    expect_filter("turn", "mirror", "-vf", "hflip,$pad")?
+    expect_filter("vcrop", "square", "-vf", "crop='min(iw,ih*1/1)':'min(ih,iw*1/1)',$pad")?
+    expect_filter("vcrop", "wide", "-vf", "crop='min(iw,ih*16/9)':'min(ih,iw*9/16)',$pad")?
+    expect_filter("vcrop", "post", "-vf", "crop='min(iw,ih*4/5)':'min(ih,iw*5/4)',$pad")?
+    expect_filter("mono", "left", "-af", "pan=mono|c0=c0")?
+    expect_filter("mono", "right", "-af", "pan=mono|c0=c1")?
+    expect_filter("repeat", "2", "-stream_loop", "1")?
+    expect_filter("repeat", "5", "-stream_loop", "4")?
+}
+
+test "volume and frame time at their limits" {
+    expect_filter("volume", "1", "-af", "volume=0.01,alimiter=limit=0.97:level=false:latency=true")?
+    expect_filter("volume", "400", "-af", "volume=4.00,alimiter=limit=0.97:level=false:latency=true")?
+    expect_filter("frame", "0", "-ss", "0.000")?
+    expect_filter("frame", "86400", "-ss", "86400.000")?
+    expect_filter("frame", "12.34567", "-ss", "12.346")?
+}
+
+/// Checks that each option is refused with `error`.
+priv fn expect_refused(kind: str, options: Vec<str>, error: Error) {
+    for option in options {
+        assert refusal(kind, option) == .Some(error.clone())
+    }
+}
+
+test "options outside the lists are refused" {
+    expect_refused("fps", ["25", "", "thirty", " 30"], .InvalidOption)
+    expect_refused("vsize", ["360"], .InvalidOption)
+    expect_refused("turn", ["up", ""], .InvalidOption)
+    expect_refused("speed", ["1.5", "triple"], .InvalidOption)
+    expect_refused("vcrop", ["circle"], .InvalidOption)
+    expect_refused("repeat", ["1", "4", "0"], .InvalidOption)
+    expect_refused("normalize", ["15"], .InvalidOption)
+    expect_refused("denoise", ["7"], .InvalidOption)
+    expect_refused("mono", ["both"], .InvalidOption)
+    expect_refused("tempo", ["2"], .InvalidOption)
+    expect_refused("bass", ["4"], .InvalidOption)
+    expect_refused("fade", ["3"], .InvalidOption)
+    expect_refused("silence", ["35"], .InvalidOption)
+    expect_refused("gif", ["4", "05", ""], .InvalidOption)
+    expect_refused("compress", ["24", "028", ""], .InvalidOption)
+}
+
+test "a bad volume, frame time or format has its own error" {
+    expect_refused("volume", ["0", "401", "", "-1", "1.5", "loud", "65536"], .InvalidVolume)
+    expect_refused("frame", ["-1", "90000", "86400.001", "", "NaN", "inf", "-inf", "1,5"], .InvalidFrameTime)
+    expect_refused("extract", ["ogg", "MP3", ""], .InvalidFormat)
+}
+
+test "a tool that ffmpeg does not run is unknown" {
+    for kind in ["nope", "", "crop", "Speed"] {
+        assert refusal(kind, "") == .Some(.UnknownTool)
+    }
+}
+
+/// Checks one valid option: a full argument list with nothing empty in it.
+priv fn expect_complete(kind: str, option: str) fails { Error } {
+    let args = args_for(kind, option)?
+    let head: Vec<str> = []
+    add_words(mut head, HEAD)
+    assert args.len() > head.len()
+    for i in 0..head.len() {
+        assert args[i] == head[i]
+    }
+    assert args[args.len() - 1] == OUT
+    for arg in args {
+        assert !arg.is_empty()
+    }
+}
+
+test "every tool takes every option it offers" {
+    let tools: Vec<(str, str)> = [
+        ("speed", "half slow fast double"),
+        ("fps", "24 30 50 60"),
+        ("vsize", "480 720 1080 1440"),
+        ("turn", "left right half mirror"),
+        ("vcrop", "square wide tall post"),
+        ("repeat", "2 3 5"),
+        ("mp4", "-"),
+        ("normalize", "14 16 19"),
+        ("denoise", "6 12 20"),
+        ("mono", "mix left right"),
+        ("tempo", "half slow fast double"),
+        ("bass", "3 6 9"),
+        ("fade", "1 2 5"),
+        ("silence", "30 40 50"),
+        ("frame", "0 1.5 86400"),
+        ("volume", "1 100 400"),
+        ("gif", "3 5 10"),
+        ("mute", "-"),
+        ("compress", "23 28 33"),
+        ("extract", "mp3 wav flac"),
+    ]
+    assert tools.len() == 20
+    for tool in tools {
+        for option in tool.1.split(" ") {
+            expect_complete(tool.0, option)?
+        }
+    }
+}
+
+/// Checks the result's file name for a source named `s`.
+priv fn expect_name(kind: str, option: str, name: str) fails { Error } {
+    assert output_name(kind, option, "s")? == name
+}
+
+test "result names" {
+    expect_name("speed", "double", "s - speed.mp4")?
+    expect_name("fps", "30", "s - fps.mp4")?
+    expect_name("vsize", "720", "s - vsize.mp4")?
+    expect_name("turn", "half", "s - turn.mp4")?
+    expect_name("vcrop", "tall", "s - vcrop.mp4")?
+    expect_name("repeat", "3", "s - repeat.mp4")?
+    expect_name("mp4", "", "s - mp4.mp4")?
+    expect_name("normalize", "16", "s - normalize.mp3")?
+    expect_name("denoise", "12", "s - denoise.mp3")?
+    expect_name("mono", "mix", "s - mono.mp3")?
+    expect_name("tempo", "slow", "s - tempo.mp3")?
+    expect_name("bass", "3", "s - bass.mp3")?
+    expect_name("fade", "2", "s - fade.mp3")?
+    expect_name("silence", "40", "s - silence.mp3")?
+    expect_name("frame", "1", "s - snimek.png")?
+    expect_name("volume", "150", "s - hlasitost.mp3")?
+    expect_name("gif", "5", "s - animace.gif")?
+    expect_name("mute", "", "s - bez zvuku.mp4")?
+    expect_name("compress", "28", "s - mensi.mp4")?
+    expect_name("extract", "mp3", "s - zvuk.mp3")?
+    expect_name("extract", "wav", "s - zvuk.wav")?
+    expect_name("extract", "flac", "s - zvuk.flac")?
+    assert output_name("mp4", "", "příliš dlouhý název & mezery")? == "příliš dlouhý název & mezery - mp4.mp4"
+}
+
+test "a name is refused for an unknown format or tool" {
+    assert (try output_name("extract", "ogg", "s")).err() == .Some(.InvalidFormat)
+    assert (try output_name("nope", "", "s")).err() == .Some(.UnknownTool)
+}
+
+/// Checks both wordings of one error.
+priv fn expect_texts(error: Error, english: str, czech: str) {
+    assert message(error, true) == english
+    assert message(error, false) == czech
+}
+
+test "messages in both languages" {
+    expect_texts(.MissingFile, "Choose a file that exists on this PC.", "Vyber existující místní soubor.")
+    expect_texts(.InvalidOption, "Invalid option.", "Neplatná volba.")
+    expect_texts(.InvalidFormat, "Invalid format.", "Neplatný formát.")
+    expect_texts(.InvalidVolume, "Invalid volume.", "Neplatná hlasitost.")
+    expect_texts(.InvalidFrameTime, "Invalid frame time.", "Neplatný čas snímku.")
+    expect_texts(.PastEnd, "The time is past the end. Choose an earlier frame.", "Čas je za koncem videa. Zvol dřívější snímek.")
+    expect_texts(.MissingTrack, "The file doesn't have the needed track.", "Soubor neobsahuje požadovanou stopu.")
+    expect_texts(.CantStart { name: "ffmpeg.exe" }, "Can't start ffmpeg.exe", "Nelze spustit ffmpeg.exe")
+    expect_texts(.Cancelled, "Cancelled", "Zrušeno")
+    expect_texts(.EmptyResult, "The result is empty.", "Výsledek je prázdný.")
+    expect_texts(.TooManyNames, "Too many files with the same name.", "Příliš mnoho souborů se stejným názvem.")
+    expect_texts(.UnknownTool, "Unknown tool.", "Neznámý nástroj.")
+    expect_texts(.Tool { line: "x.mp4: Invalid data found" }, "x.mp4: Invalid data found", "x.mp4: Invalid data found")
+    expect_texts(.Io { detail: "disk full" }, "disk full", "disk full")
+}
