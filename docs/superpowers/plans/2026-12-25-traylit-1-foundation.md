@@ -330,6 +330,21 @@
 - [ ] **Step 3:** Implement. Dependencies: `ui` (with `allow_ffi: true` and `allow_callbacks: ["blood_ui_live_relayout_cb"]`), `ui.app`, `ui.desktop`, `traylit.core`, `traylit.engine`, `traylit.host`. Colours in sRGB: background `11,11,14`, panel `19,19,22`, field `25,25,29`, line `40,40,46`, text `247,247,250`, muted `182,182,191`, accent `96,229,160`, red `255,116,126`, sidebar `16,16,19`. Fonts: Segoe UI, body 14 (13 compact), small 12. Radii: widgets 8, cards 13 (7 compact). Sidebar 129 pt compact, else 19.3 % of the width clamped to 140 to 189. Cards at least 302 pt wide, 1 to 4 columns. Layout reference: `ref:src/layout.rs:506-1500`.
 - [ ] **Step 4:** Run the tests. Expected: all pass. Commit `feat(app): add the shell, home page and search`.
 
+### Task 13: Tool icons
+
+*Runs between Tasks 9 and 10. Added during execution: the first version of this plan missed the icons.*
+
+**Files:** Create `app/icons.blood`, `assets/icons.json` (copied unchanged from `ref:ui/icons.json`); Modify `workspace.blood` or `app/package.blood` for the `svg` package; Test `app/icons_tests.blood`
+
+**Interfaces:**
+- Consumes: `State.icons: Map<str, ui.ImageId>` from Task 9, empty by default.
+- Produces: `pub struct IconBitmap { pub name: str, pub side: u32, pub rgba: Vec<u8> }`, `pub fn load_icons(json: str, side: u32, color: traylit.core.Rgb) -> Vec<IconBitmap>`, which skips an icon it cannot draw. `main` (Task 12) uploads them and fills `State.icons`.
+
+- [ ] **Step 1:** Write failing tests: every ported tool and every shell button has an icon with at least one visible pixel; a broken entry is skipped and the others still load; `side: 48` gives 48x48x4 bytes; visible pixels have the requested colour.
+- [ ] **Step 2:** Run them. Expected: refused.
+- [ ] **Step 3:** Implement with Blood's `svg` package. How the original wraps a path into an SVG: search `icons` in `ref:src/layout.rs` and `ref:src/main.rs`.
+- [ ] **Step 4:** Run the tests. Expected: all pass. Commit `feat(app): draw the tool icons`.
+
 ### Task 10: Text, clock, colour and symbol pages
 
 **Files:** Create `app/draw_text.blood`, `app/draw_color.blood`; Modify `app/state.blood`, `app/update.blood`; Test `app/text_page_tests.blood`
