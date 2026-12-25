@@ -75,8 +75,8 @@ pub struct State {
     pub now_ns: u64,
     /// The catalogue in the other language.
     pub other_tools: Vec<traylit.core.Tool>,
-    /// The uploaded icons by tool id or by the name of a shell button. One that is missing is
-    /// drawn without it.
+    /// The uploaded icons, by the keys of `icon_wishes`, and the brand mark as "brand". One that is
+    /// missing is drawn without it.
     pub icons: Map<str, ui.ImageId>,
     /// The tool whose card is under the pointer.
     pub hover: Option<u64>,

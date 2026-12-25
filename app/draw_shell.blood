@@ -102,7 +102,7 @@ priv fn nav_entry(s: State, mut v: ui.View<Msg>, icon: str, label: str, selected
     }
     let points = if compact || narrow { 12.7 } else { 14.0 }
     let font = if selected { bold(points) } else { regular(points) }
-    let words = text_style(mut v, font, if selected { background() } else { rgb(205, 205, 214) })
+    let words = text_style(mut v, font, if selected { background() } else { paint(NAV_INK) })
     let left = if compact { 8.0 } else if narrow { 9.0 } else { 14.0 }
     let gap = if compact { 9.0 } else if narrow { 7.0 } else { 12.0 }
     v.stack(icon, ui.Box { h: .Fixed(height) }) { mut v =>
@@ -127,6 +127,8 @@ priv struct HeaderButton {
     priv words: str = "",
     priv width: f32,
     priv framed: bool = false,
+    /// How large the icon is drawn.
+    priv size: f32 = 15.0,
 }
 
 priv fn header_button(s: State, mut v: ui.View<Msg>, b: HeaderButton, compact: bool, move msg: Msg) {
@@ -137,7 +139,7 @@ priv fn header_button(s: State, mut v: ui.View<Msg>, b: HeaderButton, compact: b
         border: .Some(rgb(48, 48, 54)),
         radius: if compact { 7.0 } else { 9.0 },
     }
-    let fore = if b.framed { rgb(212, 212, 219) } else { rgb(183, 183, 193) }
+    let fore = paint(if b.framed { FRAMED_INK } else { BUTTON_INK })
     let symbol = text_style(mut v, regular(if compact { 16.0 } else { 17.0 }), fore)
     let small = text_style(mut v, regular(SMALL_SIZE), fore)
     v.stack(b.key, ui.Box { w: .Fixed(b.width), h: .Fixed(if compact { 27.0 } else { 32.0 }) }) { mut v =>
@@ -145,7 +147,7 @@ priv fn header_button(s: State, mut v: ui.View<Msg>, b: HeaderButton, compact: b
         v.row("face", ui.Box { h: .Fill, align: .Center, justify: .Center, gap: 6.0 }) { mut v =>
             v.decorative()
             if s.icons.lookup(b.icon) is .Some(image) {
-                v.image("icon", ui.Size { w: 15.0, h: 15.0 }, image)
+                v.image("icon", ui.Size { w: b.size, h: b.size }, image)
             } else if b.words.is_empty() {
                 v.text("glyph", b.glyph, symbol)
             }
@@ -187,7 +189,8 @@ priv fn draw_header(s: State, mut v: ui.View<Msg>, compact: bool, width: f32, ro
         let back = s.page == .Tool || s.page == .Settings
         if back {
             let name = tr(en, "Zpět", "Back")
-            header_button(s, mut v, HeaderButton { key: "back", name, icon: "back", glyph: "←", width: button }, compact, .Back)
+            let size = if compact { 15.0 } else { 18.0 }
+            header_button(s, mut v, HeaderButton { key: "back", name, icon: "back", glyph: "←", width: button, size }, compact, .Back)
         }
 
         // The mode button is for windows that keep to the two layouts. During a compact search it
@@ -272,7 +275,8 @@ priv fn draw_header(s: State, mut v: ui.View<Msg>, compact: bool, width: f32, ro
         }
         // While the field is open the button closes it.
         let msg: Msg = if s.searching { .Back } else { .FocusSearch }
-        let face = HeaderButton { key: "find", name: search.clone(), icon: "glass", glyph: "⌕", words: words.clone(), width: search_width, framed: !compact }
+        let glass = if compact { "glass" } else { "glass-framed" }
+        let face = HeaderButton { key: "find", name: search.clone(), icon: glass.clone(), glyph: "⌕", words: words.clone(), width: search_width, framed: !compact }
         header_button(s, mut v, face, compact, move msg)
     }
 }
@@ -288,11 +292,17 @@ priv fn draw_notice(s: State, mut v: ui.View<Msg>, compact: bool) {
             radius: WIDGET_RADIUS,
         })
         let mark = text_style(mut v, bold(body_size(compact)), tint)
+        let close = if compact { 16.0 } else { 19.0 }
         let words = text_style(mut v, regular(if compact { 12.0 } else { 13.0 }), ink())
         let height = if compact { 34.0 } else { 40.0 }
         let inner = ui.Insets { left: 14.0, top: 2.0, right: 5.0, bottom: 2.0 }
         v.row("notice", ui.Box { min_h: height, align: .Center, gap: 10.0, pad: inner, style: banner }) { mut v =>
-            v.text("mark", if notice.bad { "!" } else { "✓" }, mark)
+            // A failure has a "!", as in the original. Success has its tick.
+            if !notice.bad && s.icons.lookup("check") is .Some(image) {
+                v.image("mark", ui.Size { w: 16.0, h: 16.0 }, image)
+            } else {
+                v.text("mark", if notice.bad { "!" } else { "✓" }, mark)
+            }
             v.col("message", ui.Box {}) { mut v =>
                 v.text("words", notice.text, words)
             }
@@ -300,8 +310,8 @@ priv fn draw_notice(s: State, mut v: ui.View<Msg>, compact: bool) {
                 hit_area(mut v, tr(en, "Zavřít", "Dismiss"), ui.Style { hover_bg: .Some(rgb(41, 41, 47)), radius: 6.0 }, .DismissNotice)
                 v.row("face", ui.Box { h: .Fill, align: .Center, justify: .Center }) { mut v =>
                     v.decorative()
-                    if s.icons.lookup("hide") is .Some(image) {
-                        v.image("icon", ui.Size { w: 15.0, h: 15.0 }, image)
+                    if s.icons.lookup("close") is .Some(image) {
+                        v.image("icon", ui.Size { w: close, h: close }, image)
                     } else {
                         v.text("glyph", "×", words)
                     }

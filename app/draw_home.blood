@@ -119,19 +119,6 @@ priv fn draw_cards(s: State, mut v: ui.View<Msg>, shown: Vec<u64>, compact: bool
     }
 }
 
-/// The colour of a tool's icon, by what it works on.
-priv fn tint_of(t: traylit.core.Tool) -> ui.Color {
-    let kind = if t.category == "online" && t.id.ends_with("audio") { "audio" } else { t.group.clone() }
-    match kind {
-        "audio" => rgb(240, 185, 119),
-        "video" => rgb(133, 188, 255),
-        "utils" => accent(),
-        "time" => rgb(114, 216, 224),
-        "text" => rgb(188, 178, 255),
-        _ => if t.category == "images" { rgb(218, 162, 241) } else { rgb(252, 156, 165) },
-    }
-}
-
 /// A tool's icon, or the first letter of its title until there is one: on a tinted tile in the
 /// wide layout, bare in the compact one. The Online tab draws all its tools with the icons of the
 /// YouTube ones, as the original does.
@@ -144,7 +131,7 @@ priv fn draw_tile(s: State, mut v: ui.View<Msg>, t: traylit.core.Tool, compact: 
     }
     let side = if compact { 22.0 } else { 35.0 }
     let size = if compact { 18.0 } else { 23.0 }
-    let tint = tint_of(t)
+    let tint = paint(tool_tint(t))
     let fill = if compact {
         ui.StyleId.none()
     } else {
@@ -208,7 +195,7 @@ priv fn draw_card(s: State, mut v: ui.View<Msg>, tool: u64, t: traylit.core.Tool
                     }
                 }
             }
-            draw_star(s, mut v, tool, t, star_area, cell - star_area)
+            draw_star(s, mut v, tool, t, compact, star_area, cell - star_area)
         }
         if compact {
             let rule = v.style(ui.Style { bg: .Some(rgb(30, 30, 35)) })
@@ -238,19 +225,25 @@ priv fn report_hover(mut v: ui.View<Msg>, tool: u64, hovered: bool, right: bool,
 
 /// The star of the card of `tool`, `area` points wide at the end of the card. The tool's button
 /// takes the `rest` of it.
-priv fn draw_star(s: State, mut v: ui.View<Msg>, tool: u64, t: traylit.core.Tool, area: f32, rest: f32) {
+priv fn draw_star(s: State, mut v: ui.View<Msg>, tool: u64, t: traylit.core.Tool, compact: bool, area: f32, rest: f32) {
     let en = s.prefs.en
     let hovered = s.hover == .Some(tool)
     let starred = s.prefs.favs.contains(t.id)
-    let icon = if starred { "starred" } else { "favorites" }
+    let size = if compact { 15.0 } else { 18.0 }
     v.stack("star", ui.Box { w: .Fixed(area), h: .Fill }) { mut v =>
         let over = v.is_hovered(v.scope_id().child("hit"))
         hit_area(mut v, tr(en, "Oblíbené", "Favorite"), ui.Style { radius: 7.0 }, .Star(tool))
         report_hover(mut v, tool, hovered, false, rest)
         v.describe_switch(starred)
         v.describe(0, t.title)
-        let color = if starred { rgb(255, 205, 118) } else if over { ink() } else { rgb(145, 145, 159) }
-        let st = text_style(mut v, regular(17.0), color)
+        let (icon, color) = if starred {
+            ("starred", STARRED)
+        } else if over {
+            ("star-over", INK)
+        } else {
+            ("star", STAR)
+        }
+        let st = text_style(mut v, regular(17.0), paint(color))
         let glow = v.style(ui.Style {
             bg: .Some(if over { rgb(41, 41, 47) } else { ui.Color.clear() }),
             radius: 7.0,
@@ -259,7 +252,7 @@ priv fn draw_star(s: State, mut v: ui.View<Msg>, tool: u64, t: traylit.core.Tool
             v.decorative()
             v.row("glow", ui.Box { w: .Fixed(if area < 30.0 { area } else { 30.0 }), h: .Fixed(28.0), align: .Center, justify: .Center, style: glow }) { mut v =>
                 if s.icons.lookup(icon) is .Some(image) {
-                    v.image("icon", ui.Size { w: 18.0, h: 18.0 }, image)
+                    v.image("icon", ui.Size { w: size, h: size }, image)
                 } else {
                     v.text("glyph", if starred { "★" } else { "☆" }, st)
                 }

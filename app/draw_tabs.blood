@@ -87,7 +87,7 @@ priv fn segments(mut v: ui.View<Msg>, key: str, names: [str], chosen: u64, compa
                 hover_bg: .Some(if on { ink() } else { hover_fill() }),
                 radius: WIDGET_RADIUS,
             }
-            let color = if on { background() } else { rgb(205, 205, 214) }
+            let color = if on { background() } else { paint(NAV_INK) }
             let words = text_style(mut v, bold(if compact { 12.0 } else { 13.5 }), color)
             v.stack("$i", ui.Box { h: .Fixed(if compact { 23.0 } else { 32.0 }) }) { mut v =>
                 let msg: Msg = if categories { .Category(i) } else { .Group(i) }
@@ -96,19 +96,6 @@ priv fn segments(mut v: ui.View<Msg>, key: str, names: [str], chosen: u64, compa
                 centred(mut v, names[i], words)
             }
         }
-    }
-}
-
-priv fn platform_tint(key: str) -> ui.Color {
-    match key.clone() {
-        "yt" => rgb(255, 97, 103),
-        "tiktok" => rgb(88, 230, 226),
-        "twitch" => rgb(179, 135, 255),
-        "kick" => rgb(111, 231, 76),
-        "instagram" => rgb(255, 129, 178),
-        "streamable" => rgb(73, 201, 245),
-        "dailymotion" => rgb(122, 164, 255),
-        _ => ink(),
     }
 }
 
@@ -122,7 +109,7 @@ priv fn draw_platforms(s: State, mut v: ui.View<Msg>, groups: Vec<Group>, compac
     v.grid("platforms", ui.Box { gap }, cols) { mut v =>
         for i in 0..groups.len() {
             let on = i == s.group
-            let tint = platform_tint(groups[i].key)
+            let tint = paint(platform_tint(groups[i].key))
             let look = ui.Style {
                 bg: .Some(if on { ui.Color.mix_srgb(panel(), tint, 0.14) } else { panel() }),
                 hover_bg: .Some(ui.Color.mix_srgb(panel(), tint, if on { 0.14 } else { 0.08 })),
@@ -137,8 +124,7 @@ priv fn draw_platforms(s: State, mut v: ui.View<Msg>, groups: Vec<Group>, compac
                 v.describe(if on { ui.SELECTABLE | ui.SELECTED } else { ui.SELECTABLE }, "")
                 v.col("face", ui.Box { h: .Fill, align: .Center, justify: .Center, gap: 3.0 }) { mut v =>
                     v.decorative()
-                    // A platform's icon is that of its video tool.
-                    if s.icons.lookup("${groups[i].key}video") is .Some(image) {
+                    if s.icons.lookup(platform_icon(groups[i].key)) is .Some(image) {
                         v.image("icon", ui.Size { w: size, h: size }, image)
                     }
                     v.text("words", groups[i].name, words)

@@ -1,0 +1,144 @@
+namespace traylit.app
+
+// The icons: the line drawings of `assets/icons.json` and the brand mark, made into bitmaps for
+// `main` to upload into `State.icons`.
+
+/// An icon the window draws: the drawing `name` in `color`, to be found under `key`.
+pub struct IconWish {
+    pub key: str,
+    pub name: str,
+    pub color: traylit.core.Rgb,
+}
+
+/// `side` by `side` pixels of straight RGBA, all of one colour, with the coverage in alpha. So
+/// scaling it gives no dark edges.
+pub struct IconBitmap {
+    pub key: str,
+    pub side: u32,
+    pub rgba: Vec<u8>,
+}
+
+priv fn wish(key: str, name: str, color: traylit.core.Rgb) -> IconWish {
+    IconWish { key: key.clone(), name: name.clone(), color }
+}
+
+/// The key of the icon of a platform's tab. It is the drawing of the platform's video tool, in the
+/// platform's colour and so under a key of its own.
+priv fn platform_icon(platform: str) -> str {
+    "platform-$platform"
+}
+
+/// Every icon the window draws, in every colour it needs. A tool's is under its id.
+pub fn icon_wishes(tools: Vec<traylit.core.Tool>) -> Vec<IconWish> {
+    let wishes: Vec<IconWish> = []
+    for t in tools {
+        wishes.push(wish(t.id, t.id, tool_tint(t)))
+    }
+    for platform in groups_of(ONLINE, true) {
+        wishes.push(wish(platform_icon(platform.key), "${platform.key}video", platform_tint(platform.key)))
+    }
+    for entry in ["tools", "favorites", "folder", "settings", "language"] {
+        wishes.push(wish(entry, entry, NAV_INK))
+    }
+    // The selected entry of the sidebar is a light pill. Only a page can be selected.
+    for entry in ["tools", "favorites", "settings"] {
+        wishes.push(wish("$entry-on", entry, BACKGROUND))
+    }
+    wishes.append_move([
+        wish("back", "back", MUTED),
+        wish("glass", "glass", BUTTON_INK),
+        wish("glass-framed", "glass", FRAMED_INK),
+        wish("compact", "compact", FRAMED_INK),
+        wish("expand", "expand", FRAMED_INK),
+        // The cross that clears the search, and the one that closes the banner.
+        wish("hide", "hide", INK),
+        wish("close", "hide", MUTED),
+        wish("check", "check", ACCENT),
+        wish("star", "favorites", STAR),
+        wish("star-over", "favorites", INK),
+        wish("starred", "starred", STARRED),
+    ])
+    wishes
+}
+
+/// The solidity of each pixel of the drawing `name`, `side` pixels square, row by row. Empty if it
+/// cannot be drawn or shows nothing.
+priv fn coverage(drawings: Map<str, std.json.Value>, name: str, side: u32) -> Vec<u8> {
+    // As the original, which fills the star of the favorites for the one of a favorite.
+    let starred = name == "starred"
+    let .Some(entry) = drawings.lookup(if starred { "favorites" } else { name }) else { return [] }
+    let .Some(body) = entry.as_str() else { return [] }
+    if starred {
+        body = body.replace("<path ", r#"<path fill="currentColor" "#)
+    }
+    // The original's frame for a drawing. Only the coverage is kept, so any colour serves.
+    let source = r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">"#
+    source.push(body.replace("currentColor", "white"))
+    source.push("</svg>")
+    let .Some(surface) = (try svg.render(std.bytes.of_str(source), side.to_u64(), side.to_u64())).ok() else { return [] }
+    alpha_of(surface.pixels)
+}
+
+/// The alpha of each pixel of `rgba`, or nothing if all of them are clear.
+priv fn alpha_of(rgba: Vec<u8>) -> Vec<u8> {
+    let alpha: Vec<u8> = Vec.with_capacity<u8>(rgba.len() / 4)
+    let visible = false
+    let at: u64 = 3
+    while at < rgba.len() {
+        if rgba[at] > 0 {
+            visible = true
+        }
+        alpha.push(rgba[at])
+        at += 4
+    }
+    if visible { alpha } else { [] }
+}
+
+/// A bitmap of `color` with the coverage `alpha`.
+priv fn painted(alpha: Vec<u8>, color: traylit.core.Rgb) -> Vec<u8> {
+    let rgba: Vec<u8> = Vec.with_capacity<u8>(alpha.len() * 4)
+    for a in alpha {
+        rgba.push(color.r)
+        rgba.push(color.g)
+        rgba.push(color.b)
+        rgba.push(a)
+    }
+    rgba
+}
+
+/// The icons of `wishes`, `side` pixels square, from `json`, the text of `assets/icons.json`. One
+/// that cannot be drawn is left out.
+pub fn load_icons(json: str, side: u32, wishes: Vec<IconWish>) -> Vec<IconBitmap> {
+    let icons: Vec<IconBitmap> = []
+    // The renderer would take a side of 0 to mean the drawing's own size.
+    if side == 0 {
+        return icons
+    }
+    let drawings: Map<str, std.json.Value> = (try std.json.decode<Map<str, std.json.Value>>(json)).ok() ?? Map.new()
+    // Each drawing is rendered once, however many colours it is wished for in.
+    let drawn: Map<str, Vec<u8>> = Map.new()
+    for w in wishes {
+        if !drawn.contains(w.name) {
+            drawn.insert(w.name.clone(), coverage(drawings, w.name, side))
+        }
+        if drawn.get_view(w.name) is .Some(alpha) && !alpha.is_empty() {
+            icons.push(IconBitmap { key: w.key.clone(), side, rgba: painted(alpha, w.color) })
+        }
+    }
+    icons
+}
+
+/// The brand mark, `side` pixels square, from `png`, the bytes of `assets/mark.png`. Its shape is
+/// drawn in the ink of the text, as the original tints it. `.None` if there is no picture to show.
+pub fn load_mark(png: [u8], side: u32) -> Option<IconBitmap> {
+    if side == 0 {
+        return .None
+    }
+    let .Some(picture) = (try image.decode(png, image.Caps {})).ok() else { return .None }
+    let .Some(sized) = (try image.resample(picture, side, side, .Lanczos)).ok() else { return .None }
+    let alpha = alpha_of(sized.pixels)
+    if alpha.is_empty() {
+        return .None
+    }
+    .Some(IconBitmap { key: "brand", side, rgba: painted(alpha, INK) })
+}

@@ -1,0 +1,217 @@
+namespace traylit.app
+
+// The icons, made from the shipped `assets/icons.json` and `assets/mark.png`. That the drawing code
+// shows each of them is tested in `shell_tests`.
+
+priv fn icons_json() -> str needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    std.sys.Fs.read_text("assets/icons.json")?
+}
+
+/// Every icon of the shipped app, `side` pixels square.
+priv fn shipped_icons(side: u32) -> Vec<IconBitmap> needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed, std.json.Bad } {
+    load_icons(icons_json()?, side, icon_wishes(shipped("en")?))
+}
+
+/// Whether `icon` is `side` pixels square with something to see, and every pixel, the clear ones
+/// too, is of `color`. A clear pixel of another colour would give the edges a fringe.
+priv fn sound(icon: IconBitmap, side: u32, color: traylit.core.Rgb) -> bool {
+    if icon.side != side || icon.rgba.len() != (side * side * 4).to_u64() {
+        return false
+    }
+    let visible = false
+    let at: u64 = 0
+    while at < icon.rgba.len() {
+        if icon.rgba[at] != color.r || icon.rgba[at + 1] != color.g || icon.rgba[at + 2] != color.b {
+            return false
+        }
+        if icon.rgba[at + 3] > 0 {
+            visible = true
+        }
+        at += 4
+    }
+    visible
+}
+
+/// Where the icon `key` is in `icons`, or their number if it is not there.
+priv fn place_of(icons: Vec<IconBitmap>, key: str) -> u64 {
+    for i in 0..icons.len() {
+        if icons[i].key == key {
+            return i
+        }
+    }
+    icons.len()
+}
+
+/// How solid the pixel at `x`, `y` of the icon `key` is. Fails the test if there is no such icon.
+priv fn alpha_at(icons: Vec<IconBitmap>, key: str, x: u64, y: u64) -> u8 {
+    let at = place_of(icons, key)
+    assert at < icons.len()
+    if at == icons.len() {
+        return 0
+    }
+    icons[at].rgba[(y * icons[at].side.to_u64() + x) * 4 + 3]
+}
+
+test "every tool and every shell button gets a 48 pixel icon in its wished colour" {
+    provide { std.sys.SystemFs } {
+        let wishes = icon_wishes(shipped("en")?)
+        let icons = load_icons(icons_json()?, 48, icon_wishes(shipped("en")?))
+        let keys: Set<str> = Set.new()
+        let unsound: Vec<str> = []
+        for i in 0..wishes.len() {
+            keys.insert(wishes[i].key.clone())
+            if i >= icons.len() || icons[i].key != wishes[i].key || !sound(icons[i], 48, wishes[i].color) {
+                unsound.push(wishes[i].key.clone())
+            }
+        }
+        if !unsound.is_empty() {
+            let _ = dbg(unsound.clone())
+        }
+        assert unsound.is_empty()
+        assert icons.len() == wishes.len()
+        // No two icons share a key.
+        assert keys.len() == wishes.len()
+
+        // 103 tools, the 8 platform tabs, the 5 sidebar entries, 3 of them also selected, and the
+        // 11 other buttons and marks below.
+        assert wishes.len() == 103 + 8 + 5 + 3 + 11
+        let shell: Vec<str> = [
+            "tools", "favorites", "folder", "settings", "language",
+            "tools-on", "favorites-on", "settings-on",
+            "back", "glass", "glass-framed", "hide", "close", "compact", "expand", "check",
+            "star", "star-over", "starred",
+        ]
+        let missing: Vec<str> = []
+        for key in shell {
+            if !keys.contains(key) {
+                missing.push(key.clone())
+            }
+        }
+        for i in 0..39 {
+            if !keys.contains(traylit.core.PORTED[i]) {
+                missing.push(traylit.core.PORTED[i].clone())
+            }
+        }
+        for t in shipped("cs")? {
+            if !keys.contains(t.id) {
+                missing.push(t.id.clone())
+            }
+        }
+        if !missing.is_empty() {
+            let _ = dbg(missing.clone())
+        }
+        assert missing.is_empty()
+    }
+}
+
+/// The name and the colour of the icon wished for under `key`, as "name r,g,b".
+priv fn wished(wishes: Vec<IconWish>, key: str) -> str {
+    for w in wishes {
+        if w.key == key {
+            return "${w.name} ${w.color.r},${w.color.g},${w.color.b}"
+        }
+    }
+    "none"
+}
+
+test "each icon is wished for in the colour the original shows it in" {
+    provide { std.sys.SystemFs } {
+        let wishes = icon_wishes(shipped("en")?)
+        // A tool is in the colour of what it works on.
+        assert wished(wishes, "capture") == "capture 133,188,255"
+        assert wished(wishes, "volume") == "volume 240,185,119"
+        assert wished(wishes, "tiktokaudio") == "tiktokaudio 240,185,119"
+        assert wished(wishes, "ytvideo") == "ytvideo 133,188,255"
+        assert wished(wishes, "clicker") == "clicker 96,229,160"
+        assert wished(wishes, "watch") == "watch 114,216,224"
+        assert wished(wishes, "count") == "count 188,178,255"
+        assert wished(wishes, "finder") == "finder 218,162,241"
+        assert wished(wishes, "rotate") == "rotate 133,188,255"
+        // A platform's tab has the icon of its video tool, in the platform's colour.
+        assert wished(wishes, "platform-yt") == "ytvideo 255,97,103"
+        assert wished(wishes, "platform-twitter") == "twittervideo 247,247,250"
+        // The sidebar, and its selected entry, which is a light pill.
+        assert wished(wishes, "tools") == "tools 205,205,214"
+        assert wished(wishes, "tools-on") == "tools 11,11,14"
+        // The header, the banner and the star.
+        assert wished(wishes, "back") == "back 182,182,191"
+        assert wished(wishes, "glass") == "glass 183,183,193"
+        assert wished(wishes, "glass-framed") == "glass 212,212,219"
+        assert wished(wishes, "compact") == "compact 212,212,219"
+        assert wished(wishes, "expand") == "expand 212,212,219"
+        assert wished(wishes, "hide") == "hide 247,247,250"
+        assert wished(wishes, "close") == "hide 182,182,191"
+        assert wished(wishes, "check") == "check 96,229,160"
+        assert wished(wishes, "star") == "favorites 145,145,159"
+        assert wished(wishes, "star-over") == "favorites 247,247,250"
+        assert wished(wishes, "starred") == "starred 255,205,118"
+    }
+}
+
+priv fn asked(key: str, name: str) -> IconWish {
+    IconWish { key: key.clone(), name: name.clone(), color: traylit.core.Rgb { r: 10, g: 20, b: 30 } }
+}
+
+test "a broken entry is skipped and the others still load" {
+    // A number, words, an element that is not finished, a shape off the picture and a missing name.
+    let json = r#"{"good":"<path d=\"M4 4h16\"/>","number":7,"words":"not a drawing","open":"<path d=\"M4 4h16\"","off":"<path d=\"M100 100h5\"/>","also":"<circle cx=\"12\" cy=\"12\" r=\"9\"/>"}"#
+    let wishes: Vec<IconWish> = [
+        asked("a", "good"), asked("b", "number"), asked("c", "words"), asked("d", "open"),
+        asked("e", "off"), asked("f", "missing"), asked("g", "also"),
+    ]
+    let icons = load_icons(json, 48, wishes)
+    let keys: Vec<str> = []
+    for icon in icons {
+        keys.push(icon.key.clone())
+    }
+    assert keys == ["a", "g"]
+    // A file that is not an object of drawings gives no icons.
+    assert load_icons("[1]", 48, [asked("a", "good")]).is_empty()
+    assert load_icons("{", 48, [asked("a", "good")]).is_empty()
+}
+
+test "the side asked for is the side made" {
+    provide { std.sys.SystemFs } {
+        let large = shipped_icons(96)?
+        assert large.len() > 103
+        assert large[0].side == 96 && large[0].rgba.len() == 96 * 96 * 4
+        assert shipped_icons(0)?.is_empty()
+    }
+}
+
+test "paths are drawn with round caps and no fill, but for the parts that ask for one" {
+    provide { std.sys.SystemFs } {
+        let icons = shipped_icons(48)?
+        // A cross from (6,6) to (18,18) of 24: solid in the middle and past its ends, where only a
+        // round cap reaches, and clear in the corner.
+        assert alpha_at(icons, "hide", 24, 24) == 255
+        assert alpha_at(icons, "hide", 11, 11) == 255
+        assert alpha_at(icons, "hide", 2, 2) == 0
+        // The star is an outline, and filled once its tool is a favorite.
+        assert alpha_at(icons, "star", 24, 24) == 0
+        assert alpha_at(icons, "starred", 24, 24) == 255
+        // `compact` has a filled box within an outline.
+        assert alpha_at(icons, "compact", 30, 28) == 255
+        assert alpha_at(icons, "compact", 14, 18) == 0
+    }
+}
+
+priv fn mark_bytes() -> Vec<u8> needs { std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.Fs.read("assets/mark.png")?
+}
+
+test "the brand mark is drawn in ink at the side asked for" {
+    provide { std.sys.SystemFs } {
+        let found = load_mark(mark_bytes()?, 42)
+        assert found.is_some()
+        if found is .Some(mark) {
+            assert mark.key == "brand"
+            assert sound(mark, 42, traylit.core.Rgb { r: 247, g: 247, b: 250 })
+            // The middle of its cross of arrows, and the corner outside it.
+            assert mark.rgba[(21 * 42 + 21) * 4 + 3] == 255
+            assert mark.rgba[3] == 0
+        }
+        assert load_mark(mark_bytes()?, 0).is_none()
+        assert load_mark(std.bytes.of_str("not a picture"), 42).is_none()
+    }
+}
