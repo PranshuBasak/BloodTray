@@ -1,0 +1,77 @@
+namespace traylit.core
+
+/// `s` in upper case, with full mappings such as `ß` to `SS`.
+pub fn upper(s: str) -> str {
+    let out = std.text.with_capacity(s.len())
+    for c in s.chars() {
+        push_upper(mut out, c)
+    }
+    out
+}
+
+/// `s` in lower case. A Greek capital sigma that ends a word takes its final form.
+pub fn lower(s: str) -> str {
+    let out = std.text.with_capacity(s.len())
+    // Whether the nearest character before this one that counts for a word has a case.
+    let after_cased = false
+    for (at, c) in s.char_indices() {
+        if c == 0x3A3 {
+            out.push(if after_cased && !cased_follows(s[at + 2..]) { "ς" } else { "σ" })
+        } else if case_index(c) is .Some(i) {
+            out.push(CASE_LOWER[i])
+        } else {
+            out.push_char(c)
+        }
+        if !ignorable_in_word(c) {
+            after_cased = case_index(c).is_some()
+        }
+    }
+    out
+}
+
+/// `s` in lower case with the first letter of every word in upper case.
+priv fn title_case(s: str) -> str {
+    let small = lower(s)
+    let out = std.text.with_capacity(small.len())
+    let start = true
+    for c in small.chars() {
+        if start {
+            push_upper(mut out, c)
+        } else {
+            out.push_char(c)
+        }
+        // An apostrophe inside a word does not start a new one.
+        if c != '\'' && c != 0x2019 {
+            start = !std.text.is_alphanumeric(c)
+        }
+    }
+    out
+}
+
+priv fn push_upper(mut out: str, c: std.text.Char) {
+    if case_index(c) is .Some(i) {
+        out.push(CASE_UPPER[i])
+    } else {
+        out.push_char(c)
+    }
+}
+
+/// Where `code` is in the case table, or `.None` for a character without case.
+priv fn case_index(code: u32) -> Option<u64> {
+    let codes: [u32] = CASE_CODES
+    (try codes.binary_search_by({ x => x.cmp(code) })).ok()
+}
+
+/// Marks that do not end a word when deciding the form of a sigma.
+priv fn ignorable_in_word(c: std.text.Char) -> bool {
+    c == '\'' || c == '.' || c == ':' || c == 0xB7 || c == 0x2019 || (c >= 0x300 && c <= 0x36F)
+}
+
+priv fn cased_follows(rest: str) -> bool {
+    for c in rest.chars() {
+        if !ignorable_in_word(c) {
+            return case_index(c).is_some()
+        }
+    }
+    false
+}

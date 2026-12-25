@@ -1,0 +1,271 @@
+namespace traylit.core
+
+priv fn check_transform(id: str, input: str, mode: str, n: f64, want: str) {
+    let got = transform(id, input, mode, n, true)
+    assert got == .Some(want.clone())
+}
+
+priv fn check_czech(id: str, input: str, mode: str, n: f64, want: str) {
+    let got = transform(id, input, mode, n, false)
+    assert got == .Some(want.clone())
+}
+
+priv fn check_refused(id: str, input: str, mode: str) {
+    let got = transform(id, input, mode, 0.0, true)
+    assert got == .None
+}
+
+test "transform table" {
+    let rows: Vec<(str, str, str, f64, Option<str>)> = [
+        ("count", "a b", "", 0.0, .Some("3 characters · 2 words · 1 line")),
+        ("count", "", "", 0.0, .Some("0 characters · 0 words · 0 lines")),
+        ("case", "a", "ABC", 0.0, .Some("A")),
+        ("case", "příliš žluťoučký", "ABC", 0.0, .Some("PŘÍLIŠ ŽLUŤOUČKÝ")),
+        ("case", "straße", "ABC", 0.0, .Some("STRASSE")),
+        ("case", "don't STOP, it’s 'fine'", "Abc", 0.0, .Some("Don't Stop, It’s 'Fine'")),
+        ("lines", "a\nb\na", "Unique", 0.0, .Some("a\nb")),
+        ("json", " [7] ", "Minify", 0.0, .Some("[7]")),
+        (
+            "json",
+            r#"{"b": 12345678901234567890123, "a": [ ], "c": "x\" { : , y"}"#,
+            "Minify",
+            0.0,
+            .Some(r#"{"b":12345678901234567890123,"a":[],"c":"x\" { : , y"}"#),
+        ),
+        (
+            "json",
+            r#"{"b":[1,{}],"a":null}"#,
+            "Pretty",
+            0.0,
+            .Some("{\n  \"b\": [\n    1,\n    {}\n  ],\n  \"a\": null\n}"),
+        ),
+        ("json", r#"{"a":1,}"#, "Pretty", 0.0, .None),
+        ("b64", "YQ==", "Decode", 0.0, .Some("a")),
+        ("b64", " aGVs\r\nbG8=\n", "Decode", 0.0, .Some("hello")),
+        ("b64", "??", "Decode", 0.0, .None),
+        ("urlencode", "x& y", "Encode", 0.0, .Some("x%26%20y")),
+        ("color", "255,0,9", "", 0.0, .Some("#FF0009 · rgb(255, 0, 9)")),
+        ("units", "1", "TB", 0.0, .Some("1000000000000 B\n1000000000 KB\n1000000 MB\n1000 GB\n1 TB")),
+        ("units", "-1", "MB", 0.0, .None),
+        ("percent", "300", "", 1.0, .Some("1 % → 3\nDiscounted → 297\nIncreased → 303")),
+    ]
+    for row in rows {
+        let got = transform(row.0, row.1, row.2, row.3, true)
+        assert got == row.4
+    }
+}
+
+test "count tells characters, words and lines apart" {
+    check_transform("count", "žluťoučký\u{a0}kůň\nb\n", "", 0.0, "16 characters · 3 words · 3 lines")
+    check_czech("count", "a b", "", 0.0, "3 znaků · 2 slov · 1 řádků")
+    check_czech("count", "", "", 0.0, "0 znaků · 0 slov · 0 řádků")
+}
+
+test "case changes back to lower and capitalises after punctuation" {
+    check_transform("case", "PŘÍLIŠ ŽLUŤOUČKÝ", "abc", 0.0, "příliš žluťoučký")
+    check_transform("case", "žena-ČÁP 2x", "Abc", 0.0, "Žena-Čáp 2x")
+}
+
+test "case table is sorted for the binary search" {
+    for i in 1..CASE_CODES.len() {
+        assert CASE_CODES[i - 1] < CASE_CODES[i]
+    }
+}
+
+test "upper and lower map whole strings" {
+    assert upper("aßﬁ ǆ ΐ z") == "ASSFI Ǆ \u{399}\u{308}\u{301} Z"
+    assert lower("AİΣ Z") == "ai\u{307}ς z"
+    // A sigma ends a word only when a letter comes before it and none after it.
+    assert lower("ΟΔΟΣ ΣΟΦΙΑΣ. Σ ΑΣ'Α") == "οδος σοφιας. σ ασ'α"
+    assert upper("") == ""
+    // The last code point with a case.
+    assert upper("\u{1e943}") == "\u{1e921}"
+    assert lower("😀 1.5 €") == "😀 1.5 €"
+}
+
+test "lines are trimmed, kept in order or sorted by code point" {
+    check_transform("lines", " b \r\n\r\n a\u{a0}\nb\n", "Trim", 0.0, "b\na\nb")
+    check_transform("lines", "b\nž\nB\na", "Sort", 0.0, "B\na\nb\nž")
+    check_transform("lines", "  \n\n", "Sort", 0.0, "")
+}
+
+test "json formatting only moves whitespace" {
+    check_transform("json", "{ \"ž\\\\\" :\r\n\t-1.50E+400 }", "Pretty", 0.0, "{\n  \"ž\\\\\": -1.50E+400\n}")
+    check_refused("json", "", "Pretty")
+    check_refused("json", "[1] [2]", "Minify")
+    check_refused("json", "NaN", "Minify")
+}
+
+test "json nesting is limited only by the size of the indented result" {
+    let deep = "${"[".repeat(10_000)}${"]".repeat(10_000)}"
+    check_transform("json", deep, "Minify", 0.0, deep)
+    check_refused("json", "[".repeat(100_000), "Pretty")
+    // Indented, this would take ten gigabytes.
+    check_refused("json", "${"[".repeat(100_000)}${"]".repeat(100_000)}", "Pretty")
+}
+
+test "b64 encodes UTF-8 and decodes only canonical text" {
+    check_transform("b64", "příliš", "Encode", 0.0, "cMWZw61sacWh")
+    check_transform("b64", "a", "Encode", 0.0, "YQ==")
+    check_transform("b64", "", "Encode", 0.0, "")
+    check_transform("b64", "cMWZw61sacWh", "Decode", 0.0, "příliš")
+    // Missing padding, stray trailing bits and bytes that are not UTF-8 are refused.
+    check_refused("b64", "YQ", "Decode")
+    check_refused("b64", "YR==", "Decode")
+    check_refused("b64", "/w==", "Decode")
+}
+
+test "urlencode keeps the marks QUANT keeps" {
+    check_transform("urlencode", "-.~_!()*'aZ9+/?", "Encode", 0.0, "-.~_!()*'aZ9%2B%2F%3F")
+    check_transform("urlencode", "ž\n", "Encode", 0.0, "%C5%BE%0A")
+    check_transform("urlencode", "x%26%20y+%c5%BE", "Decode", 0.0, "x& y+ž")
+    // A `%` that starts no escape stays as it is.
+    check_transform("urlencode", "100% %4 %zz %%41 %", "Decode", 0.0, "100% %4 %zz %A %")
+    check_refused("urlencode", "%FF", "Decode")
+}
+
+test "color and units accept spaces and commas, and refuse the rest" {
+    check_transform("color", " #88ccff ", "", 0.0, "#88CCFF · rgb(136, 204, 255)")
+    check_refused("color", "256,0,9", "")
+    check_transform("units", " 1,5 ", "KB", 0.0, "1500 B\n1.5 KB\n0.0015 MB\n0.0000015 GB\n0.0000000015 TB")
+    check_refused("units", "1", "XB")
+    check_refused("units", "NaN", "MB")
+    check_refused("units", "inf", "MB")
+    check_refused("units", "", "MB")
+}
+
+test "percent in both languages" {
+    check_transform("percent", "-80", "", 12.5, "12.5 % → -10\nDiscounted → -70\nIncreased → -90")
+    check_czech("percent", "300", "", 1.0, "1 % → 3\nPo slevě → 297\nPo zvýšení → 303")
+    check_refused("percent", "1 000", "")
+}
+
+test "transform refuses a tool it does not know" {
+    check_refused("password", "a", "")
+    check_refused("", "a", "")
+}
+
+test "show_f64 never uses an exponent" {
+    assert show_f64(0.0000015) == "0.0000015"
+    assert show_f64(1000000000000.0) == "1000000000000"
+    assert show_f64(0.09000000000000001) == "0.09000000000000001"
+    assert show_f64(0.0) == "0"
+    assert show_f64(-2.5) == "-2.5"
+    assert show_f64(-0.00000012) == "-0.00000012"
+    assert show_f64(1.0e16) == "10000000000000000"
+    assert show_f64(1.25e21) == "1250000000000000000000"
+}
+
+test "parse_rgb reads hex and rgb" {
+    let want: Option<Rgb> = .Some(Rgb { r: 255, g: 0, b: 9 })
+    for text in ["#FF0009", "ff0009", " ##Ff0009\t", "255,0,9", " 255 , 0 , +009 ", "rgb(255, 0, 9)"] {
+        assert parse_rgb(text) == want
+    }
+    // Six ASCII characters are always read as hex, as in the original.
+    for text in ["", "#FF000", "#GG0009", "1,2,34", "255,0", "255,0,9,1", "256,0,9", "-1,0,9", "255,,9", "rgb (1,2,3)", "žž0009"] {
+        assert parse_rgb(text) == .None
+    }
+    // Long runs of the parts it strips are read in one pass.
+    let wrapped = "${"#".repeat(200_000)}${"rgb(".repeat(200_000)}1,2,3${")".repeat(200_000)}"
+    assert parse_rgb(wrapped) == .Some(Rgb { r: 1, g: 2, b: 3 })
+}
+
+test "hex writes two digits a channel" {
+    assert hex(Rgb { r: 0, g: 10, b: 255 }) == "#000AFF"
+}
+
+test "contrast and grade" {
+    let white = Rgb { r: 255, g: 255, b: 255 }
+    let black = Rgb { r: 0, g: 0, b: 0 }
+    let grey = Rgb { r: 118, g: 118, b: 118 }
+    let ratio = contrast(white, grey)
+    assert ratio > 4.54 && ratio < 4.55
+    assert contrast(grey, white) == ratio
+    assert grade(ratio, true) == "AA"
+    assert contrast(white, white) == 1.0
+    assert contrast(black, white) > 20.99 && contrast(black, white) < 21.01
+    assert grade(7.0, true) == "AAA"
+    assert grade(4.5, true) == "AA"
+    assert grade(3.0, true) == "AA · large text"
+    assert grade(2.9, true) == "Low contrast"
+    assert grade(3.0, false) == "AA · velký text"
+    assert grade(2.9, false) == "Nízký kontrast"
+}
+
+test "shades go from dark to light" {
+    let c = Rgb { r: 133, g: 188, b: 255 }
+    let all = shades(c)
+    assert all.len() == 11
+    assert all[5] == c
+    // Five steps towards black, the colour, five steps towards white, each channel cut to u8.
+    assert all[0] == Rgb { r: 22, g: 31, b: 42 }
+    assert all[4] == Rgb { r: 110, g: 156, b: 212 }
+    assert all[6] == Rgb { r: 153, g: 199, b: 255 }
+    assert all[10] == Rgb { r: 234, g: 243, b: 255 }
+}
+
+test "gradient_css writes a CSS gradient" {
+    let a = Rgb { r: 133, g: 188, b: 255 }
+    let b = Rgb { r: 12, g: 12, b: 16 }
+    assert gradient_css(90, a, b) == "linear-gradient(90deg, #85BCFF, #0C0C10)"
+}
+
+/// Pieces that random inputs are made of: what each tool reads specially, and awkward text.
+priv const PIECES: [str; 48] = [
+    "a", "Z", "0", "7", "9", " ", "\n", "\r", "\t", "%", "%4", "%C5", "=", "==", "+", "-", ".", ",",
+    "e", "E", "#", "(", ")", "rgb(", "{", "}", "[", "]", ":", "\"", "\\", "'", "’", "NaN", "inf",
+    "1e400", "null", "ř", "ß", "İ", "Σ", "ﬁ", "€", "😀", "\u{a0}", "\u{301}", "\u{0}", "YQ",
+]
+
+priv fn run_every_tool(input: str, n: f64) {
+    let tools: [(str, str); 21] = [
+        ("count", ""), ("case", "ABC"), ("case", "abc"), ("case", "Abc"),
+        ("lines", "Unique"), ("lines", "Trim"), ("lines", "Sort"),
+        ("json", "Pretty"), ("json", "Minify"),
+        ("b64", "Encode"), ("b64", "Decode"),
+        ("urlencode", "Encode"), ("urlencode", "Decode"),
+        ("color", ""), ("percent", ""), ("", "?"),
+        ("units", "B"), ("units", "KB"), ("units", "MB"), ("units", "GB"), ("units", "TB"),
+    ]
+    for tool in tools {
+        let en = transform(tool.0, input, tool.1, n, true)
+        let cs = transform(tool.0, input, tool.1, n, false)
+        assert en.is_some() == cs.is_some()
+    }
+}
+
+test "transform never traps on random text" (seed: u64) {
+    let rng = std.rand.seeded(seed)
+    let numbers: [f64; 6] = [0.0, -1.0, 18.5, 1.0e308, std.f64.INFINITY, std.f64.NAN]
+    for _ in 0..200 {
+        let input: str = ""
+        for _ in 0..rng.below(40) {
+            input.push(PIECES[rng.below(PIECES.len())])
+        }
+        run_every_tool(input, numbers[rng.below(6)])
+    }
+}
+
+test "transform never traps on very long text" {
+    for piece in PIECES {
+        run_every_tool(piece.repeat(5_000), 1.0)
+    }
+}
+
+test "what encoding writes, decoding reads back" (seed: u64) {
+    let rng = std.rand.seeded(seed)
+    for _ in 0..200 {
+        let input: str = ""
+        for _ in 0..rng.below(20) {
+            input.push(PIECES[rng.below(PIECES.len())])
+        }
+        for id in ["b64", "urlencode"] {
+            let encoded = transform(id, input, "Encode", 0.0, true)
+            if encoded is .Some(text) {
+                assert transform(id, text, "Decode", 0.0, true) == .Some(input.clone())
+            } else {
+                assert false
+            }
+        }
+    }
+}

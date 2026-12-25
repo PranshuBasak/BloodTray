@@ -1,0 +1,184 @@
+namespace traylit.core
+
+/// The Czech or the English wording.
+priv fn tr(en: bool, cs: str, english: str) -> str {
+    if en { english.clone() } else { cs.clone() }
+}
+
+/// Runs the text tool `id` on `input`. `mode` is the tool's chosen option and `n` its number.
+/// `.None` means the input is not valid for the tool, or `id` is not a text tool.
+pub fn transform(id: str, input: str, mode: str, n: f64, en: bool) -> Option<str> {
+    match id {
+        "count" => .Some(count(input, en)),
+        "case" => .Some(change_case(input, mode)),
+        "lines" => .Some(arrange_lines(input, mode)),
+        "json" => format_json(input, mode != "Minify"),
+        "b64" => if mode == "Decode" {
+            base64_decode(input)
+        } else {
+            .Some(std.enc.base64_str(input, .Standard))
+        },
+        "urlencode" => if mode == "Decode" { url_decode(input) } else { .Some(url_encode(input)) },
+        "color" => parse_rgb(input).map({ move c => format_color(c) }),
+        "units" => units(input, mode),
+        "percent" => percent(input, n, en),
+        _ => .None,
+    }
+}
+
+priv fn count(s: str, en: bool) -> str {
+    let characters: u64 = 0
+    let words: u64 = 0
+    let breaks: u64 = 0
+    let in_word = false
+    for c in s.chars() {
+        characters += 1
+        if c == '\n' {
+            breaks += 1
+        }
+        let space = std.text.is_whitespace(c)
+        if !space && !in_word {
+            words += 1
+        }
+        in_word = !space
+    }
+    let lines = if s.is_empty() { 0 } else { breaks + 1 }
+    let line_word = if !s.is_empty() && breaks == 0 { "line" } else { "lines" }
+    "$characters ${tr(en, "znaků", "characters")} · $words ${tr(en, "slov", "words")} · $lines ${tr(en, "řádků", line_word)}"
+}
+
+priv fn change_case(s: str, mode: str) -> str {
+    match mode {
+        "ABC" => upper(s),
+        "abc" => lower(s),
+        _ => title_case(s),
+    }
+}
+
+/// `s` without leading and trailing white space, Unicode's included.
+priv fn trim_spaces(s: str) -> str {
+    let from = s.len()
+    let to: u64 = 0
+    for (at, c) in s.char_indices() {
+        if !std.text.is_whitespace(c) {
+            if to == 0 {
+                from = at
+            }
+            to = at + std.text.decode_char(s, at).len
+        }
+    }
+    if from < to { s[from..to].clone() } else { "" }
+}
+
+/// The non-blank lines of `s`, trimmed: without repeats, sorted, or as they are.
+priv fn arrange_lines(s: str, mode: str) -> str {
+    let kept: Vec<str> = []
+    let seen: Set<str> = []
+    for line in s.split("\n") {
+        let text = trim_spaces(line)
+        if !text.is_empty() && (mode != "Unique" || seen.insert(text.clone())) {
+            kept.push(text)
+        }
+    }
+    if mode == "Sort" {
+        kept.sort()
+    }
+    std.text.join(kept, "\n")
+}
+
+/// The text in `s`, which may be wrapped over lines. `.None` unless it is canonical Base64 of
+/// UTF-8 text.
+priv fn base64_decode(s: str) -> Option<str> {
+    let packed = std.text.with_capacity(s.len())
+    for c in s.chars() {
+        if !std.text.is_whitespace(c) {
+            packed.push_char(c)
+        }
+    }
+    let decoded = (try std.enc.base64_decode_vec(packed, .Standard)).ok()
+    if decoded is .Some(bytes) {
+        (try std.text.from_utf8(bytes)).ok()
+    } else {
+        .None
+    }
+}
+
+priv fn url_encode(s: str) -> str {
+    let out = std.text.with_capacity(s.len())
+    for i in 0..s.len() {
+        let b = s.byte(i)
+        if unescaped_in_url(b) {
+            out.push_scalar(b.to_u32())
+        } else {
+            let escaped: [u8; 1] = [b]
+            out.push("%")
+            std.enc.push_hex_in(mut out, escaped, 1, .Upper)
+        }
+    }
+    out
+}
+
+/// Whether QUANT writes the byte `b` into a URL as it is.
+priv fn unescaped_in_url(b: u8) -> bool {
+    std.text.is_ascii_alnum(b) || b == '-' || b == '.' || b == '~' || b == '_' || b == '!'
+        || b == '(' || b == ')' || b == '*' || b == '\''
+}
+
+/// A `%` without two hex digits after it stays as it is. `.None` if the result is not UTF-8.
+/// std's decoders either refuse such a `%` or replace bad UTF-8, so neither fits.
+priv fn url_decode(s: str) -> Option<str> {
+    let out = std.bytes.Bytes.with_capacity(s.len())
+    let at: u64 = 0
+    while at < s.len() {
+        let b = s.byte(at)
+        if b == '%' && at + 2 < s.len() {
+            let high = std.enc.hex_nibble(s.byte(at + 1))
+            let low = std.enc.hex_nibble(s.byte(at + 2))
+            if high is .Some(h) && low is .Some(l) {
+                out.push_byte(h * 16 + l)
+                at += 3
+                continue
+            }
+        }
+        out.push_byte(b)
+        at += 1
+    }
+    (try out.to_str()).ok()
+}
+
+/// A size in all units of 1000, from the number `s` given in the unit `mode`.
+priv fn units(s: str, mode: str) -> Option<str> {
+    let names: [str; 5] = ["B", "KB", "MB", "GB", "TB"]
+    let sizes: [f64; 5] = [1.0, 1.0e3, 1.0e6, 1.0e9, 1.0e12]
+    let chosen: Option<u64> = .None
+    for i in 0..5 {
+        if names[i] == mode {
+            chosen = .Some(i)
+        }
+    }
+    if parse_number(s) is .Some(value) && chosen is .Some(unit) {
+        let bytes = value * sizes[unit]
+        if bytes < 0.0 {
+            return .None
+        }
+        let rows: Vec<str> = []
+        for i in 0..5 {
+            rows.push("${show_f64(bytes / sizes[i])} ${names[i]}")
+        }
+        .Some(std.text.join(rows, "\n"))
+    } else {
+        .None
+    }
+}
+
+/// `n` percent of the number `s`, and that number lowered and raised by it.
+priv fn percent(s: str, n: f64, en: bool) -> Option<str> {
+    if parse_number(s) is .Some(x) {
+        let part = x * n / 100.0
+        .Some(
+            "${show_f64(n)} % → ${show_f64(part)}\n${tr(en, "Po slevě", "Discounted")} → ${show_f64(x - part)}\n${tr(en, "Po zvýšení", "Increased")} → ${show_f64(x + part)}",
+        )
+    } else {
+        .None
+    }
+}

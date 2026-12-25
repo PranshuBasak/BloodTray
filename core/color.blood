@@ -1,0 +1,136 @@
+namespace traylit.core
+
+/// An sRGB colour.
+@derive(Copy, Eq)
+pub struct Rgb {
+    pub r: u8,
+    pub g: u8,
+    pub b: u8,
+}
+
+/// Reads `#RRGGBB` (the `#` is optional), `r,g,b` or `rgb(r, g, b)`.
+/// Six bytes are always read as hex, as QUANT reads them: `1,2,34` is refused.
+pub fn parse_rgb(s: str) -> Option<Rgb> {
+    let text = trim_spaces(s)
+    let from: u64 = 0
+    while std.text.matches_at(text, from, "#") {
+        from += 1
+    }
+    if text.len() - from == 6 {
+        return parse_hex(text[from..].clone())
+    }
+    while std.text.matches_at(text, from, "rgb(") {
+        from += 4
+    }
+    let to = text.len()
+    while to > from && text.byte(to - 1) == ')' {
+        to -= 1
+    }
+    let parts = text[from..to].clone().split(",")
+    if parts.len() != 3 {
+        return .None
+    }
+    let r = parse_channel(parts[0])
+    let g = parse_channel(parts[1])
+    let b = parse_channel(parts[2])
+    if r is .Some(red) && g is .Some(green) && b is .Some(blue) {
+        .Some(Rgb { r: red, g: green, b: blue })
+    } else {
+        .None
+    }
+}
+
+/// Six hex digits. A leading `+` with five digits is accepted too, as QUANT does.
+priv fn parse_hex(text: str) -> Option<Rgb> {
+    let from: u64 = if text.starts_with("+") { 1 } else { 0 }
+    let value: u32 = 0
+    for i in from..text.len() {
+        if std.enc.hex_nibble(text.byte(i)) is .Some(digit) {
+            value = value * 16 + digit.to_u32()
+        } else {
+            return .None
+        }
+    }
+    .Some(Rgb { r: (value >> 16).to_u8(), g: (value >> 8).to_u8(), b: value.to_u8() })
+}
+
+priv fn parse_channel(part: str) -> Option<u8> {
+    let parsed = (try std.num.parse_u64(trim_spaces(part))).ok()
+    if parsed is .Some(n) && n <= 255 {
+        .Some(n.to_u8())
+    } else {
+        .None
+    }
+}
+
+/// `#RRGGBB` in upper case.
+pub fn hex(c: Rgb) -> str {
+    let out: str = "#"
+    let channels: [u8; 3] = [c.r, c.g, c.b]
+    std.enc.push_hex_in(mut out, channels, 3, .Upper)
+    out
+}
+
+priv fn format_color(c: Rgb) -> str {
+    "${hex(c)} · rgb(${c.r}, ${c.g}, ${c.b})"
+}
+
+/// Relative luminance as WCAG defines it, 0 for black and 1 for white.
+priv fn luminance(c: Rgb) -> f64 {
+    0.2126 * linear(c.r) + 0.7152 * linear(c.g) + 0.0722 * linear(c.b)
+}
+
+priv fn linear(channel: u8) -> f64 {
+    let y = channel.to_f64() / 255.0
+    if y <= 0.04045 {
+        y / 12.92
+    } else {
+        std.f64.pow((y + 0.055) / 1.055, 2.4)
+    }
+}
+
+/// The WCAG contrast ratio of two colours, from 1 to 21, in either order.
+pub fn contrast(a: Rgb, b: Rgb) -> f64 {
+    let x = luminance(a)
+    let y = luminance(b)
+    (x.max(y) + 0.05) / (x.min(y) + 0.05)
+}
+
+/// The label shown for a contrast `ratio`.
+pub fn grade(ratio: f64, en: bool) -> str {
+    if ratio >= 7.0 {
+        "AAA"
+    } else if ratio >= 4.5 {
+        "AA"
+    } else if ratio >= 3.0 {
+        tr(en, "AA · velký text", "AA · large text")
+    } else {
+        tr(en, "Nízký kontrast", "Low contrast")
+    }
+}
+
+/// Eleven colours: five steps from near black up to `c`, then five on to near white.
+pub fn shades(c: Rgb) -> Vec<Rgb> {
+    let out = Vec.with_capacity<Rgb>(11)
+    for step in 0..11 {
+        let target: f32 = if step < 5 { 0.0 } else { 255.0 }
+        let distance: u64 = if step < 5 { 5 - step } else { step - 5 }
+        out.push(Rgb {
+            r: mix(c.r, target, distance),
+            g: mix(c.g, target, distance),
+            b: mix(c.b, target, distance),
+        })
+    }
+    out
+}
+
+/// `distance` sixths of the way from `channel` to `target`, cut to a whole number.
+priv fn mix(channel: u8, target: f32, distance: u64) -> u8 {
+    let from = channel.to_f32()
+    (from + (target - from) * distance.to_f32() / 6.0).to_u8()
+}
+
+/// The CSS for a gradient from `a` to `b` at `angle` degrees.
+pub fn gradient_css(angle: u32, a: Rgb, b: Rgb) -> str {
+    "linear-gradient(${angle}deg, ${hex(a)}, ${hex(b)})"
+}

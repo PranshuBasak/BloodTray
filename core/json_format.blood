@@ -1,0 +1,66 @@
+namespace traylit.core
+
+/// Indenting is refused past this many bytes: the indent grows with the square of the nesting,
+/// so a small deeply nested document would take all memory.
+priv const INDENTED_LIMIT: u64 = 16_777_216
+
+/// `s` with only its whitespace changed, so key order and long numbers stay as written.
+/// `.None` if `s` is not one JSON value, or if it indents to more than `INDENTED_LIMIT` bytes.
+priv fn format_json(s: str, pretty: bool) -> Option<str> {
+    // No depth limit: a document cannot nest deeper than it is long, and std keeps deep
+    // levels on the heap.
+    let parsed = try std.json.Doc.parse_with(s, std.json.ParseOptions { max_depth: s.len() })
+    if parsed.is_err() {
+        return .None
+    }
+    let out = std.bytes.Bytes.with_capacity(s.len())
+    let depth: u64 = 0
+    let in_text = false
+    let escaped = false
+    // The last byte written outside a string, to keep `{}` and `[]` closed up.
+    let last: u8 = ' '
+    // Every byte that matters here is ASCII, so bytes of other characters pass through.
+    for i in 0..s.len() {
+        let c = s.byte(i)
+        if in_text {
+            out.push_byte(c)
+            in_text = escaped || c != '"'
+            escaped = !escaped && c == '\\'
+            continue
+        }
+        if c == ' ' || c == '\t' || c == '\n' || c == '\r' {
+            continue
+        }
+        if pretty && out.len() > INDENTED_LIMIT {
+            return .None
+        }
+        let opened = last == '{' || last == '['
+        if c == '}' || c == ']' {
+            depth -= 1
+            if pretty && !opened {
+                push_line(mut out, depth)
+            }
+        } else if pretty && opened {
+            push_line(mut out, depth)
+        }
+        out.push_byte(c)
+        last = c
+        if c == '"' {
+            in_text = true
+        } else if c == '{' || c == '[' {
+            depth += 1
+        } else if c == ',' && pretty {
+            push_line(mut out, depth)
+        } else if c == ':' && pretty {
+            out.push_byte(' ')
+        }
+    }
+    (try out.to_str()).ok()
+}
+
+priv fn push_line(mut out: std.bytes.Bytes, depth: u64) {
+    out.push_byte('\n')
+    for _ in 0..depth {
+        out.push_str("  ")
+    }
+}
