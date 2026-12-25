@@ -1,0 +1,111 @@
+namespace traylit.engine
+
+/// How long one wait for a running program lasts before the flag is looked at again.
+priv const POLL_NS: u64 = 50_000_000
+
+/// How much of what a program wrote about its failure is read.
+priv const MAX_LOG_BYTES: u64 = 64000
+
+/// The most characters of that shown to the user.
+priv const MAX_LINE_CHARS: u64 = 350
+
+/// The copy of the program `name` in `dir`, or else `name` alone, which is looked for on `PATH`.
+pub fn find_tool(dir: str, name: str) -> str needs { std.sys.Fs } {
+    let bundled = std.path.join_in(std.path.host_flavor(), dir, name)
+    // A folder that cannot be looked into holds no copy that could be run.
+    if (try std.sys.Fs.exists(bundled)).ok() ?? false {
+        bundled
+    } else {
+        name.clone()
+    }
+}
+
+priv fn check_cancel(cancel: std.sync.Shared<std.sync.Atomic<u64>>) fails { Error } {
+    let flag = cancel.with { a => a.load(.Acquire) }
+    if flag != 0 {
+        fail .Cancelled
+    }
+}
+
+/// Runs `program` without a window or any input and waits for it to end well, looking at `cancel`
+/// meanwhile. What it says on stderr goes to the file `log`, which becomes the error if it fails.
+/// However this returns, the program and everything it started have ended.
+priv fn run_program(program: str, move args: Vec<str>, log: str, cancel: std.sync.Shared<std.sync.Atomic<u64>>) needs { std.sys.Fs, std.sys.Process } fails { Error } {
+    let command = std.sys.command(program)
+    command.args = args
+    let options = std.sys.SpawnOptions {
+        stdin: .Null,
+        stdout: .Null,
+        stderr: .File { path: log.clone() },
+        // In a group of its own, stopping the program stops what it started too.
+        own_group: true,
+        reset_sigpipe: true,
+    }
+    let child = try {
+        std.sys.spawn_io(command, options)?
+    } catch {
+        std.sys.IoError { .. } => fail .CantStart { name: bare_name(program) },
+    }
+    let ended = try wait_for_end(mut child, cancel)
+    // Kills the program if it is still running.
+    child.abort()
+    let exit = ended?
+    if !(exit is .Code { code } && code == 0) {
+        fail tool_error(read_log(log))
+    }
+}
+
+priv fn wait_for_end(mut child: std.sys.IoChild, cancel: std.sync.Shared<std.sync.Atomic<u64>>) -> std.sys.Exit fails { Error } {
+    loop {
+        let waited = try child.wait_within(POLL_NS)
+        match waited {
+            .Ok(.Some(exit)) => return exit,
+            .Ok(.None) => check_cancel(cancel)?,
+            .Err(std.sys.IoError { kind, path }) => fail io_failed(kind, path),
+        }
+    }
+}
+
+/// The file name of `program`, without the folders before it.
+priv fn bare_name(program: str) -> str {
+    (try std.path.file_name_in(std.path.host_flavor(), program)).ok() ?? program.clone()
+}
+
+/// The first `MAX_LOG_BYTES` of the file `path` as text. A file that cannot be read reads as empty.
+priv fn read_log(path: str) -> str needs { std.sys.Fs } {
+    let bytes = std.bytes.Bytes.new()
+    try {
+        let fd = std.sys.Fs.open(path, .Read)?
+        defer std.sys.close_quiet(move fd)
+        let _ = std.sys.Fs.read_at(fd, 0, MAX_LOG_BYTES, mut bytes)?
+    } catch {
+        // The program has failed already; this only leaves it without a reason.
+        std.sys.IoError { .. } => bytes.clear(),
+    }
+    std.text.from_utf8_lossy(bytes.view_of())
+}
+
+/// The error that ffmpeg's own words in `log` stand for.
+priv fn tool_error(log: str) -> Error {
+    if log.contains("matches no streams") {
+        return .MissingTrack
+    }
+    let lines = log.lines()
+    let at = lines.find_index { line => line.starts_with("ERROR") } ?? 0
+    .Tool { line: first_chars(lines.get_cloned(at) ?? "", MAX_LINE_CHARS) }
+}
+
+/// The first `most` characters of `s`.
+priv fn first_chars(s: str, most: u64) -> str {
+    let count: u64 = 0
+    for i in 0..s.len() {
+        // Every byte but a continuation byte starts a character.
+        if s.byte(i) & 192 != 128 {
+            if count == most {
+                return s[..i].clone()
+            }
+            count += 1
+        }
+    }
+    s.clone()
+}

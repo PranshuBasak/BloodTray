@@ -34,7 +34,7 @@ pub fn publish(file: str, folder: str) -> str needs { std.sys.Fs } fails { Error
     try {
         publish_under_free_name(file, folder)?
     } catch {
-        std.sys.IoError { kind, path } => fail .Io { detail: "$path: $kind" },
+        std.sys.IoError { kind, path } => fail io_failed(kind, path),
         _ => ?,
     }
 }

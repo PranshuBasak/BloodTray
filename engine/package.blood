@@ -2,6 +2,7 @@ Package {
     name: "traylit.engine"
     version: "0.1.0"
     caps: []
-    // Only for the tests that publish into a real temporary folder, two tasks at once among them.
-    test_caps: [.Env, .Fs, .Scheduler]
+    // Only for the tests, which publish into real temporary folders, two tasks at once among them,
+    // and run the real ffmpeg.
+    test_caps: [.Clock, .Env, .Fs, .Process, .Scheduler]
 }

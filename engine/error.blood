@@ -45,6 +45,11 @@ pub fn message(e: Error, en: bool) -> str {
     }
 }
 
+/// The error for a file or a folder that the system would not work with.
+priv fn io_failed(kind: std.sys.IoKind, path: str) -> Error {
+    .Io { detail: "$path: $kind" }
+}
+
 /// The Czech or the English wording.
 priv fn tr(en: bool, cs: str, english: str) -> str {
     if en { english.clone() } else { cs.clone() }

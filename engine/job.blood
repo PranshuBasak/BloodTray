@@ -1,0 +1,94 @@
+namespace traylit.engine
+
+/// The most characters of the source's name that a result keeps.
+priv const MAX_STEM_CHARS: u64 = 80
+
+/// How often, and how far apart, removing a work folder is tried: about 2 s in all.
+priv const REMOVE_TRIES: u64 = 40
+priv const REMOVE_PAUSE_NS: u64 = 50_000_000
+
+/// Runs `job` and publishes its result under the folder `output`, in the subfolder for its kind,
+/// and returns where it went. ffmpeg comes from `tools_dir` if it is there, else from `PATH`.
+/// Setting `cancel` stops the job; once the result is published it stands.
+pub fn process(job: Job, output: str, tools_dir: str, cancel: std.sync.Shared<std.sync.Atomic<u64>>) -> str needs { std.sys.Fs, std.sys.Process } fails { Error } {
+    try {
+        process_in_work_folder(job, output, tools_dir, cancel)?
+    } catch {
+        std.sys.IoError { kind, path } => fail io_failed(kind, path),
+        _ => ?,
+    }
+}
+
+/// ffmpeg writes into a folder of the job's own inside `output`, so that nothing unfinished has a
+/// result's name. The folder goes when this returns, however it returns.
+priv fn process_in_work_folder(job: Job, output: str, tools_dir: str, cancel: std.sync.Shared<std.sync.Atomic<u64>>) -> str needs { std.sys.Fs, std.sys.Process } fails { std.sys.IoError, Error } {
+    check_cancel(cancel)?
+    if !is_local_file(job.source) {
+        fail .MissingFile
+    }
+    let name = output_name(job.kind, job.option, result_stem(job.source))?
+    std.sys.Fs.make_dir_all(output)?
+    // ffmpeg is given the whole path, so that nothing in `output` can read as an option.
+    let root = if std.path.is_fully_qualified_win(output) { output.clone() } else { std.sys.Fs.resolve(output)? }
+    let work = make_work_folder(root)?
+    defer remove_work_folder(work)
+
+    let made = std.path.join_in(std.path.host_flavor(), work, name)
+    let log = std.path.join_in(std.path.host_flavor(), work, "stderr.log")
+    run_program(find_tool(tools_dir, "ffmpeg.exe"), ffmpeg_args(job, made)?, log, cancel)?
+    // Asked for a frame past the end, ffmpeg writes nothing and calls that a success.
+    if job.kind == "frame" && !std.sys.Fs.exists(made)? {
+        fail .PastEnd
+    }
+    if std.sys.Fs.stat(made)?.len == 0 {
+        fail .EmptyResult
+    }
+    check_cancel(cancel)?
+    publish(made, std.path.join_in(std.path.host_flavor(), root, subfolder(name)))?
+}
+
+/// Whether `path` is a whole path, drive or share included, to a file or a link to one.
+priv fn is_local_file(path: str) -> bool needs { std.sys.Fs } {
+    if !std.path.is_fully_qualified_win(path) {
+        return false
+    }
+    let found = try std.sys.Fs.stat_follow_os(std.path.OsPath.from_str(path))
+    // One that cannot be looked at cannot be read either.
+    found is .Ok(stat) && stat.kind is .File
+}
+
+/// The source's name without its extension, cut short.
+priv fn result_stem(source: str) -> str {
+    let (stem, _) = split_extension(bare_name(source))
+    first_chars(stem, MAX_STEM_CHARS)
+}
+
+/// Makes a folder inside `root` that no other job has, named with a random number.
+priv fn make_work_folder(root: str) -> str needs { std.sys.Fs } fails { std.sys.IoError } {
+    let (_, random) = std.sys.Fs.temp_seed(root)
+    // Nine digits are plenty, and a longer name would leave less room for the result's.
+    let number = random % 1_000_000_000
+    let folder = std.path.join_in(std.path.host_flavor(), root, ".traylit-$number")
+    // 448 lets only the owner in, where the system has such bits.
+    std.sys.Fs.create_dir_mode(folder, 448)?
+    folder
+}
+
+/// Removes the work folder and everything in it. Windows can hold a killed program's files open
+/// for a moment, so this tries more than once. A folder that will not go stays where it is,
+/// because the job's own result or error matters more.
+priv fn remove_work_folder(folder: str) needs { std.sys.Fs } {
+    for _ in 0..REMOVE_TRIES {
+        if (try std.sys.Fs.remove_tree(folder)).is_ok() {
+            return
+        }
+        pause(REMOVE_PAUSE_NS)
+    }
+}
+
+/// Waits `ns` nanoseconds. It waits for a flag that nothing sets, because a job has no clock.
+priv fn pause(ns: u64) {
+    let flag = std.sync.WaitFlag.new()
+    let _ = flag.wait_timeout(ns)
+    std.sync.WaitFlag.close(move flag)
+}

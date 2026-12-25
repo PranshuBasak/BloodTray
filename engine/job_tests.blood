@@ -1,0 +1,498 @@
+namespace traylit.engine
+
+// These tests run the real ffmpeg and ffprobe from `PATH`, and fail when they are missing.
+
+priv const ACCENTED: str = "příliš dlouhý název & mezery"
+
+/// Runs ffmpeg, which has to succeed.
+priv fn check_ffmpeg(move args: Vec<str>) needs { std.sys.Process } fails { std.sys.IoError, std.sys.Nonzero } {
+    let command = std.sys.command("ffmpeg.exe")
+    command.args = ["-hide_banner", "-nostdin", "-v", "error"]
+    command.args.append_move(args)
+    let _ = std.sys.Process.run(command)?
+}
+
+/// Makes a 320x240 test clip with a picture and a tone, `secs` seconds long.
+priv fn make_clip(path: str, secs: u64) needs { std.sys.Process } fails { std.sys.IoError, std.sys.Nonzero } {
+    check_ffmpeg([
+        "-f", "lavfi", "-i", "testsrc2=size=320x240:rate=30:duration=$secs",
+        "-f", "lavfi", "-i", "sine=duration=$secs",
+        "-c:v", "libx264", "-preset", "ultrafast", "-g", "30", "-c:a", "aac", path.clone(),
+    ])?
+}
+
+/// Runs one tool with a flag nothing sets and the ffmpeg on `PATH`.
+priv fn run_tool(kind: str, source: str, option: str, output: str) -> str needs { std.sys.Fs, std.sys.Process } fails { Error } {
+    let cancel: std.sync.Shared<std.sync.Atomic<u64>> = std.sync.Shared.new_atomic<u64>(0)
+    defer std.sync.Shared.release_atomic(move cancel)
+    let job = Job { kind: kind.clone(), source: source.clone(), option: option.clone() }
+    process(job, output, "", cancel)?
+}
+
+/// What ffprobe says about a result: its length and the size of its picture, 0 where it has none.
+@derive(Copy)
+priv struct Probe {
+    secs: f64,
+    width: u64,
+    height: u64,
+}
+
+priv fn probe(path: str) -> Probe needs { std.sys.Process } fails { std.sys.IoError, std.sys.Nonzero } {
+    let command = std.sys.command("ffprobe.exe")
+    command.args = [
+        "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=width,height:format=duration",
+        "-of", "default=noprint_wrappers=1", path.clone(),
+    ]
+    let found = Probe { secs: 0.0, width: 0, height: 0 }
+    for line in std.sys.Process.run(command)?.stdout.lines() {
+        if line.starts_with("width=") {
+            found.width = (try std.num.parse_u64(line[6..])).ok() ?? 0
+        } else if line.starts_with("height=") {
+            found.height = (try std.num.parse_u64(line[7..])).ok() ?? 0
+        } else if line.starts_with("duration=") {
+            found.secs = (try std.num.parse_f64(line[9..])).ok() ?? 0.0
+        }
+    }
+    found
+}
+
+/// Runs a tool on the test clip and checks that the result holds something and lasts about
+/// `secs`. A `secs` of 0 is for a picture, which has no length to check.
+priv fn check_result(kind: str, option: str, source: str, output: str, secs: f64) -> Probe needs { std.sys.Fs, std.sys.Process } fails { std.sys.IoError, std.sys.Nonzero, Error } {
+    let result = run_tool(kind, source, option, output)?
+    assert std.sys.Fs.stat(result)?.len > 0
+    let found = probe(result)?
+    if secs > 0.0 {
+        let off = found.secs - secs
+        assert off < 0.25 && off > -0.25
+    }
+    found
+}
+
+test "the video tools give a result of the right length and shape" {
+    provide { std.sys.Host } {
+        let temp = std.r#test.TempDir.with_prefix("traylit-video")?
+        defer std.r#test.TempDir.close_quiet(move temp)
+        let root = std.r#test.TempDir.path(temp)
+        let source = inside(root, "clip.mp4")
+        let out = inside(root, "out")
+        make_clip(source, 2)?
+        let _ = check_result("speed", "double", source, out, 1.0)?
+        let _ = check_result("fps", "30", source, out, 2.0)?
+        assert check_result("vsize", "480", source, out, 2.0)?.height == 480
+        assert check_result("turn", "right", source, out, 2.0)?.width == 240
+        let square = check_result("vcrop", "square", source, out, 2.0)?
+        assert square.width == square.height
+        let _ = check_result("repeat", "2", source, out, 4.0)?
+        let _ = check_result("mp4", "", source, out, 2.0)?
+        assert names_in(out)? == ["Videos"]
+    }
+}
+
+test "the sound tools give a result of the right length" {
+    provide { std.sys.Host } {
+        let temp = std.r#test.TempDir.with_prefix("traylit-sound")?
+        defer std.r#test.TempDir.close_quiet(move temp)
+        let root = std.r#test.TempDir.path(temp)
+        let source = inside(root, "clip.mp4")
+        let out = inside(root, "out")
+        make_clip(source, 2)?
+        let _ = check_result("normalize", "16", source, out, 2.0)?
+        let _ = check_result("denoise", "12", source, out, 2.0)?
+        let _ = check_result("mono", "mix", source, out, 2.0)?
+        let _ = check_result("tempo", "fast", source, out, 1.33)?
+        let _ = check_result("bass", "3", source, out, 2.0)?
+        let _ = check_result("fade", "2", source, out, 2.0)?
+        let _ = check_result("silence", "40", source, out, 2.0)?
+        assert names_in(out)? == ["Audio"]
+    }
+}
+
+test "the other tools give a result, each in its folder" {
+    provide { std.sys.Host } {
+        let temp = std.r#test.TempDir.with_prefix("traylit-other")?
+        defer std.r#test.TempDir.close_quiet(move temp)
+        let root = std.r#test.TempDir.path(temp)
+        let source = inside(root, "clip.mp4")
+        let out = inside(root, "out")
+        make_clip(source, 2)?
+        let _ = check_result("frame", "0", source, out, 0.0)?
+        let _ = check_result("volume", "150", source, out, 2.0)?
+        let _ = check_result("gif", "5", source, out, 2.0)?
+        let _ = check_result("mute", "", source, out, 2.0)?
+        let _ = check_result("compress", "28", source, out, 2.0)?
+        let _ = check_result("extract", "mp3", source, out, 2.0)?
+        assert names_in(out)? == ["Audio", "Images", "Videos"]
+    }
+}
+
+test "a name with accents, spaces and an ampersand keeps its name and the source stays as it was" {
+    provide { std.sys.Host } {
+        let temp = std.r#test.TempDir.with_prefix("traylit-accents")?
+        defer std.r#test.TempDir.close_quiet(move temp)
+        let root = std.r#test.TempDir.path(temp)
+        let source = inside(root, "$ACCENTED.mp4")
+        // Neither the output folder nor the one above it is there yet.
+        let out = inside(inside(root, "výstup"), "Traylit")
+        make_clip(source, 2)?
+        let before = std.sys.Fs.read(source)?
+        let result = run_tool("volume", source, "150", out)?
+        assert result == inside(inside(out, "Audio"), "$ACCENTED - hlasitost.mp3")
+        assert std.sys.Fs.stat(result)?.len > 0
+        assert std.sys.Fs.read(source)? == before
+        // No work folder is left behind.
+        assert names_in(out)? == ["Audio"]
+    }
+}
+
+test "a relative output folder still gives a whole path" {
+    provide { std.sys.Host } {
+        let temp = std.r#test.TempDir.with_prefix("traylit-relative")?
+        defer std.r#test.TempDir.close_quiet(move temp)
+        let root = std.r#test.TempDir.path(temp)
+        let source = inside(root, "clip.mp4")
+        make_clip(source, 1)?
+        let here = std.sys.Fs.resolve(".")?
+        let relative = std.path.relative_in(std.path.host_flavor(), here, inside(root, "out"))
+        let result = run_tool("volume", source, "150", relative)?
+        assert std.path.is_fully_qualified_win(result)
+        assert names_in(inside(root, "out"))? == ["Audio"]
+    }
+}
+
+test "a long name is cut to 80 characters, not bytes" {
+    provide { std.sys.Host } {
+        let temp = std.r#test.TempDir.with_prefix("traylit-long")?
+        defer std.r#test.TempDir.close_quiet(move temp)
+        let root = std.r#test.TempDir.path(temp)
+        let long = ""
+        let cut = ""
+        for i in 0..90 {
+            long.push("ř")
+            if i < 80 {
+                cut.push("ř")
+            }
+        }
+        let source = inside(root, "$long.mp4")
+        make_clip(source, 1)?
+        let out = inside(root, "out")
+        let result = run_tool("volume", source, "150", out)?
+        assert result == inside(inside(out, "Audio"), "$cut - hlasitost.mp3")
+    }
+}
+
+test "a time past the end and a missing track each have their own error" {
+    provide { std.sys.Host } {
+        let temp = std.r#test.TempDir.with_prefix("traylit-errors")?
+        defer std.r#test.TempDir.close_quiet(move temp)
+        let root = std.r#test.TempDir.path(temp)
+        let source = inside(root, "clip.mp4")
+        let out = inside(root, "out")
+        make_clip(source, 2)?
+        assert (try run_tool("frame", source, "60", out)).err() == .Some(.PastEnd)
+        assert names_in(out)?.is_empty()
+        let silent = run_tool("mute", source, "", out)?
+        assert (try run_tool("normalize", silent, "16", out)).err() == .Some(.MissingTrack)
+        assert names_in(out)? == ["Videos"]
+    }
+}
+
+test "a file that is no video gives what ffmpeg said about it" {
+    provide { std.sys.Host } {
+        let temp = std.r#test.TempDir.with_prefix("traylit-damaged")?
+        defer std.r#test.TempDir.close_quiet(move temp)
+        let root = std.r#test.TempDir.path(temp)
+        let source = inside(root, "damaged.mp4")
+        std.sys.write_text(source, "not a video")?
+        let out = inside(root, "out")
+        let failure = (try run_tool("mp4", source, "", out)).err()
+        assert failure is .Some(.Tool { .. })
+        if failure is .Some(.Tool { line }) {
+            assert !line.is_empty()
+        }
+        assert names_in(out)?.is_empty()
+    }
+}
+
+test "a source that is relative, gone or a folder is missing" {
+    provide { std.sys.Host } {
+        let temp = std.r#test.TempDir.with_prefix("traylit-missing")?
+        defer std.r#test.TempDir.close_quiet(move temp)
+        let root = std.r#test.TempDir.path(temp)
+        let out = inside(root, "out")
+        // A file that is there, under the folder the tests run in.
+        assert std.sys.Fs.exists("assets/en.json")?
+        assert (try run_tool("volume", "assets/en.json", "150", out)).err() == .Some(.MissingFile)
+        assert (try run_tool("volume", inside(root, "gone.mp4"), "150", out)).err() == .Some(.MissingFile)
+        assert (try run_tool("volume", root, "150", out)).err() == .Some(.MissingFile)
+        assert !std.sys.Fs.exists(out)?
+    }
+}
+
+test "an option that is refused leaves no work folder" {
+    provide { std.sys.Host } {
+        let temp = std.r#test.TempDir.with_prefix("traylit-refused")?
+        defer std.r#test.TempDir.close_quiet(move temp)
+        let root = std.r#test.TempDir.path(temp)
+        let source = inside(root, "clip.mp4")
+        std.sys.write_text(source, "never read")?
+        let out = inside(root, "out")
+        assert (try run_tool("volume", source, "900", out)).err() == .Some(.InvalidVolume)
+        assert names_in(out)?.is_empty()
+    }
+}
+
+test "a bundled ffmpeg is used when it is there, and one that will not start is named" {
+    provide { std.sys.Host } {
+        let temp = std.r#test.TempDir.with_prefix("traylit-bundled")?
+        defer std.r#test.TempDir.close_quiet(move temp)
+        let root = std.r#test.TempDir.path(temp)
+        let tools = inside(root, "tools")
+        std.sys.Fs.make_dir_all(tools)?
+        assert find_tool(tools, "ffmpeg.exe") == "ffmpeg.exe"
+        let bundled = inside(tools, "ffmpeg.exe")
+        std.sys.write_text(bundled, "not a program")?
+        assert find_tool(tools, "ffmpeg.exe") == bundled
+
+        let source = inside(root, "clip.mp4")
+        std.sys.write_text(source, "never read")?
+        let out = inside(root, "out")
+        let cancel: std.sync.Shared<std.sync.Atomic<u64>> = std.sync.Shared.new_atomic<u64>(0)
+        defer std.sync.Shared.release_atomic(move cancel)
+        let job = Job { kind: "volume", source, option: "150" }
+        let failure = (try process(job, out, tools, cancel)).err()
+        assert failure == .Some(.CantStart { name: "ffmpeg.exe" })
+        assert names_in(out)?.is_empty()
+    }
+}
+
+test "a program that is not there cannot start" {
+    provide { std.sys.Host } {
+        let temp = std.r#test.TempDir.with_prefix("traylit-absent")?
+        defer std.r#test.TempDir.close_quiet(move temp)
+        let log = inside(std.r#test.TempDir.path(temp), "stderr.log")
+        let cancel: std.sync.Shared<std.sync.Atomic<u64>> = std.sync.Shared.new_atomic<u64>(0)
+        defer std.sync.Shared.release_atomic(move cancel)
+        let failure = (try run_program("traylit-no-such-tool.exe", [], log, cancel)).err()
+        assert failure == .Some(.CantStart { name: "traylit-no-such-tool.exe" })
+    }
+}
+
+test "a flag set before the start stops the job before it touches anything" {
+    provide { std.sys.Host } {
+        let temp = std.r#test.TempDir.with_prefix("traylit-early")?
+        defer std.r#test.TempDir.close_quiet(move temp)
+        let root = std.r#test.TempDir.path(temp)
+        let out = inside(root, "out")
+        let cancel: std.sync.Shared<std.sync.Atomic<u64>> = std.sync.Shared.new_atomic<u64>(1)
+        defer std.sync.Shared.release_atomic(move cancel)
+        let job = Job { kind: "volume", source: inside(root, "gone.mp4"), option: "150" }
+        assert (try process(job, out, "", cancel)).err() == .Some(.Cancelled)
+        assert !std.sys.Fs.exists(out)?
+    }
+}
+
+/// The ids of the ffmpeg processes whose command line holds `mark`, which has no quotes.
+priv fn ffmpeg_ids(mark: str) -> Vec<u64> needs { std.sys.Process } fails { std.sys.IoError, std.sys.Nonzero } {
+    let script: str = "Get-CimInstance Win32_Process -Filter 'Name=''ffmpeg.exe''' | Where-Object CommandLine -like '*"
+    script.push(mark)
+    script.push(r"*' | ForEach-Object ProcessId")
+    let command = std.sys.command("powershell.exe")
+    command.args = ["-NoProfile", "-NonInteractive", "-Command", script]
+    let ids: Vec<u64> = []
+    for line in std.sys.Process.run(command)?.stdout.lines() {
+        if (try std.num.parse_u64(line)).ok() is .Some(id) {
+            ids.push(id)
+        }
+    }
+    ids
+}
+
+priv fn is_running(id: u64) -> bool needs { std.sys.Process } {
+    (try std.sys.Process.kill(id, 0)).is_ok()
+}
+
+/// What `cancel_when_running` did: the ffmpeg it saw running, and when it set the flag.
+@derive(Copy)
+priv struct Stopped {
+    id: u64,
+    at: u64,
+}
+
+/// Lets a job run for 300 ms, finds its ffmpeg by the folder `mark` and then sets the flag. The
+/// id stays 0 when no running ffmpeg of this job turned up.
+priv fn cancel_when_running(move cancel: std.sync.Shared<std.sync.Atomic<u64>>, mark: str) -> Stopped needs { std.sys.Process, std.sys.Clock } {
+    std.sys.Clock.sleep(std.time.millis(300))
+    let id: u64 = 0
+    for _ in 0..10 {
+        let found = (try ffmpeg_ids(mark)).ok() ?? []
+        if found.len() == 1 && is_running(found[0]) {
+            id = found[0]
+            break
+        }
+    }
+    let at = std.sys.Clock.now()
+    cancel.with { flag => flag.store(1, .Release) }
+    std.sync.Shared.release_atomic(move cancel)
+    Stopped { id, at }
+}
+
+test "cancelling a running job stops its ffmpeg and leaves nothing behind" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let temp = std.r#test.TempDir.with_prefix("traylit-cancel")?
+        defer std.r#test.TempDir.close_quiet(move temp)
+        let root = std.r#test.TempDir.path(temp)
+        let source = inside(root, "clip.mp4")
+        let out = inside(root, "out")
+        // Half a minute to enlarge to 1440p keeps ffmpeg busy for much longer than this test.
+        make_clip(source, 30)?
+        // The temporary folder's own name, which only this job's command line holds.
+        let mark = std.path.file_name_in(std.path.host_flavor(), root)?
+        let cancel: std.sync.Shared<std.sync.Atomic<u64>> = std.sync.Shared.new_atomic<u64>(0)
+        let (failure, ended, stopped) = scope {
+            let canceller = fork { cancel_when_running(cancel.share(), mark) }
+            let job = Job { kind: "vsize", source: source.clone(), option: "1440" }
+            let failure = (try process(job, out, "", cancel)).err()
+            let ended = std.sys.Clock.now()
+            (failure, ended, canceller.join_ok())
+        }
+        std.sync.Shared.release_atomic(move cancel)
+        assert stopped.id != 0
+        assert failure == .Some(.Cancelled)
+        assert ended - stopped.at < 2_000_000_000
+        assert !is_running(stopped.id)
+        assert names_in(out)?.is_empty()
+    }
+}
+
+/// The flag is set as the job looks at the size of the finished MP3, after ffmpeg has ended.
+priv layer CancelledAtTheEnd(move cancel: std.sync.Shared<std.sync.Atomic<u64>>): std.sys.Fs needs { std.sys.Fs } {
+    fn stat(path: str) -> std.sys.Stat fails { std.sys.IoError } {
+        if path.ends_with(".mp3") {
+            cancel.with { flag => flag.store(1, .Release) }
+        }
+        std.sys.Fs.stat(path)?
+    }
+    ..
+}
+
+/// The finished MP3 has nothing in it.
+priv layer EmptyMp3: std.sys.Fs needs { std.sys.Fs } {
+    fn stat(path: str) -> std.sys.Stat fails { std.sys.IoError } {
+        let found = std.sys.Fs.stat(path)?
+        if path.ends_with(".mp3") {
+            found.len = 0
+        }
+        found
+    }
+    ..
+}
+
+/// Another program holds the work folder's files for the first `held` tries to remove it.
+priv layer HeldOpen(held: u64, move tries: std.sync.Atomic<u64>): std.sys.Fs needs { std.sys.Fs } {
+    fn remove_tree(path: str) fails { std.sys.IoError } {
+        if tries.fetch_add(1, .AcqRel) < held {
+            fail std.sys.io(std.sys.IoKind.Denied, path)
+        }
+        std.sys.Fs.remove_tree(path)?
+    }
+    ..
+}
+
+test "a flag set after ffmpeg ended still keeps the result from being published" {
+    provide { std.sys.Host } {
+        let temp = std.r#test.TempDir.with_prefix("traylit-late")?
+        defer std.r#test.TempDir.close_quiet(move temp)
+        let root = std.r#test.TempDir.path(temp)
+        let source = inside(root, "clip.mp4")
+        let out = inside(root, "out")
+        make_clip(source, 1)?
+        let cancel: std.sync.Shared<std.sync.Atomic<u64>> = std.sync.Shared.new_atomic<u64>(0)
+        defer std.sync.Shared.release_atomic(move cancel)
+        let job = Job { kind: "volume", source, option: "150" }
+        provide { CancelledAtTheEnd(cancel.share()) } {
+            assert (try process(job, out, "", cancel)).err() == .Some(.Cancelled)
+        }
+        assert names_in(out)?.is_empty()
+    }
+}
+
+test "an empty result is not published" {
+    provide { std.sys.Host } {
+        let temp = std.r#test.TempDir.with_prefix("traylit-empty")?
+        defer std.r#test.TempDir.close_quiet(move temp)
+        let root = std.r#test.TempDir.path(temp)
+        let source = inside(root, "clip.mp4")
+        let out = inside(root, "out")
+        make_clip(source, 1)?
+        provide { EmptyMp3 } {
+            assert (try run_tool("volume", source, "150", out)).err() == .Some(.EmptyResult)
+        }
+        assert names_in(out)?.is_empty()
+    }
+}
+
+test "a work folder that is held for a moment is removed on a later try" {
+    provide { std.sys.Host } {
+        let temp = std.r#test.TempDir.with_prefix("traylit-held")?
+        defer std.r#test.TempDir.close_quiet(move temp)
+        let root = std.r#test.TempDir.path(temp)
+        let source = inside(root, "clip.mp4")
+        let out = inside(root, "out")
+        make_clip(source, 1)?
+        provide { HeldOpen(3, std.sync.Atomic.new<u64>(0)) } {
+            let _ = run_tool("volume", source, "150", out)?
+        }
+        assert names_in(out)? == ["Audio"]
+    }
+}
+
+test "a work folder that cannot be removed hides neither the result nor the error" {
+    provide { std.sys.Host } {
+        let temp = std.r#test.TempDir.with_prefix("traylit-stuck")?
+        defer std.r#test.TempDir.close_quiet(move temp)
+        let root = std.r#test.TempDir.path(temp)
+        let source = inside(root, "clip.mp4")
+        let out = inside(root, "out")
+        make_clip(source, 1)?
+        provide { HeldOpen(std.u64.MAX, std.sync.Atomic.new<u64>(0)) } {
+            let result = run_tool("volume", source, "150", out)?
+            assert result == inside(inside(out, "Audio"), "clip - hlasitost.mp3")
+            assert (try run_tool("frame", source, "60", out)).err() == .Some(.PastEnd)
+        }
+    }
+}
+
+test "what ffmpeg wrote becomes the matching error" {
+    assert tool_error("Stream map '' matches no streams.\n") == .MissingTrack
+    assert tool_error("first\nERROR: the reason\nERROR: a second\n") == .Tool { line: "ERROR: the reason" }
+    assert tool_error("first\r\nsecond\r\n") == .Tool { line: "first" }
+    assert tool_error("") == .Tool { line: "" }
+}
+
+test "a long line from ffmpeg is cut to 350 characters, never inside one" {
+    let long = ""
+    let cut = ""
+    for i in 0..400 {
+        long.push("ř")
+        if i < 350 {
+            cut.push("ř")
+        }
+    }
+    assert tool_error(long) == .Tool { line: cut }
+}
+
+test "only the start of a log is read, and bytes that are not UTF-8 do no harm" {
+    provide { std.sys.Host } {
+        let temp = std.r#test.TempDir.with_prefix("traylit-log")?
+        defer std.r#test.TempDir.close_quiet(move temp)
+        let root = std.r#test.TempDir.path(temp)
+        let log = inside(root, "stderr.log")
+        let bytes: Vec<u8> = [255, 254, 'a', '\n']
+        std.sys.Fs.write(log, bytes)?
+        assert read_log(log) == "\u{FFFD}\u{FFFD}a\n"
+        std.sys.Fs.write(log, Vec.filled<u8>(70_000, 'x'))?
+        assert read_log(log).len() == 64000
+        assert read_log(inside(root, "none.log")) == ""
+    }
+}
