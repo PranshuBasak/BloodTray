@@ -280,7 +280,7 @@
   - `@derive(Eq) pub enum Event { Tray { action: str }, Hotkey { id: u32 }, Drop { paths: Vec<str> }, RightClick { x: f32, y: f32 }, ShowRequested }`, with coordinates in logical points inside the main window
   - `pub fn decode(line: str) -> Option<Event>`
   - `pub fn first_instance() -> bool`: false means another copy is running and has been asked to show itself
-  - `pub fn start(tip: str)`, `pub fn stop()`, `pub fn adopt(title: str) -> bool`, `pub fn next_event() -> Option<Event>`
+  - `pub fn start(tip: str) -> bool` (true when the tray icon is up), `pub fn has_tray() -> bool`, `pub fn stop()`, `pub fn adopt(title: str) -> bool`, `pub fn next_event() -> Option<Event>`
   - `pub fn tray_menu(items: Vec<(str, str)>)` (action, label), `pub fn hotkey(id: u32, mods: u32, vk: u32) -> bool`
   - `pub fn show_window(on: bool)`, `pub fn known_folder(kind: Folder) -> Option<str>` with `@derive(Copy, Eq) pub enum Folder { Downloads, AppData }`
 
