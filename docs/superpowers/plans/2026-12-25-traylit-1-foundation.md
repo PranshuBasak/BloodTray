@@ -338,7 +338,7 @@
 
 **Interfaces:**
 - Consumes: `State.icons: Map<str, ui.ImageId>` from Task 9, empty by default.
-- Produces: `pub struct IconBitmap { pub name: str, pub side: u32, pub rgba: Vec<u8> }`, `pub fn load_icons(json: str, side: u32, color: traylit.core.Rgb) -> Vec<IconBitmap>`, which skips an icon it cannot draw. `main` (Task 12) uploads them and fills `State.icons`.
+- Produces: `pub struct IconWish { pub key: str, pub name: str, pub color: traylit.core.Rgb }`, `pub fn icon_wishes(tools: Vec<traylit.core.Tool>) -> Vec<IconWish>` (every icon the app draws, in every colour it needs), `pub struct IconBitmap { pub key: str, pub side: u32, pub rgba: Vec<u8> }`, `pub fn load_icons(json: str, side: u32, wishes: Vec<IconWish>) -> Vec<IconBitmap>`, which skips an icon it cannot draw, and `pub fn load_mark(png: [u8], side: u32) -> Option<IconBitmap>` for the brand mark. `main` (Task 12) uploads them and fills `State.icons`.
 
 - [ ] **Step 1:** Write failing tests: every ported tool and every shell button has an icon with at least one visible pixel; a broken entry is skipped and the others still load; `side: 48` gives 48x48x4 bytes; visible pixels have the requested colour.
 - [ ] **Step 2:** Run them. Expected: refused.
