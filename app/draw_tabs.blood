@@ -1,0 +1,179 @@
+namespace traylit.app
+
+// The categories of the home page and their tabs: the platforms, and the groups within a category.
+
+/// The category tabs after "All", as the catalogue names them.
+priv const ONLINE: u64 = 1
+priv const MEDIA: u64 = 2
+priv const IMAGES: u64 = 3
+priv const OTHER: u64 = 4
+
+/// One tab within a category: the platform or group it stands for, and its name.
+priv struct Group {
+    priv key: str,
+    priv name: str,
+}
+
+priv fn group(key: str, name: str) -> Group {
+    Group { key: key.clone(), name: name.clone() }
+}
+
+priv fn groups_of(category: u64, en: bool) -> Vec<Group> {
+    match category {
+        ONLINE => [
+            group("yt", "YouTube"),
+            group("tiktok", "TikTok"),
+            group("twitch", "Twitch"),
+            group("kick", "Kick"),
+            group("instagram", "Instagram"),
+            group("streamable", "Streamable"),
+            group("dailymotion", "Dailymotion"),
+            group("twitter", "X (Twitter)"),
+        ],
+        MEDIA => [group("video", "Video"), group("audio", tr(en, "Zvuk", "Audio"))],
+        OTHER => [
+            group("utils", tr(en, "Pomůcky", "Utilities")),
+            group("text", "Text"),
+            group("time", tr(en, "Čas a los", "Time & draw")),
+        ],
+        _ => [],
+    }
+}
+
+/// Whether `t` is in the chosen category and in the chosen tab of it. An online tool belongs to a
+/// platform by the start of its id.
+priv fn in_category(s: State, t: traylit.core.Tool) -> bool {
+    let category = match s.category {
+        ONLINE => "online",
+        MEDIA => "media",
+        IMAGES => "images",
+        OTHER => "other",
+        _ => return true,
+    }
+    if t.category != category {
+        return false
+    }
+    let groups = groups_of(s.category, s.prefs.en)
+    if s.group >= groups.len() {
+        true
+    } else if s.category == ONLINE {
+        t.id.starts_with(groups[s.group].key)
+    } else {
+        t.group == groups[s.group].key
+    }
+}
+
+/// A row of tabs, one chosen. `categories` says which message a tab sends.
+priv fn segments(mut v: ui.View<Msg>, key: str, names: [str], chosen: u64, compact: bool, categories: bool) {
+    let track = v.style(ui.Style { bg: .Some(field_fill()), radius: WIDGET_RADIUS + 2.0 })
+    v.row(key, ui.Box { gap: 4.0, pad: ui.Insets.all(3.0), style: track }) { mut v =>
+        for i in 0..names.len() {
+            let on = i == chosen
+            let look = ui.Style {
+                bg: .Some(if on { ink() } else { field_fill() }),
+                hover_bg: .Some(if on { ink() } else { hover_fill() }),
+                radius: WIDGET_RADIUS,
+            }
+            let color = if on { background() } else { rgb(205, 205, 214) }
+            let words = text_style(mut v, bold(if compact { 12.0 } else { 13.5 }), color)
+            v.stack("$i", ui.Box { h: .Fixed(if compact { 23.0 } else { 32.0 }) }) { mut v =>
+                let msg: Msg = if categories { .Category(i) } else { .Group(i) }
+                hit_area(mut v, names[i], look, move msg)
+                v.describe(if on { ui.SELECTABLE | ui.SELECTED } else { ui.SELECTABLE }, "")
+                centred(mut v, names[i], words)
+            }
+        }
+    }
+}
+
+priv fn platform_tint(key: str) -> ui.Color {
+    match key.clone() {
+        "yt" => rgb(255, 97, 103),
+        "tiktok" => rgb(88, 230, 226),
+        "twitch" => rgb(179, 135, 255),
+        "kick" => rgb(111, 231, 76),
+        "instagram" => rgb(255, 129, 178),
+        "streamable" => rgb(73, 201, 245),
+        "dailymotion" => rgb(122, 164, 255),
+        _ => ink(),
+    }
+}
+
+/// The platforms of the Online category, four to a row.
+priv fn draw_platforms(s: State, mut v: ui.View<Msg>, groups: Vec<Group>, compact: bool, content: f32) {
+    let gap = if compact { 5.0 } else { 10.0 }
+    let narrow = (content - 3.0 * gap) / 4.0 < 140.0
+    let height = if compact { 43.0 } else if narrow { 58.0 } else { 68.0 }
+    let size = if compact { 17.0 } else { 24.0 }
+    let cols: Vec<ui.GridTrack> = [.Fr { n: 1.0 }, .Fr { n: 1.0 }, .Fr { n: 1.0 }, .Fr { n: 1.0 }]
+    v.grid("platforms", ui.Box { gap }, cols) { mut v =>
+        for i in 0..groups.len() {
+            let on = i == s.group
+            let tint = platform_tint(groups[i].key)
+            let look = ui.Style {
+                bg: .Some(if on { ui.Color.mix_srgb(panel(), tint, 0.14) } else { panel() }),
+                hover_bg: .Some(ui.Color.mix_srgb(panel(), tint, if on { 0.14 } else { 0.08 })),
+                border_w: 1.0,
+                border: .Some(if on { tint } else { line() }),
+                radius: if compact { 7.0 } else { 11.0 },
+            }
+            let font = bold(if compact { 11.0 } else if narrow { 13.0 } else { 14.0 })
+            let words = text_style(mut v, font, if on { tint } else { ink() })
+            v.stack(groups[i].key, ui.Box { h: .Fixed(height) }) { mut v =>
+                hit_area(mut v, groups[i].name, look, .Group(i))
+                v.describe(if on { ui.SELECTABLE | ui.SELECTED } else { ui.SELECTABLE }, "")
+                v.col("face", ui.Box { h: .Fill, align: .Center, justify: .Center, gap: 3.0 }) { mut v =>
+                    v.decorative()
+                    // A platform's icon is that of its video tool.
+                    if s.icons.lookup("${groups[i].key}video") is .Some(image) {
+                        v.image("icon", ui.Size { w: size, h: size }, image)
+                    }
+                    v.text("words", groups[i].name, words)
+                }
+            }
+        }
+    }
+}
+
+/// A heading between the choices of the Online category, in a window with room for it.
+priv fn heading(mut v: ui.View<Msg>, key: str, words: str) {
+    let st = text_style(mut v, bold(16.0), ink())
+    v.text(key, words, st)
+    v.describe_heading()
+    v.spacer("under $key", .Fill, .Fixed(7.0))
+}
+
+priv fn draw_tabs(s: State, mut v: ui.View<Msg>, compact: bool, content: f32) {
+    let en = s.prefs.en
+    let names: Vec<str> = [
+        tr(en, "Vše", "All"),
+        "Online",
+        tr(en, "Média", "Media"),
+        tr(en, "Obrázky", "Images"),
+        tr(en, "Další", "Other"),
+    ]
+    segments(mut v, "categories", names, s.category, compact, true)
+    v.spacer("under categories", .Fill, .Fixed(if compact { 6.0 } else { 14.0 }))
+    let groups = groups_of(s.category, en)
+    if !groups.is_empty() {
+        if s.category == ONLINE {
+            // The original asks for more than 385 points under the tabs.
+            let headings = !compact && v.height() > 520.0
+            if headings {
+                heading(mut v, "platform", tr(en, "Vyber službu", "Choose a platform"))
+            }
+            draw_platforms(s, mut v, groups, compact, content)
+            v.spacer("under platforms", .Fill, .Fixed(if compact { 5.0 } else { 10.0 }))
+            if headings {
+                heading(mut v, "format", tr(en, "Vyber formát", "Choose a format"))
+            }
+        } else {
+            let names: Vec<str> = []
+            for g in groups {
+                names.push(g.name.clone())
+            }
+            segments(mut v, "groups", names, s.group, compact, false)
+            v.spacer("under groups", .Fill, .Fixed(if compact { 3.0 } else { 10.0 }))
+        }
+    }
+}

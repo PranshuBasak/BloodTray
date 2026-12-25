@@ -1,0 +1,385 @@
+namespace traylit.app
+
+// The frame around every page: the sidebar, the header, the banner, the menu of a card and the
+// window's shortcuts.
+
+/// The size of the menu of a card.
+priv const MENU_WIDTH: f32 = 190.0
+priv const MENU_HEIGHT: f32 = 40.0
+
+/// How far the menu keeps from the window's edges.
+priv const MENU_MARGIN: f32 = 4.0
+
+/// The widest a page other than the home page gets.
+priv const PAGE_WIDTH: f32 = 972.0
+
+/// Draws the window.
+pub fn draw(s: State, mut v: ui.View<Msg>) {
+    let width = v.width()
+    let height = v.height()
+    let compact = is_compact(s.prefs, width)
+    let side = sidebar_width(width, compact)
+    let pad = if compact { 14.0 } else { roomy(width, 15.0, 28.0) }
+    // What is left for a page between its margins. The line next to the sidebar takes one point.
+    let room = width - side - 1.0 - 2.0 * pad
+
+    let window = v.style(ui.Style { bg: .Some(background()) })
+    // A stack, so that the menu lies over the page.
+    v.stack("shell", ui.Box { h: .Fill, style: window }) { mut v =>
+        v.row("frame", ui.Box { h: .Fill }) { mut v =>
+            draw_sidebar(s, mut v, compact, width, height)
+            let edge = v.style(ui.Style { bg: .Some(line()) })
+            v.rect("edge", ui.Box { w: .Fixed(1.0), h: .Fill, style: edge })
+            v.col("main", ui.Box { h: .Fill, pad: ui.Insets.xy(pad, 0.0) }) { mut v =>
+                draw_header(s, mut v, compact, width, room)
+                draw_notice(s, mut v, compact)
+                match s.page {
+                    .Tools | .Favorites => draw_home(s, mut v, compact, width, room),
+                    .Tool => draw_tool(s, mut v, compact, room),
+                    // The settings page goes here. Until then it is an empty card.
+                    .Settings => draw_page(mut v, compact, room, { _ => {} }),
+                }
+            }
+        }
+        draw_menu(s, mut v, width, height)
+    }
+
+    v.key(ui.KeyIn.Char { ch: 'k' }, ui.Mods { cmd: true }, .FocusSearch)
+    v.key(ui.KeyIn.Char { ch: 'm' }, ui.Mods { cmd: true }, .ToggleSize)
+    v.key(.Escape, ui.Mods {}, .Back)
+}
+
+/// The id of the search field, for `Ask.FocusSearch`.
+pub fn search_id() -> ui.Id {
+    ui.key("shell").child("frame").child("main").child("header").child("search")
+}
+
+/// The id of the menu of a card.
+priv fn menu_id() -> ui.Id {
+    ui.key("shell").child("menu").child("beside").child("place").child("panel")
+}
+
+/// The icon `name`, or an empty place of its size while there is no bitmap for it.
+priv fn draw_icon(mut v: ui.View<Msg>, icons: Map<str, ui.ImageId>, name: str, size: f32) {
+    v.stack("icon", ui.Box { w: .Fixed(size), h: .Fixed(size) }) { mut v =>
+        if icons.lookup(name) is .Some(image) {
+            v.image("image", ui.Size { w: size, h: size }, image)
+        }
+    }
+}
+
+priv fn draw_sidebar(s: State, mut v: ui.View<Msg>, compact: bool, width: f32, height: f32) {
+    let en = s.prefs.en
+    let side = sidebar_width(width, compact)
+    let narrow = side < 150.0
+    let head = if compact { 45.0 } else { roomy(width, 59.0, 86.0) }
+    let margin = if compact || narrow { 7.0 } else { 13.0 }
+    let pitch = if compact { 30.0 } else { std.f32.min(45.0, (height - head - 12.0) / 8.0) }
+    // The space under each row.
+    let gap = if compact { 1.0 } else { 5.0 }
+    let row = pitch - gap
+    let fill = v.style(ui.Style { bg: .Some(sidebar_fill()) })
+    let inner = ui.Insets { left: margin, top: 0.0, right: margin, bottom: gap + (if compact { 6.0 } else { 10.0 }) }
+    v.col("side", ui.Box { w: .Fixed(side), h: .Fill, gap, pad: inner, style: fill }) { mut v =>
+        draw_brand(s, mut v, compact, narrow, head - gap)
+        let on_tools = s.page == .Tools || s.page == .Tool
+        nav_entry(s, mut v, "tools", tr(en, "Nástroje", "Tools"), on_tools, compact, narrow, row, .Go(.Tools))
+        nav_entry(s, mut v, "favorites", tr(en, "Oblíbené", "Favorites"), s.page == .Favorites, compact, narrow, row, .Go(.Favorites))
+        nav_entry(s, mut v, "folder", tr(en, "Výsledky", "Output"), false, compact, narrow, row, .OpenOutput)
+        v.spacer("rest", .Fill, .Fill)
+        nav_entry(s, mut v, "settings", tr(en, "Nastavení", "Settings"), s.page == .Settings, compact, narrow, row, .Go(.Settings))
+        // Named after the language shown.
+        nav_entry(s, mut v, "language", tr(en, "Čeština", "English"), false, compact, narrow, row, .ToggleLanguage)
+    }
+}
+
+priv fn draw_brand(s: State, mut v: ui.View<Msg>, compact: bool, narrow: bool, height: f32) {
+    let mark = if compact { 21.0 } else { 27.0 }
+    let size = if compact { 16.0 } else if narrow { 18.0 } else { 21.0 }
+    let name = text_style(mut v, bold(size), ink())
+    let inner = ui.Insets { left: if compact { 8.0 } else { 10.0 }, top: 0.0, right: 0.0, bottom: 0.0 }
+    v.row("brand", ui.Box { h: .Fixed(height), align: .Center, gap: 8.0, pad: inner }) { mut v =>
+        if s.icons.lookup("brand") is .Some(image) {
+            v.image("mark", ui.Size { w: mark, h: mark }, image)
+        }
+        v.text("name", "Traylit", name)
+    }
+}
+
+/// One entry of the sidebar. The selected one is a light pill with dark ink, and takes the dark
+/// copy of its icon, `icon` with `-on`.
+priv fn nav_entry(s: State, mut v: ui.View<Msg>, icon: str, label: str, selected: bool, compact: bool, narrow: bool, height: f32, move msg: Msg) {
+    let size = if compact { 15.0 } else { 18.0 }
+    let pill = ui.Style {
+        bg: .Some(if selected { ink() } else { sidebar_fill() }),
+        hover_bg: .Some(if selected { ink() } else { hover_fill() }),
+        radius: if compact { 6.0 } else { 9.0 },
+    }
+    let points = if compact || narrow { 12.7 } else { 14.0 }
+    let font = if selected { bold(points) } else { regular(points) }
+    let words = text_style(mut v, font, if selected { background() } else { rgb(205, 205, 214) })
+    let left = if compact { 8.0 } else if narrow { 9.0 } else { 14.0 }
+    let gap = if compact { 9.0 } else if narrow { 7.0 } else { 12.0 }
+    v.stack(icon, ui.Box { h: .Fixed(height) }) { mut v =>
+        hit_area(mut v, label, pill, move msg)
+        v.describe(if selected { ui.SELECTABLE | ui.SELECTED } else { 0 }, "")
+        v.row("face", ui.Box { h: .Fill, align: .Center, gap, pad: ui.Insets { left, top: 0.0, right: 3.0, bottom: 0.0 } }) { mut v =>
+            v.decorative()
+            draw_icon(mut v, s.icons, if selected { "$icon-on" } else { icon.clone() }, size)
+            v.text("label", label, words)
+        }
+    }
+}
+
+/// One button of the header. It shows the icon `icon`, or `glyph` until there is one, and `words`
+/// after it.
+priv struct HeaderButton {
+    priv key: str,
+    /// What screen readers call it.
+    priv name: str,
+    priv icon: str,
+    priv glyph: str = "",
+    priv words: str = "",
+    priv width: f32,
+    priv framed: bool = false,
+}
+
+priv fn header_button(s: State, mut v: ui.View<Msg>, b: HeaderButton, compact: bool, move msg: Msg) {
+    let look = ui.Style {
+        bg: .Some(if b.framed { rgb(21, 21, 25) } else { background() }),
+        hover_bg: .Some(if b.framed { rgb(35, 35, 41) } else { rgb(41, 41, 47) }),
+        border_w: if b.framed { 1.0 } else { 0.0 },
+        border: .Some(rgb(48, 48, 54)),
+        radius: if compact { 7.0 } else { 9.0 },
+    }
+    let fore = if b.framed { rgb(212, 212, 219) } else { rgb(183, 183, 193) }
+    let symbol = text_style(mut v, regular(if compact { 16.0 } else { 17.0 }), fore)
+    let small = text_style(mut v, regular(SMALL_SIZE), fore)
+    v.stack(b.key, ui.Box { w: .Fixed(b.width), h: .Fixed(if compact { 27.0 } else { 32.0 }) }) { mut v =>
+        hit_area(mut v, b.name, look, move msg)
+        v.row("face", ui.Box { h: .Fill, align: .Center, justify: .Center, gap: 6.0 }) { mut v =>
+            v.decorative()
+            if s.icons.lookup(b.icon) is .Some(image) {
+                v.image("icon", ui.Size { w: 15.0, h: 15.0 }, image)
+            } else if b.words.is_empty() {
+                v.text("glyph", b.glyph, symbol)
+            }
+            if !b.words.is_empty() {
+                v.text("words", b.words, small)
+            }
+        }
+    }
+}
+
+/// The index of the first tool in the catalogue that the search finds.
+priv fn first_match(s: State) -> Option<u64> {
+    for i in 0..s.tools.len() {
+        if listed_on_page(s, s.tools[i]) {
+            return .Some(i)
+        }
+    }
+    .None
+}
+
+priv fn page_title(s: State) -> str {
+    let en = s.prefs.en
+    match s.page {
+        .Tools => tr(en, "Nástroje", "Tools"),
+        .Favorites => tr(en, "Oblíbené", "Favorites"),
+        .Settings => tr(en, "Nastavení", "Settings"),
+        .Tool => if s.tool < s.tools.len() { s.tools[s.tool].title.clone() } else { "" },
+    }
+}
+
+/// The title or the search field, with the buttons beside it.
+priv fn draw_header(s: State, mut v: ui.View<Msg>, compact: bool, width: f32, room: f32) {
+    let en = s.prefs.en
+    let height = if compact { 45.0 } else { roomy(width, 57.0, 81.0) }
+    let button = if compact { 27.0 } else { 32.0 }
+    let gap = if compact { 4.0 } else { 8.0 }
+    v.row("header", ui.Box { h: .Fixed(height), align: .Center, gap }) { mut v =>
+        let back = s.page == .Tool || s.page == .Settings
+        if back {
+            let name = tr(en, "Zpět", "Back")
+            header_button(s, mut v, HeaderButton { key: "back", name, icon: "back", glyph: "←", width: button }, compact, .Back)
+        }
+
+        // The mode button is for windows that keep to the two layouts.
+        let mode = !s.prefs.free_size && !(compact && s.searching)
+        let mode_width = if compact {
+            if en { 77.0 } else { 96.0 }
+        } else if width < 760.0 {
+            93.0
+        } else {
+            104.0
+        }
+        let long_search = !compact && !s.searching && width > 850.0
+        let search_width = if long_search {
+            if width > 920.0 { 120.0 } else { 83.0 }
+        } else if compact {
+            button
+        } else {
+            37.0
+        }
+
+        if s.searching {
+            let box = v.style(ui.Style {
+                bg: .Some(field_fill()),
+                border_w: 1.0,
+                border: .Some(rgb(65, 65, 73)),
+                radius: WIDGET_RADIUS,
+                font: regular(body_size(compact)),
+                color: .Some(ink()),
+                pad: ui.Insets.xy(11.0, 0.0),
+            })
+            let spec = ui.FieldSpec { h: .Fixed(32.0), style: box }
+            v.field("search", tr(en, "Hledat nástroj…", "Search tools…"), s.search, spec, { move text => Msg.Search(text) })
+            if first_match(s) is .Some(tool) {
+                v.on_key(.Enter, ui.Mods {}, .Open(tool))
+            }
+            if !s.search.is_empty() {
+                let name = tr(en, "Vymazat hledání", "Clear search")
+                header_button(s, mut v, HeaderButton { key: "clear", name, icon: "hide", glyph: "×", width: button }, compact, .Search(""))
+            }
+        } else {
+            let taken = search_width + gap
+                + (if mode { mode_width + gap } else { 0.0 })
+                + (if back { button + gap } else { 0.0 })
+            let font = bold(if compact { 16.0 } else { 23.0 })
+            let st = text_style(mut v, font, ink())
+            let title = fit(mut v, page_title(s), font, room - taken)
+            v.col("title", ui.Box {}) { mut v =>
+                v.text("words", title, st)
+                v.describe_heading()
+            }
+        }
+
+        if mode {
+            let words = if s.prefs.compact { tr(en, "Velké okno", "Expand") } else { tr(en, "Malé menu", "Compact") }
+            let icon = if s.prefs.compact { "expand" } else { "compact" }
+            let face = HeaderButton { key: "mode", name: words.clone(), icon: icon.clone(), words: words.clone(), width: mode_width, framed: true }
+            header_button(s, mut v, face, compact, .ToggleSize)
+        }
+        let search = tr(en, "Hledat", "Search")
+        let words = if !long_search {
+            ""
+        } else if width > 920.0 {
+            "$search   Ctrl K"
+        } else {
+            search.clone()
+        }
+        // While the field is open the button closes it.
+        let msg: Msg = if s.searching { .Back } else { .FocusSearch }
+        let face = HeaderButton { key: "find", name: search.clone(), icon: "glass", glyph: "⌕", words: words.clone(), width: search_width, framed: !compact }
+        header_button(s, mut v, face, compact, move msg)
+    }
+}
+
+priv fn draw_notice(s: State, mut v: ui.View<Msg>, compact: bool) {
+    if s.notice is .Some(notice) {
+        let en = s.prefs.en
+        let tint = if notice.bad { red() } else { accent() }
+        let banner = v.style(ui.Style {
+            bg: .Some(ui.Color.mix_srgb(panel(), tint, 0.055)),
+            border_w: 1.0,
+            border: .Some(ui.Color.mix_srgb(line(), tint, 0.12)),
+            radius: WIDGET_RADIUS,
+        })
+        let mark = text_style(mut v, bold(body_size(compact)), tint)
+        let words = text_style(mut v, regular(if compact { 12.0 } else { 13.0 }), ink())
+        let height = if compact { 34.0 } else { 40.0 }
+        let inner = ui.Insets { left: 14.0, top: 2.0, right: 5.0, bottom: 2.0 }
+        v.row("notice", ui.Box { min_h: height, align: .Center, gap: 10.0, pad: inner, style: banner }) { mut v =>
+            v.text("mark", if notice.bad { "!" } else { "✓" }, mark)
+            v.col("message", ui.Box {}) { mut v =>
+                v.text("words", notice.text, words)
+            }
+            v.stack("close", ui.Box { w: .Fixed(26.0), h: .Fixed(26.0) }) { mut v =>
+                hit_area(mut v, tr(en, "Zavřít", "Dismiss"), ui.Style { hover_bg: .Some(rgb(41, 41, 47)), radius: 6.0 }, .DismissNotice)
+                v.row("face", ui.Box { h: .Fill, align: .Center, justify: .Center }) { mut v =>
+                    v.decorative()
+                    if s.icons.lookup("hide") is .Some(image) {
+                        v.image("icon", ui.Size { w: 15.0, h: 15.0 }, image)
+                    } else {
+                        v.text("glyph", "×", words)
+                    }
+                }
+            }
+        }
+        v.spacer("below", .Fill, .Fixed(if compact { 6.0 } else { 10.0 }))
+    }
+}
+
+/// A scrolling page other than the home page, `body` in the middle of it, on a card if there is
+/// room.
+priv fn draw_page(mut v: ui.View<Msg>, compact: bool, room: f32, body: |mut ui.View<Msg>| -> ()) {
+    let width = std.f32.min(room, PAGE_WIDTH)
+    let framed = !compact && width > 360.0
+    let card = if framed {
+        v.style(ui.Style { bg: .Some(panel()), border_w: 1.0, border: .Some(line()), radius: 12.0 })
+    } else {
+        ui.StyleId.none()
+    }
+    let inner = if framed { ui.Insets.all(24.0) } else { ui.Insets.zero() }
+    v.scroll("body", ui.Box { h: .Fill, pad: ui.Insets.xy((room - width) / 2.0, 0.0) }) { mut v =>
+        v.col("card", ui.Box { gap: 10.0, pad: inner, style: card }) { mut v =>
+            body(mut v)
+        }
+    }
+}
+
+/// The page of the open tool. A tool that is not in `PORTED` says that it comes later. The pages of
+/// the others go below its description, and until then it is all they show.
+priv fn draw_tool(s: State, mut v: ui.View<Msg>, compact: bool, room: f32) {
+    if s.tool >= s.tools.len() {
+        return
+    }
+    let about = text_style(mut v, regular(body_size(compact)), muted())
+    let later = text_style(mut v, bold(body_size(compact)), ink())
+    draw_page(mut v, compact, room, { mut v =>
+        v.text("sub", s.tools[s.tool].sub, about)
+        if !traylit.core.is_ported(s.tools[s.tool].id) {
+            v.text("later", tr(s.prefs.en, "Přijde v některé z dalších verzí", "Coming in a later version"), later)
+        }
+    })
+}
+
+/// The menu of a card, over everything else. A press beside it closes it.
+priv fn draw_menu(s: State, mut v: ui.View<Msg>, width: f32, height: f32) {
+    let .Some(menu) = s.menu else { return }
+    if menu.tool >= s.tools.len() {
+        return
+    }
+    let en = s.prefs.en
+    let label = if s.prefs.look.hidden.contains(s.tools[menu.tool].id) {
+        tr(en, "Zobrazit v nabídce", "Show in the menu")
+    } else {
+        tr(en, "Skrýt z nabídky", "Hide from the menu")
+    }
+    let x = std.f32.clamp(menu.x, MENU_MARGIN, std.f32.max(MENU_MARGIN, width - MENU_WIDTH - MENU_MARGIN))
+    let y = std.f32.clamp(menu.y, MENU_MARGIN, std.f32.max(MENU_MARGIN, height - MENU_HEIGHT - MENU_MARGIN))
+    let over = v.style(ui.Style { overlay: true })
+    let unseen = text_style(mut v, regular(SMALL_SIZE), ui.Color.clear())
+    let box = v.style(ui.Style { bg: .Some(panel()), border_w: 1.0, border: .Some(line()), radius: WIDGET_RADIUS })
+    let item = v.style(ui.Style {
+        bg: .Some(panel()),
+        hover_bg: .Some(rgb(41, 41, 47)),
+        color: .Some(ink()),
+        font: regular(13.0),
+        radius: 6.0,
+    })
+    v.stack("menu", ui.Box { h: .Fill, style: over }) { mut v =>
+        // All of the window is one button that closes the menu, with the menu inside it.
+        v.stack("beside", ui.Box { h: .Fill }) { mut v =>
+            v.on_click(.Back)
+            // Screen readers take the button's name from this.
+            v.text("name", tr(en, "Zavřít", "Close"), unseen)
+            v.col("place", ui.Box { h: .Fill, pad: ui.Insets { left: x, top: y, right: 0.0, bottom: 0.0 } }) { mut v =>
+                v.col("panel", ui.Box { w: .Fixed(MENU_WIDTH), h: .Fixed(MENU_HEIGHT), pad: ui.Insets.all(5.0), style: box }) { mut v =>
+                    v.button_box("hide", label, .Fill, .Fill, item, .Hide(menu.tool))
+                }
+            }
+        }
+        v.key(.Escape, ui.Mods {}, .Back)
+    }
+}

@@ -1,0 +1,253 @@
+namespace traylit.app
+
+// The home page and the Favorites page: a card for every tool. The tabs are in `draw_tabs`.
+
+/// The widest the home page gets, and the narrowest a card of the wide layout.
+priv const HOME_WIDTH: f32 = 1296.0
+priv const CARD_WIDTH: f32 = 302.0
+priv const CARD_GAP: f32 = 8.0
+
+/// Whether the page shows its categories, which the Favorites page and a search do without.
+priv fn has_tabs(s: State) -> bool {
+    s.page == .Tools && !s.searching
+}
+
+/// Whether the home page or the Favorites page has a card for `t`.
+priv fn listed_on_page(s: State, t: traylit.core.Tool) -> bool {
+    if s.page == .Favorites && !s.prefs.favs.contains(t.id) {
+        false
+    } else if has_tabs(s) && (s.prefs.look.hidden.contains(t.id) || !in_category(s, t)) {
+        // Hidden tools stay reachable through the search and the favorites.
+        false
+    } else {
+        traylit.core.matches(t, s.search)
+    }
+}
+
+/// The key of the list of cards. A list of other cards starts at its top.
+priv fn list_key(s: State) -> str {
+    let favorites = s.page == .Favorites
+    "cards ${s.category} ${s.group} $favorites ${s.searching} ${s.search}"
+}
+
+/// The id of the card of the tool `id`.
+priv fn card_id(s: State, id: str) -> ui.Id {
+    ui.key("shell").child("frame").child("main").child("page").child(list_key(s)).child("grid").child(id)
+}
+
+/// The id of the description on the card of the tool `id`.
+priv fn about_id(s: State, id: str) -> ui.Id {
+    card_id(s, id).child("body").child("open").child("face").child("words").child("sub")
+}
+
+/// The id of the star on the card of the tool `id`.
+priv fn star_id(s: State, id: str) -> ui.Id {
+    card_id(s, id).child("body").child("star").child("hit")
+}
+
+priv fn draw_home(s: State, mut v: ui.View<Msg>, compact: bool, width: f32, room: f32) {
+    let content = std.f32.min(room, HOME_WIDTH)
+    v.col("page", ui.Box { h: .Fill, pad: ui.Insets.xy((room - content) / 2.0, 0.0) }) { mut v =>
+        if has_tabs(s) {
+            draw_tabs(s, mut v, compact, content)
+        }
+        let shown: Vec<u64> = []
+        for i in traylit.core.ordered(s.tools, s.prefs, s.page == .Tools && s.search.is_empty()) {
+            if listed_on_page(s, s.tools[i]) {
+                shown.push(i)
+            }
+        }
+        v.scroll(list_key(s), ui.Box { h: .Fill }) { mut v =>
+            if shown.is_empty() {
+                draw_nothing(s, mut v, compact)
+            } else {
+                draw_cards(s, mut v, shown, compact, width, content)
+            }
+        }
+    }
+}
+
+/// What the page says when it has no card to show.
+priv fn draw_nothing(s: State, mut v: ui.View<Msg>, compact: bool) {
+    let en = s.prefs.en
+    let why = if s.page == .Favorites {
+        tr(en, "Oblíbené nástroje přidáš hvězdičkou.", "Use the star to add favorites.")
+    } else {
+        tr(en, "Žádný nástroj neodpovídá hledání.", "No matching tools.")
+    }
+    let words = text_style(mut v, regular(body_size(compact)), muted())
+    v.col("nothing", ui.Box { gap: 9.0, align: .Center, pad: ui.Insets.xy(0.0, 24.0) }) { mut v =>
+        v.text("why", why, words)
+        if s.searching {
+            let look = v.style(ui.Style {
+                bg: .Some(field_fill()),
+                hover_bg: .Some(rgb(41, 41, 46)),
+                border_w: 1.0,
+                border: .Some(line()),
+                color: .Some(ink()),
+                font: bold(if compact { 12.0 } else { 13.0 }),
+                radius: WIDGET_RADIUS,
+                pad: ui.Insets.xy(9.0, 6.0),
+            })
+            v.button_styled("clear", tr(en, "Vymazat hledání", "Clear search"), look, .Search(""))
+        }
+    }
+}
+
+/// The cards of the tools `shown`, in as many columns as fit `content` points.
+priv fn draw_cards(s: State, mut v: ui.View<Msg>, shown: Vec<u64>, compact: bool, width: f32, content: f32) {
+    // The platforms of the Online tab leave their few tools wide cards.
+    let most: u64 = if compact { 1 } else if has_tabs(s) && s.category == ONLINE { 2 } else { 4 }
+    let fitting = ((content + CARD_GAP) / (CARD_WIDTH + CARD_GAP)).to_u64()
+    let columns = std.num.clamp(fitting, 1, most)
+    let gap = if compact { 0.0 } else { CARD_GAP }
+    let cell = (content - gap * (columns - 1).to_f32()) / columns.to_f32()
+    let height = if !compact { roomy(width, 60.0, 68.0) } else if has_tabs(s) { 44.0 } else { 50.0 }
+    let tracks: Vec<ui.GridTrack> = []
+    for _ in 0..columns {
+        tracks.push(.Fr { n: 1.0 })
+    }
+    v.grid("grid", ui.Box { gap }, tracks) { mut v =>
+        for i in shown {
+            draw_card(s, mut v, i, s.tools[i], compact, width, cell, height)
+        }
+    }
+}
+
+/// The colour of a tool's icon, by what it works on.
+priv fn tint_of(t: traylit.core.Tool) -> ui.Color {
+    let kind = if t.category == "online" && t.id.ends_with("audio") { "audio" } else { t.group.clone() }
+    match kind {
+        "audio" => rgb(240, 185, 119),
+        "video" => rgb(133, 188, 255),
+        "utils" => accent(),
+        "time" => rgb(114, 216, 224),
+        "text" => rgb(188, 178, 255),
+        _ => if t.category == "images" { rgb(218, 162, 241) } else { rgb(252, 156, 165) },
+    }
+}
+
+/// A tool's icon on a rounded tile, or the first letter of its title until there is one.
+priv fn draw_tile(s: State, mut v: ui.View<Msg>, t: traylit.core.Tool, compact: bool, hovered: bool) {
+    let side = if compact { 22.0 } else { 35.0 }
+    let size = if compact { 18.0 } else { 23.0 }
+    let tint = tint_of(t)
+    let fill = v.style(ui.Style {
+        bg: .Some(ui.Color.mix_srgb(panel(), tint, if hovered { 0.24 } else { 0.12 })),
+        radius: if compact { 6.0 } else { 10.0 },
+    })
+    let letter = text_style(mut v, bold(if compact { 12.0 } else { 16.0 }), tint)
+    v.row("tile", ui.Box { w: .Fixed(side), h: .Fixed(side), align: .Center, justify: .Center, style: fill }) { mut v =>
+        if s.icons.lookup(t.id) is .Some(image) {
+            v.image("icon", ui.Size { w: size, h: size }, image)
+        } else {
+            let first = ""
+            for c in t.title.chars() {
+                first.push_char(c)
+                break
+            }
+            v.text("letter", first, letter)
+        }
+    }
+}
+
+/// A card is two buttons side by side: the tool, and its star.
+priv fn draw_card(s: State, mut v: ui.View<Msg>, tool: u64, t: traylit.core.Tool, compact: bool, width: f32, cell: f32, height: f32) {
+    let hovered = s.hover == .Some(tool)
+    let radius = card_radius(compact)
+    let card = v.style(ui.Style {
+        bg: .Some(if hovered { hover_fill() } else if compact { background() } else { panel() }),
+        border_w: if compact { 0.0 } else { 1.0 },
+        border: .Some(if hovered { rgb(68, 68, 77) } else { line() }),
+        radius,
+    })
+
+    let left = if compact { 4.0 } else { 12.0 }
+    // The star's button takes the whole end of the card, the star itself in its middle.
+    let star_area = if compact { 24.0 } else { 44.0 }
+    let tile = if compact { 22.0 } else { 35.0 }
+    let tile_gap = if compact { 6.0 } else { 12.0 }
+    // What the card leaves for the words between the tile and the star.
+    let room = cell - left - tile - tile_gap - star_area - 4.0
+    let name_font = bold(if compact { 13.0 } else if width >= 900.0 { 16.0 } else { 14.0 })
+    let about_font = regular(if width >= 900.0 { 13.0 } else { SMALL_SIZE })
+    let name_style = text_style(mut v, name_font, ink())
+    let about_style = text_style(mut v, about_font, muted())
+    let name = fit(mut v, t.title, name_font, room)
+    let about = if compact { "" } else { fit(mut v, t.sub, about_font, room) }
+
+    v.col(t.id, ui.Box { h: .Fixed(height), style: card }) { mut v =>
+        // The line under a compact card takes one point.
+        let body = if compact { height - 1.0 } else { height }
+        v.row("body", ui.Box { h: .Fixed(body) }) { mut v =>
+            v.stack("open", ui.Box { h: .Fill }) { mut v =>
+                hit_area(mut v, t.title, ui.Style { radius }, .Open(tool))
+                report_hover(mut v, tool, hovered, 0.0, cell, body)
+                v.describe(0, t.sub)
+                v.row("face", ui.Box { h: .Fill, align: .Center, gap: tile_gap, pad: ui.Insets { left, top: 0.0, right: 0.0, bottom: 0.0 } }) { mut v =>
+                    v.decorative()
+                    draw_tile(s, mut v, t, compact, hovered)
+                    v.col("words", ui.Box { gap: 2.0 }) { mut v =>
+                        v.text("title", name, name_style)
+                        if !compact {
+                            v.text("sub", about, about_style)
+                        }
+                    }
+                }
+            }
+            draw_star(s, mut v, tool, t, star_area, cell, body)
+        }
+        if compact {
+            let rule = v.style(ui.Style { bg: .Some(rgb(30, 30, 35)) })
+            v.rect("rule", ui.Box { h: .Fixed(1.0), style: rule })
+        }
+    }
+}
+
+/// Makes the button just drawn tell the window when the pointer comes onto its card or goes off
+/// it. The button starts `from` points into the card, which is `width` by `height`. Going from
+/// one button of a card to the other is neither: `Leave` says where the pointer went.
+priv fn report_hover(mut v: ui.View<Msg>, tool: u64, hovered: bool, from: f32, width: f32, height: f32) {
+    v.on_input({ move event =>
+        match event.kind {
+            .Move => if hovered { .Pass } else { .Send(.Hover(.Some(tool))) },
+            .Leave => {
+                let x = from + event.x
+                let stays = x >= 0.0 && event.y >= 0.0 && x < width && event.y < height
+                if hovered && !stays { .Send(.Hover(.None)) } else { .Pass }
+            }
+            _ => .Pass,
+        }
+    })
+}
+
+/// The star of the card of `tool`, `area` points wide at the end of the card.
+priv fn draw_star(s: State, mut v: ui.View<Msg>, tool: u64, t: traylit.core.Tool, area: f32, card_width: f32, card_height: f32) {
+    let en = s.prefs.en
+    let hovered = s.hover == .Some(tool)
+    let starred = s.prefs.favs.contains(t.id)
+    let icon = if starred { "starred" } else { "favorites" }
+    v.stack("star", ui.Box { w: .Fixed(area), h: .Fill }) { mut v =>
+        let over = v.is_hovered(v.scope_id().child("hit"))
+        hit_area(mut v, tr(en, "Oblíbené", "Favorite"), ui.Style { radius: 7.0 }, .Star(tool))
+        report_hover(mut v, tool, hovered, card_width - area, card_width, card_height)
+        v.describe_switch(starred)
+        v.describe(0, t.title)
+        let color = if starred { rgb(255, 205, 118) } else if over { ink() } else { rgb(145, 145, 159) }
+        let st = text_style(mut v, regular(17.0), color)
+        let glow = v.style(ui.Style {
+            bg: .Some(if over { rgb(41, 41, 47) } else { ui.Color.clear() }),
+            radius: 7.0,
+        })
+        v.row("face", ui.Box { h: .Fill, align: .Center, justify: .Center }) { mut v =>
+            v.decorative()
+            v.row("glow", ui.Box { w: .Fixed(if area < 30.0 { area } else { 30.0 }), h: .Fixed(28.0), align: .Center, justify: .Center, style: glow }) { mut v =>
+                if s.icons.lookup(icon) is .Some(image) {
+                    v.image("icon", ui.Size { w: 18.0, h: 18.0 }, image)
+                } else {
+                    v.text("glyph", if starred { "★" } else { "☆" }, st)
+                }
+            }
+        }
+    }
+}

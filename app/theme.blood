@@ -1,0 +1,141 @@
+namespace traylit.app
+
+// The look of the original: its colours, its fonts and the sizes of both layouts.
+
+/// Below this width the window shows the compact layout.
+priv const NARROW: f32 = 580.0
+
+priv fn rgb(r: u8, g: u8, b: u8) -> ui.Color {
+    ui.Color.srgb(r, g, b, 1.0)
+}
+
+priv fn background() -> ui.Color {
+    rgb(11, 11, 14)
+}
+
+priv fn panel() -> ui.Color {
+    rgb(19, 19, 22)
+}
+
+priv fn field_fill() -> ui.Color {
+    rgb(25, 25, 29)
+}
+
+priv fn line() -> ui.Color {
+    rgb(40, 40, 46)
+}
+
+priv fn ink() -> ui.Color {
+    rgb(247, 247, 250)
+}
+
+priv fn muted() -> ui.Color {
+    rgb(182, 182, 191)
+}
+
+priv fn accent() -> ui.Color {
+    rgb(96, 229, 160)
+}
+
+priv fn red() -> ui.Color {
+    rgb(255, 116, 126)
+}
+
+priv fn sidebar_fill() -> ui.Color {
+    rgb(16, 16, 19)
+}
+
+/// What a card or a button turns under the pointer.
+priv fn hover_fill() -> ui.Color {
+    rgb(33, 33, 38)
+}
+
+/// The Czech or the English wording.
+priv fn tr(en: bool, cs: str, english: str) -> str {
+    if en { english.clone() } else { cs.clone() }
+}
+
+/// Whether a window of this width shows the compact layout. A window that sizes freely picks its
+/// layout by its width alone.
+priv fn is_compact(prefs: traylit.core.Prefs, width: f32) -> bool {
+    width < NARROW || (prefs.compact && !prefs.free_size)
+}
+
+/// A size of the wide layout, from `tight` in a window 760 points wide to `full` at 980.
+priv fn roomy(width: f32, tight: f32, full: f32) -> f32 {
+    let share = std.f32.clamp((width - 760.0) / 220.0, 0.0, 1.0)
+    tight + (full - tight) * share
+}
+
+priv fn sidebar_width(width: f32, compact: bool) -> f32 {
+    if compact { 129.0 } else { std.f32.clamp(width * 0.193, 140.0, 189.0) }
+}
+
+priv fn body_size(compact: bool) -> f32 {
+    if compact { 13.0 } else { 14.0 }
+}
+
+priv const SMALL_SIZE: f32 = 12.0
+
+/// The corner radius of cards.
+priv fn card_radius(compact: bool) -> f32 {
+    if compact { 7.0 } else { 13.0 }
+}
+
+/// The corner radius of buttons, fields and banners.
+priv const WIDGET_RADIUS: f32 = 8.0
+
+priv fn regular(size: f32) -> ui.Font {
+    ui.Font.sized(size, ui.FACE_REGULAR)
+}
+
+priv fn bold(size: f32) -> ui.Font {
+    // As the original: large bold text is Segoe UI Bold, small bold text Semibold.
+    ui.Font.sized(size, if size >= 15.5 { ui.FACE_BOLD } else { ui.FACE_SEMIBOLD })
+}
+
+priv fn text_style(mut v: ui.View<Msg>, font: ui.Font, color: ui.Color) -> ui.StyleId {
+    v.style(ui.Style { font, color: .Some(color) })
+}
+
+/// Declares a button that fills its box, is called `name` by screen readers and shows nothing of
+/// its own but the fill and border of `look`. The caller draws what it shows over it.
+priv fn hit_area(mut v: ui.View<Msg>, name: str, look: ui.Style, move msg: Msg) {
+    // A font of size zero leaves the name unseen.
+    let st = v.style(ui.Style {
+        font: ui.Font.sized(0.0, ui.FACE_REGULAR),
+        color: .Some(ui.Color.clear()),
+        text_align: .Some(.Center),
+        pad: ui.Insets.zero(),
+        // Without these the toolkit would give the button a fill of its own.
+        bg: .Some(look.bg ?? ui.Color.clear()),
+        hover_bg: .Some(look.hover_bg ?? ui.Color.clear()),
+        ..look
+    })
+    v.button_box("hit", name, .Fill, .Fill, st, move msg)
+}
+
+/// Puts `words` in the middle of the box, over its `hit_area`.
+priv fn centred(mut v: ui.View<Msg>, words: str, st: ui.StyleId) {
+    v.row("face", ui.Box { h: .Fill, align: .Center, justify: .Center }) { mut v =>
+        v.decorative()
+        v.text("words", words, st)
+    }
+}
+
+/// `text`, cut short to end in "…" if it is wider than `room` points in `font`.
+priv fn fit(mut v: ui.View<Msg>, text: str, font: ui.Font, room: f32) -> str {
+    if v.measure_text(text, font) <= room {
+        return text.clone()
+    }
+    let end = text.len()
+    let cut = "…"
+    while end > 0 {
+        end = text.floor_char_boundary(end - 1)
+        cut = "${text[..end]}…"
+        if v.measure_text(cut, font) <= room {
+            break
+        }
+    }
+    cut
+}

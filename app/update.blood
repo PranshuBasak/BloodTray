@@ -1,0 +1,236 @@
+namespace traylit.app
+
+/// The hotkey `main` registers to show the window.
+priv const SHOW_HOTKEY: u32 = 3
+
+/// Applies `msg` to `s` and returns what has to be done outside.
+pub fn update(mut s: State, move msg: Msg) -> Vec<Ask> {
+    match move msg {
+        .Go(page) => {
+            go(mut s, page)
+            []
+        }
+        .Open(tool) => open_tool(mut s, tool),
+        .Search(text) => search_for(mut s, text),
+        .Category(category) => {
+            s.category = category
+            s.group = 0
+            s.hover = .None
+            []
+        }
+        .Group(group) => {
+            s.group = group
+            s.hover = .None
+            []
+        }
+        .Star(tool) => star(mut s, tool),
+        .Hide(tool) => hide(mut s, tool),
+        .ToggleLanguage => toggle_language(mut s),
+        .ToggleSize => toggle_size(mut s),
+        .Back => back(mut s),
+        .Host(event) => handle_host(mut s, event),
+        // Nothing runs on a timer yet.
+        .Tick => [],
+        .CloseWindow => close_window(mut s),
+        .Quit => [.Quit],
+        .DismissNotice => {
+            s.notice = .None
+            []
+        }
+        .Hover(tool) => {
+            s.hover = tool
+            []
+        }
+        .SaveFailed => {
+            save_failed(mut s)
+            []
+        }
+        .FocusSearch => {
+            start_search(mut s)
+            [.FocusSearch]
+        }
+        .OpenOutput => open_output(s),
+    }
+}
+
+/// Shows `page`. What belonged to the page before goes.
+priv fn go(mut s: State, page: Page) {
+    s.page = page
+    s.searching = false
+    s.search = ""
+    s.notice = .None
+    s.menu = .None
+    s.hover = .None
+}
+
+priv fn open_tool(mut s: State, tool: u64) -> Vec<Ask> {
+    if tool >= s.tools.len() {
+        return []
+    }
+    let id = s.tools[tool].id.clone()
+    let uses = s.prefs.look.uses.lookup(id) ?? 0
+    s.prefs.look.uses.insert(move id, std.u64.saturating_add(uses, 1))
+    s.tool = tool
+    s.form = Form.new()
+    go(mut s, .Tool)
+    [.SavePrefs]
+}
+
+/// Brings the search field into the header of the home page, if it is not there already.
+priv fn start_search(mut s: State) {
+    if !s.searching {
+        go(mut s, .Tools)
+        s.searching = true
+    }
+    s.menu = .None
+}
+
+priv fn search_for(mut s: State, text: str) -> Vec<Ask> {
+    start_search(mut s)
+    s.search = text.clone()
+    s.hover = .None
+    // Clearing the field with its button leaves the keyboard on a button that is gone.
+    if text.is_empty() { [.FocusSearch] } else { [] }
+}
+
+priv fn star(mut s: State, tool: u64) -> Vec<Ask> {
+    if tool >= s.tools.len() {
+        return []
+    }
+    toggle(mut s.prefs.favs, s.tools[tool].id)
+    [.SavePrefs]
+}
+
+priv fn hide(mut s: State, tool: u64) -> Vec<Ask> {
+    s.menu = .None
+    s.hover = .None
+    if tool >= s.tools.len() {
+        return []
+    }
+    toggle(mut s.prefs.look.hidden, s.tools[tool].id)
+    [.SavePrefs]
+}
+
+/// Takes `id` out of `ids`, or adds it if it is not there.
+priv fn toggle(mut ids: Vec<str>, id: str) {
+    let before = ids.len()
+    ids.retain { other => other != id }
+    if ids.len() == before {
+        ids.push(id.clone())
+    }
+}
+
+/// Swaps the two catalogues. The open tool stays open, found by its id.
+priv fn toggle_language(mut s: State) -> Vec<Ask> {
+    let open = if s.tool < s.tools.len() { s.tools[s.tool].id.clone() } else { "" }
+    s.prefs.en = !s.prefs.en
+    std.mem.swap(mut s.tools, mut s.other_tools)
+    for i in 0..s.tools.len() {
+        if s.tools[i].id == open {
+            s.tool = i
+        }
+    }
+    s.menu = .None
+    s.hover = .None
+    [.SavePrefs]
+}
+
+/// Changes between the two layouts and gives the window the size the new one had last.
+priv fn toggle_size(mut s: State) -> Vec<Ask> {
+    s.prefs.compact = !s.prefs.compact
+    s.menu = .None
+    s.hover = .None
+    let (width, height) = if s.prefs.compact { s.prefs.compact_size } else { s.prefs.size }
+    [.Resize(width, height), .SavePrefs]
+}
+
+priv fn close_menu(mut s: State) {
+    s.menu = .None
+    // The pointer may have moved off the card while the menu lay over it.
+    s.hover = .None
+}
+
+/// One step back: out of the menu, out of a page or a search, and at last out of sight.
+priv fn back(mut s: State) -> Vec<Ask> {
+    if s.menu.is_some() {
+        close_menu(mut s)
+        []
+    } else if s.page != .Tools || s.searching {
+        go(mut s, .Tools)
+        []
+    } else if s.tray {
+        hide_window(mut s)
+    } else {
+        []
+    }
+}
+
+priv fn hide_window(mut s: State) -> Vec<Ask> {
+    s.visible = false
+    s.menu = .None
+    s.hover = .None
+    [.ShowWindow(false)]
+}
+
+priv fn show_window(mut s: State) -> Vec<Ask> {
+    s.visible = true
+    [.ShowWindow(true)]
+}
+
+/// Without a tray icon there would be no way back to a hidden window, so closing quits.
+priv fn close_window(mut s: State) -> Vec<Ask> {
+    if s.tray { hide_window(mut s) } else { [.Quit] }
+}
+
+priv fn open_output(s: State) -> Vec<Ask> {
+    [.Reveal(s.prefs.folder.clone())]
+}
+
+priv fn handle_host(mut s: State, event: traylit.host.Event) -> Vec<Ask> {
+    match event {
+        .Tray { action } => match action.clone() {
+            "show" => show_window(mut s),
+            "mode" => {
+                let asks = show_window(mut s)
+                asks.append_move(toggle_size(mut s))
+                asks
+            }
+            "folder" => open_output(s),
+            "quit" => [.Quit],
+            _ => [],
+        },
+        .Hotkey { id } => if id == SHOW_HOTKEY { show_window(mut s) } else { [] },
+        .ShowRequested => show_window(mut s),
+        // The file job page takes drops; the home page has no use for them.
+        .Drop { paths: _ } => [],
+        .RightClick { x, y } => {
+            open_menu(mut s, x, y)
+            []
+        }
+    }
+}
+
+/// Opens the menu of the card under the pointer, if there is one. A right click while a menu is
+/// open is a click beside it.
+priv fn open_menu(mut s: State, x: f32, y: f32) {
+    if s.menu.is_some() {
+        close_menu(mut s)
+        return
+    }
+    if s.page != .Tools && s.page != .Favorites {
+        return
+    }
+    if s.hover is .Some(tool) && tool < s.tools.len() {
+        s.menu = .Some(Menu { x, y, tool })
+    }
+}
+
+/// Says once that the settings were not written, in the language of the window.
+priv fn save_failed(mut s: State) {
+    let czech = "Nastavení se nepodařilo uložit."
+    let english = "Settings could not be saved."
+    if s.notice is .Some(notice) && (notice.text == czech || notice.text == english) {
+        return
+    }
+    s.notice = .Some(Notice { text: tr(s.prefs.en, czech, english), bad: true })
+}

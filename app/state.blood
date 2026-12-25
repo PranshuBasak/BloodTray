@@ -1,0 +1,163 @@
+namespace traylit.app
+
+/// What the window shows next to the sidebar. `Tool` is the page of the tool `State.tool`.
+@derive(Copy, Eq)
+pub enum Page {
+    Tools,
+    Favorites,
+    Tool,
+    Settings,
+}
+
+/// What the user has put into the open tool. Each tool page uses the parts it needs.
+pub struct Form {
+    pub input: str,
+    pub output: str,
+    pub mode: str,
+    pub n: f64,
+    pub files: Vec<str>,
+    pub clock: traylit.core.Clock,
+    pub colors: (traylit.core.Rgb, traylit.core.Rgb),
+    pub angle: u32,
+    pub symbol_group: u64,
+}
+
+/// An empty form.
+pub fn Form.new() -> Form {
+    Form {
+        input: "",
+        output: "",
+        mode: "",
+        n: 0.0,
+        files: [],
+        clock: traylit.core.Clock { since_ns: .None, elapsed_ns: 0, laps: [] },
+        colors: (traylit.core.Rgb { r: 0, g: 0, b: 0 }, traylit.core.Rgb { r: 255, g: 255, b: 255 }),
+        angle: 0,
+        symbol_group: 0,
+    }
+}
+
+/// The banner under the header. A `bad` one reports a failure.
+pub struct Notice {
+    pub text: str,
+    pub bad: bool,
+}
+
+/// The menu of one tool's card, at the point of the window that was right clicked.
+@derive(Copy)
+pub struct Menu {
+    pub x: f32,
+    pub y: f32,
+    pub tool: u64,
+}
+
+/// Everything the window shows.
+pub struct State {
+    pub prefs: traylit.core.Prefs,
+    /// The catalogue in the language of `prefs.en`.
+    pub tools: Vec<traylit.core.Tool>,
+    pub page: Page,
+    /// The index in `tools` of the tool of `Page.Tool`.
+    pub tool: u64,
+    pub search: str,
+    /// Whether the search field is in the header. The home page then lists every match, hidden tools
+    /// included, without the categories.
+    pub searching: bool,
+    /// The home page's category tab: all, online, media, images or other.
+    pub category: u64,
+    /// The platform or group tab within the category.
+    pub group: u64,
+    pub form: Form,
+    pub busy: bool,
+    pub notice: Option<Notice>,
+    pub visible: bool,
+    pub menu: Option<Menu>,
+    pub now_ns: u64,
+    /// The catalogue in the other language.
+    pub other_tools: Vec<traylit.core.Tool>,
+    /// The uploaded icons by tool id or by the name of a shell button. One that is missing is
+    /// drawn without it.
+    pub icons: Map<str, ui.ImageId>,
+    /// The tool whose card is under the pointer.
+    pub hover: Option<u64>,
+    /// Whether there is a tray icon to hide to.
+    pub tray: bool,
+}
+
+/// The state at start: the home page, in the language of `prefs`.
+pub fn State.new(move prefs: traylit.core.Prefs, move english: Vec<traylit.core.Tool>, move czech: Vec<traylit.core.Tool>, tray: bool) -> State {
+    let tools = move english
+    let other_tools = move czech
+    if !prefs.en {
+        std.mem.swap(mut tools, mut other_tools)
+    }
+    State {
+        prefs: move prefs,
+        tools: move tools,
+        page: .Tools,
+        tool: 0,
+        search: "",
+        searching: false,
+        category: 0,
+        group: 0,
+        form: Form.new(),
+        busy: false,
+        notice: .None,
+        visible: true,
+        menu: .None,
+        now_ns: 0,
+        other_tools: move other_tools,
+        icons: Map.new(),
+        hover: .None,
+        tray,
+    }
+}
+
+/// What the user or Windows did.
+pub enum Msg {
+    Go(Page),
+    /// Open the tool at this index of `State.tools`.
+    Open(u64),
+    Search(str),
+    Category(u64),
+    Group(u64),
+    /// Put the tool among the favorites, or take it out.
+    Star(u64),
+    /// Hide the tool from the home page, or show it there again.
+    Hide(u64),
+    ToggleLanguage,
+    ToggleSize,
+    /// What Esc and the back arrow do: close the menu, else go back to Tools, else hide the window.
+    Back,
+    Host(traylit.host.Event),
+    Tick,
+    CloseWindow,
+    Quit,
+    DismissNotice,
+    /// The pointer entered or left a card: the tool of the card now under it.
+    Hover(Option<u64>),
+    /// The settings could not be written.
+    SaveFailed,
+    /// Show the search field and put the keyboard into it.
+    FocusSearch,
+    /// Open the folder where results go.
+    OpenOutput,
+}
+
+/// What `update` wants done outside itself.
+@derive(Eq)
+pub enum Ask {
+    StartJob(traylit.engine.Job),
+    CancelJob,
+    Copy(str),
+    PickFiles,
+    /// Show a file or a folder in Explorer. `""` is the default output folder.
+    Reveal(str),
+    SavePrefs,
+    ShowWindow(bool),
+    Quit,
+    /// Give the window this width and height.
+    Resize(f32, f32),
+    /// Move keyboard focus to `search_id`.
+    FocusSearch,
+}
