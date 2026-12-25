@@ -70,8 +70,20 @@ priv fn apply(mut s: State, move msg: Msg) -> Vec<Ask> {
     }
 }
 
+priv fn blur(mut area: TextArea) {
+    // Nothing is asked for in return.
+    let _ = area.apply(.Focus(false), true)
+}
+
 /// Does `edit` in one of the open tool's areas. The output can only be read.
 priv fn edit_area(mut s: State, id: AreaId, move edit: AreaEdit) -> Vec<Ask> {
+    // One area has the keyboard, so the other has lost it whether it has said so or not.
+    if edit is .Focus(true) {
+        match id {
+            .Input => blur(mut s.form.output),
+            .Output => blur(mut s.form.input),
+        }
+    }
     let result = match id {
         .Input => s.form.input.apply(move edit, false),
         .Output => s.form.output.apply(move edit, true),
@@ -116,6 +128,9 @@ priv fn go(mut s: State, page: Page) {
     s.searching = false
     s.search = ""
     s.notice = .None
+    // No area of the page that goes keeps the keyboard.
+    blur(mut s.form.input)
+    blur(mut s.form.output)
     forget_cards(mut s)
 }
 

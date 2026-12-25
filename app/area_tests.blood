@@ -14,7 +14,7 @@ priv fn types(mut a: TextArea, words: str) {
 }
 
 priv fn put_caret(mut a: TextArea, at: u64) {
-    let _ = does(mut a, .Place { at, extend: false })
+    let _ = does(mut a, .Place { at, extend: false, after: false })
 }
 
 priv fn move_to(mut a: TextArea, motion: Motion) -> u64 {
@@ -62,10 +62,10 @@ priv fn every_edit() -> Vec<AreaEdit> {
         .Select(.Right),
         .Select(.Up),
         .Select(.Down),
-        .Place { at: 7, extend: false },
-        .Vertical { at: 7, extend: true, x: 12.0 },
-        .Press { at: 7, extend: false },
-        .Drag(2),
+        .Place { at: 7, extend: false, after: true },
+        .Vertical { at: 7, extend: true, after: false, x: 12.0 },
+        .Press { at: 7, extend: false, after: false },
+        .Drag { at: 2, after: true },
         .Release,
         .SelectWord(7),
         .SelectAll,
@@ -74,7 +74,7 @@ priv fn every_edit() -> Vec<AreaEdit> {
         .Cut,
         .Copy,
         .Paste,
-        .Scroll { rows: 4, rest: 0.5 },
+        .Scroll { to: 4, rest: 0.5 },
         .Focus(true),
     ]
 }
@@ -223,9 +223,9 @@ test "accents, joined emoji and flags move and delete as one" {
     assert caret_of(b) == 1
     put_caret(mut b, 999)
     assert caret_of(b) == 1 + family.len()
-    let _ = does(mut b, .Press { at: 3, extend: false })
+    let _ = does(mut b, .Press { at: 3, extend: false, after: false })
     assert caret_of(b) == 1
-    let _ = does(mut b, .Drag(4))
+    let _ = does(mut b, .Drag { at: 4, after: false })
     assert caret_of(b) == 1 && anchor_of(b) == 1
 }
 
@@ -264,7 +264,7 @@ test "a line with CR LF, as a result can have, is one break" {
 test "typing over a selection replaces it" {
     let a = at_start("one two three")
     put_caret(mut a, 4)
-    assert does(mut a, .Place { at: 7, extend: true }) == .Moved
+    assert does(mut a, .Place { at: 7, extend: true, after: false }) == .Moved
     assert a.selected() == "two"
     assert does(mut a, .Type("2")) == .Changed
     assert a.text() == "one 2 three"
@@ -463,9 +463,9 @@ priv fn random_edit(mut rng: std.rand.Rng, len: u64) -> AreaEdit {
         5 => .Delete(.Right),
         6 => .Move(motion),
         7 => .Select(motion),
-        8 => .Place { at, extend },
-        9 => .Press { at, extend },
-        10 => .Drag(at),
+        8 => .Place { at, extend, after: rng.below(2) == 0 },
+        9 => .Press { at, extend, after: rng.below(2) == 0 },
+        10 => .Drag { at, after: rng.below(2) == 0 },
         11 => .SelectWord(at),
         12 => .Cut,
         13 => .Undo,
@@ -554,6 +554,8 @@ priv struct Desk {
     /// Whether the areas are in a page that scrolls, with more below them.
     priv page: bool = false,
     priv compact: bool = false,
+    priv width: f32 = AREA_WIDTH,
+    priv height: f32 = AREA_HEIGHT,
 }
 
 priv struct Bench {
@@ -570,9 +572,10 @@ priv const CHAR: f32 = 8.4
 priv const ROW: f32 = 20.0
 
 priv fn areas(d: Desk, mut v: ui.View<Msg>) {
-    text_area(mut v, .Input, "Input", d.state.form.input, "Paste text here…", false, AREA_WIDTH, AREA_HEIGHT, d.compact)
+    text_area(mut v, .Input, "Input", d.state.form.input, "Paste text here…", false, d.width, d.height, d.compact)
     v.button("after", "After", .DismissNotice)
-    text_area(mut v, .Output, "Result", d.state.form.output, "", true, AREA_WIDTH, 60.0, d.compact)
+    let output_height: f32 = if d.height > AREA_HEIGHT { d.height } else { 60.0 }
+    text_area(mut v, .Output, "Result", d.state.form.output, "", true, d.width, output_height, d.compact)
 }
 
 priv fn desk_draw(d: Desk, mut v: ui.View<Msg>) {
@@ -1012,7 +1015,7 @@ test "the wheel scrolls the rows, and past the last one the page" {
         draw_desk(mut b)
         let field = ui.key("root").child("page").child("content").child("input").child("field")
         let page = ui.key("root").child("page")
-                let (x, y) = spot(b, field, 0, 0)
+        let (x, y) = spot(b, field, 0, 0)
         assert page_top(b) == "l0"
         // Back past the first row is the page's: it is at its own top already.
         send(mut b, .Wheel { x, y, dy: -40.0 })
@@ -1214,6 +1217,334 @@ test "only the rows in view are drawn, however long the text" {
             commit(mut b, "!")
             assert b.desk.state.form.input.text().ends_with("!")
             assert b.scene.node_count() < few + 12
+        }
+    }
+}
+
+// Under the pointer, at the ends of rows, within the cache and after leaving.
+
+/// A click `along` points into the text of the first row of the input.
+priv fn click_along(mut b: Bench, along: f32) {
+    let (x, y) = spot(b, input_id(), 0, 0)
+    send(mut b, .Down { x: x - 1.0 + along, y })
+    send(mut b, .Up { x: x - 1.0 + along, y })
+}
+
+test "a double click picks what is under the pointer, not the nearest boundary" {
+    provide { std.sys.SystemFs } {
+        // The right half of the last letter of a word, and of words of one letter.
+        let places: Vec<(str, f32, str)> = [
+            ("one two three", CHAR * 6.0 + 6.0, "two"),
+            ("one two three", CHAR * 4.0 + 1.0, "two"),
+            ("a b c", CHAR * 2.0 + 6.0, "b"),
+            ("a b c", CHAR * 0.0 + 6.0, "a"),
+            ("a b c", CHAR * 1.0 + 6.0, " "),
+            ("one two", CHAR * 20.0, "two"),
+        ]
+        for (text, along, word) in places {
+            let b = bench(text)?
+            click_along(mut b, along)
+            click_along(mut b, along)
+            assert input_selection(b) == word
+        }
+    }
+}
+
+/// Text with no place to break at: rows of 33, `Z` the last character of the first.
+priv fn unbroken() -> str {
+    "${"a".repeat(32)}Z${"b".repeat(33)}${"c".repeat(14)}"
+}
+
+test "the end of a row that breaks inside a word can be reached" {
+    provide { std.sys.SystemFs } {
+        let b = bench(unbroken())?
+        click(mut b, input_id(), 0, 0)
+        keyed(mut b, .End)
+        assert input_caret(b) == 33
+        assert is_after(b.desk.state.form.input)
+        keyed(mut b, .End)
+        assert input_caret(b) == 33
+        keyed(mut b, .Home)
+        assert input_caret(b) == 0
+
+        // Up and Down keep to the ends of the rows, and the last row is shorter.
+        keyed(mut b, .End)
+        keyed(mut b, .Down)
+        assert input_caret(b) == 66 && is_after(b.desk.state.form.input)
+        keyed(mut b, .Down)
+        assert input_caret(b) == 80
+        keyed(mut b, .Up)
+        assert input_caret(b) == 66
+        keyed(mut b, .Home)
+        assert input_caret(b) == 33 && !is_after(b.desk.state.form.input)
+
+        // A move leaves the end of the row: the same offset is then the start of the next one.
+        click(mut b, input_id(), 1, 0)
+        keyed(mut b, .End)
+        keyed(mut b, .Left)
+        assert input_caret(b) == 32
+        keyed(mut b, .Right)
+        assert input_caret(b) == 33 && !is_after(b.desk.state.form.input)
+        keyed(mut b, .Home)
+        assert input_caret(b) == 33
+    }
+}
+
+test "typing, deleting, clicking and dragging work at the end of such a row" {
+    provide { std.sys.SystemFs } {
+        let b = bench(unbroken())?
+        press_at(mut b, input_id(), 0, 0)
+        point(mut b, input_id(), 34, 0)
+        release_at(mut b, input_id(), 34, 0)
+        assert input_selection(b) == "${"a".repeat(32)}Z"
+
+        click(mut b, input_id(), 34, 0)
+        assert input_caret(b) == 33 && is_after(b.desk.state.form.input)
+        commit(mut b, "|")
+        assert in_input(b) == "${"a".repeat(32)}Z|${"b".repeat(33)}${"c".repeat(14)}"
+        assert !is_after(b.desk.state.form.input)
+        keyed(mut b, .Backspace)
+
+        click(mut b, input_id(), 1, 1)
+        click(mut b, input_id(), 34, 0)
+        keyed(mut b, .Backspace)
+        assert in_input(b) == "${"a".repeat(32)}${"b".repeat(33)}${"c".repeat(14)}"
+        assert !is_after(b.desk.state.form.input)
+        chord(mut b, 'z')
+        assert in_input(b) == unbroken()
+
+        // A double click past the end of the row stays on its word.
+        click(mut b, input_id(), 34, 0)
+        click(mut b, input_id(), 34, 0)
+        assert input_selection(b) == unbroken()
+    }
+}
+
+test "the end of a display line that was cut without a space can be reached" {
+    provide { std.sys.SystemFs } {
+        // 124 rows of 33, and then the 4 characters that are left of the first display line.
+        let b = bench("x".repeat(5000))?
+        click(mut b, input_id(), 0, 0)
+        put_caret(mut b.desk.state.form.input, 4092)
+        keyed(mut b, .Left)
+        keyed(mut b, .Right)
+        keyed(mut b, .End)
+        assert input_caret(b) == 4096 && is_after(b.desk.state.form.input)
+        keyed(mut b, .Home)
+        assert input_caret(b) == 4092
+    }
+}
+
+test "the history holds no more than 32 MB, but always the newest step" {
+    let a = TextArea.new("x".repeat(1000000))
+    for _ in 0..40 {
+        let _ = does(mut a, .SelectAll)
+        let _ = does(mut a, .Insert("y".repeat(1000000)))
+    }
+    let undone: u64 = 0
+    while does(mut a, .Undo) == .Changed {
+        undone += 1
+    }
+    // Each step holds the megabyte it took out and the one it put in.
+    assert undone == 16
+
+    let b = TextArea.new("")
+    let _ = does(mut b, .Insert("z".repeat(40000000)))
+    assert does(mut b, .Undo) == .Changed
+    assert b.text().is_empty()
+}
+
+test "an area keeps no focus once its page is left or the other area has the keyboard" {
+    provide { std.sys.SystemFs } {
+        let b = bench("text")?
+        b.desk.state.form.output.set("result")
+        draw_desk(mut b)
+        click(mut b, input_id(), 1, 0)
+        assert is_focused(b.desk.state.form.input)
+        // The other area saying it has the keyboard is enough.
+        let _ = update(mut b.desk.state, .Area(.Output, .Focus(true)))
+        assert !is_focused(b.desk.state.form.input) && is_focused(b.desk.state.form.output)
+        let _ = update(mut b.desk.state, .Go(.Tools))
+        assert !is_focused(b.desk.state.form.input) && !is_focused(b.desk.state.form.output)
+    }
+}
+
+/// `w0` to `w399`, in one line.
+priv fn numbered_words() -> str {
+    let words: Vec<str> = []
+    for i in 0..400 {
+        words.push("w$i")
+    }
+    std.text.join(words, " ")
+}
+
+/// Whether the word `word` is one of those of `row`.
+priv fn has_word(row: str, word: str) -> bool {
+    " $row ".contains(" $word ")
+}
+
+test "a change of width keeps the same text at the top" {
+    provide { std.sys.SystemFs } {
+        let b = bench(numbered_words())?
+        click(mut b, input_id(), 0, 0)
+        let (x, y) = spot(b, input_id(), 0, 0)
+        send(mut b, .Wheel { x, y, dy: 400.0 })
+        let top = first_row(b)
+        let word = top.split(" ")[0].clone()
+        assert word != "w0"
+
+        for width in [200.0f32, 420.0, 250.0] {
+            b.desk.width = width
+            draw_desk(mut b)
+            assert has_word(first_row(b), word)
+        }
+        b.desk.width = AREA_WIDTH
+        draw_desk(mut b)
+        assert first_row(b) == top
+    }
+}
+
+// With a stand-in for the host that measures text. It lets a test see the texts the drawing asks
+// for, which the toolkit keeps in a cache of 1024 texts and 64 KiB, and give letters widths that
+// are not all alike, which headless drawing does not.
+
+priv service Widths {
+    /// The texts measured so far, each once.
+    fn asked() -> Vec<str>
+}
+
+/// Widths of a 14 point font. With `even`, every character is that wide. Else `i` and the space are
+/// narrow, `W` is wide, and the pairs `AV` and `VA` sit 3 points closer, as kerning has them.
+priv fn width_in(text: str, even: Option<f32>) -> f32 {
+    let width: f32 = 0.0
+    let before: u32 = 0
+    for c in text.chars() {
+        let code: u32 = if c == 'A' { 1 } else if c == 'V' { 2 } else { 0 }
+        width += even ?? if c == 'i' || c == ' ' { 5.0 } else if c == 'W' { 13.0 } else { 9.0 }
+        if even.is_none() && code > 0 && before > 0 && code != before {
+            width -= 3.0
+        }
+        before = code
+    }
+    width
+}
+
+priv layer Widths.Fake(even: Option<f32>): ui.engine.MeasureTextHost, Widths {
+    let seen: std.sync.Shared<std.sync.Mutex<Set<str>>> = std.sync.Shared.new_mutex<Set<str>>(Set.new())
+
+    fn measure(handle: u64, text: [u8], size_pt: f32, face: u32) -> f32 {
+        let words = (try std.text.from_utf8_slice(text)).ok() ?? ""
+        let width = width_in(words, even)
+        std.sync.Shared.with_mutex<Set<str>, ()>(seen) { mut texts =>
+            let _ = texts.insert(words.clone())
+        }
+        width
+    }
+
+    fn asked() -> Vec<str> {
+        std.sync.Shared.with_mutex<Set<str>, Vec<str>>(seen) { mut texts =>
+            let out: Vec<str> = []
+            for text in texts.items_view() {
+                out.push(text.clone())
+            }
+            out
+        }
+    }
+}
+
+/// Draws a frame that measures with the stand-in, as the window does with the host.
+priv fn measured_frame(mut b: Bench, even: Option<f32>) needs { ui.WindowHost, ui.engine.MeasureTextHost } {
+    // What a miss is taken to be until it is resolved, at the toolkit's base size of 13 points.
+    let guess: f32 = (even ?? 8.0) * 13.0 / 14.0
+    let host = ui.engine.HostText { handle: 1, fallback_adv: guess, fontset_rev: 1 }
+    b.scene.invalidate()
+    let _ = b.scene.step_host_text_measured_with(b.desk, mut b.shell, host, desk_draw)
+}
+
+/// The texts one frame asks for, and their bytes, with two areas of 1100 by 320 that are full of
+/// `text`, scrolled into its middle, one of them with the keyboard.
+priv fn asked_for(text: str, width: f32) -> (u64, u64) needs { std.sys.Fs, ui.WindowHost } fails { std.sys.IoError, std.Malformed, std.json.Bad } {
+    let state = state_in(true, true)?
+    state.form.input.set(text)
+    state.form.output.set(text)
+    let _ = update(mut state, .Area(.Input, .Focus(true)))
+    for id in [AreaId.Input, AreaId.Output] {
+        let _ = update(mut state, .Area(id, .Scroll { to: text.len() / 2, rest: 0.0 }))
+    }
+    let b = Bench {
+        scene: ui.Scene.open<Msg>(4096, 1140.0, 700.0),
+        shell: ui.FakeShell {},
+        desk: Desk { state: move state, width: 1100.0, height: 320.0 },
+    }
+    b.scene.prefer(.Instant)
+    provide { Widths.Fake(.Some(width)) } {
+        measured_frame(mut b, .Some(width))
+        let texts = Widths.asked()
+        let bytes: u64 = 0
+        for t in texts {
+            bytes += t.len()
+        }
+        (texts.len(), bytes)
+    }
+}
+
+test "two full areas stay within half the cache of measured texts" {
+    provide { std.sys.SystemFs, ui.WindowHost } {
+        let letters = "a b c d e f g h i j k l m n o p q r s t u v w x y z ".repeat(400)
+        let hex: Vec<str> = []
+        let numbers: Vec<str> = []
+        // Letters and digits with nowhere to break, as Base64 has them.
+        let packed_text = ""
+        for i in 0..30000 {
+            packed_text.push_scalar(if (i * 37 + i / 7) % 36 < 26 { 'a' + ((i * 37 + i / 7) % 26).to_u32() } else { '0' + (i % 10).to_u32() })
+        }
+        for i in 0..9000 {
+            hex.push("${(i * 37 + i / 7) % 10}${(i * 11 + i / 3) % 10}")
+            numbers.push("${(i * 7919 + i * i) % 997}")
+        }
+        // As wide as the headless font, and as narrow as the narrowest text of Segoe UI, which
+        // puts more on a row.
+        for width in [8.4f32, 5.0] {
+            for text in [letters.clone(), std.text.join(hex, " "), std.text.join(numbers, " "), packed_text.clone()] {
+                let (count, bytes) = asked_for(text, width)?
+                if count > 512 || bytes > 32768 {
+                    let _ = dbg("width $width: $count texts, $bytes bytes")
+                }
+                assert count > 20 && count <= 512
+                assert bytes <= 32768
+            }
+        }
+    }
+}
+
+test "clicks land right where letters drawn together are closer than one by one" {
+    provide { std.sys.SystemFs, ui.WindowHost, Widths.Fake(.None) } {
+        // Three words longer than the places measured exactly are apart. Kerning takes 51 points
+        // out of the first and the third.
+        let text = "${"AV".repeat(9)} ${"i".repeat(18)} ${"AV".repeat(9)} end"
+        let state = state_in(true, true)?
+        state.form.input.set(text)
+        let b = Bench {
+            scene: ui.Scene.open<Msg>(4096, 700.0, 420.0),
+            shell: ui.FakeShell {},
+            desk: Desk { state: move state, width: 600.0 },
+        }
+        b.scene.prefer(.Instant)
+        measured_frame(mut b, .None)
+        measured_frame(mut b, .None)
+        let field = b.scene.rect_of(input_id()) ?? ui.Rect.zero()
+        assert field.w == 600.0
+        let stops: Vec<u64> = [5, 9, 17, 19, 27, 37, 42, 47, 55, 58, 60]
+        for stop in stops {
+            let x = field.x + 10.0 + width_in(text[..stop].clone(), .None) + 0.5
+            // No frame of the headless kind between: it would forget the widths.
+            b.scene.input_with(mut b.desk, .Down { x, y: field.y + 15.0 }, desk_draw, desk_on)
+            b.scene.input_with(mut b.desk, .Up { x, y: field.y + 15.0 }, desk_draw, desk_on)
+            measured_frame(mut b, .None)
+            if input_caret(b) != stop {
+                let _ = dbg("wanted $stop got ${input_caret(b)}")
+            }
+            assert input_caret(b) == stop
         }
     }
 }

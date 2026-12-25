@@ -1,0 +1,294 @@
+namespace traylit.app
+
+// How the display lines of a text area are cut into rows, and where in them the caret can stand.
+// Measuring needs the view, so this is done while drawing.
+
+/// How many places the caret can take lie at least between two that are measured exactly. Twice as
+/// many are the most, in a run without spaces.
+priv const EXACT_EVERY: u64 = 16
+
+/// What a piece of a text looks like: a tab is four spaces, and other control characters are one.
+priv fn visible(piece: str) -> str {
+    let out = std.text.with_capacity(piece.len())
+    for c in piece.chars() {
+        if c == '\t' {
+            out.push("    ")
+        } else if c < 32 || (c >= 127 && c < 160) {
+            out.push(" ")
+        } else {
+            out.push_char(c)
+        }
+    }
+    out
+}
+
+/// The wrapping of one area in one frame. A spot is a row: its display line in the upper half,
+/// its row of that line in the lower, so that spots compare as they lie.
+priv struct Wrap {
+    priv font: ui.Font,
+    /// How wide a row may get.
+    priv width: f32,
+    /// Where the rows of each line looked at so far start.
+    priv rows: Map<u64, Vec<u64>>,
+}
+
+priv fn packed(line: u64, row: u64) -> u64 {
+    (line << 32) | row
+}
+
+priv fn line_in(at: u64) -> u64 {
+    at >> 32
+}
+
+priv fn row_in(at: u64) -> u64 {
+    at & 0xFFFFFFFF
+}
+
+/// Where the text of the display line `line` ends, before its break.
+priv fn line_end(a: TextArea, line: u64) -> u64 {
+    let lines = lines_of(a)
+    if line + 1 >= lines.len() {
+        return a.text().len()
+    }
+    let end = lines[line + 1]
+    if end > lines[line] && a.text().byte(end - 1) == '\n' {
+        end -= 1
+        if end > lines[line] && a.text().byte(end - 1) == '\r' {
+            end -= 1
+        }
+    }
+    end
+}
+
+/// Cuts the display line `line` into rows that fit: after a space, or inside a word that is wider
+/// than a row. Spaces hang over the edge instead of starting a row.
+priv fn break_rows(mut v: ui.View<Msg>, w: Wrap, a: TextArea, line: u64) -> Vec<u64> {
+    let at = lines_of(a)[line]
+    let end = line_end(a, line)
+    let starts: Vec<u64> = [at]
+    let row = at
+    // The width of the row so far, the last place it may break, and the width since then.
+    let used: f32 = 0.0
+    let space_end = at
+    let since: f32 = 0.0
+    while at < end {
+        let next = next_boundary(a.text(), at)
+        let wide = v.measure_text(visible(a.text()[at..next]), w.font)
+        let first = a.text().byte(at)
+        if first == ' ' || first == '\t' {
+            used += wide
+            space_end = next
+            since = 0.0
+        } else {
+            if used + wide > w.width && at > row {
+                if space_end > row {
+                    row = space_end
+                    used = since
+                } else {
+                    row = at
+                    used = 0.0
+                    since = 0.0
+                }
+                starts.push(row)
+                // The word on its own can be too wide for a row.
+                if used + wide > w.width && at > row {
+                    row = at
+                    used = 0.0
+                    since = 0.0
+                    starts.push(row)
+                }
+            }
+            used += wide
+            since += wide
+        }
+        at = next
+    }
+    starts
+}
+
+/// How many rows the display line `line` takes.
+priv fn rows_of(mut v: ui.View<Msg>, mut w: Wrap, a: TextArea, line: u64) -> u64 {
+    if !w.rows.contains(line) {
+        let starts = break_rows(mut v, w, a, line)
+        w.rows.insert(line, move starts)
+    }
+    if w.rows.get_view(line) is .Some(starts) { starts.len() } else { 1 }
+}
+
+/// The bytes a row holds: from its first to the next row's, or to the end of the line.
+priv fn row_span(mut v: ui.View<Msg>, mut w: Wrap, a: TextArea, at: u64) -> (u64, u64) {
+    let line = line_in(at)
+    let row = row_in(at)
+    let count = rows_of(mut v, mut w, a, line)
+    let from: u64 = 0
+    let to: u64 = 0
+    if w.rows.get_view(line) is .Some(starts) {
+        from = starts[row]
+        to = if row + 1 < count { starts[row + 1] } else { line_end(a, line) }
+    }
+    (from, to)
+}
+
+/// Whether the line of the text goes on in the row below `at`: the next row of its display line,
+/// or the next display line if the line was cut.
+priv fn continues(mut v: ui.View<Msg>, mut w: Wrap, a: TextArea, at: u64) -> bool {
+    let line = line_in(at)
+    if row_in(at) + 1 < rows_of(mut v, mut w, a, line) {
+        true
+    } else {
+        let lines = lines_of(a)
+        line + 1 < lines.len() && a.text().byte(lines[line + 1] - 1) != '\n'
+    }
+}
+
+priv fn last_spot(mut v: ui.View<Msg>, mut w: Wrap, a: TextArea) -> u64 {
+    let line = lines_of(a).len() - 1
+    packed(line, rows_of(mut v, mut w, a, line) - 1)
+}
+
+/// The row that holds the offset `offset`. Where one row gives way to the next it is the lower.
+priv fn spot_of(mut v: ui.View<Msg>, mut w: Wrap, a: TextArea, offset: u64) -> u64 {
+    let line = line_of(lines_of(a), offset)
+    let row = rows_of(mut v, mut w, a, line) - 1
+    if w.rows.get_view(line) is .Some(starts) {
+        while row > 0 && starts[row] > offset {
+            row -= 1
+        }
+    }
+    packed(line, row)
+}
+
+/// The row the caret is in, which is the upper of two if it ends that one.
+priv fn caret_spot(mut v: ui.View<Msg>, mut w: Wrap, a: TextArea) -> u64 {
+    let caret = caret_of(a)
+    if is_after(a) && caret > 0 && a.text().byte(caret - 1) != '\n' {
+        let before = prev_boundary(a.text(), caret)
+        spot_of(mut v, mut w, a, before)
+    } else {
+        spot_of(mut v, mut w, a, caret)
+    }
+}
+
+/// The spot `count` rows above `at`, or the first one.
+priv fn rows_up(mut v: ui.View<Msg>, mut w: Wrap, a: TextArea, at: u64, count: u64) -> u64 {
+    let line = line_in(at)
+    let row = row_in(at)
+    for _ in 0..count {
+        if row > 0 {
+            row -= 1
+        } else if line > 0 {
+            line -= 1
+            row = rows_of(mut v, mut w, a, line) - 1
+        } else {
+            break
+        }
+    }
+    packed(line, row)
+}
+
+/// The spot `count` rows below `at`, or the last one.
+priv fn rows_down(mut v: ui.View<Msg>, mut w: Wrap, a: TextArea, at: u64, count: u64) -> u64 {
+    let lines = lines_of(a).len()
+    let line = line_in(at)
+    let row = row_in(at)
+    for _ in 0..count {
+        if row + 1 < rows_of(mut v, mut w, a, line) {
+            row += 1
+        } else if line + 1 < lines {
+            line += 1
+            row = 0
+        } else {
+            break
+        }
+    }
+    packed(line, row)
+}
+
+/// How far from the start of the row the offset `at` is, given that the row starts at `from`.
+priv fn x_of(mut v: ui.View<Msg>, w: Wrap, a: TextArea, from: u64, at: u64) -> f32 {
+    std.f32.min(v.measure_text(visible(a.text()[from..at]), w.font), w.width)
+}
+
+/// One place the caret can take in a row.
+@derive(Copy)
+priv struct Stop {
+    priv x: f32,
+    priv at: u64,
+    /// Whether it ends the row where the next one starts, as in `AreaEdit.Place`.
+    priv after: bool = false,
+}
+
+/// The places of the row at `at`, from left to right.
+///
+/// A row broken at a space ends before it, and the place after the space is the next row's. A row
+/// broken inside a word also has a place after its last character.
+///
+/// Letters drawn together can be closer than one by one, so some places are measured as they are
+/// drawn, at the start of a word where there is one, and those between are shared out by the widths
+/// of the single letters. Measuring every place would be too much for the cache of measured texts.
+priv fn stops_of(mut v: ui.View<Msg>, mut w: Wrap, a: TextArea, at: u64) -> Vec<Stop> {
+    let (from, to) = row_span(mut v, mut w, a, at)
+    let goes_on = continues(mut v, mut w, a, at)
+    let glued = goes_on && to > from && a.text().byte(to - 1) != ' ' && a.text().byte(to - 1) != '\t'
+    let stops: Vec<Stop> = [Stop { x: 0.0, at: from }]
+    let offset = from
+    let x: f32 = 0.0
+    while offset < to {
+        let next = next_boundary(a.text(), offset)
+        x += v.measure_text(visible(a.text()[offset..next]), w.font)
+        offset = next
+        if offset < to || !goes_on || glued {
+            stops.push(Stop { x, at: offset, after: offset == to && glued })
+        }
+    }
+    // The last place measured exactly: which it is, and where it was by the single letters.
+    let pinned: u64 = 0
+    let pinned_raw: f32 = 0.0
+    for i in 1..stops.len() {
+        let gap = i - pinned
+        let word_starts = a.text().byte(stops[i].at - 1) == ' '
+        if i + 1 == stops.len() || (word_starts && gap >= EXACT_EVERY) || gap >= 2 * EXACT_EVERY {
+            let raw = stops[i].x
+            let start = stops[pinned].x
+            // Only the piece since the last such place is measured: pieces are short, and text
+            // repeats them.
+            let exact = start + v.measure_text(visible(a.text()[stops[pinned].at..stops[i].at]), w.font)
+            let share = if raw > pinned_raw { (exact - start) / (raw - pinned_raw) } else { 1.0 }
+            for k in pinned + 1..=i {
+                stops[k].x = start + (stops[k].x - pinned_raw) * share
+            }
+            pinned = i
+            pinned_raw = raw
+        }
+    }
+    stops
+}
+
+/// The place nearest to `x`, which is where a click puts the caret.
+priv fn nearest(stops: Vec<Stop>, x: f32) -> Stop {
+    let best = Stop { x: 0.0, at: 0 }
+    let distance: f32 = 1.0e30
+    for stop in stops {
+        let away = (stop.x - x).abs()
+        if away < distance {
+            best = stop
+            distance = away
+        }
+    }
+    best
+}
+
+/// Where the character under `x` starts, which is what a double click picks. Past the last one of
+/// a line it is the end of the line.
+priv fn character_at(stops: Vec<Stop>, x: f32) -> u64 {
+    let at: u64 = 0
+    let first = true
+    for stop in stops {
+        // The place that ends a row broken inside a word starts the next row's character.
+        if first || (stop.x <= x && !stop.after) {
+            at = stop.at
+            first = false
+        }
+    }
+    at
+}

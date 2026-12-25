@@ -65,6 +65,11 @@ priv fn sidebar_fill() -> ui.Color {
     rgb(16, 16, 19)
 }
 
+/// What lies under selected text, as the toolkit's own fields paint it.
+priv fn selection_fill() -> ui.Color {
+    ui.Color.srgb(88, 132, 255, 0.32)
+}
+
 /// What a card or a button turns under the pointer.
 priv fn hover_fill() -> ui.Color {
     rgb(33, 33, 38)

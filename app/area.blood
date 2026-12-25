@@ -11,7 +11,10 @@ priv const LINE_CHUNK: u64 = 4096
 /// How far back from the longest a display line gets a space is looked for to cut after.
 priv const CUT_REACH: u64 = 256
 
+/// The most steps the history holds, and the most bytes of text in them. The newest step is kept
+/// however large it is.
 priv const UNDO_STEPS: u64 = 100
+priv const UNDO_BYTES: u64 = 33_554_432
 
 /// Which of the open tool's two areas.
 @derive(Copy, Eq)
@@ -49,13 +52,15 @@ pub enum AreaEdit {
     Move(Motion),
     /// Move, keeping the other end of the selection where it is.
     Select(Motion),
-    /// Put the caret at `at`, with `extend` keeping the other end of the selection.
-    Place { at: u64, extend: bool },
+    /// Put the caret at `at`, with `extend` keeping the other end of the selection. `after` is for
+    /// an offset where one row gives way to the next: the caret then ends the upper row instead of
+    /// starting the lower one.
+    Place { at: u64, extend: bool, after: bool },
     /// `Place` for a move up or down, remembering the column `x` for the next one.
-    Vertical { at: u64, extend: bool, x: f32 },
+    Vertical { at: u64, extend: bool, after: bool, x: f32 },
     /// `Place` by a press of the pointer, which may then drag.
-    Press { at: u64, extend: bool },
-    Drag(u64),
+    Press { at: u64, extend: bool, after: bool },
+    Drag { at: u64, after: bool },
     Release,
     SelectWord(u64),
     SelectAll,
@@ -64,8 +69,9 @@ pub enum AreaEdit {
     Cut,
     Copy,
     Paste,
-    /// Scroll by `rows`, down if positive. `rest` is the part of a row still to scroll.
-    Scroll { rows: i64, rest: f32 },
+    /// Show first the row that starts at `to`. `rest` is the part of a row the wheel has turned
+    /// past it.
+    Scroll { to: u64, rest: f32 },
     /// The area gained or lost the keyboard.
     Focus(bool),
 }
@@ -109,6 +115,9 @@ pub struct TextArea {
     /// The end of the selection that stays, and the one that moves. Equal without a selection.
     priv anchor: u64,
     priv caret: u64,
+    /// Whether the caret ends a row where the next one starts at the same offset. Every move and
+    /// change that does not ask for it ends it.
+    priv after: bool,
     /// The column a run of moves up and down keeps to.
     priv goal: Option<f32>,
     /// Where each display line starts.
@@ -124,12 +133,10 @@ pub struct TextArea {
     priv wheel: f32,
     /// Counts the changes of the text.
     priv rev: u64,
-    // Only the drawing knows where the rows break, so the two below are what it last reported,
-    // with `saw`, and what has been asked of it since.
-    /// The first row shown: its display line in the upper half, its row of that line in the lower.
+    /// Where the first row shown starts in the text, so that it stays in view when the rows are
+    /// cut anew. Only the drawing knows where they break, so it reports this, with `saw` or as the
+    /// target of a scroll.
     priv top: u64,
-    /// Rows to scroll by from there.
-    priv turn: i64,
 }
 
 /// An area holding `text`, the caret after it and the view at its start.
@@ -138,6 +145,7 @@ pub fn TextArea.new(text: str) -> TextArea {
         text: text.clone(),
         anchor: text.len(),
         caret: text.len(),
+        after: false,
         goal: .None,
         lines: line_starts(text),
         undo: [],
@@ -149,7 +157,6 @@ pub fn TextArea.new(text: str) -> TextArea {
         wheel: 0.0,
         rev: 0,
         top: 0,
-        turn: 0,
     }
 }
 
@@ -196,28 +203,20 @@ pub fn TextArea.apply(mut a: TextArea, move edit: AreaEdit, read_only: bool) -> 
             let at = target(a, motion)
             place(mut a, at, true)
         }
-        .Place { at, extend } => {
+        .Place { at, extend, after } => {
             a.dragging = false
-            let at = snap_down(a, at)
-            place(mut a, at, extend)
+            place_in_row(mut a, at, extend, after)
         }
-        .Vertical { at, extend, x } => {
-            let at = snap_down(a, at)
-            let done = place(mut a, at, extend)
+        .Vertical { at, extend, after, x } => {
+            let done = place_in_row(mut a, at, extend, after)
             a.goal = .Some(x)
             done
         }
-        .Press { at, extend } => {
+        .Press { at, extend, after } => {
             a.dragging = true
-            let at = snap_down(a, at)
-            place(mut a, at, extend)
+            place_in_row(mut a, at, extend, after)
         }
-        .Drag(at) => if a.dragging {
-            let at = snap_down(a, at)
-            place(mut a, at, true)
-        } else {
-            .Nothing
-        },
+        .Drag { at, after } => if a.dragging { place_in_row(mut a, at, true, after) } else { .Nothing },
         .Release => {
             a.dragging = false
             .Nothing
@@ -246,10 +245,10 @@ pub fn TextArea.apply(mut a: TextArea, move edit: AreaEdit, read_only: bool) -> 
             if words.is_empty() { .Nothing } else { .Copy(move words) }
         }
         .Paste => if read_only { .Nothing } else { .Paste },
-        .Scroll { rows, rest } => {
+        .Scroll { to, rest } => {
             a.follow = false
             a.wheel = rest
-            a.turn = std.i64.saturating_add(a.turn, rows)
+            a.top = to
             .Moved
         }
         .Focus(on) => {
@@ -260,6 +259,10 @@ pub fn TextArea.apply(mut a: TextArea, move edit: AreaEdit, read_only: bool) -> 
             .Moved
         }
     }
+}
+
+priv fn is_after(a: TextArea) -> bool {
+    a.after
 }
 
 priv fn anchor_of(a: TextArea) -> u64 {
@@ -304,35 +307,40 @@ priv fn rev_of(a: TextArea) -> u64 {
     a.rev
 }
 
-/// Notes that the area is on screen with the row `top` first. The drawing reports this with what
-/// the user does, so that the next frame scrolls on from there.
+/// Notes that the area is on screen with the row that starts at `top` first. The drawing reports
+/// this with what the user does, so that the next frame scrolls on from there.
 priv fn saw(mut a: TextArea, top: u64) {
     a.top = top
-    a.turn = 0
 }
 
-/// The row last reported as the first shown.
+/// Where the row last reported as the first shown starts.
 priv fn top_of(a: TextArea) -> u64 {
     a.top
-}
-
-priv fn turn_of(a: TextArea) -> i64 {
-    a.turn
 }
 
 // The caret.
 
 /// Puts the caret at `at`, which is between two clusters.
 priv fn place(mut a: TextArea, at: u64, extend: bool) -> AreaResult {
-    let before = (a.anchor, a.caret)
+    let before = (a.anchor, a.caret, a.after)
     a.caret = at
+    a.after = false
     if !extend {
         a.anchor = at
     }
     a.run = .Closed
     a.goal = .None
     a.follow = true
-    if (a.anchor, a.caret) == before { .Nothing } else { .Moved }
+    if (a.anchor, a.caret, a.after) == before { .Nothing } else { .Moved }
+}
+
+/// `place` at an offset of the drawing's, which also says which of two rows it means.
+priv fn place_in_row(mut a: TextArea, at: u64, extend: bool, after: bool) -> AreaResult {
+    let before = (a.anchor, a.caret, a.after)
+    let between = snap_down(a, at)
+    let _ = place(mut a, between, extend)
+    a.after = after
+    if (a.anchor, a.caret, a.after) == before { .Nothing } else { .Moved }
 }
 
 /// Where the cluster that starts at `at` ends.
@@ -666,11 +674,25 @@ priv fn remember(mut a: TextArea, move step: Step, open: Run, run: Run) {
     }
     if !joined {
         a.undo.push(move step)
-        if a.undo.len() > UNDO_STEPS {
-            a.undo.drop_front(1)
-        }
     }
     a.run = run
+    forget_old_steps(mut a)
+}
+
+/// Drops the oldest steps until the history is within its bounds, but never the newest one.
+priv fn forget_old_steps(mut a: TextArea) {
+    let held: u64 = 0
+    for step in a.undo {
+        held += step.removed.len() + step.inserted.len()
+    }
+    let dropped: u64 = 0
+    while dropped + 1 < a.undo.len() && (a.undo.len() - dropped > UNDO_STEPS || held > UNDO_BYTES) {
+        held -= a.undo[dropped].removed.len() + a.undo[dropped].inserted.len()
+        dropped += 1
+    }
+    if dropped > 0 {
+        a.undo.drop_front(dropped)
+    }
 }
 
 priv fn undo(mut a: TextArea) -> AreaResult {
