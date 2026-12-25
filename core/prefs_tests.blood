@@ -1,0 +1,234 @@
+namespace traylit.core
+
+priv const OLD_FILE: str = r#"{"en":true,"favs":["uuid"],"folder":"D:\\Výstup","size":[1200,800],"record":{"fps":60}}"#
+
+priv fn put_file(dir: str, text: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.Fs.make_dir_all(dir)?
+    std.sys.write_text("$dir/preferences.json", text)?
+}
+
+priv fn saved_value(dir: str) -> std.json.Value needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed, std.json.Bad } {
+    std.json.Value.parse(std.sys.Fs.read_text("$dir/preferences.json")?)?
+}
+
+/// The JSON text of the member `key`, or nothing if there is none.
+priv fn member(v: std.json.Value, key: str) -> str {
+    if v.get_view(key) is .Some(x) { std.json.encode(x) } else { "" }
+}
+
+/// Whether `p` holds what a first start has.
+priv fn check_defaults(p: Prefs) -> bool {
+    !p.en && p.compact && p.free_size && !p.pinned && !p.reveal_result && p.favs.is_empty()
+        && p.options.len() == 0 && p.folder == "" && p.size.0 == 980.0 && p.size.1 == 660.0
+        && p.compact_size.0 == 476.0 && p.compact_size.1 == 300.0 && p.look.order == .Default
+        && p.look.start == "tools" && p.look.motion == 100 && p.look.hidden.is_empty()
+        && p.look.uses.len() == 0
+}
+
+test "a first start has the defaults" {
+    assert check_defaults(default_prefs())
+    provide { std.sys.MemFs } {
+        assert check_defaults(load_prefs("/data", "/old"))
+        assert !std.sys.Fs.exists("/data/preferences.json")?
+    }
+}
+
+test "saved settings come back" {
+    provide { std.sys.MemFs } {
+        let p = default_prefs()
+        p.en = true
+        p.compact = false
+        p.free_size = false
+        p.pinned = true
+        p.reveal_result = true
+        p.favs = ["uuid", "count"]
+        p.options.insert("case", "ABC")
+        p.options.insert("resize", "1080")
+        p.folder = "D:\\Výstup & spol"
+        p.size = (1024.5, 700.0)
+        p.compact_size = (500.0, 320.0)
+        p.look.order = .Used
+        p.look.start = "favorites"
+        p.look.motion = 0
+        p.look.hidden = ["qr"]
+        p.look.uses.insert("uuid", 4)
+        save_prefs("/data", p)?
+        // A second save replaces the file of the first. A copy changes on its own.
+        let changed = p.clone()
+        changed.look.order = .Name
+        assert p.look.order == .Used
+        save_prefs("/data", changed)?
+        assert !std.sys.Fs.exists("/data/preferences.new")?
+
+        let q = load_prefs("/data", "/old")
+        assert q.en && !q.compact && !q.free_size && q.pinned && q.reveal_result
+        assert std.text.join(q.favs, " ") == "uuid count"
+        assert q.options.len() == 2
+        assert (q.options.lookup("case") ?? "") == "ABC"
+        assert (q.options.lookup("resize") ?? "") == "1080"
+        assert q.folder == "D:\\Výstup & spol"
+        assert q.size.0 == 1024.5 && q.size.1 == 700.0
+        assert q.compact_size.0 == 500.0 && q.compact_size.1 == 320.0
+        assert q.look.order == .Name
+        assert q.look.start == "favorites"
+        assert q.look.motion == 0
+        assert std.text.join(q.look.hidden, " ") == "qr"
+        assert (q.look.uses.lookup("uuid") ?? 0) == 4
+    }
+}
+
+test "each order is saved under QUANT's name" {
+    provide { std.sys.MemFs } {
+        let orders: [Order; 4] = [.Default, .Favorites, .Used, .Name]
+        let names: [str; 4] = ["\"default\"", "\"favorites\"", "\"used\"", "\"name\""]
+        for i in 0..4 {
+            let p = default_prefs()
+            p.look.order = orders[i]
+            save_prefs("/data", p)?
+            assert member(saved_value("/data")?.get("look")?, "order") == names[i]
+            assert load_prefs("/data", "/old").look.order == orders[i]
+        }
+    }
+}
+
+test "unknown fields survive a save" {
+    provide { std.sys.MemFs } {
+        put_file(
+            "/data",
+            r#"{"display":{"gamma":1.2},"en":false,"record":{"fps":60,"name":"Žluť"},"positions":[null,[1.50,2]],
+                "look":{"accent":[120,180,255],"order":"used","glass":true,"motion":50},"sorter":{}}"#,
+        )?
+        let p = load_prefs("/data", "/old")
+        p.en = true
+        p.look.motion = 200
+        save_prefs("/data", p)?
+
+        let v = saved_value("/data")?
+        assert member(v, "display") == "{\"gamma\":1.2}"
+        assert member(v, "record") == "{\"fps\":60,\"name\":\"Žluť\"}"
+        assert member(v, "positions") == "[null,[1.50,2]]"
+        assert member(v, "sorter") == "{}"
+        assert member(v, "en") == "true"
+        let look = v.get("look")?
+        assert member(look, "accent") == "[120,180,255]"
+        assert member(look, "glass") == "true"
+        assert member(look, "order") == "\"used\""
+        assert member(look, "motion") == "200"
+    }
+}
+
+test "a wrongly typed field falls back alone" {
+    provide { std.sys.MemFs } {
+        put_file(
+            "/data",
+            r#"{"en":"yes","compact":false,"pinned":1,"favs":["a",2],"options":{"case":"abc"},"folder":null,
+                "size":[900],"look":{"order":"newest","start":"favorites","motion":-1,"hidden":"qr","uses":{"a":2}}}"#,
+        )?
+        let p = load_prefs("/data", "/old")
+        assert !p.en && !p.compact && !p.pinned
+        assert p.favs.is_empty()
+        assert (p.options.lookup("case") ?? "") == "abc"
+        assert p.folder == ""
+        assert p.size.0 == 980.0 && p.size.1 == 660.0
+        assert p.look.order == .Default
+        assert p.look.start == "favorites"
+        assert p.look.motion == 100
+        assert p.look.hidden.is_empty()
+        assert (p.look.uses.lookup("a") ?? 0) == 2
+        assert !std.sys.Fs.exists("/data/preferences.damaged.json")?
+
+        put_file("/data", r#"{"look":7,"en":true}"#)?
+        let q = load_prefs("/data", "/old")
+        assert q.en && q.look.motion == 100 && q.look.start == "tools"
+        save_prefs("/data", q)?
+        assert member(saved_value("/data")?.get("look")?, "start") == "\"tools\""
+    }
+}
+
+test "window sizes are kept sane" {
+    provide { std.sys.MemFs } {
+        put_file("/data", r#"{"size":[-5,0],"compact_size":[1e300,299]}"#)?
+        let p = load_prefs("/data", "/old")
+        assert p.size.0 == 476.0 && p.size.1 == 300.0
+        assert p.compact_size.0 == 16384.0 && p.compact_size.1 == 300.0
+        put_file("/data", r#"{"size":[475,301],"compact_size":[16385,16384]}"#)?
+        let q = load_prefs("/data", "/old")
+        assert q.size.0 == 476.0 && q.size.1 == 301.0
+        assert q.compact_size.0 == 16384.0 && q.compact_size.1 == 16384.0
+        // A number too large to read is no number at all.
+        put_file("/data", r#"{"size":[1e999,700],"compact_size":[500,400,300]}"#)?
+        let r = load_prefs("/data", "/old")
+        assert r.size.0 == 980.0 && r.size.1 == 660.0
+        assert r.compact_size.0 == 476.0 && r.compact_size.1 == 300.0
+    }
+}
+
+test "a damaged file is kept" {
+    provide { std.sys.MemFs } {
+        put_file("/data", r#"{"en":tr"#)?
+        put_file("/old", OLD_FILE)?
+        let p = load_prefs("/data", "/old")
+        // The old folder is not read when the data folder has a file, even a damaged one.
+        assert check_defaults(p)
+        assert std.sys.Fs.read_text("/data/preferences.damaged.json")? == r#"{"en":tr"#
+        save_prefs("/data", p)?
+        assert std.sys.Fs.read_text("/data/preferences.damaged.json")? == r#"{"en":tr"#
+        assert member(saved_value("/data")?, "en") == "false"
+    }
+}
+
+test "text that is not a JSON object is damaged" {
+    provide { std.sys.MemFs } {
+        for text in ["[1,2]", "", "{} {}", "null"] {
+            put_file("/data", text)?
+            assert check_defaults(load_prefs("/data", "/old"))
+            assert std.sys.Fs.read_text("/data/preferences.damaged.json")? == text
+        }
+        let bytes: Vec<u8> = ['{', '"', 0xff, '"', ':', '1', '}']
+        std.sys.Fs.write("/data/preferences.json", bytes)?
+        assert check_defaults(load_prefs("/data", "/old"))
+        assert std.sys.Fs.read("/data/preferences.damaged.json")? == bytes
+    }
+}
+
+test "a file that cannot be copied is not overwritten" {
+    provide { std.sys.MemFs } {
+        put_file("/data", "broken")?
+        // A folder in the copy's place makes the copy fail.
+        std.sys.Fs.make_dir_all("/data/preferences.damaged.json")?
+        let p = load_prefs("/data", "/old")
+        assert check_defaults(p)
+        assert (try save_prefs("/data", p)).is_err()
+        assert std.sys.Fs.read_text("/data/preferences.json")? == "broken"
+    }
+}
+
+test "the old app's settings are read and never written" {
+    provide { std.sys.MemFs } {
+        put_file("/old", OLD_FILE)?
+        let p = load_prefs("/data", "/old")
+        assert p.en
+        assert std.text.join(p.favs, " ") == "uuid"
+        assert p.folder == "D:\\Výstup"
+        assert p.size.0 == 1200.0 && p.size.1 == 800.0
+        save_prefs("/data", p)?
+        assert std.sys.Fs.read_text("/old/preferences.json")? == OLD_FILE
+        assert std.sys.Fs.list("/old")?.len() == 1
+        assert member(saved_value("/data")?, "record") == "{\"fps\":60}"
+        // From now on the data folder's own file counts.
+        let q = load_prefs("/data", "/old")
+        q.en = false
+        save_prefs("/data", q)?
+        assert !load_prefs("/data", "/old").en
+    }
+}
+
+test "a damaged old file only means defaults" {
+    provide { std.sys.MemFs } {
+        put_file("/old", "{")?
+        assert check_defaults(load_prefs("/data", "/old"))
+        assert std.sys.Fs.read_text("/old/preferences.json")? == "{"
+        assert std.sys.Fs.list("/old")?.len() == 1
+        assert !std.sys.Fs.exists("/data/preferences.damaged.json")?
+    }
+}

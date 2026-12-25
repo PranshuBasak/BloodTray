@@ -1,0 +1,214 @@
+namespace traylit.core
+
+/// One tool of the catalogue, in one language. A text the catalogue leaves out is `""`.
+pub struct Tool {
+    pub id: str,
+    pub title: str,
+    pub sub: str,
+    /// The catalogue's `type`: what kind of page the tool has.
+    pub kind: str,
+    pub tags: str,
+    pub group: str,
+    pub category: str,
+    pub label: str,
+    /// The value the tool starts with: one of `options`, or a number within `number`.
+    pub opt: str,
+    pub options: Vec<Choice>,
+    pub number: Option<Range>,
+    pub hint: str,
+    pub action: str,
+    pub placeholder: str,
+    pub formats: str,
+}
+
+pub struct Choice {
+    pub value: str,
+    pub label: str,
+}
+
+@derive(Copy)
+pub struct Range {
+    pub min: f64,
+    pub max: f64,
+    pub step: f64,
+}
+
+/// The order of the tools on the home page.
+@derive(Copy, Eq)
+pub enum Order {
+    Default,
+    Favorites,
+    Used,
+    Name,
+}
+
+/// The tools Traylit can run so far.
+pub const PORTED: [str; 39] = [
+    "count", "case", "lines", "json", "b64", "urlencode", "password", "uuid", "color", "epoch",
+    "units", "percent", "draw", "watch", "countdown", "contrast", "shades", "gradient", "symbols",
+    "speed", "fps", "vsize", "turn", "vcrop", "repeat", "mp4", "normalize", "denoise", "mono",
+    "tempo", "bass", "fade", "silence", "volume", "extract", "frame", "gif", "mute", "compress",
+]
+
+pub fn is_ported(id: str) -> bool {
+    for i in 0..39 {
+        if PORTED[i] == id {
+            return true
+        }
+    }
+    false
+}
+
+/// A tool as the catalogue files write it.
+@derive(std.Json)
+priv struct Entry {
+    priv id: str = "",
+    priv title: str = "",
+    priv sub: str = "",
+    @std.Json(rename: "type")
+    priv kind: str = "",
+    priv tags: str = "",
+    priv group: str = "",
+    priv category: str = "",
+    priv label: str = "",
+    priv opt: str = "",
+    /// Each choice's value and its label.
+    priv options: Map<str, str> = Map.new(),
+    /// The lowest and the highest number, and the step unless it is 1.
+    priv number: Vec<f64> = [],
+    priv hint: str = "",
+    priv action: str = "",
+    priv placeholder: str = "",
+    priv formats: str = "",
+    priv disabled: bool = false,
+}
+
+/// The tools of a catalogue file, in its order and without the disabled ones.
+pub fn load_catalog(json: str) -> Vec<Tool> fails { std.json.Bad } {
+    let tools: Vec<Tool> = []
+    for e in std.json.decode<Vec<Entry>>(json)? {
+        if !e.disabled {
+            tools.push(tool_of(e))
+        }
+    }
+    tools
+}
+
+priv fn tool_of(e: Entry) -> Tool {
+    let number: Option<Range> = .None
+    if e.number.len() >= 2 {
+        let step = e.number.get_cloned(2) ?? 1.0
+        number = .Some(Range { min: e.number[0], max: e.number[1], step })
+    }
+    Tool {
+        id: e.id.clone(),
+        title: e.title.clone(),
+        sub: e.sub.clone(),
+        kind: e.kind.clone(),
+        tags: e.tags.clone(),
+        group: e.group.clone(),
+        category: e.category.clone(),
+        label: e.label.clone(),
+        opt: e.opt.clone(),
+        options: choices(e.options),
+        number,
+        hint: e.hint.clone(),
+        action: e.action.clone(),
+        placeholder: e.placeholder.clone(),
+        formats: e.formats.clone(),
+    }
+}
+
+/// The choices in the order QUANT shows them: by number if every value is one, else by the
+/// alphabet. The order in the file does not count.
+priv fn choices(options: Map<str, str>) -> Vec<Choice> {
+    let out: Vec<Choice> = []
+    let numbers = true
+    for value in options.keys_view() {
+        out.push(Choice { value: value.clone(), label: options.lookup(value) ?? "" })
+        numbers = numbers && number_of(value).is_some()
+    }
+    out.sort_by_key { c => c.value.clone() }
+    if numbers {
+        out.sort_by_key { c => number_of(c.value) ?? 0 }
+    }
+    out
+}
+
+priv fn number_of(text: str) -> Option<u64> {
+    (try std.num.parse_u64(text)).ok()
+}
+
+/// `s` in lower case without Czech accents, the form in which QUANT searches and sorts.
+priv fn fold(s: str) -> str {
+    let out = std.text.with_capacity(s.len())
+    for c in lower(s).chars() {
+        let plain: u32 = match c {
+            'á' => 'a',
+            'č' => 'c',
+            'ď' => 'd',
+            'é' | 'ě' => 'e',
+            'í' => 'i',
+            'ň' => 'n',
+            'ó' => 'o',
+            'ř' => 'r',
+            'š' => 's',
+            'ť' => 't',
+            'ú' | 'ů' => 'u',
+            'ý' => 'y',
+            'ž' => 'z',
+            _ => c,
+        }
+        out.push_scalar(plain)
+    }
+    out
+}
+
+/// Whether every word of `query` is somewhere in the title, the tags or the subtitle of `t`,
+/// ignoring case and accents. A query without words matches every tool.
+pub fn matches(t: Tool, query: str) -> bool {
+    let text = fold("${t.title} ${t.tags} ${t.sub}")
+    let word = ""
+    for c in fold(query).chars() {
+        if std.text.is_whitespace(c) {
+            if !text.contains(word) {
+                return false
+            }
+            word = ""
+        } else {
+            word.push_char(c)
+        }
+    }
+    text.contains(word)
+}
+
+/// The indexes of `tools` in the order of the home page.
+pub fn ordered(tools: Vec<Tool>, prefs: Prefs) -> Vec<u64> {
+    let order: Vec<u64> = [i for i in 0..tools.len()]
+    if prefs.look.order == .Name {
+        order.sort_by_key { i => fold(tools[i].title) }
+    } else {
+        order.sort_by_key { i => home_group(tools[i].id) }
+    }
+    // These sorts are stable: within equal keys the order above stays.
+    match prefs.look.order {
+        .Favorites => order.sort_by_key({ i => !prefs.favs.contains(tools[i].id) }),
+        .Used => order.sort_by_key({ i => std.u64.MAX - (prefs.look.uses.lookup(tools[i].id) ?? 0) }),
+        .Default | .Name => {},
+    }
+    order
+}
+
+/// The place of the tool's group on the home page.
+priv fn home_group(id: str) -> u64 {
+    match id {
+        "capture" | "clipping" | "narration" => 0,
+        "voice" | "wifimic" | "wificam" | "touchpad" | "clipboard" | "second" | "ocr" | "speaker"
+        | "translate" => 1,
+        "island" | "pulse" | "portal" | "deck" | "pocket" => 1,
+        "disk" | "uninstall" | "sorter" | "filelink" | "clicker" | "screenshot" => 2,
+        "mixer" | "microphone" | "phone" => 2,
+        "display" => 2,
+        _ => 3,
+    }
+}

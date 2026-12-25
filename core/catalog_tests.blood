@@ -1,0 +1,218 @@
+namespace traylit.core
+
+priv const PORTED_IDS: str = r"count case lines json b64 urlencode password uuid color epoch units percent
+    draw watch countdown contrast shades gradient symbols speed fps vsize turn vcrop repeat mp4
+    normalize denoise mono tempo bass fade silence volume extract frame gif mute compress"
+
+/// The shipped catalogue of one language. Tests run in the workspace's folder.
+priv fn asset_catalog(language: str) -> Vec<Tool> needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed, std.json.Bad } {
+    load_catalog(std.sys.Fs.read_text("assets/$language.json")?)?
+}
+
+priv fn tool_with(tools: Vec<Tool>, id: str) -> Tool fails { std.NotFound } {
+    for t in tools {
+        if t.id == id {
+            return t.clone()
+        }
+    }
+    fail std.NotFound {}
+}
+
+priv fn choice_values(t: Tool) -> str {
+    std.text.join([c.value.clone() for c in t.options], " ")
+}
+
+priv fn place(ids: Vec<str>, id: str) -> u64 fails { std.NotFound } {
+    for i in 0..ids.len() {
+        if ids[i] == id {
+            return i
+        }
+    }
+    fail std.NotFound {}
+}
+
+test "both languages list the same 103 tools" {
+    provide { std.sys.SystemFs } {
+        let en = asset_catalog("en")?
+        let cs = asset_catalog("cs")?
+        assert en.len() == 103
+        assert cs.len() == 103
+        for i in 0..en.len() {
+            assert en[i].id == cs[i].id
+        }
+    }
+}
+
+test "disabled tools are left out" {
+    provide { std.sys.SystemFs } {
+        for t in asset_catalog("en")? {
+            assert t.id != "island" && t.id != "portal" && t.id != "deck" && t.id != "pulse" && t.id != "pocket"
+        }
+    }
+}
+
+test "every ported tool is in the catalogue" {
+    let listed = std.text.split_whitespace(PORTED_IDS)
+    assert listed.len() == 39
+    let ids: Vec<str> = []
+    provide { std.sys.SystemFs } {
+        for t in asset_catalog("en")? {
+            ids.push(t.id.clone())
+        }
+    }
+    for i in 0..39 {
+        assert PORTED[i] == listed[i]
+        assert ids.contains(PORTED[i])
+        assert is_ported(PORTED[i])
+    }
+    assert !is_ported("mega")
+    assert !is_ported("Count")
+    assert !is_ported("")
+}
+
+test "search ignores accents and needs every word" {
+    provide { std.sys.SystemFs } {
+        let found: u64 = 0
+        for t in asset_catalog("cs")? {
+            assert matches(t, "zmensit") == matches(t, "zmenšit")
+            assert matches(t, "ZMENŠIT") == matches(t, "zmensit")
+            assert matches(t, "")
+            assert matches(t, " \t ")
+            assert !matches(t, "zmensit xyzzy")
+            assert !matches(t, "xyzzy zmensit")
+            if matches(t, "zmensit") {
+                found += 1
+            }
+        }
+        assert found > 0
+    }
+}
+
+test "search looks in the title, the tags and the subtitle only" {
+    let tools = load_catalog(
+        r#"[{"id":"qrid","title":"Alpha","sub":"Gamma ray","tags":"Beta","hint":"Delta","group":"Epsilon"}]"#,
+    )?
+    let t = tools[0].clone()
+    assert matches(t, "alpha")
+    assert matches(t, "bet")
+    assert matches(t, "ray")
+    assert matches(t, "gamma  alpha beta")
+    // A no-break space separates words too.
+    assert matches(t, "ray\u{a0}alpha")
+    assert !matches(t, "delta")
+    assert !matches(t, "epsilon")
+    assert !matches(t, "qrid")
+}
+
+test "missing text fields are empty" {
+    let tools = load_catalog(r#"[{"id":"a","type":"quick"},{"id":"b","disabled":false},{"id":"c","disabled":true}]"#)?
+    assert tools.len() == 2
+    let t = tools[0].clone()
+    assert t.kind == "quick"
+    assert t.title == "" && t.sub == "" && t.tags == "" && t.group == "" && t.category == ""
+    assert t.label == "" && t.opt == "" && t.hint == "" && t.action == ""
+    assert t.placeholder == "" && t.formats == ""
+    assert t.options.is_empty()
+    assert t.number.is_none()
+    assert (try load_catalog("[{\"id\":")).is_err()
+    assert (try load_catalog("{}")).is_err()
+}
+
+test "number ranges of the catalogue" {
+    provide { std.sys.SystemFs } {
+        let en = asset_catalog("en")?
+        let resize = tool_with(en, "resize")?
+        assert resize.kind == "file"
+        assert resize.opt == "1080"
+        assert resize.label == "Longest edge in pixels"
+        if resize.number is .Some(r) {
+            assert r.min == 16.0 && r.max == 16384.0 && r.step == 1.0
+        } else {
+            assert false
+        }
+        if tool_with(en, "frame")?.number is .Some(r) {
+            assert r.min == 0.0 && r.max == 86400.0 && r.step == 0.01
+        } else {
+            assert false
+        }
+        // A range written without a step counts in ones.
+        if tool_with(en, "fit")?.number is .Some(r) {
+            assert r.min == 1.0 && r.max == 4096.0 && r.step == 1.0
+        } else {
+            assert false
+        }
+    }
+}
+
+test "choices come in the order QUANT shows them" {
+    provide { std.sys.SystemFs } {
+        let en = asset_catalog("en")?
+        let cs = asset_catalog("cs")?
+        // Numbers by value, everything else by the alphabet.
+        assert choice_values(tool_with(en, "border")?) == "8 16 32"
+        assert choice_values(tool_with(en, "ytvideo")?) == "360 720 1080 2160"
+        assert choice_values(tool_with(en, "rotate")?) == "half left mirror right"
+        let border = tool_with(en, "border")?
+        assert border.options[0].label == "8 px"
+        assert border.opt == "16"
+        assert tool_with(cs, "rotate")?.options[2].label == "Zrcadlit"
+        assert tool_with(en, "count")?.options.is_empty()
+    }
+}
+
+test "the default order keeps the home page's groups" {
+    provide { std.sys.SystemFs } {
+        let en = asset_catalog("en")?
+        let order = ordered(en, default_prefs())
+        assert order.len() == 103
+        assert en[order[0]].id == "capture"
+        assert en[order[1]].id == "clipping"
+        assert en[order[2]].id == "narration"
+        // Within a group the catalogue's order stays: `clicker` precedes `clipboard` there,
+        // but `clipboard` is in the earlier group.
+        let ids: Vec<str> = [en[i].id.clone() for i in order]
+        assert place(ids, "clipboard")? < place(ids, "clicker")?
+        assert place(ids, "clicker")? < place(ids, "display")?
+        assert place(ids, "display")? < place(ids, "finder")?
+        assert place(ids, "finder")? < place(ids, "palette")?
+    }
+}
+
+test "favourites come first" {
+    provide { std.sys.SystemFs } {
+        let en = asset_catalog("en")?
+        let prefs = default_prefs()
+        prefs.favs = ["uuid"]
+        prefs.look.order = .Favorites
+        let order = ordered(en, prefs)
+        assert order.len() == 103
+        assert en[order[0]].id == "uuid"
+        assert en[order[1]].id == "capture"
+    }
+}
+
+test "the most used tools come first" {
+    provide { std.sys.SystemFs } {
+        let en = asset_catalog("en")?
+        let prefs = default_prefs()
+        prefs.look.order = .Used
+        prefs.look.uses.insert("uuid", 3)
+        prefs.look.uses.insert("count", 7)
+        let order = ordered(en, prefs)
+        assert order.len() == 103
+        assert en[order[0]].id == "count"
+        assert en[order[1]].id == "uuid"
+        assert en[order[2]].id == "capture"
+    }
+}
+
+test "name order sorts by the folded title" {
+    let tools = load_catalog(
+        r#"[{"id":"z","title":"Zebra"},{"id":"c","title":"Čaj"},{"id":"a","title":"ananas"},
+            {"id":"capture","title":"dud"},{"id":"b","title":"Banán"}]"#,
+    )?
+    let prefs = default_prefs()
+    prefs.look.order = .Name
+    let ids: Vec<str> = [tools[i].id.clone() for i in ordered(tools, prefs)]
+    assert std.text.join(ids, " ") == "a b c capture z"
+}

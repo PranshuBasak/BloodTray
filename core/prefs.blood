@@ -1,0 +1,189 @@
+namespace traylit.core
+
+priv const PREFS_FILE: str = "preferences.json"
+priv const WINDOW_SIZE: (f32, f32) = (980.0, 660.0)
+priv const COMPACT_SIZE: (f32, f32) = (476.0, 300.0)
+
+/// The settings. The names in the file are QUANT's, so its file can be read as it is.
+pub struct Prefs {
+    pub en: bool = false,
+    pub compact: bool = true,
+    /// The window has any size and no Compact button.
+    pub free_size: bool = true,
+    pub pinned: bool = false,
+    pub reveal_result: bool = false,
+    pub favs: Vec<str> = [],
+    /// The last chosen option of each tool.
+    pub options: Map<str, str>,
+    /// Where results go; `""` is the default output folder.
+    pub folder: str = "",
+    pub size: (f32, f32) = WINDOW_SIZE,
+    pub compact_size: (f32, f32) = COMPACT_SIZE,
+    pub look: Look,
+    /// The file as it was read. A save keeps everything in it that is not above.
+    priv raw: std.json.Value,
+}
+
+pub struct Look {
+    pub order: Order = .Default,
+    pub start: str = "tools",
+    /// Percent of the normal animation time.
+    pub motion: u64 = 100,
+    pub hidden: Vec<str> = [],
+    /// How many times each tool was opened.
+    pub uses: Map<str, u64>,
+}
+
+pub fn default_prefs() -> Prefs {
+    Prefs { options: Map.new(), look: Look { uses: Map.new() }, raw: std.json.object().finish() }
+}
+
+/// The settings in `dir`, or else the ones QUANT left in `old_dir`, or else the defaults.
+/// A damaged file in `dir` is copied to `preferences.damaged.json`.
+pub fn load_prefs(dir: str, old_dir: str) -> Prefs needs { std.sys.Fs } {
+    try {
+        keep_damaged(dir)?
+        let own = std.path.join(dir, PREFS_FILE)
+        let path = if std.sys.Fs.exists(own)? { own } else { std.path.join(old_dir, PREFS_FILE) }
+        if parse_object(std.sys.Fs.read(path)?) is .Some(raw) {
+            prefs_from(move raw)
+        } else {
+            default_prefs()
+        }
+    } catch {
+        // No file, one that cannot be read, or a damaged one that cannot be copied: none of them
+        // may stop the start. `save_prefs` does not overwrite a damaged file without its copy.
+        std.sys.IoError { .. } => default_prefs()
+    }
+}
+
+/// Writes `p` to `dir`. The file is replaced as a whole, so it is never left half written.
+pub fn save_prefs(dir: str, p: Prefs) needs { std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.Fs.make_dir_all(dir)?
+    keep_damaged(dir)?
+    let text = std.bytes.Bytes.new()
+    std.json.encode_pretty_into(file_members(p), std.json.PrettyOptions {}, mut text)
+    let new = std.path.join(dir, "preferences.new")
+    std.sys.Fs.write(new, std.bytes.Bytes.into_vec(move text))?
+    std.sys.Fs.rename(new, std.path.join(dir, PREFS_FILE))?
+}
+
+/// Copies the settings file of `dir` aside if it is damaged, that is, not a JSON object.
+priv fn keep_damaged(dir: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let path = std.path.join(dir, PREFS_FILE)
+    if std.sys.Fs.exists(path)? {
+        let bytes = std.sys.Fs.read(path)?
+        if parse_object(bytes).is_none() {
+            std.sys.Fs.write(std.path.join(dir, "preferences.damaged.json"), bytes)?
+        }
+    }
+}
+
+priv fn parse_object(bytes: Vec<u8>) -> Option<std.json.Value> {
+    if (try std.text.from_utf8_slice(bytes.view_of())).ok() is .Some(text)
+        && (try std.json.Value.parse(text)).ok() is .Some(value) && value.is_object()
+    {
+        .Some(move value)
+    } else {
+        .None
+    }
+}
+
+/// The member `key` of `object`, or `.None` if it is missing or not a `T`.
+priv fn member_as<T: std.Json>(object: std.json.Value, key: str) -> Option<T> {
+    if object.get_view(key) is .Some(value) {
+        (try std.json.decode<T>(std.json.encode(value))).ok()
+    } else {
+        .None
+    }
+}
+
+/// A missing or wrongly typed setting gets its default, on its own.
+priv fn prefs_from(move raw: std.json.Value) -> Prefs {
+    let p = default_prefs()
+    p.en = member_as<bool>(raw, "en") ?? p.en
+    p.compact = member_as<bool>(raw, "compact") ?? p.compact
+    p.free_size = member_as<bool>(raw, "free_size") ?? p.free_size
+    p.pinned = member_as<bool>(raw, "pinned") ?? p.pinned
+    p.reveal_result = member_as<bool>(raw, "reveal_result") ?? p.reveal_result
+    p.favs = member_as<Vec<str>>(raw, "favs") ?? []
+    p.options = member_as<Map<str, str>>(raw, "options") ?? Map.new()
+    p.folder = member_as<str>(raw, "folder") ?? ""
+    p.size = window_size(raw, "size", p.size)
+    p.compact_size = window_size(raw, "compact_size", p.compact_size)
+    let look = member_as<std.json.Value>(raw, "look") ?? std.json.object().finish()
+    p.look.order = order_from(member_as<str>(look, "order") ?? "")
+    if member_as<str>(look, "start") is .Some(start) {
+        p.look.start = start
+    }
+    p.look.motion = member_as<u64>(look, "motion") ?? p.look.motion
+    p.look.hidden = member_as<Vec<str>>(look, "hidden") ?? []
+    p.look.uses = member_as<Map<str, u64>>(look, "uses") ?? Map.new()
+    p.raw = move raw
+    p
+}
+
+/// A width and height, kept within what a window can have.
+priv fn window_size(raw: std.json.Value, key: str, fallback: (f32, f32)) -> (f32, f32) {
+    if member_as<Vec<f64>>(raw, key) is .Some(v) && v.len() == 2 {
+        (
+            std.f64.clamp(v[0], 476.0, 16384.0).to_f32(),
+            std.f64.clamp(v[1], 300.0, 16384.0).to_f32(),
+        )
+    } else {
+        fallback
+    }
+}
+
+/// What a save writes: the file as it was read, with the settings of `p` put in.
+priv fn file_members(p: Prefs) -> Map<str, std.json.Value> {
+    let look = members_of(member_as<std.json.Value>(p.raw, "look") ?? std.json.object().finish())
+    look.insert("order", json_of(order_name(p.look.order)))
+    look.insert("start", json_of(p.look.start.clone()))
+    look.insert("motion", json_of(p.look.motion))
+    look.insert("hidden", json_of(p.look.hidden.clone()))
+    look.insert("uses", json_of(p.look.uses.clone()))
+
+    let file = members_of(p.raw)
+    file.insert("en", json_of(p.en))
+    file.insert("compact", json_of(p.compact))
+    file.insert("free_size", json_of(p.free_size))
+    file.insert("pinned", json_of(p.pinned))
+    file.insert("reveal_result", json_of(p.reveal_result))
+    file.insert("favs", json_of(p.favs.clone()))
+    file.insert("options", json_of(p.options.clone()))
+    file.insert("folder", json_of(p.folder.clone()))
+    let size: Vec<f32> = [p.size.0, p.size.1]
+    let compact_size: Vec<f32> = [p.compact_size.0, p.compact_size.1]
+    file.insert("size", json_of(size))
+    file.insert("compact_size", json_of(compact_size))
+    file.insert("look", json_of(look))
+    file
+}
+
+/// The members of a JSON object, in the file's order.
+priv fn members_of(object: std.json.Value) -> Map<str, std.json.Value> {
+    (try std.json.decode<Map<str, std.json.Value>>(std.json.encode(object))).ok() ?? Map.new()
+}
+
+priv fn json_of<T: std.Json>(x: T) -> std.json.Value {
+    (try std.json.decode<std.json.Value>(std.json.encode(x))).ok() ?? .Null
+}
+
+priv fn order_name(order: Order) -> str {
+    match order {
+        .Default => "default",
+        .Favorites => "favorites",
+        .Used => "used",
+        .Name => "name",
+    }
+}
+
+priv fn order_from(name: str) -> Order {
+    match name {
+        "favorites" => .Favorites,
+        "used" => .Used,
+        "name" => .Name,
+        _ => .Default,
+    }
+}
