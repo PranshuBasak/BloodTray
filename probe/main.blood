@@ -1,6 +1,8 @@
 /// Runs the shim for real and prints what worked. Build it, put the app's icon beside it and run it:
 /// `blood build traylit.probe.main -o out\probe.exe`, `assets\icon.ico` copied to `out\assets\`.
 /// With `--hold` it waits, hidden, for a second copy to ask it to show itself.
+/// Close Traylit before running it: the probe uses the app's single-instance name, so beside a
+/// running Traylit it would only print `already running`.
 namespace traylit.probe
 
 /// The probe's own C++ in `native/probe.cpp`.
@@ -32,6 +34,11 @@ priv const VK_F11: u32 = 0x7A
 priv const TICK_MS: i64 = 50
 /// How long `--hold` waits for a second copy: 15 s.
 priv const HOLD_TICKS: u64 = 300
+/// The most events the shim keeps, and how many more than that the probe sends.
+priv const QUEUE_CAP: u64 = 256
+priv const QUEUE_EXTRA: u64 = 44
+/// The first id of the hotkey presses that fill the queue.
+priv const FLOOD_ID: u32 = 1000
 
 @derive(Copy, Eq)
 priv enum Win { Main }
@@ -110,6 +117,27 @@ priv fn take_hotkey() -> bool needs { traylit.host.HostSys, ProbeSys } {
     first && again && ProbeSys.keys_free() == 0
 }
 
+/// Sends more hotkey presses than the queue holds.
+priv fn flood() needs { ProbeSys } {
+    for i in 0..QUEUE_CAP + QUEUE_EXTRA {
+        ProbeSys.press_hotkey(FLOOD_ID + i.to_u32())
+    }
+}
+
+/// Of the flood the queue must have kept the newest, in order.
+priv fn check_flood(mut s: State) needs { traylit.host.HostSys, std.sys.Stdio } {
+    let kept: u64 = 0
+    let wanted: u32 = FLOOD_ID + QUEUE_EXTRA.to_u32()
+    loop {
+        let event = traylit.host.next_event()
+        let .Some(event) = event else { break }
+        expect(mut s, event == .Hotkey { id: wanted }, "the queue dropped the wrong events")
+        wanted += 1
+        kept += 1
+    }
+    expect(mut s, kept == QUEUE_CAP, "the queue kept $kept events")
+}
+
 /// What the shim must leave behind after `stop`: nothing.
 priv fn check_stop(mut s: State) needs { traylit.host.HostSys, ProbeSys, std.sys.Stdio } {
     // Removing frees the keys, and so does stopping.
@@ -125,6 +153,11 @@ priv fn check_stop(mut s: State) needs { traylit.host.HostSys, ProbeSys, std.sys
     expect(mut s, ProbeSys.host_exists() == 0, "stop left the hidden window")
     expect(mut s, ProbeSys.icon_left() == 0, "stop left the tray icon")
     expect(mut s, !traylit.host.hotkey(HOTKEY_ID, HOTKEY_MODS, VK_F11), "a hotkey was taken after stop")
+    expect(mut s, !traylit.host.has_tray(), "a tray icon after stop")
+    // The event left in the queue before stopping must not come back with a new start.
+    expect(mut s, traylit.host.start("Traylit – znovu"), "starting again")
+    expect(mut s, traylit.host.next_event() == .None, "an event outlived stop")
+    traylit.host.stop()
     // With the subclass gone these reach nobody.
     ProbeSys.right_click(40, 80)
     ProbeSys.drop(std.bytes.of_str(std.text.join(dropped_paths(), "\n")))
@@ -144,8 +177,9 @@ priv fn step(mut s: State) -> bool needs { traylit.host.HostSys, ProbeSys, std.s
         if traylit.host.adopt(TITLE) {
             s.adopted = s.ticks
         }
-        expect(mut s, s.ticks < 100, "the window was never found")
-        return s.failures > 0
+        let lost = s.adopted == 0 && s.ticks >= 100
+        expect(mut s, !lost, "the window was never found")
+        return lost
     }
     // Ticks since the window was taken over.
     match s.ticks - s.adopted {
@@ -164,7 +198,7 @@ priv fn step(mut s: State) -> bool needs { traylit.host.HostSys, ProbeSys, std.s
             ProbeSys.restart_explorer()
         },
         5 => {
-            s.tray_again = ProbeSys.tray_present() == 1
+            s.tray_again = ProbeSys.tray_present() == 1 && traylit.host.has_tray()
             traylit.host.tray_menu([("show", "Otevřít"), ("quit", "Konec & úklid")])
             ProbeSys.open_menu()
         },
@@ -183,14 +217,25 @@ priv fn step(mut s: State) -> bool needs { traylit.host.HostSys, ProbeSys, std.s
         },
         18 => {
             take_events(mut s)
+            flood()
+        },
+        21 => {
+            check_flood(mut s)
+            // Two presses, of which only one is taken: the other is in the queue at `stop`.
+            ProbeSys.press_hotkey(FLOOD_ID)
+            ProbeSys.press_hotkey(FLOOD_ID)
+        },
+        24 => {
+            expect(mut s, traylit.host.next_event() == .Some(.Hotkey { id: FLOOD_ID }), "the press before stop")
             check_stop(mut s)
         },
-        22 => {
+        28 => {
             expect(mut s, traylit.host.next_event() == .None, "an event came after stop")
             return true
         },
         _ => {},
     }
+    // From 18 on the queue is looked at only where the steps above say so.
     if s.ticks - s.adopted < 18 {
         take_events(mut s)
     }
@@ -245,12 +290,15 @@ pub fn main() -> u8 fails { std.sys.IoError } {
             return 0
         }
         let hold = std.os.args().contains("--hold")
-        traylit.host.start("Traylit – zkouška")
-        traylit.host.start("a second start does nothing")
+        // Stopping what was never started does nothing.
+        traylit.host.stop()
+        let up = traylit.host.start("Traylit – zkouška")
+        let still_up = traylit.host.start("a second start does nothing")
         defer traylit.host.stop()
         let runner = ui.app.Runner.open<Win, Msg>()
         defer runner.close()
         let state = State { hold }
+        expect(mut state, up && still_up && traylit.host.has_tray(), "start gave no tray icon")
         while runner.next(mut state, { _s, mut shell =>
             shell.window(.Main, TITLE, 360.0, 160.0)
             shell.every("tick", std.time.millis(TICK_MS), .Tick)

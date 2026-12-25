@@ -163,3 +163,44 @@ test "an action that could not come back is left out of the menu" {
     let packed = pack_menu([("a\tb", "Tab"), ("c\nd", "Newline"), ("e\u{0}f", "Zero"), ("", "Empty"), ("g", "Zero\u{0}label"), ("ok", "Kept")])
     assert std.text.from_utf8(packed)? == "ok\u{0}Kept\u{0}"
 }
+
+/// The shim's `next` for a queue whose front line is `first` when it is asked how long that is, and
+/// `then` after that, as when the full queue drops its oldest line between the two calls. `first`
+/// must not fit the first buffer, and `then` is handed over once.
+priv fn replaced(mut step: u64, first: str, then: str, mut line: [u8]) -> u64 {
+    if step == 0 {
+        step = 1
+        return first.len()
+    }
+    if step == 2 {
+        return 0
+    }
+    if then.len() <= line.len() {
+        for i in 0..then.len() {
+            line[i] = then.byte(i)
+        }
+        step = 2
+    }
+    then.len()
+}
+
+priv fn long_drop(length: u64) -> str {
+    "drop\t0\t0\t0\t${"a".repeat(length)}"
+}
+
+priv fn event_after(first: str, then: str) -> Option<Event> {
+    let step: u64 = 0
+    oldest_event({ mut line => replaced(mut step, first, then, mut line) })
+}
+
+test "a long line is taken whole" {
+    assert event_after(long_drop(5000), long_drop(5000)) == .Some(.Drop { paths: ["a".repeat(5000)] })
+}
+
+test "a shorter line that took the long one's place is read by its own length" {
+    assert event_after(long_drop(5000), "tray\t0\t0\t0\tquit") == .Some(.Tray { action: "quit" })
+}
+
+test "a longer line that took the long one's place is asked for again" {
+    assert event_after(long_drop(5000), long_drop(9000)) == .Some(.Drop { paths: ["a".repeat(9000)] })
+}

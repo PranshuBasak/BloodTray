@@ -10,7 +10,8 @@ priv const PATH_BYTES: u64 = 98304
 /// one thread that owns the main window.
 pub extern service HostSys {
     fn first_instance() -> u32 = "traylit_host_first_instance"
-    fn start(tip: [u8]) = "traylit_host_start"
+    fn start(tip: [u8]) -> u32 = "traylit_host_start"
+    fn has_tray() -> u32 = "traylit_host_has_tray"
     fn stop() = "traylit_host_stop"
     fn adopt(title: [u8]) -> u32 = "traylit_host_adopt"
     fn next(mut line: [u8]) -> u64 = "traylit_host_next"
@@ -50,9 +51,17 @@ pub fn first_instance() -> bool needs { HostSys } {
 }
 
 /// Puts the icon in the tray, with `tip` as its tooltip, and starts taking hotkeys and the requests
-/// of later copies. A second call does nothing.
-pub fn start(tip: str) needs { HostSys } {
-    HostSys.start(std.bytes.of_str(tip))
+/// of later copies. A second call does not start again. Returns what `has_tray` would: when it is
+/// false, all but the icon still works, and the icon is tried again after a few seconds and whenever
+/// Explorer starts.
+pub fn start(tip: str) -> bool needs { HostSys } {
+    HostSys.start(std.bytes.of_str(tip)) != 0
+}
+
+/// Whether the tray icon was there the last time the shim added it. False before `start`, after
+/// `stop` and while Windows has refused the icon.
+pub fn has_tray() -> bool needs { HostSys } {
+    HostSys.has_tray() != 0
 }
 
 /// Takes the tray icon away, frees the hotkeys and lets go of the main window. Call it before the
@@ -69,21 +78,30 @@ pub fn adopt(title: str) -> bool needs { HostSys } {
 
 /// The oldest event not yet taken.
 pub fn next_event() -> Option<Event> needs { HostSys } {
+    oldest_event({ mut line => HostSys.next(mut line) })
+}
+
+/// The oldest event that `read` still has. `read` is the shim's `next`: it copies the oldest line out
+/// if it fits, and returns its length either way.
+priv fn oldest_event(read: (mut [u8]) -> u64) -> Option<Event> {
+    let room = LINE_BYTES
     loop {
-        let buffer = Vec.filled<u8>(LINE_BYTES, 0)
-        let length = HostSys.next(mut buffer)
+        let buffer = Vec.filled<u8>(room, 0)
+        let length = read(mut buffer)
         if length == 0 {
             return .None
         }
-        // The shim keeps a line that does not fit, and says how long it is.
-        if length > buffer.len() {
-            buffer = Vec.filled<u8>(length, 0)
-            let _ = HostSys.next(mut buffer)
+        // Ask again with room for it. A full queue may drop that line meanwhile, so the length that
+        // counts is always the one that came with the bytes.
+        if length > room {
+            room = length
+            continue
         }
         let event = decode(text_of(buffer.view_of()[..length]))
         if event.is_some() {
             return event
         }
+        room = LINE_BYTES
     }
 }
 

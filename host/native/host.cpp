@@ -15,6 +15,7 @@
 #include <shlobj_core.h>
 #include <knownfolders.h>
 
+#include <atomic>
 #include <mutex>
 #include <deque>
 #include <set>
@@ -33,6 +34,10 @@ constexpr UINT kTrayMessage = WM_APP + 1;
 constexpr UINT kHotkeyMessage = WM_APP + 2;
 constexpr UINT kStopMessage = WM_APP + 3;
 constexpr UINT kTrayId = 1;
+constexpr size_t kQueueCap = 256;  // Events not yet taken; beyond it the oldest is dropped.
+// One more try for the tray icon: at sign-in, Explorer may not be ready for the first.
+constexpr UINT_PTR kRetryTimer = 1;
+constexpr UINT kRetryMs = 3000;
 // How long a second copy looks for the first one's window: 40 tries of 50 ms.
 constexpr int kFindTries = 40;
 constexpr DWORD kFindPauseMs = 50;
@@ -62,6 +67,8 @@ std::vector<MenuItem> g_menu;
 std::wstring g_tip;
 UINT g_taskbar_created = 0;
 UINT g_show_message = 0;
+
+std::atomic<bool> g_has_tray{false};  // Set by the host thread.
 
 std::thread* g_thread = nullptr;  // Never destroyed while running, even if the app skips stop().
 HWND g_host = nullptr;            // The hidden window.
@@ -108,6 +115,7 @@ void push_event(const char* kind, uint32_t id = 0, const std::string& x = "0",
     std::string line = std::string(kind) + '\t' + std::to_string(id) + '\t' + x + '\t' + y + '\t' + text;
     std::lock_guard<std::mutex> lock(g_mutex);
     g_events.push_back(std::move(line));
+    if (g_events.size() > kQueueCap) g_events.pop_front();
 }
 
 // The app's icon from assets\icon.ico beside the program, or else Windows' icon for applications.
@@ -158,9 +166,12 @@ void add_tray_icon(HWND host) {
     }
     memcpy(data.szTip, g_tip.data(), n * sizeof(wchar_t));
     // The icon may still be there, as when Explorer reports a change of scale.
-    if (!Shell_NotifyIconW(NIM_ADD, &data)) Shell_NotifyIconW(NIM_MODIFY, &data);
-    data.uVersion = NOTIFYICON_VERSION_4;
-    Shell_NotifyIconW(NIM_SETVERSION, &data);
+    bool up = Shell_NotifyIconW(NIM_ADD, &data) || Shell_NotifyIconW(NIM_MODIFY, &data);
+    if (up) {
+        data.uVersion = NOTIFYICON_VERSION_4;
+        Shell_NotifyIconW(NIM_SETVERSION, &data);
+    }
+    g_has_tray = up;
 }
 
 // Shows the tray menu at a point of the screen and waits until it closes.
@@ -227,6 +238,11 @@ LRESULT CALLBACK host_proc(HWND window, UINT message, WPARAM w, LPARAM l) {
                 EndMenu();
                 PostQuitMessage(0);
                 return 0;
+            case WM_TIMER:
+                if (w != kRetryTimer) break;
+                KillTimer(window, kRetryTimer);
+                if (!g_has_tray) add_tray_icon(window);
+                return 0;
             case WM_CLOSE:  // Only stop() ends this window.
                 return 0;
         }
@@ -250,8 +266,13 @@ void run_host(HANDLE ready) {
         window = CreateWindowExW(WS_EX_TOOLWINDOW, kHostClass, L"", WS_POPUP, 0, 0, 0, 0,
                                  nullptr, nullptr, instance, nullptr);
         if (window) {
+            // Run as administrator, this window would else not hear these two from Explorer or
+            // from a second copy that is not.
+            ChangeWindowMessageFilterEx(window, g_show_message, MSGFLT_ALLOW, nullptr);
+            ChangeWindowMessageFilterEx(window, g_taskbar_created, MSGFLT_ALLOW, nullptr);
             g_tray_icon = load_icon(GetSystemMetrics(SM_CXSMICON), GetSystemMetrics(SM_CYSMICON));
             add_tray_icon(window);
+            if (!g_has_tray) SetTimer(window, kRetryTimer, kRetryMs, nullptr);
         }
     } catch (...) {
     }
@@ -266,6 +287,7 @@ void run_host(HANDLE ready) {
     g_hotkeys.clear();
     NOTIFYICONDATAW data = tray_data(window);
     Shell_NotifyIconW(NIM_DELETE, &data);
+    g_has_tray = false;
     DestroyWindow(window);
     UnregisterClassW(kHostClass, instance);
     release_icon(g_tray_icon);
@@ -396,8 +418,9 @@ extern "C" uint32_t traylit_host_first_instance(void) {
     return 0;
 }
 
-extern "C" void traylit_host_start(const uint8_t* tip, size_t tip_len) {
-    if (g_thread) return;
+// 1 if the tray icon is up.
+extern "C" uint32_t traylit_host_start(const uint8_t* tip, size_t tip_len) {
+    if (g_thread) return g_has_tray;
     try {
         // The UI library asks for this too; the hidden window must not be made before it.
         SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
@@ -405,7 +428,7 @@ extern "C" void traylit_host_start(const uint8_t* tip, size_t tip_len) {
         g_taskbar_created = RegisterWindowMessageW(L"TaskbarCreated");
         g_show_message = RegisterWindowMessageW(kShowMessage);
         HANDLE ready = CreateEventW(nullptr, TRUE, FALSE, nullptr);
-        if (!ready) return;
+        if (!ready) return 0;
         try {
             g_thread = new std::thread(run_host, ready);
             wait_serving_sent(ready);
@@ -419,18 +442,25 @@ extern "C" void traylit_host_start(const uint8_t* tip, size_t tip_len) {
         }
     } catch (...) {
     }
+    return g_has_tray;
 }
+
+extern "C" uint32_t traylit_host_has_tray(void) { return g_has_tray; }
 
 extern "C" void traylit_host_stop(void) {
     try {
         release_main();
-        if (!g_thread) return;
-        PostMessageW(g_host, kStopMessage, 0, 0);
-        wait_serving_sent(g_thread->native_handle());
-        g_thread->join();
-        delete g_thread;
-        g_thread = nullptr;
-        g_host = nullptr;
+        if (g_thread) {
+            PostMessageW(g_host, kStopMessage, 0, 0);
+            wait_serving_sent(g_thread->native_handle());
+            g_thread->join();
+            delete g_thread;
+            g_thread = nullptr;
+            g_host = nullptr;
+        }
+        // Nothing adds to the queue now, and a later start() must not find what was left in it.
+        std::lock_guard<std::mutex> lock(g_mutex);
+        g_events.clear();
     } catch (...) {
     }
 }
