@@ -1,0 +1,6 @@
+.toolchain/
+.reference/
+.superpowers/
+out/
+*.exe
+*.pdb
