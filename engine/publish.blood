@@ -12,11 +12,17 @@ priv const VOICE_STARTS: [str; 2] = ["Traylit Voice", "QUANT Voice"]
 /// The subfolder of the output folder that a result called `name` belongs in.
 pub fn subfolder(name: str) -> str {
     let (_, extension) = split_extension(name)
-    match std.text.ascii_lower_str(extension) {
-        ".mp4" | ".mkv" | ".mov" | ".webm" | ".avi" => video_subfolder(name),
-        ".m4v" | ".ts" | ".flv" | ".ogv" | ".gif" => "Videos",
-        ".wav" => if starts_with_any(name, VOICE_STARTS) { "Voice" } else { "Audio" },
-        ".mp3" | ".flac" | ".m4a" | ".aac" | ".opus" | ".ogg" | ".aiff" | ".wma" | ".ac3" | ".caf" => "Audio",
+    // Like the original, a name with no extension of its own goes by the whole of it: `.srt` and
+    // `pdf` are documents, while `.mp3` is not taken for sound.
+    let has_extension = !extension.is_empty()
+    let ending = if has_extension { extension } else if name.starts_with(".") { name.clone() } else { ".$name" }
+    match std.text.ascii_lower_str(ending) {
+        ".mp4" | ".mkv" | ".mov" | ".webm" | ".avi" if has_extension => video_subfolder(name),
+        ".gif" if has_extension => "Videos",
+        ".wav" if has_extension => if starts_with_any(name, VOICE_STARTS) { "Voice" } else { "Audio" },
+        ".mp3" | ".flac" | ".m4a" | ".aac" | ".opus" | ".ogg" if has_extension => "Audio",
+        ".m4v" | ".ts" | ".flv" | ".ogv" => "Videos",
+        ".aiff" | ".wma" | ".ac3" | ".caf" => "Audio",
         ".pdf" | ".txt" | ".srt" | ".vtt" | ".ass" => "Documents",
         _ => "Images",
     }
@@ -94,13 +100,34 @@ priv fn put_if_free(file: str, target: str) -> bool needs { std.sys.Fs } fails {
 
 /// The same with a copy. `std` writes it under a hidden `.blood-tmp-` name beside `target`, so an
 /// interrupted copy never looks finished, then names it with a rename that refuses to replace. A
-/// copy that fails or finds the name taken removes what it wrote.
+/// copy that fails or finds the name taken removes what it wrote, and so does one that cannot be
+/// flushed to the disk.
 priv fn copy_if_free(file: str, target: str) -> bool needs { std.sys.Fs } fails { std.sys.IoError } {
     try {
-        let _ = std.sys.Fs.copy_file_with(file, target, std.sys.CopyOptions { overwrite: .FailIfExists })?
-        true
+        // A writable copy for now, since a read-only one could not be opened to flush it.
+        let options = std.sys.CopyOptions { overwrite: .FailIfExists, mode: .Default }
+        let _ = std.sys.Fs.copy_file_with(file, target, options)?
     } catch {
-        std.sys.IoError { kind, .. } if kind is .Exists => false,
+        std.sys.IoError { kind, .. } if kind is .Exists => return false,
         _ => ?,
     }
+    try {
+        // 511 is all the permission bits: the copy ends up with those of `file`.
+        flush_and_set_mode(target, (std.sys.Fs.stat(file)?.mode & 511u16).to_u32())?
+    } catch {
+        std.sys.IoError { kind, .. } => {
+            std.sys.Fs.remove(target)?
+            fail std.sys.io(kind, target)
+        },
+    }
+    true
+}
+
+/// Pushes the copy at `target` out to the disk, then gives it the permission bits `mode`. This
+/// comes after the copy has its name, because `std` offers no hook between writing and naming it.
+priv fn flush_and_set_mode(target: str, mode: u32) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let fd = std.sys.Fs.open(target, .ReadWrite)?
+    defer std.sys.close_quiet(move fd)
+    std.sys.Fs.sync(fd, .Stable)?
+    std.sys.set_file_mode(fd, mode)?
 }
