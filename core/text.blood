@@ -70,14 +70,25 @@ priv fn trim_spaces(s: str) -> str {
     if from < to { s[from..to].clone() } else { "" }
 }
 
+/// The non-blank lines of `s`, trimmed.
+priv fn trimmed_lines(s: str) -> Vec<str> {
+    let out: Vec<str> = []
+    for line in s.split("\n") {
+        let text = trim_spaces(line)
+        if !text.is_empty() {
+            out.push(text)
+        }
+    }
+    out
+}
+
 /// The non-blank lines of `s`, trimmed: without repeats, sorted, or as they are.
 priv fn arrange_lines(s: str, mode: str) -> str {
     let kept: Vec<str> = []
     let seen: Set<str> = []
-    for line in s.split("\n") {
-        let text = trim_spaces(line)
-        if !text.is_empty() && (mode != "Unique" || seen.insert(text.clone())) {
-            kept.push(text)
+    for text in trimmed_lines(s) {
+        if mode != "Unique" || seen.insert(text.clone()) {
+            kept.push(text.clone())
         }
     }
     if mode == "Sort" {

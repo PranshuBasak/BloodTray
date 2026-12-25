@@ -1,0 +1,335 @@
+namespace traylit.core
+
+/// Random bytes from a seeded generator that moves on between calls, so runs repeat exactly.
+priv layer SeededRandom: std.sys.Random {
+    let state: std.sync.Shared<std.sync.Mutex<std.rand.Rng>> =
+        std.sync.Shared.new_mutex<std.rand.Rng>(std.rand.seeded(7))
+
+    fn bytes(n: u64) -> Vec<u8> fails { std.os.Errno } {
+        std.sync.Shared.with_mutex<std.rand.Rng, Vec<u8>>(state, |mut rng: std.rand.Rng| -> Vec<u8> {
+            let out: Vec<u8> = Vec.with_capacity<u8>(n)
+            for _ in 0..n {
+                out.push((rng.next() >> 56).to_u8())
+            }
+            out
+        })
+    }
+}
+
+priv layer FailingRandom: std.sys.Random {
+    fn bytes(_n: u64) -> Vec<u8> fails { std.os.Errno } {
+        fail std.os.Errno { code: std.os.EIO }
+    }
+}
+
+/// A zone two hours east of UTC.
+priv layer PlusTwo: std.sys.Clock {
+    fn now() -> u64 { 0 }
+    fn wall() -> std.time.Timestamp { std.time.Timestamp { ns: 0 } }
+    fn zone_offset(_t: std.time.Timestamp) -> i64 fails { std.sys.IoError } { 7200 }
+    fn sleep(_d: std.time.Duration) {}
+}
+
+/// A zone that is one hour east of UTC before 2000 and three hours east from then on.
+priv layer Changing: std.sys.Clock {
+    fn now() -> u64 { 0 }
+    fn wall() -> std.time.Timestamp { std.time.Timestamp { ns: 0 } }
+    fn zone_offset(t: std.time.Timestamp) -> i64 fails { std.sys.IoError } {
+        if t.ns < 946684800000000000 { 3600 } else { 10800 }
+    }
+    fn sleep(_d: std.time.Duration) {}
+}
+
+/// A zone with summer time: two hours east from April to October, one hour in the other months.
+priv layer Seasonal: std.sys.Clock {
+    fn now() -> u64 { 0 }
+    fn wall() -> std.time.Timestamp { std.time.Timestamp { ns: 0 } }
+    fn zone_offset(t: std.time.Timestamp) -> i64 fails { std.sys.IoError } {
+        let month = std.time.utc(t).date.month.to_u64()
+        if month >= 4 && month <= 10 { 7200 } else { 3600 }
+    }
+    fn sleep(_d: std.time.Duration) {}
+}
+
+priv layer NoZone: std.sys.Clock {
+    fn now() -> u64 { 0 }
+    fn wall() -> std.time.Timestamp { std.time.Timestamp { ns: 0 } }
+    fn zone_offset(_t: std.time.Timestamp) -> i64 fails { std.sys.IoError } {
+        fail std.sys.io(std.sys.IoKind.Invalid, "")
+    }
+    fn sleep(_d: std.time.Duration) {}
+}
+
+priv const PLAIN: str = "abcdefghijkmnopqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+priv const SYMBOLIC: str = r"abcdefghijkmnopqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789!@#$%&*-_+=?"
+
+/// Runs a tool that must give a result.
+priv fn run_live(id: str, input: str, mode: str, n: f64) -> str needs { std.sys.Random, std.sys.Clock } {
+    let got = transform_live(id, input, mode, n, true)
+    assert got.is_some()
+    got ?? ""
+}
+
+/// Checks that `text` is made of characters of `alphabet` only.
+priv fn check_drawn_from(text: str, alphabet: str) {
+    for i in 0..text.len() {
+        assert alphabet.contains(text[i..i + 1])
+    }
+}
+
+/// Checks the shape of a version 4 UUID in lower case.
+priv fn check_uuid(text: str) {
+    assert text.len() == 36
+    for i in 0..36 {
+        let c = text[i..i + 1]
+        if i == 8 || i == 13 || i == 18 || i == 23 {
+            assert c == "-"
+        } else {
+            assert "0123456789abcdef".contains(c)
+        }
+    }
+    assert text[14..15] == "4"
+    assert "89ab".contains(text[19..20])
+}
+
+test "a password has the asked length and only characters that are hard to confuse" {
+    provide { SeededRandom, std.sys.Clock.Fixed } {
+        let password = run_live("password", "", "", 18.0)
+        assert password.len() == 18
+        check_drawn_from(password, SYMBOLIC)
+        let plain = run_live("password", "", "ABC123", 18.0)
+        assert plain.len() == 18
+        check_drawn_from(plain, PLAIN)
+    }
+}
+
+test "every character of the alphabet turns up in passwords" {
+    provide { SeededRandom, std.sys.Clock.Fixed } {
+        let symbolic = ""
+        let plain = ""
+        for _ in 0..8 {
+            symbolic.push(run_live("password", "", "ABC123!", 256.0))
+            plain.push(run_live("password", "", "ABC123", 256.0))
+        }
+        check_drawn_from(symbolic, SYMBOLIC)
+        check_drawn_from(SYMBOLIC, symbolic)
+        check_drawn_from(plain, PLAIN)
+        check_drawn_from(PLAIN, plain)
+    }
+}
+
+test "uuid makes the asked number of different version 4 identifiers" {
+    provide { SeededRandom, std.sys.Clock.Fixed } {
+        let lines = run_live("uuid", "", "", 3.0).split("\n")
+        assert lines.len() == 3
+        for line in lines {
+            check_uuid(line)
+        }
+        assert lines[0] != lines[1] && lines[1] != lines[2] && lines[0] != lines[2]
+    }
+}
+
+test "the number asked for is cut to what the tool allows" {
+    provide { SeededRandom, std.sys.Clock.Fixed } {
+        let none: [f64; 4] = [0.0, -3.0, 0.9, 0.0 / 0.0]
+        for n in none {
+            assert run_live("password", "", "", n) == ""
+            assert run_live("uuid", "", "", n) == ""
+            assert run_live("draw", "a\nb", "", n) == ""
+        }
+        assert run_live("password", "", "", 2.9).len() == 2
+        let huge: [f64; 3] = [257.0, 1.0e300, 1.0 / 0.0]
+        for n in huge {
+            assert run_live("password", "", "", n).len() == 256
+            assert run_live("uuid", "", "", n).split("\n").len() == 100
+            assert run_live("draw", "x\n".repeat(150), "", n).split("\n").len() == 100
+        }
+    }
+}
+
+test "draw picks different lines" {
+    provide { SeededRandom, std.sys.Clock.Fixed } {
+        for _ in 0..50 {
+            let picked = run_live("draw", "a\nb\nc", "", 2.0).split("\n")
+            assert picked.len() == 2
+            assert picked[0] != picked[1]
+            check_drawn_from(picked[0], "abc")
+            check_drawn_from(picked[1], "abc")
+        }
+    }
+}
+
+test "draw leaves out blank lines and trims the rest" {
+    provide { SeededRandom, std.sys.Clock.Fixed } {
+        let picked = run_live("draw", "  a \r\n\n \u{a0} \nb\u{a0}\r\n", "", 9.0).split("\n")
+        picked.sort()
+        assert std.text.join(picked, ",") == "a,b"
+        assert run_live("draw", "", "", 3.0) == ""
+        assert run_live("draw", " \n ", "", 3.0) == ""
+    }
+}
+
+test "draw gives every order about as often" {
+    provide { SeededRandom, std.sys.Clock.Fixed } {
+        let seen: Map<str, u64> = Map.new()
+        for _ in 0..600 {
+            let order = run_live("draw", "a\nb\nc", "", 3.0).replace("\n", "")
+            let before = seen.lookup(order) ?? 0
+            seen.insert(order, before + 1)
+        }
+        let orders: [str; 6] = ["abc", "acb", "bac", "bca", "cab", "cba"]
+        assert seen.len() == 6
+        for order in orders {
+            let times = seen.lookup(order.clone()) ?? 0
+            assert times > 70 && times < 130
+        }
+    }
+}
+
+test "a random tool gives nothing when the system has no random bytes" {
+    provide { FailingRandom, std.sys.Clock.Fixed } {
+        assert transform_live("password", "", "", 8.0, true) == .None
+        assert transform_live("uuid", "", "", 1.0, true) == .None
+        assert transform_live("draw", "a\nb", "", 1.0, true) == .None
+    }
+}
+
+test "epoch shows seconds and milliseconds as local time and RFC 3339" {
+    provide { std.sys.Random.Fixed, std.sys.Clock.Fixed } {
+        let rows: Vec<(str, str)> = [
+            ("0", "01.01.1970 00:00:00 · 0 s\n1970-01-01T00:00:00+00:00"),
+            ("1700000000", "14.11.2023 22:13:20 · 1700000000 s\n2023-11-14T22:13:20+00:00"),
+            ("1700000000000", "14.11.2023 22:13:20 · 1700000000 s\n2023-11-14T22:13:20+00:00"),
+            (" 1700000000\n", "14.11.2023 22:13:20 · 1700000000 s\n2023-11-14T22:13:20+00:00"),
+            ("+1700000000", "14.11.2023 22:13:20 · 1700000000 s\n2023-11-14T22:13:20+00:00"),
+            ("1700000000123", "14.11.2023 22:13:20 · 1700000000 s\n2023-11-14T22:13:20.123+00:00"),
+            ("-1", "31.12.1969 23:59:59 · -1 s\n1969-12-31T23:59:59+00:00"),
+            ("-1500000000", "20.06.1922 21:20:00 · -1500000000 s\n1922-06-20T21:20:00+00:00"),
+            ("-1500000000001", "20.06.1922 21:19:59 · -1500000001 s\n1922-06-20T21:19:59.999+00:00"),
+            ("9999999999", "20.11.2286 17:46:39 · 9999999999 s\n2286-11-20T17:46:39+00:00"),
+            ("-9999999999", "10.02.1653 06:13:21 · -9999999999 s\n1653-02-10T06:13:21+00:00"),
+            // Eleven digits are milliseconds.
+            ("10000000000", "26.04.1970 17:46:40 · 10000000 s\n1970-04-26T17:46:40+00:00"),
+        ]
+        for row in rows {
+            assert run_live("epoch", row.0, "", 0.0) == row.1
+        }
+    }
+}
+
+test "epoch reads RFC 3339" {
+    provide { std.sys.Random.Fixed, std.sys.Clock.Fixed } {
+        let same: [str; 5] = [
+            "2023-11-14T22:13:20Z",
+            "2023-11-14t22:13:20z",
+            "2023-11-14 22:13:20Z",
+            "2023-11-15T00:13:20+02:00",
+            " 2023-11-14T17:13:20-05:00 ",
+        ]
+        for text in same {
+            assert run_live("epoch", text, "", 0.0) == "14.11.2023 22:13:20 · 1700000000 s\n2023-11-14T22:13:20+00:00"
+        }
+        let fractions: Vec<(str, str)> = [
+            ("2023-11-14T22:13:20.5Z", "22:13:20.500+00:00"),
+            ("2023-11-14T22:13:20.000001Z", "22:13:20.000001+00:00"),
+            ("2023-11-14T22:13:20.000000007Z", "22:13:20.000000007+00:00"),
+            ("2023-11-14T22:13:20.000Z", "22:13:20+00:00"),
+        ]
+        for row in fractions {
+            assert run_live("epoch", row.0, "", 0.0).ends_with(row.1)
+        }
+    }
+}
+
+test "epoch reads and writes years far from now" {
+    provide { std.sys.Random.Fixed, std.sys.Clock.Fixed } {
+        let rows: Vec<(str, str)> = [
+            ("0001-01-01T00:00:00Z", "01.01.0001 00:00:00 · -62135596800 s\n0001-01-01T00:00:00+00:00"),
+            ("9999-12-31T23:59:59Z", "31.12.9999 23:59:59 · 253402300799 s\n9999-12-31T23:59:59+00:00"),
+            ("0000-01-01T00:00:00+01:00", "31.12.-0001 23:00:00 · -62167222800 s\n-0001-12-31T23:00:00+00:00"),
+            ("9999-12-31T23:00:00-02:00", "01.01.+10000 01:00:00 · 253402304400 s\n+10000-01-01T01:00:00+00:00"),
+            ("8210266876799999", "31.12.+262142 23:59:59 · 8210266876799 s\n+262142-12-31T23:59:59.999+00:00"),
+            ("-8334601228800000", "01.01.-262143 00:00:00 · -8334601228800 s\n-262143-01-01T00:00:00+00:00"),
+        ]
+        for row in rows {
+            assert run_live("epoch", row.0, "", 0.0) == row.1
+        }
+    }
+}
+
+test "epoch refuses what it cannot read or show" {
+    provide { std.sys.Random.Fixed, std.sys.Clock.Fixed } {
+        let refused: [str; 20] = [
+            "x",
+            "",
+            "  ",
+            "1.5",
+            "1 700",
+            "2023-11-14",
+            "2023-11-14T22:13:20",
+            "2023-02-29T00:00:00Z",
+            "2023-11-14_22:13:20Z",
+            "+023-11-14T22:13:20Z",
+            "2023-11-1é22:13:20Z",
+            "202é-11-14T22:13:20Z",
+            "ééééééééééééé",
+            "8210266876800000",
+            "-8334601228800001",
+            "9223372036854775807",
+            "-9223372036854775808",
+            "9223372036854775808",
+            "99999999999999999999999",
+            "-",
+        ]
+        for text in refused {
+            assert transform_live("epoch", text, "", 0.0, true) == .None
+        }
+    }
+}
+
+test "epoch adds the zone's offset of that moment to the local time only" {
+    provide { std.sys.Random.Fixed, PlusTwo } {
+        assert run_live("epoch", "0", "", 0.0) == "01.01.1970 02:00:00 · 0 s\n1970-01-01T00:00:00+00:00"
+    }
+    provide { std.sys.Random.Fixed, Changing } {
+        assert run_live("epoch", "0", "", 0.0).starts_with("01.01.1970 01:00:00 ")
+        assert run_live("epoch", "1700000000", "", 0.0).starts_with("15.11.2023 01:13:20 ")
+    }
+    provide { std.sys.Random.Fixed, NoZone } {
+        assert transform_live("epoch", "0", "", 0.0, true) == .None
+    }
+}
+
+test "a year the zone cannot be asked about takes the offset of the same season" {
+    provide { std.sys.Random.Fixed, Seasonal } {
+        // 20 November 2286, past the year 2262.
+        assert run_live("epoch", "9999999999", "", 0.0).starts_with("20.11.2286 18:46:39 ")
+        assert run_live("epoch", "9999-07-01T00:00:00Z", "", 0.0).starts_with("01.07.9999 02:00:00 ")
+        assert run_live("epoch", "0001-01-01T00:00:00Z", "", 0.0).starts_with("01.01.0001 01:00:00 ")
+        assert run_live("epoch", "0001-07-01T00:00:00Z", "", 0.0).starts_with("01.07.0001 02:00:00 ")
+    }
+}
+
+test "other tools are passed on to the text tools" {
+    provide { std.sys.Random.Fixed, std.sys.Clock.Fixed } {
+        assert transform_live("case", "a", "ABC", 0.0, true) == .Some("A")
+        assert transform_live("count", "a b", "", 0.0, false) == .Some("3 znaků · 2 slov · 1 řádků")
+        assert transform_live("nothing", "a", "", 0.0, true) == .None
+    }
+}
+
+test "the system's own random bytes and zone give results of the right shape" {
+    provide { std.sys.Random.Live, std.sys.Clock.Live } {
+        let password = run_live("password", "", "", 32.0)
+        assert password.len() == 32
+        check_drawn_from(password, SYMBOLIC)
+        let ids = run_live("uuid", "", "", 2.0).split("\n")
+        assert ids.len() == 2 && ids[0] != ids[1]
+        check_uuid(ids[0])
+        check_uuid(ids[1])
+        assert run_live("draw", "a\nb", "", 2.0).len() == 3
+        assert run_live("epoch", "0", "", 0.0).ends_with(" · 0 s\n1970-01-01T00:00:00+00:00")
+        assert run_live("epoch", "9999-12-31T23:59:59Z", "", 0.0).ends_with("9999-12-31T23:59:59+00:00")
+        assert run_live("epoch", "0001-01-01T00:00:00Z", "", 0.0).ends_with("0001-01-01T00:00:00+00:00")
+    }
+}

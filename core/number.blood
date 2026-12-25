@@ -26,6 +26,11 @@ priv fn expand_exponent(digits: str, exponent: str) -> str {
     out
 }
 
+/// Appends `x` in at least `width` digits, with zeros in front.
+priv fn push_padded(mut out: str, x: u64, width: u64) {
+    out.push_u64_pad_start(x, width, std.text.Char('0'))
+}
+
 /// A number as people type it: spaces around it, and `.` or `,` before the decimals.
 /// `.None` for anything else, `inf` and `nan` included.
 priv fn parse_number(s: str) -> Option<f64> {

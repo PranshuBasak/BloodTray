@@ -1,0 +1,69 @@
+namespace traylit.core
+
+/// A stopwatch and a countdown in one. The caller passes in readings of a monotonic clock in
+/// nanoseconds, so nothing here reads the time itself.
+pub struct Clock {
+    /// When the clock last started, or `.None` while it is stopped.
+    pub since_ns: Option<u64>,
+    /// The time counted before it last started.
+    pub elapsed_ns: u64,
+    /// The reading at each lap, oldest first.
+    pub laps: Vec<str>,
+    /// How long the countdown runs.
+    pub minutes: u64 = 5,
+}
+
+pub fn Clock.start(mut c: Clock, now_ns: u64) {
+    if c.since_ns.is_none() {
+        c.since_ns = .Some(now_ns)
+    }
+}
+
+pub fn Clock.pause(mut c: Clock, now_ns: u64) {
+    c.elapsed_ns = c.elapsed(now_ns)
+    c.since_ns = .None
+}
+
+/// Stops the clock and clears its time and laps. `minutes` stays.
+pub fn Clock.reset(mut c: Clock) {
+    c.since_ns = .None
+    c.elapsed_ns = 0
+    c.laps.clear()
+}
+
+/// Records the time so far, unless there is none yet.
+pub fn Clock.lap(mut c: Clock, now_ns: u64) {
+    let total = c.elapsed(now_ns)
+    if total > 0 {
+        c.laps.push(clock_text(total))
+    }
+}
+
+/// The time counted up to `now_ns`. A reading before the start counts as the start.
+pub fn Clock.elapsed(c: Clock, now_ns: u64) -> u64 {
+    if c.since_ns is .Some(since) {
+        std.u64.saturating_add(c.elapsed_ns, std.u64.saturating_sub(now_ns, since))
+    } else {
+        c.elapsed_ns
+    }
+}
+
+/// How much of the countdown is left, down to zero.
+pub fn Clock.left(c: Clock, now_ns: u64) -> u64 {
+    let total = std.u64.saturating_mul(c.minutes, 60000000000)
+    std.u64.saturating_sub(total, c.elapsed(now_ns))
+}
+
+/// `ns` as `hours:minutes:seconds.hundredths`, two digits each and more for many hours.
+priv fn clock_text(ns: u64) -> str {
+    let seconds = ns / 1000000000
+    let out = ""
+    push_padded(mut out, seconds / 3600, 2)
+    out.push(":")
+    push_padded(mut out, seconds / 60 % 60, 2)
+    out.push(":")
+    push_padded(mut out, seconds % 60, 2)
+    out.push(".")
+    push_padded(mut out, ns % 1000000000 / 10000000, 2)
+    out
+}

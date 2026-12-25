@@ -1,0 +1,75 @@
+namespace traylit.core
+
+test "every group of QUANT is there, whole and in order" {
+    // English name, Czech name, how many symbols, the first and the last.
+    let want: Vec<(str, str, u64, str, str)> = [
+        ("Arrows", "Šipky", 168, "←", "⤻"),
+        ("Math", "Matematika", 172, "+", "‴"),
+        ("Currency", "Měny", 41, "$", "₿"),
+        ("Quotes", "Uvozovky", 71, "“", "*"),
+        ("Stars", "Hvězdy", 63, "★", "⚧"),
+        ("Shapes", "Tvary", 73, "■", "◊"),
+        ("Numbers", "Čísla", 100, "½", "℥"),
+        ("Greek", "Řečtina", 56, "Α", "ϕ"),
+        ("Music", "Hudba", 23, "♪", "♯"),
+        ("Nature", "Příroda", 48, "☀", "☘"),
+        ("Cards", "Karty", 28, "♠", "⚅"),
+        ("Technical", "Technické", 112, "⌘", "ℬ"),
+    ]
+    let groups = symbol_groups()
+    assert groups.len() == want.len()
+    for i in 0..want.len() {
+        assert groups[i].en == want[i].0
+        assert groups[i].cs == want[i].1
+        assert groups[i].symbols.len() == want[i].2
+        assert groups[i].symbols[0] == want[i].3
+        assert groups[i].symbols[want[i].2 - 1] == want[i].4
+        for symbol in groups[i].symbols {
+            assert symbol.len() == std.text.decode_char(symbol, 0).len
+        }
+    }
+}
+
+test "all symbols are listed once each" {
+    let all = find_symbols("", 0)
+    assert all.len() == 930
+    let once: Set<str> = []
+    for symbol in all {
+        assert once.insert(symbol.clone())
+    }
+}
+
+test "a group's name in either language finds its symbols" {
+    let queries: [str; 6] = ["Math", "matem", "MATH", "  math\u{a0}", "matematika", "Matem"]
+    for query in queries {
+        let found = find_symbols(query, 0)
+        assert found.contains("+")
+        assert !found.contains("€")
+    }
+    assert find_symbols("šipky", 0).contains("→")
+    assert find_symbols("ŘEČT", 0).contains("ω")
+}
+
+test "a pasted symbol finds itself" {
+    assert std.text.join(find_symbols("€", 0), " ") == "€"
+    // Either case of a letter finds both.
+    assert std.text.join(find_symbols("Ω", 0), " ") == "Ω ω"
+    assert find_symbols("no such symbol", 0).is_empty()
+}
+
+test "a group alone holds only what no earlier group has" {
+    let math = find_symbols("", 2)
+    assert math.len() == 168
+    assert math.contains("⊙")
+    let stars = find_symbols("", 5)
+    assert stars.len() == 60
+    assert !stars.contains("⊙")
+    assert find_symbols("", 13).is_empty()
+    assert find_symbols("", std.u64.MAX).is_empty()
+}
+
+test "a search looks through every group, whichever is chosen" {
+    assert std.text.join(find_symbols("€", 2), " ") == "€"
+    assert find_symbols("math", 5).contains("+")
+    assert find_symbols("   ", 5).len() == 60
+}

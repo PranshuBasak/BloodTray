@@ -1,0 +1,81 @@
+namespace traylit.core
+
+priv const SECOND: u64 = 1000000000
+
+priv fn new_clock() -> Clock {
+    Clock { since_ns: .None, elapsed_ns: 0, laps: [] }
+}
+
+test "a clock counts only while it runs" {
+    let clock = new_clock()
+    assert clock.elapsed(9 * SECOND) == 0
+    clock.start(0)
+    assert clock.elapsed(3 * SECOND) == 3 * SECOND
+    clock.pause(5 * SECOND)
+    assert clock.elapsed(59 * SECOND) == 5 * SECOND
+    clock.start(60 * SECOND)
+    assert clock.elapsed(62 * SECOND) == 7 * SECOND
+}
+
+test "starting a running clock and pausing a stopped one change nothing" {
+    let clock = new_clock()
+    clock.pause(4 * SECOND)
+    assert clock.elapsed(8 * SECOND) == 0
+    clock.start(10 * SECOND)
+    clock.start(12 * SECOND)
+    assert clock.elapsed(15 * SECOND) == 5 * SECOND
+    clock.pause(15 * SECOND)
+    clock.pause(20 * SECOND)
+    assert clock.elapsed(30 * SECOND) == 5 * SECOND
+}
+
+test "time going backwards neither traps nor takes time away" {
+    let clock = new_clock()
+    clock.start(10 * SECOND)
+    assert clock.elapsed(2 * SECOND) == 0
+    clock.pause(2 * SECOND)
+    assert clock.elapsed(2 * SECOND) == 0
+    clock.start(20 * SECOND)
+    clock.pause(23 * SECOND)
+    clock.start(30 * SECOND)
+    assert clock.elapsed(1 * SECOND) == 3 * SECOND
+}
+
+test "time left runs down to zero and stays there" {
+    let clock = new_clock()
+    assert clock.minutes == 5
+    assert clock.left(0) == 300 * SECOND
+    clock.start(0)
+    assert clock.left(100 * SECOND) == 200 * SECOND
+    assert clock.left(300 * SECOND) == 0
+    assert clock.left(9000 * SECOND) == 0
+    clock.minutes = std.u64.MAX
+    assert clock.left(0) == std.u64.MAX
+}
+
+test "reset clears time and laps but keeps the minutes" {
+    let clock = new_clock()
+    clock.minutes = 25
+    clock.start(0)
+    clock.lap(SECOND)
+    clock.reset()
+    assert clock.since_ns == .None
+    assert clock.elapsed(9 * SECOND) == 0
+    assert clock.laps.is_empty()
+    assert clock.minutes == 25
+}
+
+test "a lap records the time so far in hours, minutes, seconds and hundredths" {
+    let clock = new_clock()
+    clock.start(0)
+    clock.lap(0)
+    assert clock.laps.is_empty()
+    clock.lap(7 * SECOND)
+    clock.lap(3661 * SECOND + 239999999)
+    clock.lap(360000 * SECOND + 10000000)
+    assert std.text.join(clock.laps, " ") == "00:00:07.00 01:01:01.23 100:00:00.01"
+    clock.pause(360001 * SECOND)
+    clock.lap(999999 * SECOND)
+    assert clock.laps.len() == 4
+    assert clock.laps[3] == "100:00:01.00"
+}

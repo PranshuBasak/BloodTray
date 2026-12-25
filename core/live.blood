@@ -1,0 +1,220 @@
+namespace traylit.core
+
+priv const PASSWORD_MAX: u64 = 256
+priv const UUID_MAX: u64 = 100
+priv const DRAW_MAX: u64 = 100
+
+/// Password characters without those that are easy to confuse: `l I O 0 1`.
+priv const LETTERS_AND_DIGITS: str = "abcdefghijkmnopqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+priv const WITH_SYMBOLS: str = r"abcdefghijkmnopqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789!@#$%&*-_+=?"
+
+/// The years chrono, and so QUANT, can show.
+priv const FIRST_YEAR: i32 = -262143
+priv const LAST_YEAR: i32 = 262142
+
+/// The first and last second a `std.time.Timestamp` holds, in 1677 and 2262.
+priv const ZONE_FIRST_SECOND: i64 = -9223372036
+priv const ZONE_LAST_SECOND: i64 = 9223372036
+
+/// The Gregorian calendar repeats exactly after 400 years.
+priv const SECONDS_IN_400_YEARS: i64 = 146097 * 86400
+
+/// Like `transform`, and also runs the tools that need random numbers or the clock: `password`,
+/// `uuid`, `draw` and `epoch`. Those give `.None` too when the system cannot answer.
+pub fn transform_live(id: str, input: str, mode: str, n: f64, en: bool) -> Option<str> needs { std.sys.Random, std.sys.Clock } {
+    match id {
+        "password" => password(mode, how_many(n, PASSWORD_MAX)),
+        "uuid" => uuids(how_many(n, UUID_MAX)),
+        "draw" => draw(input, how_many(n, DRAW_MAX)),
+        "epoch" => epoch(input),
+        _ => transform(id, input, mode, n, en),
+    }
+}
+
+/// The count the number `n` asks for, at most `max`. A negative number and NaN ask for none.
+priv fn how_many(n: f64, max: u64) -> u64 {
+    // Converting a float saturates, and turns NaN into 0.
+    std.num.min<u64>(n.to_u64(), max)
+}
+
+/// A number in `0..count`, each as likely as any other. `count` must not be 0.
+/// `.None` if the system has no random bytes.
+priv fn random_below(count: u64) -> Option<u64> needs { std.sys.Random } {
+    (try std.rand.below(std.rand.Bound(count))).ok()
+}
+
+priv fn password(mode: str, length: u64) -> Option<str> needs { std.sys.Random } {
+    let alphabet = if mode == "ABC123" { LETTERS_AND_DIGITS } else { WITH_SYMBOLS }
+    let out = std.text.with_capacity(length)
+    for _ in 0..length {
+        let at = random_below(alphabet.len())?
+        out.push_scalar(alphabet.byte(at).to_u32())
+    }
+    .Some(out)
+}
+
+/// `count` version 4 UUIDs, one per line.
+priv fn uuids(count: u64) -> Option<str> needs { std.sys.Random } {
+    let rows: Vec<str> = []
+    for _ in 0..count {
+        let id = (try std.Uuid.v4()).ok()?
+        rows.push(id.text())
+    }
+    .Some(std.text.join(rows, "\n"))
+}
+
+/// `count` of the lines of `input` in a random order, or all of them if there are fewer.
+priv fn draw(input: str, count: u64) -> Option<str> needs { std.sys.Random } {
+    let lines = trimmed_lines(input)
+    let picked = std.num.min<u64>(count, lines.len())
+    // A Fisher-Yates shuffle that stops once the picked lines are in place.
+    for i in 0..picked {
+        let j = i + random_below(lines.len() - i)?
+        lines.swap(i, j)
+    }
+    lines.truncate(picked)
+    .Some(std.text.join(lines, "\n"))
+}
+
+/// A Unix time or an RFC 3339 time, shown as local time, as seconds and as RFC 3339 in UTC.
+/// A number of more than 10 digits counts milliseconds.
+priv fn epoch(input: str) -> Option<str> needs { std.sys.Clock } {
+    let text = trim_spaces(input)
+    let number = (try std.num.parse_i64(text)).ok()
+    if number is .Some(z) {
+        let signed = text.starts_with("-") || text.starts_with("+")
+        let digits = if signed { text.len() - 1 } else { text.len() }
+        if digits > 10 {
+            let nanos = (std.i64.rem_floor(z, 1000) * 1000000).to_u32()
+            show_instant(std.i64.div_floor(z, 1000), nanos)
+        } else {
+            show_instant(z, 0)
+        }
+    } else {
+        let (seconds, nanos) = read_rfc3339(text)?
+        show_instant(seconds, nanos)
+    }
+}
+
+/// The seconds since 1970 and the nanoseconds after them that `text` names, read as QUANT reads
+/// it: a four-digit year, then `T`, `t` or a space before the time, and an offset.
+priv fn read_rfc3339(text: str) -> Option<(i64, u32)> {
+    if text.len() <= 10 {
+        return .None
+    }
+    let year: u64 = 0
+    for i in 0..4 {
+        let digit = text.byte(i)
+        if !std.text.is_ascii_digit(digit) {
+            return .None
+        }
+        year = year * 10 + (digit - '0').to_u64()
+    }
+    let separator = text.byte(10)
+    if separator != 'T' && separator != 't' && separator != ' ' {
+        return .None
+    }
+    // std reads only the years 1677 to 2262, so it gets the year from 1800 to 2199 that has the
+    // same calendar, a whole number of 400-year cycles away.
+    let stand_in = 1800 + (year + 200) % 400
+    let cycles = (year.to_i64() - stand_in.to_i64()) / 400
+    let moved = "$stand_in${text[4..10]}T${text[11..]}"
+    let ns = (try std.time.parse_rfc3339(moved)).ok()?.ns
+    let seconds = std.i64.div_floor(ns, 1000000000) + cycles * SECONDS_IN_400_YEARS
+    .Some((seconds, std.i64.rem_floor(ns, 1000000000).to_u32()))
+}
+
+/// The two lines for the instant `nanos` after `seconds` since 1970. `.None` if its year is out
+/// of range or the time zone cannot answer.
+priv fn show_instant(seconds: i64, nanos: u32) -> Option<str> needs { std.sys.Clock } {
+    let utc = civil(seconds)
+    if utc.date.year < FIRST_YEAR || utc.date.year > LAST_YEAR {
+        return .None
+    }
+    let moment = std.time.Timestamp { ns: zone_second(seconds) * 1000000000 }
+    let east = (try std.sys.Clock.zone_offset(moment)).ok()?
+    let local = civil(seconds + east)
+
+    let out = ""
+    push_padded(mut out, local.date.day.to_u64(), 2)
+    out.push(".")
+    push_padded(mut out, local.date.month.to_u64(), 2)
+    out.push(".")
+    push_year(mut out, local.date.year)
+    out.push(" ")
+    push_time(mut out, local.time)
+    out.push(" · $seconds s\n")
+
+    push_year(mut out, utc.date.year)
+    out.push("-")
+    push_padded(mut out, utc.date.month.to_u64(), 2)
+    out.push("-")
+    push_padded(mut out, utc.date.day.to_u64(), 2)
+    out.push("T")
+    push_time(mut out, utc.time)
+    push_fraction(mut out, nanos.to_u64())
+    out.push("+00:00")
+    .Some(out)
+}
+
+/// The second to ask the time zone about for `seconds`. A year that a `Timestamp` cannot hold is
+/// moved by whole 400-year cycles to one that it can, so the date and the season stay the same.
+priv fn zone_second(seconds: i64) -> i64 {
+    if seconds > ZONE_LAST_SECOND {
+        seconds - ((seconds - ZONE_LAST_SECOND) / SECONDS_IN_400_YEARS + 1) * SECONDS_IN_400_YEARS
+    } else if seconds < ZONE_FIRST_SECOND {
+        seconds + ((ZONE_FIRST_SECOND - seconds) / SECONDS_IN_400_YEARS + 1) * SECONDS_IN_400_YEARS
+    } else {
+        seconds
+    }
+}
+
+/// The date and time `seconds` after the start of 1970. A `std.time.Timestamp` cannot stand in
+/// here, as it ends in 2262.
+priv fn civil(seconds: i64) -> std.time.DateTime {
+    let days = std.i64.div_floor(seconds, 86400)
+    let second = (seconds - days * 86400).to_u64()
+    std.time.DateTime {
+        date: std.time.civil_from_days(days),
+        time: std.time.TimeOfDay {
+            hour: std.time.Hour((second / 3600).to_u8()),
+            minute: std.time.Minute((second / 60 % 60).to_u8()),
+            second: std.time.Second((second % 60).to_u8()),
+            nano: std.time.Nano(0),
+        },
+    }
+}
+
+/// `HH:MM:SS`.
+priv fn push_time(mut out: str, time: std.time.TimeOfDay) {
+    push_padded(mut out, time.hour.to_u64(), 2)
+    out.push(":")
+    push_padded(mut out, time.minute.to_u64(), 2)
+    out.push(":")
+    push_padded(mut out, time.second.to_u64(), 2)
+}
+
+/// At least four digits, with a sign before years outside 0 to 9999.
+priv fn push_year(mut out: str, year: i32) {
+    if year < 0 {
+        out.push("-")
+    } else if year > 9999 {
+        out.push("+")
+    }
+    push_padded(mut out, year.to_i64().unsigned_abs(), 4)
+}
+
+/// Nothing for a whole second, or else 3, 6 or 9 digits, as QUANT writes them.
+priv fn push_fraction(mut out: str, nanos: u64) {
+    if nanos == 0 {
+        return
+    }
+    out.push(".")
+    if nanos % 1000000 == 0 {
+        push_padded(mut out, nanos / 1000000, 3)
+    } else if nanos % 1000 == 0 {
+        push_padded(mut out, nanos / 1000, 6)
+    } else {
+        push_padded(mut out, nanos, 9)
+    }
+}

@@ -1,0 +1,158 @@
+namespace traylit.core
+
+/// A named group of the symbol library, in both languages.
+pub struct SymbolGroup {
+    pub en: str,
+    pub cs: str,
+    pub symbols: Vec<str>,
+}
+
+/// The groups of QUANT's symbol library, in its order. A symbol can be in more than one group.
+pub fn symbol_groups() -> Vec<SymbolGroup> {
+    [
+        group(
+            "Arrows",
+            "Šipky",
+            r"
+            ← ↑ → ↓ ↔ ↕ ↖ ↗ ↘ ↙ ↚ ↛ ↜ ↝ ↞ ↟ ↠ ↡ ↢ ↣ ↤ ↥ ↦ ↧
+            ↩ ↪ ↫ ↬ ↭ ↮ ↯ ↰ ↱ ↲ ↳ ↴ ↵ ↶ ↷ ↸ ↹ ↺ ↻ ⇄ ⇅ ⇆ ⇇ ⇈
+            ⇉ ⇊ ⇋ ⇌ ⇍ ⇎ ⇏ ⇐ ⇑ ⇒ ⇓ ⇔ ⇕ ⇖ ⇗ ⇘ ⇙ ⇚ ⇛ ⇜ ⇝ ⇞ ⇟ ⇠
+            ⇡ ⇢ ⇣ ⇤ ⇥ ⇦ ⇧ ⇨ ⇩ ⇪ ⇫ ⇬ ⇭ ⇮ ⇯ ⇰ ⇱ ⇲ ⇳ ⇴ ⇵ ⇶ ⇷ ⇸
+            ⇹ ⇺ ⇻ ⇼ ⇽ ⇾ ⇿ ⟵ ⟶ ⟷ ⟸ ⟹ ⟺ ⟻ ⟼ ⟽ ⟾ ⟿ ➔ ➜ ➝ ➞ ➟ ➠
+            ➡ ➢ ➣ ➤ ➥ ➦ ➧ ➨ ➩ ➪ ➫ ➬ ➭ ➮ ➯ ➱ ➲ ➳ ➴ ➵ ➶ ➷ ➸ ➹
+            ➺ ➻ ➼ ➽ ➾ ⬅ ⬆ ⬇ ⬈ ⬉ ⬊ ⬋ ⬌ ⬍ ⬎ ⬏ ⤴ ⤵ ⤶ ⤷ ⤸ ⤹ ⤺ ⤻
+            ",
+        ),
+        group(
+            "Math",
+            "Matematika",
+            r"
+            + − × ÷ ± ∓ = ≠ ≈ ≉ ≡ ≢ < > ≤ ≥ ≦ ≧ ≪ ≫ ≺ ≻ ≼ ≽
+            ∝ ∞ √ ∛ ∜ ∑ ∏ ∐ ∫ ∬ ∭ ∮ ∂ ∆ ∇ ∈ ∉ ∋ ∌ ∩ ∪ ⊂ ⊃ ⊄
+            ⊆ ⊇ ⊊ ⊋ ⊌ ⊍ ⊎ ⊏ ⊐ ⊑ ⊒ ∧ ∨ ¬ ∀ ∃ ∄ ∅ ∖ ∠ ∡ ∢ ⊥ ∥
+            ≅ ≐ ≑ ≒ ≓ ≔ ≕ ≖ ≗ ≘ ≙ ≚ ≛ ≜ ≝ ≞ ≟ ∴ ∵ ∷ ∼ ∽ ∾ ∿
+            ≀ ≁ ≂ ≃ ≄ ≆ ≇ ≊ ≋ ≌ ≍ ≎ ≏ ≣ ≨ ≩ ≬ ≭ ≮ ≯ ≰ ≱ ≲ ≳
+            ≴ ≵ ≶ ≷ ≸ ≹ ≺ ⊢ ⊣ ⊤ ⊥ ⊦ ⊧ ⊨ ⊩ ⊪ ⊫ ⊬ ⊭ ⊮ ⊯ ⊕ ⊖ ⊗
+            ⊘ ⊙ ⊚ ⊛ ⊜ ⊝ ⊞ ⊟ ⊠ ⊡ ⌈ ⌉ ⌊ ⌋ ⟨ ⟩ ∥ ∦ ∛ ℵ ℶ % ‰ ‱
+            ° ′ ″ ‴
+            ",
+        ),
+        group(
+            "Currency",
+            "Měny",
+            r"
+            $ € £ ¥ ₽ ₩ ₹ ₺ ₴ ₡ ₦ ₱ ₪ ₫ ₭ ₮ ₲ ₵ ₸ ₼ ₾ ₿ ¢ ¤
+            ﷼ ৳ ₨ ƒ ₥ ₠ ₢ ₣ ₤ ₧ ₯ ₰ ₳ ₶ ₷ ₻ ₿
+            ",
+        ),
+        group(
+            "Quotes",
+            "Uvozovky",
+            r"
+            “ ” „ ‟ ‘ ’ ‚ ‛ « » ‹ › – — ‒ ― … · • ‣ ⁃ ∙ ⋅ …
+            † ‡ § ¶ © ® ™ ℠ ⁂ ※ ⁎ ⁑ ⁓ ⁔ ⁕ ¡ ¿ ⁇ ⁈ ⁉ ‼ ‽ … .
+            , ; : ! ? ( ) [ ] { } « » / \ | ~ _ ^ @ # & *
+            ",
+        ),
+        group(
+            "Stars",
+            "Hvězdy",
+            r"
+            ★ ☆ ✦ ✧ ✩ ✪ ✫ ✬ ✭ ✮ ✯ ✰ ✱ ✲ ✳ ✴ ✵ ✶ ✷ ✸ ✹ ❂ ❉ ❋
+            ⚝ ✺ ✻ ✼ ✽ ❃ ❇ ❈ ✓ ✔ ☑ ✗ ✘ ✕ ✖ ☒ ☓ ✚ ✛ ✜ ✝ ✞ ✟ ✠
+            ✡ ❌ ❎ ✅ ☐ ☑ ☒ ◉ ⊙ ⦿ ♀ ♂ ⚥ ⚦ ⚧
+            ",
+        ),
+        group(
+            "Shapes",
+            "Tvary",
+            r"
+            ■ □ ▪ ▫ ▬ ▭ ▮ ▯ ▲ △ ▼ ▽ ▶ ▷ ◀ ◁ ◆ ◇ ◈ ◊ ○ ● ◯ ◌
+            ◍ ◎ ◐ ◑ ◒ ◓ ◔ ◕ ◖ ◗ ◘ ◙ ◚ ◛ ◜ ◝ ◞ ◟ ◠ ◡ ◢ ◣ ◤ ◥
+            ◦ ◧ ◨ ◩ ◪ ◫ ◬ ◭ ◮ ⬛ ⬜ ⬟ ⬢ ⬣ ⬤ ⬥ ⬦ ⬧ ⬨ ⬩ ⬪ ⬫ ⌂ ⏣
+            ◊
+            ",
+        ),
+        group(
+            "Numbers",
+            "Čísla",
+            r"
+            ½ ⅓ ⅔ ¼ ¾ ⅕ ⅖ ⅗ ⅘ ⅙ ⅚ ⅛ ⅜ ⅝ ⅞ ⅐ ⅑ ⅒ ⅟ ⁰ ¹ ² ³ ⁴
+            ⁵ ⁶ ⁷ ⁸ ⁹ ⁺ ⁻ ⁼ ⁽ ⁾ ⁿ ₀ ₁ ₂ ₃ ₄ ₅ ₆ ₇ ₈ ₉ ₊ ₋ ₌
+            ₍ ₎ ① ② ③ ④ ⑤ ⑥ ⑦ ⑧ ⑨ ⑩ ⑪ ⑫ ⑬ ⑭ ⑮ ⑯ ⑰ ⑱ ⑲ ⑳ ⑴ ⑵
+            ⑶ ⑷ ⑸ ⑹ ⑺ ⑻ ⑼ ⑽ ⑾ ⑿ ⒀ ⒁ ⒂ ⅰ ⅱ ⅲ ⅳ ⅴ ⅵ ⅶ ⅷ ⅸ ⅹ Ⅺ
+            Ⅻ № ℔ ℥
+            ",
+        ),
+        group(
+            "Greek",
+            "Řečtina",
+            r"
+            Α Β Γ Δ Ε Ζ Η Θ Ι Κ Λ Μ Ν Ξ Ο Π Ρ Σ Τ Υ Φ Χ Ψ Ω
+            α β γ δ ε ζ η θ ι κ λ μ ν ξ ο π ρ ς σ τ υ φ χ ψ
+            ω ϑ ϒ ϖ ϰ ϱ ϵ ϕ
+            ",
+        ),
+        group(
+            "Music",
+            "Hudba",
+            r"
+            ♪ ♫ ♬ ♭ ♮ ♯ ⏏ ⏩ ⏪ ⏭ ⏮ ⏯ ⏸ ⏹ ⏺ ⏱ ⏲ ⏰ ⌛ ⌚ ♩ ♭ ♯
+            ",
+        ),
+        group(
+            "Nature",
+            "Příroda",
+            r"
+            ☀ ☁ ☂ ☃ ☄ ☾ ☽ ❄ ❅ ❆ ☔ ☕ ☘ ☠ ☢ ☣ ☮ ☯ ☺ ☻ ☹ ♨ ♻ ♼
+            ♽ ⚐ ⚑ ⚑ ⚘ ⚙ ⚚ ⚛ ⚜ ⚠ ⚡ ⛄ ⛅ ⛆ ⛇ ⛈ ⛰ ⛱ ⛲ ⛳ ⛵ ⛺ ⛽ ☘
+            ",
+        ),
+        group(
+            "Cards",
+            "Karty",
+            r"
+            ♠ ♡ ♢ ♣ ♤ ♥ ♦ ♧ ♚ ♛ ♜ ♝ ♞ ♟ ♔ ♕ ♖ ♗ ♘ ♙ ☗ ☖ ⚀ ⚁
+            ⚂ ⚃ ⚄ ⚅
+            ",
+        ),
+        group(
+            "Technical",
+            "Technické",
+            r"
+            ⌘ ⌥ ⌦ ⌧ ⌫ ⌨ ⎋ ⏎ ⏏ ⌃ ⌄ ⌅ ⌆ ⌇ ⌌ ⌍ ⌎ ⌏ ⌐ ⌑ ⌒ ⌓ ⌔ ⌕
+            ⌖ ⌗ ⌙ ⌠ ⌡ ⌢ ⌣ ⌤ ⌥ ⌦ ⌧ ⍽ ␀ ␁ ␂ ␃ ␄ ␅ ␆ ␇ ␈ ␉ ␊ ␋
+            ␌ ␍ ␎ ␏ ␐ ␑ ␒ ␓ ␔ ␕ ␖ ␗ ␘ ␙ ␚ ␛ ␜ ␝ ␞ ␟ ␠ ␡ ℀ ℁
+            ℂ ℃ ℄ ℅ ℆ ℇ ℈ ℉ ℊ ℋ ℌ ℍ ℎ ℏ ℐ ℑ ℒ ℓ ℕ № ℗ ℘ ℙ ℚ
+            ℛ ℜ ℝ ℞ ℟ ℠ ℡ ™ ℣ ℤ Ω ℧ ℨ ℩ Å ℬ
+            ",
+        ),
+    ]
+}
+
+/// A group whose `symbols` are separated by white space.
+priv fn group(en: str, cs: str, symbols: str) -> SymbolGroup {
+    SymbolGroup { en: en.clone(), cs: cs.clone(), symbols: std.text.split_whitespace(symbols) }
+}
+
+/// The symbols to show for what was typed, each once, under the first group that has it. A group
+/// name in either language finds the whole group, and a symbol finds itself. With nothing typed,
+/// `group` chooses what to show: 0 for every group, 1 and up for one of `symbol_groups`.
+pub fn find_symbols(query: str, group: u64) -> Vec<str> {
+    let wanted = lower(trim_spaces(query))
+    let found: Vec<str> = []
+    let seen: Set<str> = []
+    let number: u64 = 0
+    for g in symbol_groups() {
+        number += 1
+        let chosen = !wanted.is_empty() || group == 0 || group == number
+        let named = lower(g.en).contains(wanted) || lower(g.cs).contains(wanted)
+        for symbol in g.symbols {
+            // Earlier groups claim their symbols even when they are not shown.
+            if seen.insert(symbol.clone()) && chosen && (named || lower(symbol).contains(wanted)) {
+                found.push(symbol.clone())
+            }
+        }
+    }
+    found
+}
