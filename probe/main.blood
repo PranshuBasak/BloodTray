@@ -1,0 +1,277 @@
+/// Runs the shim for real and prints what worked. Build it, put the app's icon beside it and run it:
+/// `blood build traylit.probe.main -o out\probe.exe`, `assets\icon.ico` copied to `out\assets\`.
+/// With `--hold` it waits, hidden, for a second copy to ask it to show itself.
+namespace traylit.probe
+
+/// The probe's own C++ in `native/probe.cpp`.
+extern service ProbeSys {
+    fn host_exists() -> u32 = "traylit_probe_host_exists"
+    fn tray_present() -> u32 = "traylit_probe_tray_present"
+    fn watch_stop() = "traylit_probe_watch_stop"
+    fn icon_left() -> u32 = "traylit_probe_icon_left"
+    fn restart_explorer() = "traylit_probe_restart_explorer"
+    fn press_hotkey(id: u32) = "traylit_probe_press_hotkey"
+    fn keys_free() -> u32 = "traylit_probe_keys_free"
+    fn click_icon() = "traylit_probe_click_icon"
+    fn open_menu() = "traylit_probe_open_menu"
+    fn menu_label(position: u32, mut label: [u8]) -> u64 = "traylit_probe_menu_label"
+    fn choose(position: u32) = "traylit_probe_choose"
+    fn close_menu() = "traylit_probe_close_menu"
+    fn right_click(x: u32, y: u32) = "traylit_probe_right_click"
+    fn drop(paths: [u8]) = "traylit_probe_drop"
+    fn window_visible() -> u32 = "traylit_probe_window_visible"
+    fn icon_right() -> u32 = "traylit_probe_icon_right"
+}
+
+priv const TITLE: str = "Traylit probe"
+priv const HOTKEY_ID: u32 = 1
+/// Ctrl, Alt and Shift.
+priv const HOTKEY_MODS: u32 = 7
+priv const VK_F11: u32 = 0x7A
+/// The pace of the probe. The app will look for events every 50 ms.
+priv const TICK_MS: i64 = 50
+/// How long `--hold` waits for a second copy: 15 s.
+priv const HOLD_TICKS: u64 = 300
+
+@derive(Copy, Eq)
+priv enum Win { Main }
+
+@derive(Copy, Eq)
+priv enum Msg { Tick }
+
+priv struct State {
+    hold: bool,
+    ticks: u64 = 0,
+    /// The tick at which the window was taken over, 0 before that.
+    adopted: u64 = 0,
+    tray_first: bool = false,
+    tray_again: bool = false,
+    menu_read: bool = false,
+    chosen: u64 = 0,
+    hotkey_taken: bool = false,
+    hotkeys: u64 = 0,
+    drops: u64 = 0,
+    rights: u64 = 0,
+    shows: u64 = 0,
+    shown_at: u64 = 0,
+    failures: u64 = 0,
+}
+
+/// Paths of every awkward kind: accents, `&`, longer than 260 characters, and hundreds of them.
+priv fn dropped_paths() -> Vec<str> {
+    let paths: Vec<str> = [
+        "C:\\Temp\\příliš dlouhý název & mezery.mp4",
+        "C:\\${"žluťoučký kůň\\".repeat(30)}konec.png",
+    ]
+    for i in 0..300 {
+        paths.push("D:\\Výstup\\soubor $i.mp3")
+    }
+    paths
+}
+
+/// Counts a failed check and says which it was.
+priv fn expect(mut s: State, ok: bool, what: str) needs { std.sys.Stdio } {
+    if !ok {
+        s.failures += 1
+        std.sys.Stdio.eprintln("probe failed: $what")
+    }
+}
+
+priv fn label_at(position: u32) -> str needs { ProbeSys } {
+    let buffer = Vec.filled<u8>(256, 0)
+    let length = ProbeSys.menu_label(position, mut buffer)
+    (try std.text.from_utf8_slice(buffer.view_of()[..length])).ok() ?? ""
+}
+
+priv fn take_events(mut s: State) needs { traylit.host.HostSys, std.sys.Stdio } {
+    loop {
+        let event = traylit.host.next_event()
+        let .Some(event) = event else { return }
+        match event {
+            .Tray { action } => if action == "quit" { s.chosen += 1 },
+            .Hotkey { id } => if id == HOTKEY_ID { s.hotkeys += 1 },
+            .Drop { paths } => {
+                s.drops += 1
+                expect(mut s, paths == dropped_paths(), "the dropped paths changed on the way")
+            },
+            .RightClick { x, y } => {
+                s.rights += 1
+                expect(mut s, x == 40.0 && y == 80.0, "the right click was at $x, $y")
+            },
+            .ShowRequested => s.shows += 1,
+        }
+    }
+}
+
+/// Registers the hotkey, twice over, and says whether Windows really holds it.
+priv fn take_hotkey() -> bool needs { traylit.host.HostSys, ProbeSys } {
+    let first = traylit.host.hotkey(HOTKEY_ID, HOTKEY_MODS, VK_F11)
+    let again = traylit.host.hotkey(HOTKEY_ID, HOTKEY_MODS, VK_F11)
+    first && again && ProbeSys.keys_free() == 0
+}
+
+/// What the shim must leave behind after `stop`: nothing.
+priv fn check_stop(mut s: State) needs { traylit.host.HostSys, ProbeSys, std.sys.Stdio } {
+    // Removing frees the keys, and so does stopping.
+    expect(mut s, traylit.host.hotkey(HOTKEY_ID, 0, 0), "removing the hotkey")
+    expect(mut s, ProbeSys.keys_free() == 1, "the removed hotkey is still held")
+    expect(mut s, take_hotkey(), "taking the hotkey again")
+    // Stopping has to close an open menu on the way.
+    ProbeSys.open_menu()
+    ProbeSys.watch_stop()
+    traylit.host.stop()
+    traylit.host.stop()
+    expect(mut s, ProbeSys.keys_free() == 1, "stop left the hotkey held")
+    expect(mut s, ProbeSys.host_exists() == 0, "stop left the hidden window")
+    expect(mut s, ProbeSys.icon_left() == 0, "stop left the tray icon")
+    expect(mut s, !traylit.host.hotkey(HOTKEY_ID, HOTKEY_MODS, VK_F11), "a hotkey was taken after stop")
+    // With the subclass gone these reach nobody.
+    ProbeSys.right_click(40, 80)
+    ProbeSys.drop(std.bytes.of_str(std.text.join(dropped_paths(), "\n")))
+}
+
+priv fn check_folders(mut s: State) needs { traylit.host.HostSys, std.sys.Env, std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
+    let downloads = traylit.host.known_folder(.Downloads) ?? ""
+    expect(mut s, !downloads.is_empty() && std.sys.Fs.exists(downloads)?, "the Downloads folder")
+    let app_data = traylit.host.known_folder(.AppData) ?? ""
+    expect(mut s, app_data == (std.sys.Env.var("APPDATA") ?? ""), "the AppData folder")
+}
+
+/// One tick of the whole run. True when the probe is over.
+priv fn step(mut s: State) -> bool needs { traylit.host.HostSys, ProbeSys, std.sys.Env, std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
+    s.ticks += 1
+    if s.adopted == 0 {
+        if traylit.host.adopt(TITLE) {
+            s.adopted = s.ticks
+        }
+        expect(mut s, s.ticks < 100, "the window was never found")
+        return s.failures > 0
+    }
+    // Ticks since the window was taken over.
+    match s.ticks - s.adopted {
+        1 => {
+            expect(mut s, traylit.host.adopt(TITLE), "adopting twice")
+            expect(mut s, ProbeSys.icon_right() == 1, "the window's icon")
+            check_folders(mut s)?
+            s.tray_first = ProbeSys.tray_present() == 1
+            s.hotkey_taken = take_hotkey()
+            ProbeSys.press_hotkey(HOTKEY_ID)
+            ProbeSys.click_icon()
+            ProbeSys.right_click(40, 80)
+            // Let go outside the window, which is no click on it.
+            ProbeSys.right_click(5000, 80)
+            ProbeSys.drop(std.bytes.of_str(std.text.join(dropped_paths(), "\n")))
+            ProbeSys.restart_explorer()
+        },
+        5 => {
+            s.tray_again = ProbeSys.tray_present() == 1
+            traylit.host.tray_menu([("show", "Otevřít"), ("quit", "Konec & úklid")])
+            ProbeSys.open_menu()
+        },
+        10 => {
+            // A menu shows a single & as written only if the shim has doubled it.
+            s.menu_read = label_at(0) == "Otevřít" && label_at(1) == "Konec && úklid"
+            ProbeSys.choose(1)
+        },
+        15 => {
+            // In case the keys did not reach it.
+            ProbeSys.close_menu()
+            traylit.host.show_window(false)
+            expect(mut s, ProbeSys.window_visible() == 0, "hiding the window")
+            traylit.host.show_window(true)
+            expect(mut s, ProbeSys.window_visible() == 1, "showing the window")
+        },
+        18 => {
+            take_events(mut s)
+            check_stop(mut s)
+        },
+        22 => {
+            expect(mut s, traylit.host.next_event() == .None, "an event came after stop")
+            return true
+        },
+        _ => {},
+    }
+    if s.ticks - s.adopted < 18 {
+        take_events(mut s)
+    }
+    false
+}
+
+/// One tick of `--hold`: hide as if in the tray, and wait to be asked for. True when over.
+priv fn hold_step(mut s: State) -> bool needs { traylit.host.HostSys, ProbeSys, std.sys.Stdio } {
+    s.ticks += 1
+    if s.adopted == 0 {
+        if traylit.host.adopt(TITLE) {
+            s.adopted = s.ticks
+            traylit.host.show_window(false)
+        }
+    }
+    take_events(mut s)
+    if s.shows > 0 && s.shown_at == 0 {
+        s.shown_at = s.ticks
+        traylit.host.show_window(true)
+        expect(mut s, ProbeSys.window_visible() == 1, "showing the window when asked")
+    }
+    // A little longer, to see that one start asks only once.
+    s.ticks >= HOLD_TICKS || (s.shown_at != 0 && s.ticks >= s.shown_at + 10)
+}
+
+priv fn summary(s: State) -> str {
+    if s.hold {
+        "show=${s.shows}\n"
+    } else {
+        let tray = s.tray_first && s.tray_again && s.shows == 1 && s.menu_read && s.chosen == 1
+        let hotkey = s.hotkey_taken && s.hotkeys == 1
+        "tray=$tray hotkey=$hotkey drop=${s.drops} right=${s.rights}\n"
+    }
+}
+
+priv fn passed(s: State) -> bool {
+    let wanted = if s.hold { "show=1\n" } else { "tray=true hotkey=true drop=1 right=1\n" }
+    s.failures == 0 && summary(s) == wanted
+}
+
+priv fn draw(_id: Win, s: State, mut v: ui.View<Msg>) {
+    v.col("root", ui.Box { h: .Fill, gap: 8.0 }) { mut v =>
+        v.text("what", "Traylit shim probe", ui.StyleId.none())
+        v.text("ticks", "tick ${s.ticks}", ui.StyleId.none())
+    }
+}
+
+pub fn main() -> u8 fails { std.sys.IoError } {
+    provide { ui.WindowHost, traylit.host.HostSys, ProbeSys, std.sys.Host } {
+        if !traylit.host.first_instance() {
+            std.sys.Stdio.write_out(std.bytes.of_str("already running\n"))?
+            return 0
+        }
+        let hold = std.os.args().contains("--hold")
+        traylit.host.start("Traylit – zkouška")
+        traylit.host.start("a second start does nothing")
+        defer traylit.host.stop()
+        let runner = ui.app.Runner.open<Win, Msg>()
+        defer runner.close()
+        let state = State { hold }
+        while runner.next(mut state, { _s, mut shell =>
+            shell.window(.Main, TITLE, 360.0, 160.0)
+            shell.every("tick", std.time.millis(TICK_MS), .Tick)
+        }, draw, { mut s, move msg, mut commands =>
+            match msg {
+                .Tick => {
+                    let over = try {
+                        if s.hold { hold_step(mut s) } else { step(mut s)? }
+                    } catch {
+                        std.sys.IoError { kind, path } => {
+                            expect(mut s, false, "$path: $kind")
+                            true
+                        },
+                    }
+                    if over {
+                        commands.quit()
+                    }
+                },
+            }
+        }) {}
+        std.sys.Stdio.write_out(std.bytes.of_str(summary(state)))?
+        if passed(state) { 0 } else { 1 }
+    }
+}

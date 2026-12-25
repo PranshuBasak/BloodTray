@@ -1,0 +1,13 @@
+Package {
+    name: "traylit.host"
+    version: "0.1.0"
+    caps: []
+    ffi: .Some { value: Ffi {
+        symbols: ["traylit_host_*"]
+        windows: Link {
+            c_sources: ["native/host.cpp"]
+            c_flags: ["-std=c++20", "-DUNICODE", "-D_UNICODE", "-DNOMINMAX"]
+            libs: ["user32", "shell32", "ole32", "comctl32", "gdi32"]
+        }
+    } }
+}

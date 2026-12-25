@@ -1,0 +1,529 @@
+// The Windows features Blood's UI library lacks: a tray icon, hotkeys, right clicks and file drops
+// on the main window, and a single running copy.
+//
+// One thread owns a hidden window, which has the tray icon, its menu and the hotkeys. The exported
+// functions are called from the thread that owns the main window. Events wait in one queue as
+// UTF-8 lines of "kind\tid\tx\ty\ttext". No C++ exception may leave an exported function or a
+// window procedure.
+
+#include <initguid.h>
+
+#include <windows.h>
+#include <windowsx.h>
+#include <commctrl.h>
+#include <shellapi.h>
+#include <shlobj_core.h>
+#include <knownfolders.h>
+
+#include <mutex>
+#include <deque>
+#include <set>
+#include <string>
+#include <thread>
+#include <vector>
+#include <stdint.h>
+#include <string.h>
+
+namespace {
+
+constexpr wchar_t kHostClass[] = L"TraylitHost";
+constexpr wchar_t kInstanceMutex[] = L"Local\\Traylit";
+constexpr wchar_t kShowMessage[] = L"Traylit.Show";  // What a second copy posts to the first.
+constexpr UINT kTrayMessage = WM_APP + 1;
+constexpr UINT kHotkeyMessage = WM_APP + 2;
+constexpr UINT kStopMessage = WM_APP + 3;
+constexpr UINT kTrayId = 1;
+// How long a second copy looks for the first one's window: 40 tries of 50 ms.
+constexpr int kFindTries = 40;
+constexpr DWORD kFindPauseMs = 50;
+
+struct MenuItem {
+    std::string action;
+    std::wstring label;
+};
+
+struct HotkeyRequest {
+    int id;
+    UINT mods;
+    UINT vk;
+};
+
+// An icon, and whether it is ours to destroy.
+struct Icon {
+    HICON handle = nullptr;
+    bool owned = false;
+};
+
+std::mutex g_mutex;  // Guards the two below.
+std::deque<std::string> g_events;
+std::vector<MenuItem> g_menu;
+
+// Set by the calling thread before the host thread starts.
+std::wstring g_tip;
+UINT g_taskbar_created = 0;
+UINT g_show_message = 0;
+
+std::thread* g_thread = nullptr;  // Never destroyed while running, even if the app skips stop().
+HWND g_host = nullptr;            // The hidden window.
+HANDLE g_instance = nullptr;      // Held until the process exits.
+
+// Only the host thread touches these.
+Icon g_tray_icon;
+std::set<int> g_hotkeys;
+
+// Only the thread that owns the main window touches these.
+HWND g_main = nullptr;
+Icon g_main_big;
+Icon g_main_small;
+HICON g_old_big = nullptr;
+HICON g_old_small = nullptr;
+
+std::wstring to_utf16(const uint8_t* text, size_t len) {
+    if (len == 0) return std::wstring();
+    const char* chars = reinterpret_cast<const char*>(text);
+    int n = MultiByteToWideChar(CP_UTF8, 0, chars, static_cast<int>(len), nullptr, 0);
+    std::wstring wide(static_cast<size_t>(n), L'\0');
+    MultiByteToWideChar(CP_UTF8, 0, chars, static_cast<int>(len), wide.data(), n);
+    return wide;
+}
+
+// An unpaired surrogate, which a file name may hold, becomes U+FFFD.
+std::string to_utf8(const std::wstring& text) {
+    if (text.empty()) return std::string();
+    int len = static_cast<int>(text.size());
+    int n = WideCharToMultiByte(CP_UTF8, 0, text.data(), len, nullptr, 0, nullptr, nullptr);
+    std::string narrow(static_cast<size_t>(n), '\0');
+    WideCharToMultiByte(CP_UTF8, 0, text.data(), len, narrow.data(), n, nullptr, nullptr);
+    return narrow;
+}
+
+// Copies `text` out if it fits, and returns its length either way.
+size_t copy_out(const std::string& text, uint8_t* out, size_t cap) {
+    if (!text.empty() && text.size() <= cap) memcpy(out, text.data(), text.size());
+    return text.size();
+}
+
+void push_event(const char* kind, uint32_t id = 0, const std::string& x = "0",
+                const std::string& y = "0", const std::string& text = std::string()) {
+    std::string line = std::string(kind) + '\t' + std::to_string(id) + '\t' + x + '\t' + y + '\t' + text;
+    std::lock_guard<std::mutex> lock(g_mutex);
+    g_events.push_back(std::move(line));
+}
+
+// The app's icon from assets\icon.ico beside the program, or else Windows' icon for applications.
+Icon load_icon(int width, int height) {
+    std::wstring path(MAX_PATH, L'\0');
+    for (;;) {
+        DWORD n = GetModuleFileNameW(nullptr, path.data(), static_cast<DWORD>(path.size()));
+        if (n < path.size()) {
+            path.resize(n);
+            break;
+        }
+        path.resize(path.size() * 2);
+    }
+    size_t slash = path.find_last_of(L'\\');
+    if (slash != std::wstring::npos) {  // Never from the current folder.
+        path.resize(slash + 1);
+        path += L"assets\\icon.ico";
+        HANDLE icon = LoadImageW(nullptr, path.c_str(), IMAGE_ICON, width, height, LR_LOADFROMFILE);
+        if (icon) return Icon{static_cast<HICON>(icon), true};
+    }
+    return Icon{LoadIconW(nullptr, IDI_APPLICATION), false};
+}
+
+void release_icon(Icon& icon) {
+    if (icon.owned) DestroyIcon(icon.handle);
+    icon = Icon();
+}
+
+NOTIFYICONDATAW tray_data(HWND host) {
+    NOTIFYICONDATAW data{};
+    data.cbSize = sizeof data;
+    data.hWnd = host;
+    data.uID = kTrayId;
+    return data;
+}
+
+void add_tray_icon(HWND host) {
+    NOTIFYICONDATAW data = tray_data(host);
+    data.uFlags = NIF_MESSAGE | NIF_ICON | NIF_TIP | NIF_SHOWTIP;
+    data.uCallbackMessage = kTrayMessage;
+    data.hIcon = g_tray_icon.handle;
+    size_t n = g_tip.size();
+    const size_t most = ARRAYSIZE(data.szTip) - 1;
+    if (n > most) {
+        n = most;
+        // Not between the two halves of a surrogate pair.
+        if (IS_HIGH_SURROGATE(g_tip[n - 1])) --n;
+    }
+    memcpy(data.szTip, g_tip.data(), n * sizeof(wchar_t));
+    // The icon may still be there, as when Explorer reports a change of scale.
+    if (!Shell_NotifyIconW(NIM_ADD, &data)) Shell_NotifyIconW(NIM_MODIFY, &data);
+    data.uVersion = NOTIFYICON_VERSION_4;
+    Shell_NotifyIconW(NIM_SETVERSION, &data);
+}
+
+// Shows the tray menu at a point of the screen and waits until it closes.
+void open_menu(HWND host, int x, int y) {
+    std::vector<MenuItem> items;
+    {
+        std::lock_guard<std::mutex> lock(g_mutex);
+        items = g_menu;
+    }
+    if (items.empty()) return;
+    HMENU menu = CreatePopupMenu();
+    if (!menu) return;
+    for (size_t i = 0; i < items.size(); ++i) {
+        AppendMenuW(menu, MF_STRING, i + 1, items[i].label.c_str());
+    }
+    UINT align = GetSystemMetrics(SM_MENUDROPALIGNMENT) ? TPM_RIGHTALIGN : TPM_LEFTALIGN;
+    // Without these two, the menu stays open when the user clicks elsewhere.
+    SetForegroundWindow(host);
+    int chosen = TrackPopupMenuEx(menu, TPM_RETURNCMD | TPM_NONOTIFY | TPM_RIGHTBUTTON | align,
+                                  x, y, host, nullptr);
+    PostMessageW(host, WM_NULL, 0, 0);
+    DestroyMenu(menu);
+    if (chosen > 0 && static_cast<size_t>(chosen) <= items.size()) {
+        push_event("tray", 0, "0", "0", items[chosen - 1].action);
+    }
+}
+
+bool set_hotkey(HWND host, const HotkeyRequest& request) {
+    if (g_hotkeys.erase(request.id)) UnregisterHotKey(host, request.id);
+    if (request.vk == 0) return true;
+    if (!RegisterHotKey(host, request.id, request.mods | MOD_NOREPEAT, request.vk)) return false;
+    g_hotkeys.insert(request.id);
+    return true;
+}
+
+LRESULT CALLBACK host_proc(HWND window, UINT message, WPARAM w, LPARAM l) {
+    try {
+        if (message == g_taskbar_created) {  // Explorer has started again.
+            add_tray_icon(window);
+            return 0;
+        }
+        if (message == g_show_message) {  // A second copy was started.
+            push_event("show");
+            return 0;
+        }
+        switch (message) {
+            case kTrayMessage:
+                switch (LOWORD(l)) {
+                    case NIN_SELECT:
+                    case NIN_KEYSELECT:
+                        push_event("show");
+                        break;
+                    case WM_CONTEXTMENU:
+                        open_menu(window, GET_X_LPARAM(w), GET_Y_LPARAM(w));
+                        break;
+                }
+                return 0;
+            case WM_HOTKEY:
+                push_event("hotkey", static_cast<uint32_t>(w));
+                return 0;
+            case kHotkeyMessage:
+                return set_hotkey(window, *reinterpret_cast<const HotkeyRequest*>(l));
+            case kStopMessage:
+                EndMenu();
+                PostQuitMessage(0);
+                return 0;
+            case WM_CLOSE:  // Only stop() ends this window.
+                return 0;
+        }
+    } catch (...) {
+        return 0;
+    }
+    return DefWindowProcW(window, message, w, l);
+}
+
+// The host thread. It sets g_host, signals `ready` and serves the window until stop().
+void run_host(HANDLE ready) {
+    HINSTANCE instance = GetModuleHandleW(nullptr);
+    HWND window = nullptr;
+    try {
+        WNDCLASSW window_class{};
+        window_class.lpfnWndProc = host_proc;
+        window_class.hInstance = instance;
+        window_class.lpszClassName = kHostClass;
+        RegisterClassW(&window_class);
+        // A top-level window that is never shown: a message-only one would miss TaskbarCreated.
+        window = CreateWindowExW(WS_EX_TOOLWINDOW, kHostClass, L"", WS_POPUP, 0, 0, 0, 0,
+                                 nullptr, nullptr, instance, nullptr);
+        if (window) {
+            g_tray_icon = load_icon(GetSystemMetrics(SM_CXSMICON), GetSystemMetrics(SM_CYSMICON));
+            add_tray_icon(window);
+        }
+    } catch (...) {
+    }
+    g_host = window;
+    SetEvent(ready);
+    if (!window) return;
+
+    MSG message;
+    while (GetMessageW(&message, nullptr, 0, 0) > 0) DispatchMessageW(&message);
+
+    for (int id : g_hotkeys) UnregisterHotKey(window, id);
+    g_hotkeys.clear();
+    NOTIFYICONDATAW data = tray_data(window);
+    Shell_NotifyIconW(NIM_DELETE, &data);
+    DestroyWindow(window);
+    UnregisterClassW(kHostClass, instance);
+    release_icon(g_tray_icon);
+}
+
+// Waits for `handle`, meanwhile letting other threads' SendMessage calls to this one through.
+void wait_serving_sent(HANDLE handle) {
+    while (MsgWaitForMultipleObjects(1, &handle, FALSE, INFINITE, QS_SENDMESSAGE) == WAIT_OBJECT_0 + 1) {
+        MSG message;
+        PeekMessageW(&message, nullptr, 0, 0, PM_NOREMOVE | PM_QS_SENDMESSAGE);
+    }
+}
+
+void push_drop(HDROP drop) {
+    std::string paths;
+    UINT count = DragQueryFileW(drop, 0xFFFFFFFF, nullptr, 0);
+    for (UINT i = 0; i < count; ++i) {
+        UINT len = DragQueryFileW(drop, i, nullptr, 0);
+        if (len == 0) continue;
+        std::wstring path(len + 1, L'\0');
+        path.resize(DragQueryFileW(drop, i, path.data(), len + 1));
+        if (!paths.empty()) paths += '\n';
+        paths += to_utf8(path);
+    }
+    if (!paths.empty()) push_event("drop", 0, "0", "0", paths);
+}
+
+// `pixels` of a window at `dpi` in logical points, as a plain decimal with two places.
+std::string points(int pixels, UINT dpi) {
+    unsigned long long hundredths = (static_cast<unsigned long long>(pixels) * 9600 + dpi / 2) / dpi;
+    std::string fraction = std::to_string(100 + hundredths % 100).substr(1);
+    return std::to_string(hundredths / 100) + '.' + fraction;
+}
+
+void push_right_click(HWND window, LPARAM l) {
+    POINT at{GET_X_LPARAM(l), GET_Y_LPARAM(l)};
+    RECT client;
+    // A button held from inside the window can be let go outside it.
+    if (!GetClientRect(window, &client) || !PtInRect(&client, at)) return;
+    UINT dpi = GetDpiForWindow(window);
+    if (dpi == 0) dpi = USER_DEFAULT_SCREEN_DPI;
+    push_event("right", 0, points(at.x, dpi), points(at.y, dpi));
+}
+
+LRESULT CALLBACK main_proc(HWND window, UINT message, WPARAM w, LPARAM l, UINT_PTR id, DWORD_PTR data);
+
+// Undoes what adopt() did to the main window.
+void release_main() {
+    if (!g_main || GetWindowThreadProcessId(g_main, nullptr) != GetCurrentThreadId()) return;
+    RemoveWindowSubclass(g_main, main_proc, 1);
+    DragAcceptFiles(g_main, FALSE);
+    SendMessageW(g_main, WM_SETICON, ICON_BIG, reinterpret_cast<LPARAM>(g_old_big));
+    SendMessageW(g_main, WM_SETICON, ICON_SMALL, reinterpret_cast<LPARAM>(g_old_small));
+    release_icon(g_main_big);
+    release_icon(g_main_small);
+    g_main = nullptr;
+}
+
+LRESULT CALLBACK main_proc(HWND window, UINT message, WPARAM w, LPARAM l, UINT_PTR, DWORD_PTR) {
+    try {
+        switch (message) {
+            case WM_DROPFILES: {
+                HDROP drop = reinterpret_cast<HDROP>(w);
+                try {
+                    push_drop(drop);
+                } catch (...) {
+                }
+                DragFinish(drop);
+                return 0;
+            }
+            case WM_RBUTTONUP:
+                push_right_click(window, l);
+                break;  // The UI library has to see it too.
+            case WM_NCDESTROY:
+                release_main();
+                break;
+        }
+    } catch (...) {
+    }
+    return DefSubclassProc(window, message, w, l);
+}
+
+struct Search {
+    std::wstring title;
+    HWND found;
+};
+
+BOOL CALLBACK match_title(HWND window, LPARAM l) {
+    Search& search = *reinterpret_cast<Search*>(l);
+    try {
+        std::wstring title(static_cast<size_t>(GetWindowTextLengthW(window)) + 1, L'\0');
+        title.resize(GetWindowTextW(window, title.data(), static_cast<int>(title.size())));
+        if (title != search.title) return TRUE;
+    } catch (...) {
+        return TRUE;
+    }
+    search.found = window;
+    return FALSE;
+}
+
+}  // namespace
+
+// 1 if this is the first copy. Else the first one is asked to show itself, and the answer is 0.
+extern "C" uint32_t traylit_host_first_instance(void) {
+    if (g_instance) return 1;
+    for (int attempt = 0; attempt < kFindTries; ++attempt) {
+        HANDLE mutex = CreateMutexW(nullptr, FALSE, kInstanceMutex);
+        DWORD error = GetLastError();
+        if (mutex && error != ERROR_ALREADY_EXISTS) {
+            g_instance = mutex;
+            return 1;
+        }
+        // With no mutex at all, two copies are better than none.
+        if (!mutex && error != ERROR_ACCESS_DENIED) return 1;
+        // Closed at once, so that the next try sees whether the first copy has exited.
+        if (mutex) CloseHandle(mutex);
+        // The first copy may not have made its window yet.
+        if (HWND other = FindWindowW(kHostClass, nullptr)) {
+            DWORD process = 0;
+            GetWindowThreadProcessId(other, &process);
+            AllowSetForegroundWindow(process);
+            // Posted, so that a first copy that is stuck does not hold this one up.
+            PostMessageW(other, RegisterWindowMessageW(kShowMessage), 0, 0);
+            return 0;
+        }
+        Sleep(kFindPauseMs);
+    }
+    return 0;
+}
+
+extern "C" void traylit_host_start(const uint8_t* tip, size_t tip_len) {
+    if (g_thread) return;
+    try {
+        // The UI library asks for this too; the hidden window must not be made before it.
+        SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+        g_tip = to_utf16(tip, tip_len);
+        g_taskbar_created = RegisterWindowMessageW(L"TaskbarCreated");
+        g_show_message = RegisterWindowMessageW(kShowMessage);
+        HANDLE ready = CreateEventW(nullptr, TRUE, FALSE, nullptr);
+        if (!ready) return;
+        try {
+            g_thread = new std::thread(run_host, ready);
+            wait_serving_sent(ready);
+        } catch (...) {
+        }
+        CloseHandle(ready);
+        if (g_thread && !g_host) {  // The window could not be made.
+            g_thread->join();
+            delete g_thread;
+            g_thread = nullptr;
+        }
+    } catch (...) {
+    }
+}
+
+extern "C" void traylit_host_stop(void) {
+    try {
+        release_main();
+        if (!g_thread) return;
+        PostMessageW(g_host, kStopMessage, 0, 0);
+        wait_serving_sent(g_thread->native_handle());
+        g_thread->join();
+        delete g_thread;
+        g_thread = nullptr;
+        g_host = nullptr;
+    } catch (...) {
+    }
+}
+
+extern "C" uint32_t traylit_host_adopt(const uint8_t* title, size_t title_len) {
+    try {
+        if (g_main) return 1;
+        Search search{to_utf16(title, title_len), nullptr};
+        EnumThreadWindows(GetCurrentThreadId(), match_title, reinterpret_cast<LPARAM>(&search));
+        if (!search.found || !SetWindowSubclass(search.found, main_proc, 1, 0)) return 0;
+        g_main = search.found;
+        DragAcceptFiles(g_main, TRUE);
+        UINT dpi = GetDpiForWindow(g_main);
+        g_main_big = load_icon(GetSystemMetricsForDpi(SM_CXICON, dpi), GetSystemMetricsForDpi(SM_CYICON, dpi));
+        g_main_small = load_icon(GetSystemMetricsForDpi(SM_CXSMICON, dpi), GetSystemMetricsForDpi(SM_CYSMICON, dpi));
+        g_old_big = reinterpret_cast<HICON>(SendMessageW(
+            g_main, WM_SETICON, ICON_BIG, reinterpret_cast<LPARAM>(g_main_big.handle)));
+        g_old_small = reinterpret_cast<HICON>(SendMessageW(
+            g_main, WM_SETICON, ICON_SMALL, reinterpret_cast<LPARAM>(g_main_small.handle)));
+        return 1;
+    } catch (...) {
+        return 0;
+    }
+}
+
+// The length of the oldest event's line, 0 if there is none. The line is taken only if it fits.
+extern "C" uint64_t traylit_host_next(uint8_t* out, size_t cap) {
+    try {
+        std::lock_guard<std::mutex> lock(g_mutex);
+        if (g_events.empty()) return 0;
+        size_t length = copy_out(g_events.front(), out, cap);
+        if (length <= cap) g_events.pop_front();
+        return length;
+    } catch (...) {
+        return 0;
+    }
+}
+
+// `items` holds an action and a label for each item, each of them followed by a zero byte.
+extern "C" void traylit_host_menu(const uint8_t* items, size_t len) {
+    try {
+        std::vector<std::string> texts;
+        size_t start = 0;
+        for (size_t i = 0; i < len; ++i) {
+            if (items[i] == 0) {
+                texts.emplace_back(reinterpret_cast<const char*>(items) + start, i - start);
+                start = i + 1;
+            }
+        }
+        std::vector<MenuItem> menu;
+        for (size_t i = 0; i + 1 < texts.size(); i += 2) {
+            std::wstring label = to_utf16(reinterpret_cast<const uint8_t*>(texts[i + 1].data()), texts[i + 1].size());
+            // A menu reads a single & as an underline for the next letter.
+            for (size_t at = label.find(L'&'); at != std::wstring::npos; at = label.find(L'&', at + 2)) {
+                label.insert(at, 1, L'&');
+            }
+            menu.push_back(MenuItem{texts[i], label});
+        }
+        std::lock_guard<std::mutex> lock(g_mutex);
+        g_menu = std::move(menu);
+    } catch (...) {
+    }
+}
+
+extern "C" uint32_t traylit_host_hotkey(uint32_t id, uint32_t mods, uint32_t vk) {
+    // Windows keeps the ids above 0xBFFF for libraries.
+    if (!g_host || id > 0xBFFF) return 0;
+    HotkeyRequest request{static_cast<int>(id), mods, vk};
+    return SendMessageW(g_host, kHotkeyMessage, 0, reinterpret_cast<LPARAM>(&request)) != 0;
+}
+
+extern "C" void traylit_host_show_window(uint32_t on) {
+    if (!g_main) return;
+    if (!on) {
+        ShowWindow(g_main, SW_HIDE);
+        return;
+    }
+    ShowWindow(g_main, IsIconic(g_main) ? SW_RESTORE : SW_SHOW);
+    SetForegroundWindow(g_main);
+}
+
+// Writes the path of the folder `kind` (0 Downloads, 1 roaming AppData) if it fits, and returns its
+// length, 0 if Windows cannot say.
+extern "C" uint64_t traylit_host_folder(uint32_t kind, uint8_t* out, size_t cap) {
+    PWSTR path = nullptr;
+    size_t length = 0;
+    try {
+        REFKNOWNFOLDERID id = kind == 0 ? FOLDERID_Downloads : FOLDERID_RoamingAppData;
+        if (SUCCEEDED(SHGetKnownFolderPath(id, KF_FLAG_DEFAULT, nullptr, &path))) {
+            length = copy_out(to_utf8(path), out, cap);
+        }
+    } catch (...) {
+    }
+    CoTaskMemFree(path);
+    return length;
+}

@@ -1,0 +1,165 @@
+namespace traylit.host
+
+test "dropped paths come apart at the newlines" {
+    let got = decode("drop\t0\t0\t0\tC:\\a b.mp4\nC:\\č.png")
+    assert got == .Some(.Drop { paths: ["C:\\a b.mp4", "C:\\č.png"] })
+}
+
+test "a right click keeps its point" {
+    assert decode("right\t0\t30.5\t42\t") == .Some(.RightClick { x: 30.5, y: 42.0 })
+}
+
+test "the other kinds give their events" {
+    assert decode("tray\t0\t0\t0\tfolder") == .Some(.Tray { action: "folder" })
+    assert decode("hotkey\t7\t0\t0\t") == .Some(.Hotkey { id: 7 })
+    assert decode("hotkey\t4294967295\t0\t0\t") == .Some(.Hotkey { id: 4294967295 })
+    assert decode("show\t0\t0\t0\t") == .Some(.ShowRequested)
+}
+
+test "an unknown kind and a missing field give nothing" {
+    let refused: [str; 10] = [
+        "",
+        "show",
+        "clip\t0\t0\t0\t",
+        "Show\t0\t0\t0\t",
+        "show\t0\t0\t0",
+        "right\t0\t30.5\t42",
+        "show\t0\t0\t0\t\t",
+        "tray\t0\t0\t0\ta\tb",
+        "tray\t0\t0\t0\t",
+        "drop\t0\t0\t0\t",
+    ]
+    for line in refused {
+        assert decode(line) == .None
+    }
+}
+
+test "a number that is not plain decimal gives nothing" {
+    let refused: [str; 16] = [
+        "",
+        " 3",
+        "3 ",
+        "+3",
+        "-3",
+        "1e3",
+        "0x1",
+        "nan",
+        "inf",
+        "3.",
+        ".5",
+        "1.2.3",
+        "3,5",
+        "٣",
+        "12a",
+        "9999999999999999999999999999999999999999999999999999",
+    ]
+    for text in refused {
+        assert decode("right\t0\t$text\t1\t") == .None
+        assert decode("right\t0\t1\t$text\t") == .None
+        assert decode("hotkey\t$text\t0\t0\t") == .None
+    }
+    // An id is a whole number that fits in 32 bits.
+    assert decode("hotkey\t4294967296\t0\t0\t") == .None
+    assert decode("hotkey\t1.0\t0\t0\t") == .None
+}
+
+/// Pieces that lines are put together from, most of them part of a good line.
+priv const PIECES: [str; 20] = [
+    "drop", "right", "tray", "hotkey", "show", "\t", "\t", "\t", "\n", "0",
+    "7", "9999999999", ".", "-", "e", " ", "a", "č", "🙂", "\\",
+]
+
+/// A number in `0..n` from `rng`.
+priv fn pick(mut rng: std.rand.Rng, n: u64) -> u64 {
+    (rng.next() >> 16) % n
+}
+
+priv fn junk(mut rng: std.rand.Rng) -> str {
+    let text = ""
+    for _ in 0..pick(mut rng, 12) {
+        text.push(PIECES[pick(mut rng, 20)])
+    }
+    text
+}
+
+/// Junk, or a line that is right in every part but the ones that come out as junk.
+priv fn random_line(mut rng: std.rand.Rng) -> str {
+    if pick(mut rng, 4) == 0 {
+        return junk(mut rng)
+    }
+    let kinds: [str; 5] = ["drop", "right", "tray", "hotkey", "show"]
+    let line = kinds[pick(mut rng, 5)].clone()
+    for _ in 0..3 {
+        line.push("\t")
+        let number = if pick(mut rng, 8) == 0 { junk(mut rng) } else { "${pick(mut rng, 100)}" }
+        line.push(number)
+    }
+    line.push("\t")
+    line.push(junk(mut rng))
+    line
+}
+
+test "whatever the line, what decode gives is well formed" (seed: u64) {
+    let rng = std.rand.seeded(seed)
+    let reached: Set<str> = Set.new()
+    for _ in 0..2000 {
+        let line = random_line(mut rng)
+        match decode(line) {
+            .None => {
+                let _ = reached.insert("nothing")
+            },
+            .Some(.Tray { action }) => {
+                assert !action.is_empty() && !action.contains("\n") && !action.contains("\t")
+                let _ = reached.insert("tray")
+            },
+            .Some(.Hotkey { .. }) => {
+                assert line.starts_with("hotkey\t")
+                let _ = reached.insert("hotkey")
+            },
+            .Some(.Drop { paths }) => {
+                assert !paths.is_empty()
+                for path in paths {
+                    assert !path.is_empty() && !path.contains("\n") && !path.contains("\t")
+                }
+                let _ = reached.insert("drop")
+            },
+            .Some(.RightClick { x, y }) => {
+                assert x >= 0.0 && y >= 0.0 && x.is_finite() && y.is_finite()
+                let _ = reached.insert("right")
+            },
+            .Some(.ShowRequested) => {
+                assert line.starts_with("show\t")
+                let _ = reached.insert("show")
+            },
+        }
+    }
+    // Every outcome came up, so every check above ran.
+    assert reached.len() == 6
+}
+
+test "any list of paths comes back as it went in" (seed: u64) {
+    let rng = std.rand.seeded(seed)
+    let parts: [str; 8] = ["C:\\", "a", " ", "č & ž", "🙂", ".mp4", "%", "dlouhý název "]
+    for _ in 0..200 {
+        let paths: Vec<str> = []
+        for _ in 0..(1 + pick(mut rng, 300)) {
+            let path = "D:\\"
+            for _ in 0..pick(mut rng, 6) {
+                path.push(parts[pick(mut rng, 8)])
+            }
+            paths.push(path)
+        }
+        let line = "drop\t0\t0\t0\t${std.text.join(paths, "\n")}"
+        assert decode(line) == .Some(.Drop { paths: paths.clone() })
+    }
+}
+
+test "the tray menu goes to the shim as texts that each end in a zero byte" {
+    let packed = pack_menu([("show", "Otevřít"), ("quit", "Quit & exit")])
+    assert std.text.from_utf8(packed)? == "show\u{0}Otevřít\u{0}quit\u{0}Quit & exit\u{0}"
+}
+
+test "an action that could not come back is left out of the menu" {
+    let packed = pack_menu([("a\tb", "Tab"), ("c\nd", "Newline"), ("e\u{0}f", "Zero"), ("", "Empty"), ("g", "Zero\u{0}label"), ("ok", "Kept")])
+    assert std.text.from_utf8(packed)? == "ok\u{0}Kept\u{0}"
+}

@@ -1,0 +1,211 @@
+namespace traylit.host
+
+/// Room for one event's line. A longer one, such as a drop of many files, gets a buffer of its own.
+priv const LINE_BYTES: u64 = 4096
+
+/// Room for the longest path Windows has, 32767 UTF-16 units, as UTF-8.
+priv const PATH_BYTES: u64 = 98304
+
+/// The C++ shim in `native/host.cpp`, which `main` provides. Call everything that needs it from the
+/// one thread that owns the main window.
+pub extern service HostSys {
+    fn first_instance() -> u32 = "traylit_host_first_instance"
+    fn start(tip: [u8]) = "traylit_host_start"
+    fn stop() = "traylit_host_stop"
+    fn adopt(title: [u8]) -> u32 = "traylit_host_adopt"
+    fn next(mut line: [u8]) -> u64 = "traylit_host_next"
+    fn menu(items: [u8]) = "traylit_host_menu"
+    fn hotkey(id: u32, mods: u32, vk: u32) -> u32 = "traylit_host_hotkey"
+    fn show_window(on: u32) = "traylit_host_show_window"
+    fn folder(kind: u32, mut path: [u8]) -> u64 = "traylit_host_folder"
+}
+
+/// Something that happened outside the window the UI library draws.
+@derive(Eq)
+pub enum Event {
+    /// An item of the tray menu was chosen.
+    Tray { action: str },
+    /// The hotkey registered as `id` was pressed.
+    Hotkey { id: u32 },
+    /// Files or folders were dropped on the main window.
+    Drop { paths: Vec<str> },
+    /// The right button was released at this point of the main window, in logical points.
+    RightClick { x: f32, y: f32 },
+    /// The user asked for the window: a click on the tray icon, or a second start of the app.
+    ShowRequested,
+}
+
+/// A folder of the user's that Windows knows.
+@derive(Copy, Eq)
+pub enum Folder {
+    Downloads,
+    /// The roaming application data folder, `%APPDATA%`.
+    AppData,
+}
+
+/// Whether this is the only copy of the app running. A copy that is not the first has asked the
+/// first to show its window, and should exit.
+pub fn first_instance() -> bool needs { HostSys } {
+    HostSys.first_instance() != 0
+}
+
+/// Puts the icon in the tray, with `tip` as its tooltip, and starts taking hotkeys and the requests
+/// of later copies. A second call does nothing.
+pub fn start(tip: str) needs { HostSys } {
+    HostSys.start(std.bytes.of_str(tip))
+}
+
+/// Takes the tray icon away, frees the hotkeys and lets go of the main window. Call it before the
+/// app exits. A second call, or one without `start`, does nothing.
+pub fn stop() needs { HostSys } {
+    HostSys.stop()
+}
+
+/// Takes over the window titled `title`, so that drops and right clicks on it become events, and
+/// gives it the app's icon. False until that window exists, so call it until it is true.
+pub fn adopt(title: str) -> bool needs { HostSys } {
+    HostSys.adopt(std.bytes.of_str(title)) != 0
+}
+
+/// The oldest event not yet taken.
+pub fn next_event() -> Option<Event> needs { HostSys } {
+    loop {
+        let buffer = Vec.filled<u8>(LINE_BYTES, 0)
+        let length = HostSys.next(mut buffer)
+        if length == 0 {
+            return .None
+        }
+        // The shim keeps a line that does not fit, and says how long it is.
+        if length > buffer.len() {
+            buffer = Vec.filled<u8>(length, 0)
+            let _ = HostSys.next(mut buffer)
+        }
+        let event = decode(text_of(buffer.view_of()[..length]))
+        if event.is_some() {
+            return event
+        }
+    }
+}
+
+/// Sets the items of the tray menu, each an action and the label shown for it. An item whose action
+/// is empty or holds a tab or a newline is left out, as is one with a zero byte anywhere.
+pub fn tray_menu(items: Vec<(str, str)>) needs { HostSys } {
+    HostSys.menu(pack_menu(items))
+}
+
+/// Makes `vk` with the modifiers `mods` (Alt 1, Ctrl 2, Shift 4, Windows 8) the hotkey `id`, in
+/// place of the one it had. A `vk` of 0 only removes it. Holding the keys down gives one event.
+/// False if Windows refused, for instance because another program has the keys, if `id` is above
+/// 0xBFFF, or before `start`; `id` then has no hotkey.
+pub fn hotkey(id: u32, mods: u32, vk: u32) -> bool needs { HostSys } {
+    HostSys.hotkey(id, mods, vk) != 0
+}
+
+/// Shows the window taken by `adopt` and brings it to the front, or hides it.
+pub fn show_window(on: bool) needs { HostSys } {
+    HostSys.show_window(if on { 1 } else { 0 })
+}
+
+/// Where Windows keeps the folder `kind`, or `.None` if it cannot say.
+pub fn known_folder(kind: Folder) -> Option<str> needs { HostSys } {
+    let code: u32 = match kind {
+        .Downloads => 0,
+        .AppData => 1,
+    }
+    let buffer = Vec.filled<u8>(PATH_BYTES, 0)
+    let length = HostSys.folder(code, mut buffer)
+    if length == 0 || length > buffer.len() {
+        .None
+    } else {
+        .Some(text_of(buffer.view_of()[..length]))
+    }
+}
+
+/// The text of `bytes` from the shim, which writes only UTF-8. Anything else would read as empty.
+priv fn text_of(bytes: [u8]) -> str {
+    (try std.text.from_utf8_slice(bytes)).ok() ?? ""
+}
+
+/// The menu as the shim reads it: every action and label followed by a zero byte.
+priv fn pack_menu(items: Vec<(str, str)>) -> Vec<u8> {
+    let packed = std.bytes.Bytes.new()
+    for item in items {
+        let action = item.0.clone()
+        let label = item.1.clone()
+        if is_action(action) && !label.contains("\u{0}") {
+            packed.push_str(action)
+            packed.push_byte(0)
+            packed.push_str(label)
+            packed.push_byte(0)
+        }
+    }
+    std.bytes.Bytes.into_vec(move packed)
+}
+
+/// Whether `action` can be sent to the shim and come back in an event.
+priv fn is_action(action: str) -> bool {
+    !action.is_empty() && !action.contains("\t") && !action.contains("\n") && !action.contains("\u{0}")
+}
+
+/// The event that one line from the shim stands for, or `.None` if it stands for none. A line is
+/// `kind`, `id`, `x`, `y` and `text` with a tab between them, and the three numbers are plain decimals.
+pub fn decode(line: str) -> Option<Event> {
+    let fields = line.split("\t")
+    if fields.len() != 5 {
+        return .None
+    }
+    let .Some(id) = whole(fields[1]) else { return .None }
+    let .Some(x) = coordinate(fields[2]) else { return .None }
+    let .Some(y) = coordinate(fields[3]) else { return .None }
+    let text = fields[4].clone()
+    match fields[0] {
+        "tray" => if text.is_empty() || text.contains("\n") { .None } else { .Some(.Tray { action: text }) },
+        "hotkey" => .Some(.Hotkey { id }),
+        "drop" => dropped(text),
+        "right" => .Some(.RightClick { x, y }),
+        "show" => .Some(.ShowRequested),
+        _ => .None,
+    }
+}
+
+/// The drop of the paths in `text`, one to a line. A drop of nothing is no event.
+priv fn dropped(text: str) -> Option<Event> {
+    let paths = text.split("\n")
+    paths.retain { path => !path.is_empty() }
+    if paths.is_empty() { .None } else { .Some(.Drop { paths }) }
+}
+
+/// Whether `text` is one or more of the digits 0 to 9 and nothing else.
+priv fn is_digits(text: str) -> bool {
+    for i in 0..text.len() {
+        if text.byte(i) < '0' || text.byte(i) > '9' {
+            return false
+        }
+    }
+    !text.is_empty()
+}
+
+/// The value of `text` if it is a whole number that fits in 32 bits.
+priv fn whole(text: str) -> Option<u32> {
+    if !is_digits(text) {
+        return .None
+    }
+    let value = (try std.num.parse_u64(text)).ok() ?? std.u64.MAX
+    if value > std.u32.MAX.to_u64() { .None } else { .Some(value.to_u32()) }
+}
+
+/// The value of `text` if it is digits, with or without a point and more digits after them, and is
+/// not too large to be a coordinate.
+priv fn coordinate(text: str) -> Option<f32> {
+    let parts = text.split(".")
+    if parts.len() > 2 {
+        return .None
+    }
+    for part in parts {
+        if !is_digits(part) {
+            return .None
+        }
+    }
+    let value = ((try std.num.parse_f64(text)).ok() ?? std.f64.MAX).to_f32()
+    if value.is_finite() { .Some(value) } else { .None }
+}
