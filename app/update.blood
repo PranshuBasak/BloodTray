@@ -59,10 +59,10 @@ priv fn apply(mut s: State, move msg: Msg) -> Vec<Ask> {
         .OpenOutput => open_output(s),
         .Resized(width, height) => resized(mut s, width, height),
         .Area(id, edit) => edit_area(mut s, id, move edit),
-        .AreaAt(id, top, edit) => {
+        .AreaAt(id, seen, edit) => {
             match id {
-                .Input => saw(mut s.form.input, top),
-                .Output => saw(mut s.form.output, top),
+                .Input => saw(mut s.form.input, seen),
+                .Output => saw(mut s.form.output, seen),
             }
             edit_area(mut s, id, move edit)
         }

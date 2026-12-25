@@ -154,8 +154,8 @@ pub enum Msg {
     Resized(f32, f32),
     /// An edit of a text area.
     Area(AreaId, AreaEdit),
-    /// What the user did in a text area, with the offset of the row it showed first.
-    AreaAt(AreaId, u64, AreaEdit),
+    /// What the user did in a text area, with what it showed then.
+    AreaAt(AreaId, AreaSeen, AreaEdit),
     /// The text of the clipboard, for the area that asked for it.
     Pasted(AreaId, str),
 }

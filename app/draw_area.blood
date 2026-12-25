@@ -17,8 +17,13 @@ priv fn row_height(compact: bool) -> f32 {
 /// What the pointer and the keys need to know of the rows, gathered while they are drawn.
 priv struct Reach {
     priv id: AreaId,
-    /// Where the first row shown starts, which goes back with what the user does.
-    priv top: u64,
+    /// What is on screen, which goes back with what the user does.
+    priv seen: AreaSeen,
+    priv laid: AreaLayout,
+    /// How many rows a page key goes.
+    priv page: i64,
+    /// Whether the state still waits to be told where the wheel or a page key led.
+    priv pending: bool,
     priv height: f32,
     priv row_h: f32,
     /// The places of the rows in view, from the top one.
@@ -27,23 +32,17 @@ priv struct Reach {
     priv above: Vec<Stop>,
     priv below: Vec<Stop>,
     priv dragging: bool,
-    priv caret: u64,
-    priv after: bool,
-    /// Where the arrows and the pages up and down take the caret, and the column they keep. The
-    /// arrows' are found only for the area with the keyboard, the pages' only for their own keys.
-    priv goal: f32,
+    /// Where the arrows take the caret, and Home and End: found only for the area with the
+    /// keyboard.
     priv up: Stop,
     priv down: Stop,
-    priv page_up: Stop,
-    priv page_down: Stop,
     priv home: u64,
     priv end: Stop,
     /// Whether there is a row above the view and one below it.
     priv can_rise: bool,
     priv can_sink: bool,
-    /// Where the turn of the wheel being answered leads: the first row's offset, and the part of a
-    /// row left over.
-    priv wheel_to: Option<(u64, f32)>,
+    /// The part of a row left over from the last turn of the wheel.
+    priv wheel: f32,
 }
 
 /// The row under the height `y` of the area. A drag beyond its top or bottom reaches the row that
@@ -61,7 +60,7 @@ priv fn row_under(r: Reach, y: f32) -> Vec<Stop> {
 }
 
 priv fn to_area(r: Reach, move edit: AreaEdit) -> ui.Reply<Msg> {
-    .Send(.AreaAt(r.id, r.top, move edit))
+    .Send(.AreaAt(r.id, r.seen, move edit))
 }
 
 /// What the area does with an event. What it passes on is the app's: Tab, Esc and its shortcuts.
@@ -79,20 +78,25 @@ priv fn respond(r: Reach, e: ui.InputEvent) -> ui.Reply<Msg> {
         }
         .Move => if r.dragging {
             let to = nearest(row_under(r, e.y), e.x - AREA_PAD_X)
-            if to.at == r.caret && to.after == r.after { .Take } else { to_area(r, .Drag { at: to.at, after: to.after }) }
+            if to.at == r.seen.caret && to.after == r.seen.after { .Take } else { to_area(r, .Drag { at: to.at, after: to.after }) }
+        } else if r.pending {
+            to_area(r, .Settle)
         } else {
             .Pass
         },
+        // Telling the state where it is saves the next frames finding it again.
+        .Leave => if r.pending { to_area(r, .Settle) } else { .Pass },
         .Up { button: _ } => if r.dragging { to_area(r, .Release) } else { .Pass },
         .Cancel => if r.dragging { to_area(r, .Release) } else { .Pass },
         .Wheel { dx: _, dy, precise: _ } => {
             // A wheel the area cannot follow is the page's.
             if (dy < 0.0 && !r.can_rise) || (dy > 0.0 && !r.can_sink) || dy == 0.0 {
                 .Pass
-            } else if r.wheel_to is .Some((to, rest)) {
-                to_area(r, .Scroll { to, rest })
             } else {
-                .Pass
+                // What was left over going the other way would swallow the first turn back.
+                let turned = (if r.wheel * dy < 0.0 { 0.0 } else { r.wheel }) + dy / r.row_h
+                let rows = turned.to_i64()
+                to_area(r, .Scroll { rows, rest: turned - rows.to_f32(), laid: r.laid })
             }
         }
         .Text { text } => to_area(r, .Type(text.clone())),
@@ -117,8 +121,8 @@ priv fn on_key(r: Reach, key: ui.KeyIn, mods: ui.Mods) -> ui.Reply<Msg> {
         .Right => to_area(r, moving(.Right, extend)),
         .Up => to_area(r, vertically(r, r.up, extend)),
         .Down => to_area(r, vertically(r, r.down, extend)),
-        .PageUp => to_area(r, vertically(r, r.page_up, extend)),
-        .PageDown => to_area(r, vertically(r, r.page_down, extend)),
+        .PageUp => to_area(r, .Page { rows: -r.page, extend, laid: r.laid }),
+        .PageDown => to_area(r, .Page { rows: r.page, extend, laid: r.laid }),
         .Home => to_area(r, .Place { at: r.home, extend, after: false }),
         .End => to_area(r, .Place { at: r.end.at, extend, after: r.end.after }),
         .Backspace => to_area(r, .Delete(.Left)),
@@ -130,7 +134,7 @@ priv fn on_key(r: Reach, key: ui.KeyIn, mods: ui.Mods) -> ui.Reply<Msg> {
 }
 
 priv fn vertically(r: Reach, to: Stop, extend: bool) -> AreaEdit {
-    .Vertical { at: to.at, extend, after: to.after, x: r.goal }
+    .Vertical { at: to.at, extend, after: to.after, x: r.seen.goal }
 }
 
 priv fn moving(motion: Motion, extend: bool) -> AreaEdit {
@@ -167,19 +171,102 @@ priv fn on_chord(r: Reach, key: ui.KeyIn, shift: bool) -> ui.Reply<Msg> {
     }
 }
 
-/// The first row to show: where the area was last scrolled to, moved as far as it takes to keep
-/// the caret in view if it is to be kept there, and never further down than fills the area. It
-/// looks only at rows that are then in view.
-priv fn scrolled(mut v: ui.View<Msg>, mut w: Wrap, a: TextArea, fits: u64) -> u64 {
-    // The row that now holds what was first; the text may have changed since it was seen.
-    let top = spot_of(mut v, mut w, a, std.num.min<u64>(top_of(a), a.text().len()))
+/// What the drawing makes of an area: what the state holds, with what is still pending done.
+@derive(Copy)
+priv struct Sight {
+    /// The first row to show.
+    priv top: u64,
+    priv anchor: u64,
+    priv caret: u64,
+    priv after: bool,
+    /// The column moves up and down keep to, if one is set.
+    priv goal: Option<f32>,
+}
+
+/// The offset of the row `rows` rows from the one at `from`, no further down than fills the area.
+priv fn turned(mut v: ui.View<Msg>, mut w: Wrap, a: TextArea, from: u64, rows: i64, fits: u64) -> u64 {
+    let at = spot_of(mut v, mut w, a, from)
+    let to = if rows < 0 {
+        rows_up(mut v, mut w, a, at, rows.unsigned_abs())
+    } else {
+        rows_down(mut v, mut w, a, at, rows.unsigned_abs())
+    }
+    let shown = filled(mut v, mut w, a, to, fits)
+    row_span(mut v, mut w, a, shown).0
+}
+
+/// Where the caret goes `rows` rows on, and the column it keeps there. Past the first row lies the
+/// start of the text, past the last one its end.
+priv fn paged(mut v: ui.View<Msg>, mut w: Wrap, a: TextArea, rows: i64) -> (Stop, f32) {
+    let at = caret_spot(mut v, mut w, a, caret_of(a), is_after(a))
+    let from = row_span(mut v, mut w, a, at).0
+    let goal = goal_of(a) ?? x_of(mut v, w, a, from, caret_of(a))
+    let to = if rows < 0 {
+        rows_up(mut v, mut w, a, at, rows.unsigned_abs())
+    } else {
+        rows_down(mut v, mut w, a, at, rows.unsigned_abs())
+    }
+    if to != at {
+        (nearest(stops_of(mut v, mut w, a, to), goal), goal)
+    } else {
+        (Stop { x: 0.0, at: if rows < 0 { 0 } else { a.text().len() } }, goal)
+    }
+}
+
+/// What there is to show of `a`, cut into rows as `w` does. A turn of the wheel or a page key that
+/// is still pending was asked for on rows that may have been cut differently, at another width, and
+/// is followed on those. It only looks as far as it was asked to go, and at rows then in view.
+priv fn sight_of(mut v: ui.View<Msg>, mut w: Wrap, a: TextArea, size: f32, fits: u64) -> Sight {
+    let s = Sight { top: 0, anchor: anchor_of(a), caret: caret_of(a), after: is_after(a), goal: goal_of(a) }
+    // The text may have changed since the area was seen.
+    let from = std.num.min<u64>(top_of(a), a.text().len())
+    match pending_of(a) {
+        .Turn { rows, laid } => {
+            if laid.width == w.width && laid.size == size {
+                from = turned(mut v, mut w, a, from, rows, fits)
+            } else {
+                let then = Wrap { font: regular(laid.size), width: laid.width, rows: Map.new() }
+                from = turned(mut v, mut then, a, from, rows, fits)
+            }
+        }
+        .Page { rows, extend, laid } => {
+            let to = Stop { x: 0.0, at: 0 }
+            let goal: f32 = 0.0
+            if laid.width == w.width && laid.size == size {
+                let (place_there, column) = paged(mut v, mut w, a, rows)
+                to = place_there
+                goal = column
+            } else {
+                let then = Wrap { font: regular(laid.size), width: laid.width, rows: Map.new() }
+                let (place_there, column) = paged(mut v, mut then, a, rows)
+                to = place_there
+                goal = column
+            }
+            s.caret = to.at
+            s.after = to.after
+            s.goal = .Some(goal)
+            if !extend {
+                s.anchor = to.at
+            }
+        }
+        .Nothing => {}
+    }
+    s.top = scrolled(mut v, mut w, a, from, s.caret, s.after, fits)
+    s
+}
+
+/// The first row to show: the one at `from`, moved as far as it takes to keep the caret in view if
+/// it is to be kept there, and never further down than fills the area. It looks only at rows that
+/// are then in view.
+priv fn scrolled(mut v: ui.View<Msg>, mut w: Wrap, a: TextArea, from: u64, caret: u64, after: bool, fits: u64) -> u64 {
+    let top = spot_of(mut v, mut w, a, from)
     if follows(a) {
-        let caret = caret_spot(mut v, mut w, a)
-        if caret < top {
-            top = caret
+        let at = caret_spot(mut v, mut w, a, caret, after)
+        if at < top {
+            top = at
         } else {
             // Up from the caret: either the top is met, or the view has to move down.
-            let highest = caret
+            let highest = at
             for _ in 0..fits - 1 {
                 if highest <= top {
                     break
@@ -207,33 +294,19 @@ priv fn filled(mut v: ui.View<Msg>, mut w: Wrap, a: TextArea, top: u64, fits: u6
     rows_up(mut v, mut w, a, top, fits - count)
 }
 
-/// What the area `field` is being asked, if the frame is drawn to answer an event of its.
-priv fn event_for(v: ui.View<Msg>, field: ui.Id) -> Option<ui.InputKind> {
-    if v.input_request is .Some(request) && request.key == field.bits {
-        .Some(request.event.kind.clone())
-    } else {
-        .None
+/// Where Up, Down, Home and End take the caret that is at `caret`.
+priv fn find_targets(mut v: ui.View<Msg>, mut w: Wrap, a: TextArea, caret: u64, after: bool, mut reach: Reach) {
+    let at = caret_spot(mut v, mut w, a, caret, after)
+    let (from, to) = row_span(mut v, mut w, a, at)
+    let goes_on = continues(mut v, mut w, a, at)
+    let glued = goes_on && to > from && a.text().byte(to - 1) != ' ' && a.text().byte(to - 1) != '\t'
+    reach.home = from
+    reach.end = Stop { x: 0.0, at: to, after: glued }
+    if goes_on && !glued && to > from {
+        // Before the space the row broke at.
+        reach.end = Stop { x: 0.0, at: prev_boundary(a.text(), to) }
     }
-}
-
-/// Where a turn of the wheel by `dy` points leads from the row at `top`: the offset of the new
-/// first row, and the part of a row left over.
-priv fn wheel_target(mut v: ui.View<Msg>, mut w: Wrap, a: TextArea, top: u64, fits: u64, turned: f32) -> (u64, f32) {
-    let rows = turned.to_i64()
-    let to = if rows < 0 {
-        rows_up(mut v, mut w, a, top, rows.unsigned_abs())
-    } else {
-        rows_down(mut v, mut w, a, top, rows.unsigned_abs())
-    }
-    let end = filled(mut v, mut w, a, to, fits)
-    (row_span(mut v, mut w, a, end).0, turned - rows.to_f32())
-}
-
-/// Where Up and Down take a caret in the row `at`, keeping to one column.
-priv fn find_targets(mut v: ui.View<Msg>, mut w: Wrap, a: TextArea, at: u64, mut reach: Reach) {
-    let (from, _) = row_span(mut v, mut w, a, at)
-    let goal = goal_of(a) ?? x_of(mut v, w, a, from, caret_of(a))
-    reach.goal = goal
+    let goal = reach.seen.goal
     // Past the first row lies the start of the text, past the last one its end.
     let above = rows_up(mut v, mut w, a, at, 1)
     reach.up = Stop { x: 0.0, at: 0 }
@@ -247,29 +320,18 @@ priv fn find_targets(mut v: ui.View<Msg>, mut w: Wrap, a: TextArea, at: u64, mut
     }
 }
 
-/// Where a page of `fits` rows up or down takes the caret.
-priv fn page_target(mut v: ui.View<Msg>, mut w: Wrap, a: TextArea, fits: u64, down: bool, goal: f32) -> Stop {
-    let at = caret_spot(mut v, mut w, a)
-    let to = if down { rows_down(mut v, mut w, a, at, fits) } else { rows_up(mut v, mut w, a, at, fits) }
-    if to != at {
-        nearest(stops_of(mut v, mut w, a, to), goal)
-    } else {
-        Stop { x: 0.0, at: if down { a.text().len() } else { 0 } }
-    }
-}
-
 /// Draws `a` in a box of `width` by `height` points, called `label` by screen readers. `hint` shows
 /// while it is empty. A read-only area can be scrolled, selected and copied.
 priv fn text_area(mut v: ui.View<Msg>, id: AreaId, label: str, a: TextArea, hint: str, read_only: bool, width: f32, height: f32, compact: bool) {
-    let font = regular(body_size(compact))
+    let size = body_size(compact)
+    let font = regular(size)
     let row_h = row_height(compact)
     let inner = width - 2.0 * AREA_PAD_X
     let fits = std.num.max<u64>(((height - 2.0 * AREA_PAD_Y) / row_h).to_u64(), 1)
     let w = Wrap { font, width: inner, rows: Map.new() }
 
-    let key = if id == .Input { "input" } else { "output" }
-
-    let top = scrolled(mut v, mut w, a, fits)
+    let sight = sight_of(mut v, mut w, a, size, fits)
+    let top = sight.top
     let shown: Vec<u64> = [top]
     while shown.len() < fits {
         let next = rows_down(mut v, mut w, a, shown[shown.len() - 1], 1)
@@ -282,63 +344,34 @@ priv fn text_area(mut v: ui.View<Msg>, id: AreaId, label: str, a: TextArea, hint
     let lowest = shown[shown.len() - 1]
     let below = rows_down(mut v, mut w, a, lowest, 1)
 
-    let caret = caret_of(a)
-    let stay = Stop { x: 0.0, at: caret, after: is_after(a) }
-    let first_row = row_span(mut v, mut w, a, top).0
+    let stay = Stop { x: 0.0, at: sight.caret, after: sight.after }
+    let seen = AreaSeen { top: row_span(mut v, mut w, a, top).0, caret: sight.caret, after: sight.after, goal: 0.0 }
     let reach = Reach {
         id,
+        seen,
+        laid: AreaLayout { width: inner, size },
+        page: fits.to_i64(),
+        pending: !(pending_of(a) is .Nothing),
         height,
         row_h,
         view: [],
         above: [],
         below: [],
         dragging: is_dragging(a),
-        caret,
-        after: stay.after,
-        goal: 0.0,
         up: stay,
         down: stay,
-        page_up: stay,
-        page_down: stay,
-        home: caret,
+        home: sight.caret,
         end: stay,
         can_rise: above != top,
         can_sink: below != lowest,
-        wheel_to: .None,
-        top: first_row,
+        wheel: wheel_of(a),
     }
     // The keys that go by rows are only the area's that has the keyboard.
     if is_focused(a) {
-        let at = caret_spot(mut v, mut w, a)
-        let (from, to) = row_span(mut v, mut w, a, at)
-        let goes_on = continues(mut v, mut w, a, at)
-        let glued = goes_on && to > from && a.text().byte(to - 1) != ' ' && a.text().byte(to - 1) != '\t'
-        reach.home = from
-        reach.end = Stop { x: 0.0, at: to, after: glued }
-        if goes_on && !glued && to > from {
-            // Before the space the row broke at.
-            reach.end = Stop { x: 0.0, at: prev_boundary(a.text(), to) }
-        }
-        find_targets(mut v, mut w, a, at, mut reach)
-    }
-    // Rows far from the view are looked at only for the event that leads there.
-    let far = Wrap { font, width: inner, rows: Map.new(), guess: body_size(compact) }
-    if event_for(v, v.scope_id().child(key).child("field")) is .Some(kind) {
-        match kind {
-            .Wheel { dx: _, dy, precise: _ } => {
-                let from = spot_of(mut v, mut far, a, first_row)
-                reach.wheel_to = .Some(wheel_target(mut v, mut far, a, from, fits, wheel_of(a) + dy / row_h))
-            }
-            .Key { key: pressed, repeat: _ } => {
-                if pressed is .PageUp {
-                    reach.page_up = page_target(mut v, mut far, a, fits, false, reach.goal)
-                }
-                if pressed is .PageDown {
-                    reach.page_down = page_target(mut v, mut far, a, fits, true, reach.goal)
-                }
-            }
-            _ => {}
-        }
+        let at = caret_spot(mut v, mut w, a, sight.caret, sight.after)
+        let from = row_span(mut v, mut w, a, at).0
+        reach.seen.goal = sight.goal ?? x_of(mut v, w, a, from, sight.caret)
+        find_targets(mut v, mut w, a, sight.caret, sight.after, mut reach)
     }
     for row in shown {
         reach.view.push(stops_of(mut v, mut w, a, row))
@@ -364,24 +397,25 @@ priv fn text_area(mut v: ui.View<Msg>, id: AreaId, label: str, a: TextArea, hint
         pad: ui.Insets.zero(),
         radius: WIDGET_RADIUS,
     })
+    let key = if id == .Input { "input" } else { "output" }
     v.stack(key, ui.Box { w: .Fixed(width), h: .Fixed(height), style: frame }) { mut v =>
         let text = a.text()
         let spoken = text[..text.floor_char_boundary(std.num.min<u64>(text.len(), SPOKEN_BYTES))].clone()
         let selection = ui.FieldSelection {
-            anchor: std.num.min<u64>(anchor_of(a), spoken.len()),
-            caret: std.num.min<u64>(caret, spoken.len()),
+            anchor: std.num.min<u64>(sight.anchor, spoken.len()),
+            caret: std.num.min<u64>(sight.caret, spoken.len()),
         }
         v.platform_field("field", label, spoken, selection, rev_of(a), true, ui.FieldSpec { w: .Fixed(width), h: .Fixed(height), style: unseen })
         v.on_input({ move event => respond(reach, event) })
         if read_only {
             v.describe(ui.READ_ONLY, spoken)
         }
-        draw_rows(mut v, mut w, a, shown, hint, row_h, height)
+        draw_rows(mut v, mut w, a, sight, shown, hint, row_h, height)
     }
 }
 
 /// The text of the rows `shown`, with the selection and the caret under it.
-priv fn draw_rows(mut v: ui.View<Msg>, mut w: Wrap, a: TextArea, shown: Vec<u64>, hint: str, row_h: f32, height: f32) {
+priv fn draw_rows(mut v: ui.View<Msg>, mut w: Wrap, a: TextArea, sight: Sight, shown: Vec<u64>, hint: str, row_h: f32, height: f32) {
     let words = text_style(mut v, w.font, ink())
     let faint = text_style(mut v, w.font, muted())
     let clip = v.style(ui.Style { clip_children: true, radius: WIDGET_RADIUS })
@@ -389,8 +423,8 @@ priv fn draw_rows(mut v: ui.View<Msg>, mut w: Wrap, a: TextArea, shown: Vec<u64>
     v.col("face", ui.Box { h: .Fixed(height), pad, style: clip }) { mut v =>
         v.decorative()
         // Marks go under the text, so they come before it.
-        mark_selection(mut v, mut w, a, shown, row_h)
-        mark_caret(mut v, mut w, a, shown, row_h)
+        mark_selection(mut v, mut w, a, sight, shown, row_h)
+        mark_caret(mut v, mut w, a, sight, shown, row_h)
         if a.text().is_empty() {
             v.text("hint", hint, faint)
         }
@@ -410,8 +444,9 @@ priv fn draw_rows(mut v: ui.View<Msg>, mut w: Wrap, a: TextArea, shown: Vec<u64>
     }
 }
 
-priv fn mark_selection(mut v: ui.View<Msg>, mut w: Wrap, a: TextArea, shown: Vec<u64>, row_h: f32) {
-    let (start, stop) = selection_of(a)
+priv fn mark_selection(mut v: ui.View<Msg>, mut w: Wrap, a: TextArea, sight: Sight, shown: Vec<u64>, row_h: f32) {
+    let start = std.num.min<u64>(sight.anchor, sight.caret)
+    let stop = std.num.max<u64>(sight.anchor, sight.caret)
     if start == stop {
         return
     }
@@ -431,12 +466,12 @@ priv fn mark_selection(mut v: ui.View<Msg>, mut w: Wrap, a: TextArea, shown: Vec
     }
 }
 
-priv fn mark_caret(mut v: ui.View<Msg>, mut w: Wrap, a: TextArea, shown: Vec<u64>, row_h: f32) {
+priv fn mark_caret(mut v: ui.View<Msg>, mut w: Wrap, a: TextArea, sight: Sight, shown: Vec<u64>, row_h: f32) {
     if !is_focused(a) {
         return
     }
-    let caret = caret_of(a)
-    let at = caret_spot(mut v, mut w, a)
+    let caret = sight.caret
+    let at = caret_spot(mut v, mut w, a, caret, sight.after)
     for i in 0..shown.len() {
         if shown[i] == at {
             let (from, _) = row_span(mut v, mut w, a, at)

@@ -41,6 +41,37 @@ pub enum Motion {
     End,
 }
 
+/// How an area was cut into rows: how wide a row could get, and the size of the letters.
+@derive(Copy)
+pub struct AreaLayout {
+    width: f32,
+    size: f32,
+}
+
+/// What the drawing showed, which it reports with everything the user does. Only it knows where
+/// rows break, so this is how the state learns where a turn of the wheel or a page key led.
+@derive(Copy)
+pub struct AreaSeen {
+    /// Where the first row shown starts.
+    top: u64,
+    /// The caret, and whether it ended its row.
+    caret: u64,
+    after: bool,
+    /// The column that moves up and down keep to.
+    goal: f32,
+}
+
+/// What the wheel or a page key has asked for and the state does not yet know the end of. Until the
+/// drawing reports with `saw`, every frame finds that end again from here.
+@derive(Copy)
+priv enum Pending {
+    Nothing,
+    /// The first row is `rows` rows from the one at `top`, as laid out.
+    Turn { rows: i64, laid: AreaLayout },
+    /// The caret is `rows` rows from where it is, as laid out.
+    Page { rows: i64, extend: bool, laid: AreaLayout },
+}
+
 /// One thing done to a text area.
 pub enum AreaEdit {
     /// Typed at the caret, over the selection.
@@ -69,9 +100,13 @@ pub enum AreaEdit {
     Cut,
     Copy,
     Paste,
-    /// Show first the row that starts at `to`. `rest` is the part of a row the wheel has turned
-    /// past it.
-    Scroll { to: u64, rest: f32 },
+    /// Scroll by `rows` rows of the layout `laid`, down if positive. `rest` is the part of a row the
+    /// wheel has turned past the last whole one.
+    Scroll { rows: i64, rest: f32, laid: AreaLayout },
+    /// Move the caret `rows` rows of the layout `laid`, down if positive, keeping its column.
+    Page { rows: i64, extend: bool, laid: AreaLayout },
+    /// Nothing to do but to take in what the drawing reports.
+    Settle,
     /// The area gained or lost the keyboard.
     Focus(bool),
 }
@@ -134,9 +169,9 @@ pub struct TextArea {
     /// Counts the changes of the text.
     priv rev: u64,
     /// Where the first row shown starts in the text, so that it stays in view when the rows are
-    /// cut anew. Only the drawing knows where they break, so it reports this, with `saw` or as the
-    /// target of a scroll.
+    /// cut anew. Only the drawing knows where they break, so it reports this with `saw`.
     priv top: u64,
+    priv pending: Pending,
 }
 
 /// An area holding `text`, the caret after it and the view at its start.
@@ -157,6 +192,7 @@ pub fn TextArea.new(text: str) -> TextArea {
         wheel: 0.0,
         rev: 0,
         top: 0,
+        pending: .Nothing,
     }
 }
 
@@ -245,12 +281,19 @@ pub fn TextArea.apply(mut a: TextArea, move edit: AreaEdit, read_only: bool) -> 
             if words.is_empty() { .Nothing } else { .Copy(move words) }
         }
         .Paste => if read_only { .Nothing } else { .Paste },
-        .Scroll { to, rest } => {
+        .Scroll { rows, rest, laid } => {
             a.follow = false
             a.wheel = rest
-            a.top = to
+            a.pending = .Turn { rows, laid }
             .Moved
         }
+        .Page { rows, extend, laid } => {
+            a.follow = true
+            a.run = .Closed
+            a.pending = .Page { rows, extend, laid }
+            .Moved
+        }
+        .Settle => .Moved,
         .Focus(on) => {
             a.focused = on
             if !on {
@@ -307,10 +350,23 @@ priv fn rev_of(a: TextArea) -> u64 {
     a.rev
 }
 
-/// Notes that the area is on screen with the row that starts at `top` first. The drawing reports
-/// this with what the user does, so that the next frame scrolls on from there.
-priv fn saw(mut a: TextArea, top: u64) {
-    a.top = top
+/// Takes in what the drawing showed: where the view is, and where a page key took the caret.
+priv fn saw(mut a: TextArea, seen: AreaSeen) {
+    a.top = seen.top
+    if a.pending is .Page { extend, .. } {
+        let anchor = a.anchor
+        let _ = place(mut a, seen.caret, false)
+        if extend {
+            a.anchor = anchor
+        }
+        a.after = seen.after
+        a.goal = .Some(seen.goal)
+    }
+    a.pending = .Nothing
+}
+
+priv fn pending_of(a: TextArea) -> Pending {
+    a.pending
 }
 
 /// Where the row last reported as the first shown starts.
@@ -331,6 +387,8 @@ priv fn place(mut a: TextArea, at: u64, extend: bool) -> AreaResult {
     a.run = .Closed
     a.goal = .None
     a.follow = true
+    // A move from somewhere else than a page key led makes that place beside the point.
+    a.pending = .Nothing
     if (a.anchor, a.caret, a.after) == before { .Nothing } else { .Moved }
 }
 

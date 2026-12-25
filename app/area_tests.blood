@@ -74,7 +74,9 @@ priv fn every_edit() -> Vec<AreaEdit> {
         .Cut,
         .Copy,
         .Paste,
-        .Scroll { to: 4, rest: 0.5 },
+        .Scroll { rows: 4, rest: 0.5, laid: AreaLayout { width: 280.0, size: 14.0 } },
+        .Page { rows: -4, extend: false, laid: AreaLayout { width: 280.0, size: 14.0 } },
+        .Settle,
         .Focus(true),
     ]
 }
@@ -926,6 +928,8 @@ test "up and down go by rows of a wrapped line and keep the column" {
         assert input_caret(b) == 0
         keyed(mut b, .Down)
         keyed(mut b, .PageDown)
+        // The state learns where a page led with the next thing the area reports.
+        point(mut b, input_id(), 0, 0)
         // The column kept is now that of the start of a row.
         assert input_caret(b) == 87
     }
@@ -1419,28 +1423,56 @@ priv service Widths {
     fn forget()
 }
 
-/// Widths of a 14 point font. With `even`, every character is that wide. Else `i` and the space are
-/// narrow, `W` is wide, and the pairs `AV` and `VA` sit 3 points closer, as kerning has them.
-priv fn width_in(text: str, even: Option<f32>) -> f32 {
+/// Which widths the stand-in gives.
+@derive(Copy)
+priv enum Face {
+    /// Every character this wide.
+    Even(f32),
+    /// `i` and the space narrow, `W` wide, and the pairs `AV` and `VA` 3 points closer, as kerning
+    /// has them.
+    Kerned,
+    /// As the fonts Windows falls back to draw at 14 points: kana about three quarters of an em, the
+    /// Japanese full stop and comma two thirds, ideographs one em, emoji well over one.
+    Japanese,
+}
+
+/// Widths of a 14 point font.
+priv fn width_in(text: str, face: Face) -> f32 {
     let width: f32 = 0.0
     let before: u32 = 0
     for c in text.chars() {
-        let code: u32 = if c == 'A' { 1 } else if c == 'V' { 2 } else { 0 }
-        width += even ?? if c == 'i' || c == ' ' { 5.0 } else if c == 'W' { 13.0 } else { 9.0 }
-        if even.is_none() && code > 0 && before > 0 && code != before {
-            width -= 3.0
+        match face {
+            .Even(each) => width += each,
+            .Kerned => {
+                let code: u32 = if c == 'A' { 1 } else if c == 'V' { 2 } else { 0 }
+                width += if c == 'i' || c == ' ' { 5.0 } else if c == 'W' { 13.0 } else { 9.0 }
+                if code > 0 && before > 0 && code != before {
+                    width -= 3.0
+                }
+                before = code
+            }
+            .Japanese => width += if c == 0x3001 || c == 0x3002 {
+                9.3
+            } else if c >= 0x3040 && c <= 0x30FF {
+                10.5
+            } else if c >= 0x4E00 && c <= 0x9FFF {
+                14.0
+            } else if c >= 0x1F300 {
+                19.2
+            } else {
+                8.4
+            },
         }
-        before = code
     }
     width
 }
 
-priv layer Widths.Fake(even: Option<f32>): ui.engine.MeasureTextHost, Widths {
+priv layer Widths.Fake(face: Face): ui.engine.MeasureTextHost, Widths {
     let seen: std.sync.Shared<std.sync.Mutex<Set<str>>> = std.sync.Shared.new_mutex<Set<str>>(Set.new())
 
-    fn measure(handle: u64, text: [u8], size_pt: f32, face: u32) -> f32 {
+    fn measure(handle: u64, text: [u8], size_pt: f32, slot: u32) -> f32 {
         let words = (try std.text.from_utf8_slice(text)).ok() ?? ""
-        let width = width_in(words, even)
+        let width = width_in(words, face)
         std.sync.Shared.with_mutex<Set<str>, ()>(seen) { mut texts =>
             let _ = texts.insert(words.clone())
         }
@@ -1465,15 +1497,20 @@ priv layer Widths.Fake(even: Option<f32>): ui.engine.MeasureTextHost, Widths {
 }
 
 /// Draws a frame that measures with the stand-in, as the window does with the host.
-priv fn measured_frame(mut b: Bench, even: Option<f32>) needs { ui.WindowHost, ui.engine.MeasureTextHost } {
-    measured_frame_of(mut b, even, 1)
+priv fn measured_frame(mut b: Bench, face: Face) needs { ui.WindowHost, ui.engine.MeasureTextHost } {
+    measured_frame_of(mut b, face, 1)
 }
 
 /// `measured_frame` with the fonts of the number `fonts`: a new number empties the toolkit's cache,
 /// so the frame asks for everything it needs again.
-priv fn measured_frame_of(mut b: Bench, even: Option<f32>, fonts: u64) needs { ui.WindowHost, ui.engine.MeasureTextHost } {
+priv fn measured_frame_of(mut b: Bench, face: Face, fonts: u64) needs { ui.WindowHost, ui.engine.MeasureTextHost } {
     // What a miss is taken to be until it is resolved, at the toolkit's base size of 13 points.
-    let guess: f32 = (even ?? 8.0) * 13.0 / 14.0
+    // Widths that are all alike are guessed right, so a frame then asks for no texts it will not
+    // use.
+    let guess: f32 = match face {
+        .Even(each) => each * 13.0 / 14.0,
+        .Kerned | .Japanese => 7.8,
+    }
     let host = ui.engine.HostText { handle: 1, fallback_adv: guess, fontset_rev: fonts }
     b.scene.invalidate()
     let _ = b.scene.step_host_text_measured_with(b.desk, mut b.shell, host, desk_draw)
@@ -1487,7 +1524,7 @@ priv fn asked_for(text: str, width: f32) -> (u64, u64) needs { std.sys.Fs, ui.Wi
     state.form.output.set(text)
     let _ = update(mut state, .Area(.Input, .Focus(true)))
     for id in [AreaId.Input, AreaId.Output] {
-        let _ = update(mut state, .Area(id, .Scroll { to: text.len() / 2, rest: 0.0 }))
+        let _ = update(mut state, .Area(id, .Scroll { rows: 40, rest: 0.0, laid: AreaLayout { width: 1080.0, size: 14.0 } }))
     }
     let b = Bench {
         scene: ui.Scene.open<Msg>(4096, 1140.0, 700.0),
@@ -1495,8 +1532,8 @@ priv fn asked_for(text: str, width: f32) -> (u64, u64) needs { std.sys.Fs, ui.Wi
         desk: Desk { state: move state, width: 1100.0, height: 320.0 },
     }
     b.scene.prefer(.Instant)
-    provide { Widths.Fake(.Some(width)) } {
-        measured_frame(mut b, .Some(width))
+    provide { Widths.Fake(.Even(width)) } {
+        measured_frame(mut b, .Even(width))
         let texts = Widths.asked()
         let bytes: u64 = 0
         for t in texts {
@@ -1536,7 +1573,7 @@ test "two full areas stay within half the cache of measured texts" {
 }
 
 test "clicks land right where letters drawn together are closer than one by one" {
-    provide { std.sys.SystemFs, ui.WindowHost, Widths.Fake(.None) } {
+    provide { std.sys.SystemFs, ui.WindowHost, Widths.Fake(.Kerned) } {
         // Three words longer than the places measured exactly are apart. Kerning takes 51 points
         // out of the first and the third.
         let text = "${"AV".repeat(9)} ${"i".repeat(18)} ${"AV".repeat(9)} end"
@@ -1548,17 +1585,17 @@ test "clicks land right where letters drawn together are closer than one by one"
             desk: Desk { state: move state, width: 600.0 },
         }
         b.scene.prefer(.Instant)
-        measured_frame(mut b, .None)
-        measured_frame(mut b, .None)
+        measured_frame(mut b, .Kerned)
+        measured_frame(mut b, .Kerned)
         let field = b.scene.rect_of(input_id()) ?? ui.Rect.zero()
         assert field.w == 600.0
         let stops: Vec<u64> = [5, 9, 17, 19, 27, 37, 42, 47, 55, 58, 60]
         for stop in stops {
-            let x = field.x + 10.0 + width_in(text[..stop].clone(), .None) + 0.5
+            let x = field.x + 10.0 + width_in(text[..stop].clone(), .Kerned) + 0.5
             // No frame of the headless kind between: it would forget the widths.
             b.scene.input_with(mut b.desk, .Down { x, y: field.y + 15.0 }, desk_draw, desk_on)
             b.scene.input_with(mut b.desk, .Up { x, y: field.y + 15.0 }, desk_draw, desk_on)
-            measured_frame(mut b, .None)
+            measured_frame(mut b, .Kerned)
             if input_caret(b) != stop {
                 let _ = dbg("wanted $stop got ${input_caret(b)}")
             }
@@ -1582,7 +1619,7 @@ priv fn ideograph_lines(lines: u64) -> str {
 /// What one frame asks to have measured: how many texts in all, and how many single ideographs.
 priv fn frame_asks(mut b: Bench, fonts: u64) -> (u64, u64) needs { ui.WindowHost, ui.engine.MeasureTextHost, Widths } {
     Widths.forget()
-    measured_frame_of(mut b, .Some(14.0), fonts)
+    measured_frame_of(mut b, .Even(14.0), fonts)
     let texts = Widths.asked()
     let ideographs: u64 = 0
     for t in texts {
@@ -1593,8 +1630,8 @@ priv fn frame_asks(mut b: Bench, fonts: u64) -> (u64, u64) needs { ui.WindowHost
     (texts.len(), ideographs)
 }
 
-test "a frame measures the rows in view and hardly more, idle or scrolling" {
-    provide { std.sys.SystemFs, ui.WindowHost, Widths.Fake(.Some(14.0)) } {
+test "a frame measures little for many different ideographs, idle or scrolling" {
+    provide { std.sys.SystemFs, ui.WindowHost, Widths.Fake(.Even(14.0)) } {
         let state = state_in(true, true)?
         state.form.input.set(ideograph_lines(400))
         let _ = update(mut state, .Area(.Input, .Focus(true)))
@@ -1607,27 +1644,23 @@ test "a frame measures the rows in view and hardly more, idle or scrolling" {
             desk: Desk { state: move state, width: 600.0, height: 200.0, alone: true },
         }
         b.scene.prefer(.Instant)
-        // Nine rows are in view, and two more may be looked at.
-        let most: u64 = 11 * 20
         for fonts in 1u64..4 {
             let (texts, ideographs) = frame_asks(mut b, fonts)
-            assert texts < 600
-            assert ideographs >= 9 * 20 && ideographs <= most
+            // Nine rows in view and one beside them, each measured as a whole, and one ideograph
+            // for all the others.
+            assert texts < 60
+            assert ideographs <= 1
         }
         let field = b.scene.rect_of(input_id()) ?? ui.Rect.zero()
         // Turns of the wheel up and down, small and large, away from the caret.
         let turns: Vec<f32> = [-40.0, -40.0, -400.0, 40.0, 120.0, -2000.0, 6000.0]
         let fonts: u64 = 10
-        for turn in turns {
-            b.scene.input_with(mut b.desk, .Wheel { x: field.x + 30.0, y: field.y + 30.0, dy: turn }, desk_draw, desk_on)
+        for turn_by in turns {
+            b.scene.input_with(mut b.desk, .Wheel { x: field.x + 30.0, y: field.y + 30.0, dy: turn_by }, desk_draw, desk_on)
             fonts += 1
             let (texts, ideographs) = frame_asks(mut b, fonts)
-            // Away from the view there are also the caret's row and the ones beside it.
-            if texts >= 600 || ideographs > most + 3 * 20 {
-                let _ = dbg("turn $turn: $texts texts, $ideographs ideographs")
-            }
-            assert texts < 600
-            assert ideographs <= most + 3 * 20
+            assert texts < 60
+            assert ideographs <= 1
         }
     }
 }
@@ -1674,10 +1707,300 @@ test "one turn of the wheel goes the whole way, and stops at both ends" {
             keyed(mut c, .PageDown)
         }
         // Twelve rows down, the caret is in view again.
+        point(mut c, input_id(), 0, 0)
         let at = input_caret(c)
         keyed(mut c, .PageUp)
         keyed(mut c, .PageUp)
         keyed(mut c, .PageUp)
+        point(mut c, input_id(), 0, 0)
         assert input_caret(c) == 0 && at > 300
+    }
+}
+
+// Exact rows however wide the characters are: long paragraphs of kana and emoji.
+
+/// Characters of Japanese prose: kana, kanji and a full stop now and then, with no line break.
+priv fn japanese(chars: u64, seed: u64) -> str {
+    let rng = std.rand.seeded(seed)
+    let out = ""
+    for i in 0..chars {
+        if i % 23 == 22 {
+            out.push_scalar(0x3002)
+        } else if rng.below(3) == 0 {
+            out.push_scalar(0x4E00 + rng.below(400).to_u32())
+        } else {
+            out.push_scalar(0x3042 + rng.below(80).to_u32())
+        }
+    }
+    out
+}
+
+priv fn emoji(chars: u64, seed: u64) -> str {
+    let rng = std.rand.seeded(seed)
+    let out = ""
+    for _ in 0..chars {
+        out.push_scalar(0x1F600 + rng.below(80).to_u32())
+    }
+    out
+}
+
+/// `chars` ideographs, none twice, with no line break.
+priv fn ideographs(chars: u64) -> str {
+    let out = ""
+    for i in 0..chars {
+        out.push_scalar(0x4E00 + i.to_u32())
+    }
+    out
+}
+
+/// A window with one area of 600 by 200, 9 rows of which are in view, holding `text`, with the
+/// keyboard and the caret at its start.
+priv fn paragraph(text: str) -> Bench needs { std.sys.Fs, ui.WindowHost, ui.engine.MeasureTextHost } fails { std.sys.IoError, std.Malformed, std.json.Bad } {
+    let state = state_in(true, true)?
+    state.form.input.set(text)
+    let b = Bench {
+        scene: ui.Scene.open<Msg>(8192, 700.0, 420.0),
+        shell: ui.FakeShell {},
+        desk: Desk { state: move state, width: 600.0, height: 200.0, alone: true },
+    }
+    b.scene.prefer(.Instant)
+    put_caret(mut b.desk.state.form.input, 0)
+    measured_frame(mut b, .Japanese)
+    let field = b.scene.rect_of(input_id()) ?? ui.Rect.zero()
+    assert field.w == 600.0
+    b.scene.input_with(mut b.desk, .Focus { id: input_id() }, desk_draw, desk_on)
+    measured_frame(mut b, .Japanese)
+    assert is_focused(b.desk.state.form.input) && b.scene.focused() == input_id()
+    b
+}
+
+/// An event, and the frame the window draws for it.
+priv fn happens(mut b: Bench, ev: ui.Input) needs { ui.WindowHost, ui.engine.MeasureTextHost } {
+    b.scene.input_with(mut b.desk, ev, desk_draw, desk_on)
+    measured_frame(mut b, .Japanese)
+}
+
+/// A page key, and then the pointer moving over the area, which is when the state learns where the
+/// key led.
+priv fn page_key(mut b: Bench, key: ui.KeyIn) needs { ui.WindowHost, ui.engine.MeasureTextHost } {
+    happens(mut b, .Key { key, mods: ui.Mods {} })
+    let field = b.scene.rect_of(input_id()) ?? ui.Rect.zero()
+    happens(mut b, .Move { x: field.x + 30.0, y: field.y + 30.0 })
+}
+
+priv fn turn(mut b: Bench, dy: f32) needs { ui.WindowHost, ui.engine.MeasureTextHost } {
+    let field = b.scene.rect_of(input_id()) ?? ui.Rect.zero()
+    happens(mut b, .Wheel { x: field.x + 30.0, y: field.y + 30.0, dy })
+}
+
+/// The bytes each row on screen covers, found in the text one after another.
+priv fn places(b: Bench) -> Vec<(u64, u64)> {
+    let text = b.desk.state.form.input.text().clone()
+    let found: Vec<(u64, u64)> = []
+    let from: u64 = 0
+    for row in rows_on_screen(b, input_id()) {
+        if row.is_empty() {
+            continue
+        }
+        let at = (try text.find_from(row, from)).ok() ?? text.len()
+        found.push((at, at + row.len()))
+        from = at + row.len()
+    }
+    found
+}
+
+/// Where the first row on screen starts and where the last one ends.
+priv fn span(b: Bench) -> (u64, u64) {
+    let rows = places(b)
+    if rows.is_empty() { (0, 0) } else { (rows[0].0, rows[rows.len() - 1].1) }
+}
+
+/// Paragraphs that have been hard to scroll: unbroken Japanese, unbroken emoji, and short lines.
+priv fn hard_texts() -> Vec<str> {
+    let lines = ""
+    for i in 0..5u64 {
+        lines.push(japanese(120, i))
+        lines.push("\n")
+        lines.push(emoji(100, i))
+        lines.push("\n")
+    }
+    lines.push("LAST")
+    [japanese(1200, 3), emoji(900, 4), lines]
+}
+
+test "every notch of the wheel moves on, from the first row to the last and back" {
+    provide { std.sys.SystemFs, ui.WindowHost, Widths.Fake(.Japanese) } {
+        for text in hard_texts() {
+            for notch in [20.0f32, 24.0] {
+                let b = paragraph(text)?
+                let (first, end) = span(b)
+                assert first == 0 && end < text.len()
+                let at = first
+                let turns: u64 = 0
+                while span(b).1 < text.len() && turns < 200 {
+                    turn(mut b, notch)
+                    turns += 1
+                    let now = span(b).0
+                    if now <= at {
+                        let _ = dbg("notch $notch down: stuck at $at of ${text.len()} after $turns turns")
+                    }
+                    assert now > at
+                    at = now
+                }
+                assert span(b).1 == text.len()
+                while span(b).0 > 0 && turns < 400 {
+                    turn(mut b, -notch)
+                    turns += 1
+                    let now = span(b).0
+                    assert now < at
+                    at = now
+                }
+                assert span(b).0 == 0
+            }
+        }
+    }
+}
+
+test "a very large turn reaches exactly the last and the first row" {
+    provide { std.sys.SystemFs, ui.WindowHost, Widths.Fake(.Japanese) } {
+        for text in hard_texts() {
+            let b = paragraph(text)?
+            turn(mut b, 100000.0)
+            assert span(b).1 == text.len()
+            // Nine rows are in view: the last one is at the bottom.
+            assert rows_on_screen(b, input_id()).len() == 9
+            turn(mut b, -100000.0)
+            assert span(b).0 == 0
+        }
+    }
+}
+
+test "pages down and up show every row" {
+    provide { std.sys.SystemFs, ui.WindowHost, Widths.Fake(.Japanese) } {
+        for text in hard_texts() {
+            let b = paragraph(text)?
+            let seen = span(b).1
+            let pages: u64 = 0
+            while input_caret(b) < text.len() && pages < 60 {
+                page_key(mut b, .PageDown)
+                pages += 1
+                let (from, to) = span(b)
+                // Nothing lies between what was seen and what is in view, a line break aside.
+                if from > seen + 1 {
+                    let _ = dbg("page down $pages: rows $seen to $from never shown")
+                }
+                assert from <= seen + 1
+                seen = std.num.max<u64>(seen, to)
+            }
+            assert seen == text.len()
+            let low = span(b).0
+            while input_caret(b) > 0 && pages < 120 {
+                page_key(mut b, .PageUp)
+                pages += 1
+                let (from, to) = span(b)
+                assert to + 1 >= low
+                low = std.num.min<u64>(low, from)
+            }
+            assert low == 0
+        }
+    }
+}
+
+test "a click puts the caret beside the character it is on, however far down" {
+    provide { std.sys.SystemFs, ui.WindowHost, Widths.Fake(.Japanese) } {
+        for text in [japanese(1200, 3), emoji(900, 4), ideographs(700), ideographs(1300), ideographs(2000)] {
+            let b = paragraph(text)?
+            for dy in [0.0f32, 200.0, 100000.0] {
+                if dy > 0.0 {
+                    turn(mut b, dy)
+                }
+                for (row, column) in [(0u64, 5u64), (3, 20), (7, 11), (8, 1)] {
+                    let rows = rows_on_screen(b, input_id())
+                    let start = places(b)[row].0
+                    let before = ""
+                    let count: u64 = 0
+                    for c in rows[row].chars() {
+                        if count == column {
+                            break
+                        }
+                        before.push_char(c)
+                        count += 1
+                    }
+                    let field = b.scene.rect_of(input_id()) ?? ui.Rect.zero()
+                    let x = field.x + 10.0 + width_in(before, .Japanese) + 1.0
+                    let y = field.y + 6.0 + ROW * row.to_f32() + 9.0
+                    happens(mut b, .Down { x, y })
+                    happens(mut b, .Up { x, y })
+                    let want = start + before.len()
+                    if input_caret(b) != want {
+                        let _ = dbg("turned $dy, row $row column $column: caret ${input_caret(b)}, drawn at $want")
+                    }
+                    assert input_caret(b) == want
+                    // The next click is not to be the second of a double click.
+                    happens(mut b, .Down { x: field.x + 300.0, y: field.y + 190.0 })
+                    happens(mut b, .Up { x: field.x + 300.0, y: field.y + 190.0 })
+                }
+            }
+        }
+    }
+}
+
+test "a long line of ideographs stays within the cache, idle and scrolling" {
+    provide { std.sys.SystemFs, ui.WindowHost, Widths.Fake(.Japanese) } {
+        for chars in [700u64, 1300, 5000] {
+            let b = paragraph(ideographs(chars))?
+            let fonts: u64 = 2
+            for dy in [0.0f32, 0.0, 20.0, 200.0, 0.0, -24.0, 100000.0, 0.0] {
+                if dy != 0.0 {
+                    turn(mut b, dy)
+                }
+                fonts += 1
+                Widths.forget()
+                measured_frame_of(mut b, .Japanese, fonts)
+                let texts = Widths.asked().len()
+                if texts >= 600 {
+                    let _ = dbg("$chars characters, turn $dy: $texts texts")
+                }
+                assert texts > 0 && texts < 600
+            }
+        }
+    }
+}
+
+test "what a page key led to is what the next key starts from, with or without the pointer" {
+    provide { std.sys.SystemFs, ui.WindowHost, Widths.Fake(.Japanese) } {
+        let b = paragraph(japanese(1200, 3))?
+        happens(mut b, .Key { key: .PageDown, mods: ui.Mods {} })
+        // Typing goes where the page key left the caret, though the state learns it only now.
+        happens(mut b, .Commit { text: "!" })
+        let at = (try b.desk.state.form.input.text().find("!")).ok() ?? 0
+        assert at > 600 && input_caret(b) == at + 1
+        // Two pages in a row, and Shift selects what they pass.
+        happens(mut b, .Key { key: .PageDown, mods: ui.Mods { shift: true } })
+        happens(mut b, .Key { key: .PageDown, mods: ui.Mods { shift: true } })
+        happens(mut b, .Key { key: .Left, mods: ui.Mods { shift: true } })
+        assert input_selection(b).len() > 1200 && anchor_of(b.desk.state.form.input) == at + 1
+    }
+}
+
+test "a turn of the wheel and a page key hold through a change of width" {
+    provide { std.sys.SystemFs, ui.WindowHost, Widths.Fake(.Japanese) } {
+        let b = paragraph(japanese(1200, 3))?
+        turn(mut b, 200.0)
+        let top = span(b).0
+        assert top > 0
+        // Narrowed before the state has heard where the wheel led.
+        b.desk.width = 400.0
+        measured_frame(mut b, .Japanese)
+        let (from, to) = span(b)
+        assert from <= top && top < to
+
+        happens(mut b, .Key { key: .PageDown, mods: ui.Mods {} })
+        let shown = span(b)
+        b.desk.width = 600.0
+        measured_frame(mut b, .Japanese)
+        let field = b.scene.rect_of(input_id()) ?? ui.Rect.zero()
+        happens(mut b, .Move { x: field.x + 30.0, y: field.y + 30.0 })
+        assert input_caret(b) >= shown.0 && input_caret(b) <= shown.1
     }
 }

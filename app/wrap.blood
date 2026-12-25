@@ -30,31 +30,67 @@ priv struct Wrap {
     priv width: f32,
     /// Where the rows of each line looked at so far start.
     priv rows: Map<u64, Vec<u64>>,
-    /// For looking past the rows in view while an event is answered: how wide an East Asian
-    /// character is taken to be. Zero measures everything, as drawing does.
-    priv guess: f32 = 0.0,
 }
 
-/// Whether `piece` starts with a character that East Asian fonts give a full square.
-priv fn is_wide(piece: str) -> bool {
-    let wide = false
-    for c in piece.chars() {
-        wide = (c >= 0x1100 && c <= 0x115F) || (c >= 0x2E80 && c <= 0xA4CF) || (c >= 0xAC00 && c <= 0xD7A3)
-            || (c >= 0xF900 && c <= 0xFAFF) || (c >= 0xFE30 && c <= 0xFE4F) || (c >= 0xFF00 && c <= 0xFF60)
-            || (c >= 0x1F300 && c <= 0x1FAFF) || (c >= 0x20000 && c <= 0x3FFFD)
-        break
+/// The emoji that are shown as pictures, apart from the newest, which an older font may lack.
+priv const EMOJI: [(u32, u32); 61] = [
+    (0x231A, 0x231B), (0x23E9, 0x23EC), (0x23F0, 0x23F0), (0x23F3, 0x23F3), (0x25FD, 0x25FE),
+    (0x2614, 0x2615), (0x2648, 0x2653), (0x267F, 0x267F), (0x2693, 0x2693), (0x26A1, 0x26A1),
+    (0x26AA, 0x26AB), (0x26BD, 0x26BE), (0x26C4, 0x26C5), (0x26CE, 0x26CE), (0x26D4, 0x26D4),
+    (0x26EA, 0x26EA), (0x26F2, 0x26F3), (0x26F5, 0x26F5), (0x26FA, 0x26FA), (0x26FD, 0x26FD),
+    (0x2705, 0x2705), (0x270A, 0x270B), (0x2728, 0x2728), (0x274C, 0x274C), (0x274E, 0x274E),
+    (0x2753, 0x2755), (0x2757, 0x2757), (0x2795, 0x2797), (0x27B0, 0x27B0), (0x27BF, 0x27BF),
+    (0x2B1B, 0x2B1C), (0x2B50, 0x2B50), (0x2B55, 0x2B55), (0x1F300, 0x1F320), (0x1F32D, 0x1F335),
+    (0x1F337, 0x1F37C), (0x1F37E, 0x1F393), (0x1F3A0, 0x1F3CA), (0x1F3CF, 0x1F3D3), (0x1F3E0, 0x1F3F0),
+    (0x1F3F4, 0x1F3F4), (0x1F3F8, 0x1F43E), (0x1F440, 0x1F440), (0x1F442, 0x1F4FC), (0x1F4FF, 0x1F53D),
+    (0x1F54B, 0x1F54E), (0x1F550, 0x1F567), (0x1F57A, 0x1F57A), (0x1F595, 0x1F596), (0x1F5A4, 0x1F5A4),
+    (0x1F5FB, 0x1F64F), (0x1F680, 0x1F6C5), (0x1F6CC, 0x1F6CC), (0x1F6D0, 0x1F6D2), (0x1F6D5, 0x1F6D5),
+    (0x1F6EB, 0x1F6EC), (0x1F6F4, 0x1F6F8), (0x1F7E0, 0x1F7EB), (0x1F90D, 0x1F93A), (0x1F940, 0x1F945),
+    (0x1F947, 0x1F9FF),
+]
+
+priv fn is_emoji(code: u32) -> bool {
+    let ranges: [(u32, u32); 61] = EMOJI
+    for i in 0..61 {
+        if code >= ranges[i].0 && code <= ranges[i].1 {
+            return true
+        }
     }
-    wide
+    false
 }
 
-/// How wide the cluster from `from` to `to` is.
-///
-/// An answer to an event cannot wait for a measurement: a text the toolkit has not measured yet
-/// gets a guess of 0.6 em there, far too narrow for East Asian characters. Their width is known.
+/// A character that is drawn as wide as `code`, if `code` is of a class that fonts give one width:
+/// then one measurement does for all of it, and dense text of many characters stays within the
+/// toolkit's cache of measured texts. Each class was measured with DirectWrite, character by
+/// character, and came out the same throughout.
+priv fn stand_in(code: std.text.Char) -> Option<str> {
+    if code < 0x231A {
+        .None
+    } else if (code >= 0x3400 && code <= 0x4DBF) || (code >= 0x4E00 && code <= 0x9FFF)
+        || (code >= 0xF900 && code <= 0xFA2D) || (code >= 0x20000 && code <= 0x2A6DF) {
+        .Some("一")
+    } else if code >= 0xAC00 && code <= 0xD7A3 {
+        .Some("가")
+    } else if (code >= 0xFF01 && code <= 0xFF60) || (code >= 0xFFE0 && code <= 0xFFE6) {
+        .Some("Ａ")
+    } else if is_emoji(code) {
+        .Some("😀")
+    } else {
+        .None
+    }
+}
+
+/// How wide the cluster from `from` to `to` is on its own.
 priv fn cluster_width(mut v: ui.View<Msg>, w: Wrap, a: TextArea, from: u64, to: u64) -> f32 {
     let piece = a.text()[from..to]
-    if w.guess > 0.0 && is_wide(piece) {
-        w.guess
+    let code = std.text.Char(' ')
+    let scalars: u64 = 0
+    for c in piece.chars() {
+        code = c
+        scalars += 1
+    }
+    if scalars == 1 && stand_in(code) is .Some(one) {
+        v.measure_text(one, w.font)
     } else {
         v.measure_text(visible(piece), w.font)
     }
@@ -181,10 +217,9 @@ priv fn spot_of(mut v: ui.View<Msg>, mut w: Wrap, a: TextArea, offset: u64) -> u
     packed(line, row)
 }
 
-/// The row the caret is in, which is the upper of two if it ends that one.
-priv fn caret_spot(mut v: ui.View<Msg>, mut w: Wrap, a: TextArea) -> u64 {
-    let caret = caret_of(a)
-    if is_after(a) && caret > 0 && a.text().byte(caret - 1) != '\n' {
+/// The row the offset `caret` is shown in, which is the upper of two if the caret ends that one.
+priv fn caret_spot(mut v: ui.View<Msg>, mut w: Wrap, a: TextArea, caret: u64, after: bool) -> u64 {
+    if after && caret > 0 && a.text().byte(caret - 1) != '\n' {
         let before = prev_boundary(a.text(), caret)
         spot_of(mut v, mut w, a, before)
     } else {
@@ -264,12 +299,10 @@ priv fn stops_of(mut v: ui.View<Msg>, mut w: Wrap, a: TextArea, at: u64) -> Vec<
             stops.push(Stop { x, at: offset, after: offset == to && glued })
         }
     }
-    // Words past the view are not measured yet; the single widths have to do there.
-    let exact_places = if w.guess > 0.0 { 1 } else { stops.len() }
     // The last place measured exactly: which it is, and where it was by the single letters.
     let pinned: u64 = 0
     let pinned_raw: f32 = 0.0
-    for i in 1..exact_places {
+    for i in 1..stops.len() {
         let gap = i - pinned
         let word_starts = a.text().byte(stops[i].at - 1) == ' '
         if i + 1 == stops.len() || (word_starts && gap >= EXACT_EVERY) || gap >= 2 * EXACT_EVERY {
