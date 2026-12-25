@@ -2,4 +2,6 @@ Package {
     name: "traylit.engine"
     version: "0.1.0"
     caps: []
+    // Only for the tests that publish into a real temporary folder, two tasks at once among them.
+    test_caps: [.Env, .Fs, .Scheduler]
 }

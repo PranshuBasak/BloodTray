@@ -1,0 +1,329 @@
+namespace traylit.engine
+
+/// The path of `rel` inside `dir`, written the way this system writes paths.
+priv fn inside(dir: str, rel: str) -> str {
+    std.path.join_in(std.path.host_flavor(), dir, rel)
+}
+
+/// Writes a source file of its own for each result, in a folder of its own, as a job does. Writing
+/// one source again would also change the results already linked to it.
+priv fn make_source(root: str, job: str, name: str, content: str) -> str needs { std.sys.Fs } fails { std.sys.IoError } {
+    let folder = inside(root, job)
+    std.sys.Fs.make_dir_all(folder)?
+    let path = inside(folder, name)
+    std.sys.write_text(path, content)?
+    path
+}
+
+/// The names in `folder`, hidden ones too, in order.
+priv fn names_in(folder: str) -> Vec<str> needs { std.sys.Fs } fails { std.sys.IoError } {
+    let names: Vec<str> = []
+    for entry in std.sys.Fs.list(folder)? {
+        names.push(entry.name.clone())
+    }
+    names.sort()
+    names
+}
+
+priv fn check_holds(path: str, content: str) needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    assert std.sys.Fs.read_text(path)? == content
+}
+
+/// A drive without hard links, such as exFAT or some network shares.
+priv layer NoHardLinks: std.sys.Fs needs { std.sys.Fs } {
+    fn link_os(_from: std.path.OsPath, to: std.path.OsPath) fails { std.sys.IoError } {
+        fail std.sys.io_of(std.os.ENOTSUP, to.display_safe())
+    }
+    ..
+}
+
+/// Another program creates `a.mp3` just before the link that would have taken the name.
+priv layer BeatenToTheLink: std.sys.Fs needs { std.sys.Fs } {
+    fn link_os(from: std.path.OsPath, to: std.path.OsPath) fails { std.sys.IoError } {
+        if to.display_safe().ends_with("a.mp3") {
+            std.sys.write_text(to.display_safe(), "theirs")?
+        }
+        std.sys.Fs.link_os(from, to)?
+    }
+    ..
+}
+
+/// Another program creates `a.mp3` just before the copy that would have taken the name.
+priv layer BeatenToTheCopy: std.sys.Fs needs { std.sys.Fs } {
+    fn copy_file_with(from: str, to: str, opts: std.sys.CopyOptions) -> u64 fails { std.sys.IoError } {
+        if to.ends_with("a.mp3") {
+            std.sys.write_text(to, "theirs")?
+        }
+        std.sys.Fs.copy_file_with(from, to, opts)?
+    }
+    ..
+}
+
+/// The disk fills up while `a.mp3` is copied. Every other name would still work.
+priv layer FullDisk: std.sys.Fs needs { std.sys.Fs } {
+    fn copy_file_with(from: str, to: str, opts: std.sys.CopyOptions) -> u64 fails { std.sys.IoError } {
+        if to.ends_with("a.mp3") {
+            fail std.sys.io_of(std.os.ENOSPC, to)
+        }
+        std.sys.Fs.copy_file_with(from, to, opts)?
+    }
+    ..
+}
+
+/// Every name up to ` (9998)` is taken.
+priv layer OnlyTheLastNameFree: std.sys.Fs needs { std.sys.Fs } {
+    fn link_os(from: std.path.OsPath, to: std.path.OsPath) fails { std.sys.IoError } {
+        if !to.display_safe().ends_with("a (9999).mp3") {
+            fail std.sys.io(std.sys.IoKind.Exists, to.display_safe())
+        }
+        std.sys.Fs.link_os(from, to)?
+    }
+    ..
+}
+
+priv layer NoNameFree: std.sys.Fs needs { std.sys.Fs } {
+    fn link_os(_from: std.path.OsPath, to: std.path.OsPath) fails { std.sys.IoError } {
+        fail std.sys.io(std.sys.IoKind.Exists, to.display_safe())
+    }
+    ..
+}
+
+test "publishing the same name again numbers it and leaves the earlier results alone" {
+    provide { std.sys.Host } {
+        let temp = std.r#test.TempDir.with_prefix("traylit-publish")?
+        defer std.r#test.TempDir.close_quiet(move temp)
+        let root = std.r#test.TempDir.path(temp)
+        let out = inside(root, "out")
+        let one = make_source(root, "job1", "a.mp3", "one")?
+        let first = publish(one, out)?
+        assert first == inside(out, "a.mp3")
+        let second = publish(make_source(root, "job2", "a.mp3", "two")?, out)?
+        assert second == inside(out, "a (2).mp3")
+        let third = publish(make_source(root, "job3", "a.mp3", "three")?, out)?
+        assert third == inside(out, "a (3).mp3")
+        check_holds(first, "one")?
+        check_holds(second, "two")?
+        check_holds(third, "three")?
+        // The source stays for the caller to remove, and where the drive can, no bytes are copied.
+        check_holds(one, "one")?
+        assert std.sys.Fs.stat(one)?.file_id() == std.sys.Fs.stat(first)?.file_id()
+    }
+}
+
+test "publishing creates the folders that are missing" {
+    provide { std.sys.Host } {
+        let temp = std.r#test.TempDir.with_prefix("traylit-publish")?
+        defer std.r#test.TempDir.close_quiet(move temp)
+        let root = std.r#test.TempDir.path(temp)
+        let out = inside(inside(root, "Traylit"), "Audio")
+        let result = publish(make_source(root, "job", "a.mp3", "one")?, out)?
+        assert result == inside(out, "a.mp3")
+        check_holds(result, "one")?
+    }
+}
+
+test "a folder that is really a file is refused and the source stays" {
+    provide { std.sys.Host } {
+        let temp = std.r#test.TempDir.with_prefix("traylit-publish")?
+        defer std.r#test.TempDir.close_quiet(move temp)
+        let root = std.r#test.TempDir.path(temp)
+        let source = make_source(root, "job", "a.mp3", "one")?
+        let out = inside(root, "out")
+        std.sys.write_text(out, "not a folder")?
+        let failure = (try publish(source, out)).err()
+        assert failure is .Some(.Io { .. })
+        check_holds(source, "one")?
+        check_holds(out, "not a folder")?
+    }
+}
+
+test "a source that is gone is refused and nothing is left in the folder" {
+    provide { std.sys.Host } {
+        let temp = std.r#test.TempDir.with_prefix("traylit-publish")?
+        defer std.r#test.TempDir.close_quiet(move temp)
+        let root = std.r#test.TempDir.path(temp)
+        let out = inside(root, "out")
+        let failure = (try publish(inside(root, "gone.mp3"), out)).err()
+        assert failure is .Some(.Io { .. })
+        assert names_in(out)?.is_empty()
+    }
+}
+
+/// Publishes a file called `name` twice and checks what the two results are called.
+priv fn check_numbering(root: str, name: str, numbered: str) needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed, Error } {
+    let out = inside(inside(root, "out"), name)
+    let first = publish(make_source(root, "first", name, "one")?, out)?
+    let second = publish(make_source(root, "second", name, "two")?, out)?
+    assert first == inside(out, name)
+    assert second == inside(out, numbered)
+    check_holds(first, "one")?
+    check_holds(second, "two")?
+}
+
+test "the number goes before the last extension, whatever the name looks like" {
+    provide { std.sys.Host } {
+        let temp = std.r#test.TempDir.with_prefix("traylit-publish")?
+        defer std.r#test.TempDir.close_quiet(move temp)
+        let root = std.r#test.TempDir.path(temp)
+        check_numbering(root, "a.b.mp3", "a.b (2).mp3")?
+        check_numbering(root, "noext", "noext (2)")?
+        check_numbering(root, ".hidden", ".hidden (2)")?
+        check_numbering(root, ".hidden.mp3", ".hidden (2).mp3")?
+        check_numbering(root, "příliš dlouhý název & mezery.mp4", "příliš dlouhý název & mezery (2).mp4")?
+    }
+}
+
+test "a name another program takes first is left to it" {
+    provide { std.sys.Host } {
+        let temp = std.r#test.TempDir.with_prefix("traylit-publish")?
+        defer std.r#test.TempDir.close_quiet(move temp)
+        let root = std.r#test.TempDir.path(temp)
+        let out = inside(root, "out")
+        let source = make_source(root, "job", "a.mp3", "ours")?
+        let result = provide { BeatenToTheLink } { publish(source, out)? }
+        assert result == inside(out, "a (2).mp3")
+        check_holds(inside(out, "a.mp3"), "theirs")?
+        check_holds(result, "ours")?
+    }
+}
+
+test "without hard links the result is copied and no other file is left" {
+    provide { std.sys.Host } {
+        let temp = std.r#test.TempDir.with_prefix("traylit-publish")?
+        defer std.r#test.TempDir.close_quiet(move temp)
+        let root = std.r#test.TempDir.path(temp)
+        let out = inside(root, "out")
+        let one = make_source(root, "job1", "a.mp3", "one")?
+        let two = make_source(root, "job2", "a.mp3", "two")?
+        provide { NoHardLinks } {
+            assert publish(one, out)? == inside(out, "a.mp3")
+            assert publish(two, out)? == inside(out, "a (2).mp3")
+        }
+        check_holds(inside(out, "a.mp3"), "one")?
+        check_holds(inside(out, "a (2).mp3"), "two")?
+        check_holds(one, "one")?
+        assert std.sys.Fs.stat(one)?.file_id() != std.sys.Fs.stat(inside(out, "a.mp3"))?.file_id()
+        assert names_in(out)? == ["a (2).mp3", "a.mp3"]
+    }
+}
+
+test "without hard links a name another program takes first is left to it" {
+    provide { std.sys.Host } {
+        let temp = std.r#test.TempDir.with_prefix("traylit-publish")?
+        defer std.r#test.TempDir.close_quiet(move temp)
+        let root = std.r#test.TempDir.path(temp)
+        let out = inside(root, "out")
+        let source = make_source(root, "job", "a.mp3", "ours")?
+        let result = provide { BeatenToTheCopy } { provide { NoHardLinks } { publish(source, out)? } }
+        assert result == inside(out, "a (2).mp3")
+        check_holds(inside(out, "a.mp3"), "theirs")?
+        check_holds(result, "ours")?
+        assert names_in(out)? == ["a (2).mp3", "a.mp3"]
+    }
+}
+
+test "a copy that fails for any other reason stops there and leaves nothing" {
+    provide { std.sys.Host } {
+        let temp = std.r#test.TempDir.with_prefix("traylit-publish")?
+        defer std.r#test.TempDir.close_quiet(move temp)
+        let root = std.r#test.TempDir.path(temp)
+        let out = inside(root, "out")
+        let source = make_source(root, "job", "a.mp3", "one")?
+        let failure = provide { FullDisk } { provide { NoHardLinks } { (try publish(source, out)).err() } }
+        assert failure is .Some(.Io { .. })
+        assert names_in(out)?.is_empty()
+        check_holds(source, "one")?
+    }
+}
+
+test "the last number is 9999" {
+    provide { std.sys.Host } {
+        let temp = std.r#test.TempDir.with_prefix("traylit-publish")?
+        defer std.r#test.TempDir.close_quiet(move temp)
+        let root = std.r#test.TempDir.path(temp)
+        let out = inside(root, "out")
+        let source = make_source(root, "job", "a.mp3", "one")?
+        let result = provide { OnlyTheLastNameFree } { publish(source, out)? }
+        assert result == inside(out, "a (9999).mp3")
+        let failure = provide { NoNameFree } { (try publish(source, out)).err() }
+        assert failure == .Some(.TooManyNames)
+    }
+}
+
+/// Big enough that two copies are under way at once.
+priv fn big(fill: str) -> str {
+    let text = ""
+    for _ in 0..200_000 {
+        text.push(fill)
+    }
+    text
+}
+
+/// Publishes the two sources, which share a name, at the same time and checks that both arrived.
+priv fn check_two_at_once(one: str, two: str, out: str) needs { std.sys.Fs, std.tasks.Tasks } fails { std.sys.IoError, std.Malformed, Error } {
+    let (first, second): (str, str) = scope {
+        let a = fork { publish(one, out)? }
+        let b = fork { publish(two, out)? }
+        let first = std.tasks.Task.join(move a)
+        let second = std.tasks.Task.join(move b)
+        match (first, second) {
+            (.Ok(x), .Ok(y)) => (x.clone(), y.clone()),
+            (.Err(e), _) => fail e.clone(),
+            (_, .Err(e)) => fail e.clone(),
+        }
+    }
+    assert first != second
+    check_holds(first, std.sys.Fs.read_text(one)?)?
+    check_holds(second, std.sys.Fs.read_text(two)?)?
+    assert names_in(out)? == ["a (2).mp3", "a.mp3"]
+}
+
+test "two tasks publishing one name at once both keep their file" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let temp = std.r#test.TempDir.with_prefix("traylit-publish")?
+        defer std.r#test.TempDir.close_quiet(move temp)
+        let root = std.r#test.TempDir.path(temp)
+        let one = make_source(root, "job1", "a.mp3", big("one "))?
+        let two = make_source(root, "job2", "a.mp3", big("two "))?
+        for round in 0..20 {
+            check_two_at_once(one, two, inside(root, "linked $round"))?
+            provide { NoHardLinks } {
+                check_two_at_once(one, two, inside(root, "copied $round"))?
+            }
+        }
+    }
+}
+
+/// Checks that every one of `names` belongs in `folder`.
+priv fn check_folder(folder: str, names: Vec<str>) {
+    for name in names {
+        assert subfolder(name) == folder
+    }
+}
+
+test "a result's name says which subfolder it belongs in" {
+    check_folder("Videos", ["x.mp4", "x.mkv", "x.mov", "x.webm", "x.avi", "x.m4v", "x.ts", "x.flv", "x.ogv", "x.gif"])
+    check_folder("Audio", ["x.mp3", "x.wav", "x.flac", "x.m4a", "x.aac", "x.opus", "x.ogg", "x.aiff", "x.wma", "x.ac3", "x.caf"])
+    check_folder("Images", ["x.png", "x.jpg", "x.jpeg", "x.webp", "x.bmp", "x.tiff", "x.ico", "x.avif", "x.tga", "x.ppm"])
+    check_folder("Documents", ["x.pdf", "x.txt", "x.srt", "x.vtt", "x.ass"])
+    check_folder("Images", ["x.zip", "x", ".hidden", "", "a.b.", "příliš"])
+    check_folder("Audio", ["a.b.mp3", "příliš.mp3"])
+}
+
+test "clips, recordings and voice notes are told by how the name starts" {
+    check_folder("Clips", ["Traylit Clip 1.mp4", "QUANT Clip 1.mp4", "Quiver Clip 1.mkv", "Vectra Clip 1.mov", "Vectra-Clip-1.webm", "Traylit Clip 1.avi"])
+    check_folder("Recordings", ["Traylit Recording 1.mp4", "QUANT Recording 1.mp4", "Quiver Recording 1.mkv", "Vectra Recording 1.mov", "Vectra-Recording-1.webm"])
+    check_folder("Voice", ["Traylit Voice 1.wav", "QUANT Voice 1.wav"])
+    // Only those spellings, and only for the kind of file that each of them is.
+    check_folder("Videos", ["my QUANT Clip 1.mp4", "Traylit-Clip-1.mp4", "quant clip 1.mp4", "Traylit Voice 1.mp4", "Traylit Clip 1.gif", "Traylit Clip 1.m4v"])
+    check_folder("Audio", ["Quiver Voice 1.wav", "Vectra Voice 1.wav", "Traylit Voice 1.mp3", "Traylit Clip 1.wav"])
+}
+
+test "the case of the extension does not matter" {
+    check_folder("Videos", ["x.MP4", "x.Gif"])
+    check_folder("Audio", ["x.MP3"])
+    check_folder("Images", ["x.JPEG", "x.PNG"])
+    check_folder("Documents", ["x.PDF", "x.Srt"])
+    check_folder("Clips", ["Traylit Clip 1.MP4"])
+    check_folder("Voice", ["QUANT Voice 1.WAV"])
+}

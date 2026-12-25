@@ -1,0 +1,106 @@
+namespace traylit.engine
+
+/// The most files that may share one name: the name itself, then ` (2)` to ` (9999)`.
+priv const MAX_SAME_NAME: u64 = 9999;
+
+/// How the names of clips, recordings and voice notes start: Traylit's own, then those the
+/// original app and its earlier names gave.
+priv const CLIP_STARTS: [str; 5] = ["Traylit Clip", "QUANT Clip", "Quiver Clip", "Vectra Clip", "Vectra-Clip-"]
+priv const RECORDING_STARTS: [str; 5] = ["Traylit Recording", "QUANT Recording", "Quiver Recording", "Vectra Recording", "Vectra-Recording-"]
+priv const VOICE_STARTS: [str; 2] = ["Traylit Voice", "QUANT Voice"]
+
+/// The subfolder of the output folder that a result called `name` belongs in.
+pub fn subfolder(name: str) -> str {
+    let (_, extension) = split_extension(name)
+    match std.text.ascii_lower_str(extension) {
+        ".mp4" | ".mkv" | ".mov" | ".webm" | ".avi" => video_subfolder(name),
+        ".m4v" | ".ts" | ".flv" | ".ogv" | ".gif" => "Videos",
+        ".wav" => if starts_with_any(name, VOICE_STARTS) { "Voice" } else { "Audio" },
+        ".mp3" | ".flac" | ".m4a" | ".aac" | ".opus" | ".ogg" | ".aiff" | ".wma" | ".ac3" | ".caf" => "Audio",
+        ".pdf" | ".txt" | ".srt" | ".vtt" | ".ass" => "Documents",
+        _ => "Images",
+    }
+}
+
+/// Gives the finished `file` a name in `folder` that nothing has yet, and returns its path. It
+/// never replaces anything and leaves `file` where it is.
+pub fn publish(file: str, folder: str) -> str needs { std.sys.Fs } fails { Error } {
+    try {
+        publish_under_free_name(file, folder)?
+    } catch {
+        std.sys.IoError { kind, path } => fail .Io { detail: "$path: $kind" },
+        _ => ?,
+    }
+}
+
+/// A clip, a recording or any other video, as its name says.
+priv fn video_subfolder(name: str) -> str {
+    if starts_with_any(name, CLIP_STARTS) {
+        "Clips"
+    } else if starts_with_any(name, RECORDING_STARTS) {
+        "Recordings"
+    } else {
+        "Videos"
+    }
+}
+
+priv fn starts_with_any(name: str, starts: [str]) -> bool {
+    for start in starts {
+        if name.starts_with(start) {
+            return true
+        }
+    }
+    false
+}
+
+/// `name` as its stem and its extension with the dot. The extension is empty when there is no dot,
+/// or only the one that starts a hidden file's name.
+priv fn split_extension(name: str) -> (str, str) {
+    match (try std.text.rfind(name, ".")).ok() {
+        .Some(dot) if dot > 0 => (name[..dot].clone(), name[dot..].clone()),
+        _ => (name.clone(), ""),
+    }
+}
+
+/// Tries the file's own name in `folder`, then the numbered ones, until one takes it.
+priv fn publish_under_free_name(file: str, folder: str) -> str needs { std.sys.Fs } fails { std.sys.IoError, Error } {
+    let name = try {
+        std.path.file_name_in(std.path.host_flavor(), file)?
+    } catch {
+        std.NotFound {} => fail std.sys.io(std.sys.IoKind.Invalid, file),
+    }
+    let (stem, extension) = split_extension(name)
+    std.sys.Fs.make_dir_all(folder)?
+    for number in 1..=MAX_SAME_NAME {
+        let mark = if number == 1 { "" } else { " ($number)" }
+        let target = std.path.join_in(std.path.host_flavor(), folder, "$stem$mark$extension")
+        if put_if_free(file, target)? {
+            return target
+        }
+    }
+    fail .TooManyNames
+}
+
+/// Puts the file at `target` and answers true, or false when that name is taken. A hard link
+/// copies nothing, but not every drive has them, so any other refusal of one leads to a copy.
+priv fn put_if_free(file: str, target: str) -> bool needs { std.sys.Fs } fails { std.sys.IoError } {
+    try {
+        std.sys.Fs.link_os(std.path.OsPath.from_str(file), std.path.OsPath.from_str(target))?
+        true
+    } catch {
+        std.sys.IoError { kind, .. } => if kind is .Exists { false } else { copy_if_free(file, target)? },
+    }
+}
+
+/// The same with a copy. `std` writes it under a hidden `.blood-tmp-` name beside `target`, so an
+/// interrupted copy never looks finished, then names it with a rename that refuses to replace. A
+/// copy that fails or finds the name taken removes what it wrote.
+priv fn copy_if_free(file: str, target: str) -> bool needs { std.sys.Fs } fails { std.sys.IoError } {
+    try {
+        let _ = std.sys.Fs.copy_file_with(file, target, std.sys.CopyOptions { overwrite: .FailIfExists })?
+        true
+    } catch {
+        std.sys.IoError { kind, .. } if kind is .Exists => false,
+        _ => ?,
+    }
+}
