@@ -556,6 +556,8 @@ priv struct Desk {
     priv compact: bool = false,
     priv width: f32 = AREA_WIDTH,
     priv height: f32 = AREA_HEIGHT,
+    /// Whether only the input is drawn.
+    priv alone: bool = false,
 }
 
 priv struct Bench {
@@ -574,6 +576,9 @@ priv const ROW: f32 = 20.0
 priv fn areas(d: Desk, mut v: ui.View<Msg>) {
     text_area(mut v, .Input, "Input", d.state.form.input, "Paste text here…", false, d.width, d.height, d.compact)
     v.button("after", "After", .DismissNotice)
+    if d.alone {
+        return
+    }
     let output_height: f32 = if d.height > AREA_HEIGHT { d.height } else { 60.0 }
     text_area(mut v, .Output, "Result", d.state.form.output, "", true, d.width, output_height, d.compact)
 }
@@ -1411,6 +1416,7 @@ test "a change of width keeps the same text at the top" {
 priv service Widths {
     /// The texts measured so far, each once.
     fn asked() -> Vec<str>
+    fn forget()
 }
 
 /// Widths of a 14 point font. With `even`, every character is that wide. Else `i` and the space are
@@ -1441,6 +1447,12 @@ priv layer Widths.Fake(even: Option<f32>): ui.engine.MeasureTextHost, Widths {
         width
     }
 
+    fn forget() {
+        std.sync.Shared.with_mutex<Set<str>, ()>(seen) { mut texts =>
+            texts = Set.new()
+        }
+    }
+
     fn asked() -> Vec<str> {
         std.sync.Shared.with_mutex<Set<str>, Vec<str>>(seen) { mut texts =>
             let out: Vec<str> = []
@@ -1454,9 +1466,15 @@ priv layer Widths.Fake(even: Option<f32>): ui.engine.MeasureTextHost, Widths {
 
 /// Draws a frame that measures with the stand-in, as the window does with the host.
 priv fn measured_frame(mut b: Bench, even: Option<f32>) needs { ui.WindowHost, ui.engine.MeasureTextHost } {
+    measured_frame_of(mut b, even, 1)
+}
+
+/// `measured_frame` with the fonts of the number `fonts`: a new number empties the toolkit's cache,
+/// so the frame asks for everything it needs again.
+priv fn measured_frame_of(mut b: Bench, even: Option<f32>, fonts: u64) needs { ui.WindowHost, ui.engine.MeasureTextHost } {
     // What a miss is taken to be until it is resolved, at the toolkit's base size of 13 points.
     let guess: f32 = (even ?? 8.0) * 13.0 / 14.0
-    let host = ui.engine.HostText { handle: 1, fallback_adv: guess, fontset_rev: 1 }
+    let host = ui.engine.HostText { handle: 1, fallback_adv: guess, fontset_rev: fonts }
     b.scene.invalidate()
     let _ = b.scene.step_host_text_measured_with(b.desk, mut b.shell, host, desk_draw)
 }
@@ -1546,5 +1564,120 @@ test "clicks land right where letters drawn together are closer than one by one"
             }
             assert input_caret(b) == stop
         }
+    }
+}
+
+/// `lines` lines of 20 ideographs, none twice.
+priv fn ideograph_lines(lines: u64) -> str {
+    let out = ""
+    for line in 0..lines {
+        for i in 0..20u64 {
+            out.push_scalar(0x4E00 + (line * 20 + i).to_u32())
+        }
+        out.push("\n")
+    }
+    out
+}
+
+/// What one frame asks to have measured: how many texts in all, and how many single ideographs.
+priv fn frame_asks(mut b: Bench, fonts: u64) -> (u64, u64) needs { ui.WindowHost, ui.engine.MeasureTextHost, Widths } {
+    Widths.forget()
+    measured_frame_of(mut b, .Some(14.0), fonts)
+    let texts = Widths.asked()
+    let ideographs: u64 = 0
+    for t in texts {
+        if t.len() == 3 {
+            ideographs += 1
+        }
+    }
+    (texts.len(), ideographs)
+}
+
+test "a frame measures the rows in view and hardly more, idle or scrolling" {
+    provide { std.sys.SystemFs, ui.WindowHost, Widths.Fake(.Some(14.0)) } {
+        let state = state_in(true, true)?
+        state.form.input.set(ideograph_lines(400))
+        let _ = update(mut state, .Area(.Input, .Focus(true)))
+        for _ in 0..100 {
+            let _ = update(mut state, .Area(.Input, .Move(.Down)))
+        }
+        let b = Bench {
+            scene: ui.Scene.open<Msg>(4096, 700.0, 420.0),
+            shell: ui.FakeShell {},
+            desk: Desk { state: move state, width: 600.0, height: 200.0, alone: true },
+        }
+        b.scene.prefer(.Instant)
+        // Nine rows are in view, and two more may be looked at.
+        let most: u64 = 11 * 20
+        for fonts in 1u64..4 {
+            let (texts, ideographs) = frame_asks(mut b, fonts)
+            assert texts < 600
+            assert ideographs >= 9 * 20 && ideographs <= most
+        }
+        let field = b.scene.rect_of(input_id()) ?? ui.Rect.zero()
+        // Turns of the wheel up and down, small and large, away from the caret.
+        let turns: Vec<f32> = [-40.0, -40.0, -400.0, 40.0, 120.0, -2000.0, 6000.0]
+        let fonts: u64 = 10
+        for turn in turns {
+            b.scene.input_with(mut b.desk, .Wheel { x: field.x + 30.0, y: field.y + 30.0, dy: turn }, desk_draw, desk_on)
+            fonts += 1
+            let (texts, ideographs) = frame_asks(mut b, fonts)
+            // Away from the view there are also the caret's row and the ones beside it.
+            if texts >= 600 || ideographs > most + 3 * 20 {
+                let _ = dbg("turn $turn: $texts texts, $ideographs ideographs")
+            }
+            assert texts < 600
+            assert ideographs <= most + 3 * 20
+        }
+    }
+}
+
+/// Lines `l0` to `l399`.
+priv fn many_lines() -> str {
+    let lines: Vec<str> = []
+    for i in 0..400 {
+        lines.push("l$i")
+    }
+    std.text.join(lines, "\n")
+}
+
+test "one turn of the wheel goes the whole way, and stops at both ends" {
+    provide { std.sys.SystemFs } {
+        let b = bench(many_lines())?
+        click(mut b, input_id(), 0, 0)
+        let (x, y) = spot(b, input_id(), 0, 0)
+        // A row is 20 points, and four are in view.
+        send(mut b, .Wheel { x, y, dy: 2000.0 })
+        assert first_row(b) == "l100"
+        send(mut b, .Wheel { x, y, dy: -1000.0 })
+        assert first_row(b) == "l50"
+        send(mut b, .Wheel { x, y, dy: 100000.0 })
+        assert first_row(b) == "l396"
+        send(mut b, .Wheel { x, y, dy: 40.0 })
+        assert first_row(b) == "l396"
+        send(mut b, .Wheel { x, y, dy: -20.0 })
+        assert first_row(b) == "l395"
+        send(mut b, .Wheel { x, y, dy: -100000.0 })
+        assert first_row(b) == "l0"
+
+        // In one line of many rows too, and keys a page at a time.
+        let c = bench(numbered_words())?
+        click(mut c, input_id(), 0, 0)
+        send(mut c, .Wheel { x, y, dy: 100000.0 })
+        let rows = rows_on_screen(c, input_id())
+        assert rows.len() == 4 && has_word(rows[3], "w399")
+        send(mut c, .Wheel { x, y, dy: -100000.0 })
+        assert has_word(first_row(c), "w0")
+        put_caret(mut c.desk.state.form.input, 0)
+        draw_desk(mut c)
+        for _ in 0..3 {
+            keyed(mut c, .PageDown)
+        }
+        // Twelve rows down, the caret is in view again.
+        let at = input_caret(c)
+        keyed(mut c, .PageUp)
+        keyed(mut c, .PageUp)
+        keyed(mut c, .PageUp)
+        assert input_caret(c) == 0 && at > 300
     }
 }

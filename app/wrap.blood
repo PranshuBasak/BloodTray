@@ -30,6 +30,34 @@ priv struct Wrap {
     priv width: f32,
     /// Where the rows of each line looked at so far start.
     priv rows: Map<u64, Vec<u64>>,
+    /// For looking past the rows in view while an event is answered: how wide an East Asian
+    /// character is taken to be. Zero measures everything, as drawing does.
+    priv guess: f32 = 0.0,
+}
+
+/// Whether `piece` starts with a character that East Asian fonts give a full square.
+priv fn is_wide(piece: str) -> bool {
+    let wide = false
+    for c in piece.chars() {
+        wide = (c >= 0x1100 && c <= 0x115F) || (c >= 0x2E80 && c <= 0xA4CF) || (c >= 0xAC00 && c <= 0xD7A3)
+            || (c >= 0xF900 && c <= 0xFAFF) || (c >= 0xFE30 && c <= 0xFE4F) || (c >= 0xFF00 && c <= 0xFF60)
+            || (c >= 0x1F300 && c <= 0x1FAFF) || (c >= 0x20000 && c <= 0x3FFFD)
+        break
+    }
+    wide
+}
+
+/// How wide the cluster from `from` to `to` is.
+///
+/// An answer to an event cannot wait for a measurement: a text the toolkit has not measured yet
+/// gets a guess of 0.6 em there, far too narrow for East Asian characters. Their width is known.
+priv fn cluster_width(mut v: ui.View<Msg>, w: Wrap, a: TextArea, from: u64, to: u64) -> f32 {
+    let piece = a.text()[from..to]
+    if w.guess > 0.0 && is_wide(piece) {
+        w.guess
+    } else {
+        v.measure_text(visible(piece), w.font)
+    }
 }
 
 priv fn packed(line: u64, row: u64) -> u64 {
@@ -73,7 +101,7 @@ priv fn break_rows(mut v: ui.View<Msg>, w: Wrap, a: TextArea, line: u64) -> Vec<
     let since: f32 = 0.0
     while at < end {
         let next = next_boundary(a.text(), at)
-        let wide = v.measure_text(visible(a.text()[at..next]), w.font)
+        let wide = cluster_width(mut v, w, a, at, next)
         let first = a.text().byte(at)
         if first == ' ' || first == '\t' {
             used += wide
@@ -139,11 +167,6 @@ priv fn continues(mut v: ui.View<Msg>, mut w: Wrap, a: TextArea, at: u64) -> boo
         let lines = lines_of(a)
         line + 1 < lines.len() && a.text().byte(lines[line + 1] - 1) != '\n'
     }
-}
-
-priv fn last_spot(mut v: ui.View<Msg>, mut w: Wrap, a: TextArea) -> u64 {
-    let line = lines_of(a).len() - 1
-    packed(line, rows_of(mut v, mut w, a, line) - 1)
 }
 
 /// The row that holds the offset `offset`. Where one row gives way to the next it is the lower.
@@ -235,16 +258,18 @@ priv fn stops_of(mut v: ui.View<Msg>, mut w: Wrap, a: TextArea, at: u64) -> Vec<
     let x: f32 = 0.0
     while offset < to {
         let next = next_boundary(a.text(), offset)
-        x += v.measure_text(visible(a.text()[offset..next]), w.font)
+        x += cluster_width(mut v, w, a, offset, next)
         offset = next
         if offset < to || !goes_on || glued {
             stops.push(Stop { x, at: offset, after: offset == to && glued })
         }
     }
+    // Words past the view are not measured yet; the single widths have to do there.
+    let exact_places = if w.guess > 0.0 { 1 } else { stops.len() }
     // The last place measured exactly: which it is, and where it was by the single letters.
     let pinned: u64 = 0
     let pinned_raw: f32 = 0.0
-    for i in 1..stops.len() {
+    for i in 1..exact_places {
         let gap = i - pinned
         let word_starts = a.text().byte(stops[i].at - 1) == ' '
         if i + 1 == stops.len() || (word_starts && gap >= EXACT_EVERY) || gap >= 2 * EXACT_EVERY {
