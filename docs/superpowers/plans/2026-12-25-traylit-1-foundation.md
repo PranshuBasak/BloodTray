@@ -345,6 +345,27 @@
 - [ ] **Step 3:** Implement with Blood's `svg` package. How the original wraps a path into an SVG: search `icons` in `ref:src/layout.rs` and `ref:src/main.rs`.
 - [ ] **Step 4:** Run the tests. Expected: all pass. Commit `feat(app): draw the tool icons`.
 
+### Task 15: Multi-line text area
+
+*Runs before Task 10. Added during execution: Blood 0.0.23's `v.editor` accepts no typing on the Windows desktop, its text cannot be read back, and read-only text cannot be selected. Seven tools need this.*
+
+**Files:** Create `app/area.blood` (pure editing), `app/draw_area.blood` (layout, drawing, events); Modify `app/state.blood`, `app/update.blood`; Test `app/area_tests.blood`
+
+**Interfaces:**
+- Produces, in `traylit.app`:
+  - `@derive(Copy, Eq) pub enum AreaId { Input, Output }`
+  - `pub struct TextArea`, cloneable, with `pub fn TextArea.new(text: str) -> TextArea`, `pub fn TextArea.set(mut a: TextArea, text: str)`, `pub fn TextArea.text(a: TextArea) -> view str`, `pub fn TextArea.selected(a: TextArea) -> str`
+  - `pub enum AreaEdit`: insert, delete and move by character, word, line, page and document, each move with or without selecting, select all, select word, place and extend at a byte offset, undo, redo, cut, copy, paste
+  - `pub fn TextArea.apply(mut a: TextArea, move edit: AreaEdit, read_only: bool) -> AreaResult`, pure, with `pub enum AreaResult { Nothing, Moved, Changed, Copy(str), CutCopy(str), Paste }`
+  - `pub fn text_area(mut v: ui.View<Msg>, id: AreaId, label: str, a: TextArea, hint: str, read_only: bool, height: f32, compact: bool)`
+  - `Msg` variants `Area(AreaId, AreaEdit)` and `Pasted(AreaId, str)`; `Ask` variant `Paste(AreaId)`; copying uses `Ask.Copy(str)`
+
+- [ ] **Step 1:** Write failing tests for `apply`: every edit on empty text, ASCII, accents, emoji with joiners, CRLF pastes (stored as `\n`), and at both ends; typing over a selection; undo groups typed letters into one step and stops at 100 steps; a read-only area allows moving, selecting and copying only. A seeded property test applies random edits and checks that offsets stay on character boundaries and that undoing everything restores the first text.
+- [ ] **Step 2:** Write failing tests through `ui.Scene`: click places the caret, drag and Shift+click select, double-click selects a word, keys edit, Tab leaves the field, the wheel scrolls, the caret stays visible while typing, and the area has an accessible name and value.
+- [ ] **Step 3:** Run them. Expected: refused.
+- [ ] **Step 4:** Implement. Long lines wrap. Only visible lines are laid out and drawn, so typing at the end of 1 MB of text keeps a frame under about 16 ms in a release build.
+- [ ] **Step 5:** Run the tests. Expected: all pass. Commit `feat(app): add a multi-line text area`.
+
 ### Task 10: Text, clock, colour and symbol pages
 
 **Files:** Create `app/draw_text.blood`, `app/draw_color.blood`; Modify `app/state.blood`, `app/update.blood`; Test `app/text_page_tests.blood`
@@ -360,7 +381,7 @@
   - Countdown: after start, a `Tick` past the end stops at `00:00` and shows one notice, not one per tick.
   - Contrast shows `4.54 : 1   ·   AA` for white on `#767676`. Clicking a shade or symbol asks for `Copy`.
 - [ ] **Step 2:** Run them. Expected: refused.
-- [ ] **Step 3:** Implement. Input and output are multi-line `v.editor` fields. The colour picker is a hue, saturation and value set of sliders plus a hex field.
+- [ ] **Step 3:** Implement. Multi-line input and output use `text_area` from Task 15; single-line inputs use `v.field`. The colour picker is a hue, saturation and value set of sliders plus a hex field.
 - [ ] **Step 4:** Run the tests. Expected: all pass. Commit `feat(app): add text, clock, colour and symbol pages`.
 
 ### Task 14: Pickers, reveal and clipboard in the shim
