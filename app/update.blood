@@ -58,6 +58,29 @@ priv fn apply(mut s: State, move msg: Msg) -> Vec<Ask> {
         }
         .OpenOutput => open_output(s),
         .Resized(width, height) => resized(mut s, width, height),
+        .Area(id, edit) => edit_area(mut s, id, move edit),
+        .AreaAt(id, top, edit) => {
+            match id {
+                .Input => saw(mut s.form.input, top),
+                .Output => saw(mut s.form.output, top),
+            }
+            edit_area(mut s, id, move edit)
+        }
+        .Pasted(id, text) => edit_area(mut s, id, .Insert(move text)),
+    }
+}
+
+/// Does `edit` in one of the open tool's areas. The output can only be read.
+priv fn edit_area(mut s: State, id: AreaId, move edit: AreaEdit) -> Vec<Ask> {
+    let result = match id {
+        .Input => s.form.input.apply(move edit, false),
+        .Output => s.form.output.apply(move edit, true),
+    }
+    match move result {
+        .Copy(text) => [.Copy(move text)],
+        .CutCopy(text) => [.Copy(move text)],
+        .Paste => [.Paste(id)],
+        .Nothing | .Moved | .Changed => [],
     }
 }
 

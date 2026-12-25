@@ -1,0 +1,1219 @@
+namespace traylit.app
+
+// The text area: its editing on its own, and then drawn and driven through `ui.Scene`.
+
+priv fn does(mut a: TextArea, move edit: AreaEdit) -> AreaResult {
+    a.apply(move edit, false)
+}
+
+/// Types `words` one character at a time, as the keyboard does.
+priv fn types(mut a: TextArea, words: str) {
+    for c in words.chars() {
+        let _ = does(mut a, .Type(std.text.from_scalar(c)))
+    }
+}
+
+priv fn put_caret(mut a: TextArea, at: u64) {
+    let _ = does(mut a, .Place { at, extend: false })
+}
+
+priv fn move_to(mut a: TextArea, motion: Motion) -> u64 {
+    let _ = does(mut a, .Move(motion))
+    caret_of(a)
+}
+
+/// A text area holding `text`, the caret at its start.
+priv fn at_start(text: str) -> TextArea {
+    let a = TextArea.new(text)
+    put_caret(mut a, 0)
+    a
+}
+
+/// Every edit there is, with offsets past the end of a short text.
+priv fn every_edit() -> Vec<AreaEdit> {
+    [
+        .Type("x"),
+        .Insert("yz\nw"),
+        .Delete(.Left),
+        .Delete(.Right),
+        .Delete(.WordLeft),
+        .Delete(.WordRight),
+        .Delete(.LineStart),
+        .Delete(.LineEnd),
+        .Delete(.Up),
+        .Delete(.Down),
+        .Delete(.PageUp(3)),
+        .Delete(.PageDown(3)),
+        .Delete(.Start),
+        .Delete(.End),
+        .Move(.Left),
+        .Move(.Right),
+        .Move(.WordLeft),
+        .Move(.WordRight),
+        .Move(.LineStart),
+        .Move(.LineEnd),
+        .Move(.Up),
+        .Move(.Down),
+        .Move(.PageUp(3)),
+        .Move(.PageDown(3)),
+        .Move(.Start),
+        .Move(.End),
+        .Select(.Left),
+        .Select(.Right),
+        .Select(.Up),
+        .Select(.Down),
+        .Place { at: 7, extend: false },
+        .Vertical { at: 7, extend: true, x: 12.0 },
+        .Press { at: 7, extend: false },
+        .Drag(2),
+        .Release,
+        .SelectWord(7),
+        .SelectAll,
+        .Undo,
+        .Redo,
+        .Cut,
+        .Copy,
+        .Paste,
+        .Scroll { rows: 4, rest: 0.5 },
+        .Focus(true),
+    ]
+}
+
+test "no edit of an empty text but typing and putting in changes it" {
+    let changed: u64 = 0
+    for edit in every_edit() {
+        let a = TextArea.new("")
+        let types_in = edit is .Type(_) || edit is .Insert(_)
+        let result = does(mut a, edit.clone())
+        if result == .Changed {
+            changed += 1
+        }
+        assert types_in == (result == .Changed)
+        assert types_in != a.text().is_empty()
+        assert caret_of(a) == a.text().len() || !types_in
+        assert anchor_of(a) <= a.text().len()
+    }
+    assert changed == 2
+}
+
+test "every edit at both ends of a text stays inside it" {
+    for edit in every_edit() {
+        for end in [false, true] {
+            let a = TextArea.new("one two\nthree")
+            put_caret(mut a, if end { 13 } else { 0 })
+            let _ = does(mut a, edit.clone())
+            assert caret_of(a) <= a.text().len()
+            assert anchor_of(a) <= a.text().len()
+            assert std.text.join(shown_lines(a), "|") == std.text.join(fresh_lines(a), "|")
+        }
+    }
+}
+
+/// The starts of the display lines as the area keeps them, and as found from scratch.
+priv fn shown_lines(a: TextArea) -> Vec<str> {
+    let out: Vec<str> = []
+    for start in lines_of(a) {
+        out.push("$start")
+    }
+    out
+}
+
+priv fn fresh_lines(a: TextArea) -> Vec<str> {
+    let out: Vec<str> = []
+    for start in line_starts(a.text().clone()) {
+        out.push("$start")
+    }
+    out
+}
+
+test "typing, moving and deleting through words and lines" {
+    let a = TextArea.new("")
+    types(mut a, "one two")
+    assert does(mut a, .Type("\n")) == .Changed
+    types(mut a, "three")
+    assert a.text() == "one two\nthree"
+    assert caret_of(a) == 13
+
+    assert move_to(mut a, .LineStart) == 8
+    assert move_to(mut a, .LineEnd) == 13
+    assert move_to(mut a, .WordLeft) == 8
+    assert move_to(mut a, .WordLeft) == 7
+    assert move_to(mut a, .WordLeft) == 4
+    assert move_to(mut a, .WordLeft) == 0
+    assert move_to(mut a, .WordRight) == 4
+    assert move_to(mut a, .WordRight) == 7
+    assert move_to(mut a, .WordRight) == 8
+    assert move_to(mut a, .WordRight) == 13
+    assert move_to(mut a, .Start) == 0
+    assert does(mut a, .Move(.Left)) == .Nothing
+    assert does(mut a, .Delete(.Left)) == .Nothing
+    assert move_to(mut a, .End) == 13
+    assert does(mut a, .Move(.Right)) == .Nothing
+    assert does(mut a, .Delete(.Right)) == .Nothing
+
+    assert move_to(mut a, .Left) == 12
+    assert move_to(mut a, .Up) == 4
+    assert move_to(mut a, .Down) == 12
+    assert move_to(mut a, .Down) == 13
+    assert move_to(mut a, .Up) == 5
+    assert move_to(mut a, .Up) == 0
+
+    put_caret(mut a, 13)
+    assert does(mut a, .Delete(.WordLeft)) == .Changed
+    assert a.text() == "one two\n"
+    assert does(mut a, .Delete(.Left)) == .Changed
+    assert a.text() == "one two"
+    put_caret(mut a, 0)
+    assert does(mut a, .Delete(.WordRight)) == .Changed
+    assert a.text() == "two"
+    assert does(mut a, .Delete(.Right)) == .Changed
+    assert a.text() == "wo"
+    put_caret(mut a, 1)
+    assert does(mut a, .Delete(.LineEnd)) == .Changed
+    assert a.text() == "w"
+    assert does(mut a, .Delete(.LineStart)) == .Changed
+    assert a.text() == ""
+}
+
+test "a page moves by its number of lines, and the document to its ends" {
+    let a = at_start("aa\nbb\ncc\ndd\nee")
+    let _ = move_to(mut a, .Right)
+    assert move_to(mut a, .PageDown(3)) == 10
+    assert move_to(mut a, .PageDown(3)) == 14
+    assert move_to(mut a, .PageUp(2)) == 8
+    assert move_to(mut a, .PageUp(9)) == 0
+    put_caret(mut a, 7)
+    assert does(mut a, .Delete(.PageDown(2))) == .Changed
+    assert a.text() == "aa\nbb\nce"
+    let b = at_start("aa\nbb\ncc")
+    put_caret(mut b, 4)
+    let _ = does(mut b, .Delete(.Start))
+    assert b.text() == "b\ncc"
+    let _ = does(mut b, .Delete(.End))
+    assert b.text() == ""
+}
+
+test "accents, joined emoji and flags move and delete as one" {
+    // A precomposed accent, a combining one, a family of three joined, and the Czech flag.
+    let accented = "č"
+    let combining = "e\u{301}"
+    let family = "\u{1F468}\u{200D}\u{1F469}\u{200D}\u{1F467}"
+    let flag = "\u{1F1E8}\u{1F1FF}"
+    let a = at_start("$accented$combining$family$flag")
+    let stops: Vec<u64> = [accented.len()]
+    stops.push(stops[0] + combining.len())
+    stops.push(stops[1] + family.len())
+    stops.push(stops[2] + flag.len())
+    for stop in stops {
+        assert move_to(mut a, .Right) == stop
+    }
+    assert move_to(mut a, .Left) == stops[2]
+    assert move_to(mut a, .Left) == stops[1]
+    assert move_to(mut a, .Left) == stops[0]
+    assert move_to(mut a, .End) == stops[3]
+    assert does(mut a, .Delete(.Left)) == .Changed
+    assert a.text() == "$accented$combining$family"
+    assert does(mut a, .Delete(.Left)) == .Changed
+    assert a.text() == "$accented$combining"
+    assert does(mut a, .Delete(.Left)) == .Changed
+    assert a.text() == accented
+    // An offset inside a cluster goes to its start.
+    let b = at_start("x$family")
+    put_caret(mut b, 6)
+    assert caret_of(b) == 1
+    put_caret(mut b, 999)
+    assert caret_of(b) == 1 + family.len()
+    let _ = does(mut b, .Press { at: 3, extend: false })
+    assert caret_of(b) == 1
+    let _ = does(mut b, .Drag(4))
+    assert caret_of(b) == 1 && anchor_of(b) == 1
+}
+
+test "a mark typed after its letter leaves the caret between clusters" {
+    let a = at_start("e\u{301}x")
+    put_caret(mut a, 0)
+    let _ = does(mut a, .Type("o"))
+    assert caret_of(a) == 1
+    // The mark joins the letter before it.
+    put_caret(mut a, 1)
+    let _ = does(mut a, .Type("\u{308}"))
+    assert caret_of(a) == 3
+    assert move_to(mut a, .Left) == 0
+}
+
+test "pasted line breaks are stored as newlines" {
+    let a = TextArea.new("")
+    assert does(mut a, .Insert("a\r\nb\rc\nd\r\n")) == .Changed
+    assert a.text() == "a\nb\nc\nd\n"
+    assert caret_of(a) == 8
+    assert lines_of(a).len() == 5
+    assert does(mut a, .Delete(.Left)) == .Changed
+    assert lines_of(a).len() == 4
+}
+
+test "a line with CR LF, as a result can have, is one break" {
+    let a = TextArea.new("ab\r\ncd")
+    put_caret(mut a, 0)
+    assert move_to(mut a, .LineEnd) == 2
+    assert move_to(mut a, .Right) == 4
+    assert move_to(mut a, .Left) == 2
+    assert move_to(mut a, .Down) == 6
+    assert a.text() == "ab\r\ncd"
+}
+
+test "typing over a selection replaces it" {
+    let a = at_start("one two three")
+    put_caret(mut a, 4)
+    assert does(mut a, .Place { at: 7, extend: true }) == .Moved
+    assert a.selected() == "two"
+    assert does(mut a, .Type("2")) == .Changed
+    assert a.text() == "one 2 three"
+    assert a.selected() == ""
+    assert caret_of(a) == 5
+
+    // Selecting backwards is the same selection.
+    put_caret(mut a, 11)
+    let _ = does(mut a, .Select(.WordLeft))
+    assert a.selected() == "three"
+    let _ = does(mut a, .Insert("3"))
+    assert a.text() == "one 2 3"
+
+    // Without extending, an arrow leaves the selection at that end of it.
+    let _ = does(mut a, .SelectAll)
+    assert move_to(mut a, .Left) == 0
+    assert a.selected() == ""
+    let _ = does(mut a, .SelectAll)
+    assert move_to(mut a, .Right) == 7
+
+    let _ = does(mut a, .SelectAll)
+    assert does(mut a, .Delete(.Left)) == .Changed
+    assert a.text() == ""
+}
+
+test "a double click picks the word, the spaces or the marks under it" {
+    let a = at_start("žlutý  kůň, ok\nx")
+    let _ = does(mut a, .SelectWord(2))
+    assert a.selected() == "žlutý"
+    let _ = does(mut a, .SelectWord(8))
+    assert a.selected() == "  "
+    let _ = does(mut a, .SelectWord(14))
+    assert a.selected() == ","
+    // At the end of a line, the word before it.
+    let _ = does(mut a, .SelectWord(18))
+    assert a.selected() == "ok"
+}
+
+test "undo takes back a typed word at a time, and redo puts it back" {
+    let a = TextArea.new("")
+    types(mut a, "hello world")
+    assert does(mut a, .Undo) == .Changed
+    assert a.text() == "hello "
+    assert does(mut a, .Undo) == .Changed
+    assert a.text() == ""
+    assert does(mut a, .Undo) == .Nothing
+    assert does(mut a, .Redo) == .Changed
+    assert a.text() == "hello "
+    assert does(mut a, .Redo) == .Changed
+    assert a.text() == "hello world"
+    assert caret_of(a) == 11
+    assert does(mut a, .Redo) == .Nothing
+
+    // A new edit forgets what was undone.
+    let _ = does(mut a, .Undo)
+    types(mut a, "!")
+    assert does(mut a, .Redo) == .Nothing
+    assert a.text() == "hello !"
+}
+
+test "a move, a deletion or a paste ends the word that is being typed" {
+    let a = TextArea.new("")
+    types(mut a, "ab")
+    let _ = move_to(mut a, .Left)
+    types(mut a, "c")
+    assert a.text() == "acb"
+    let _ = does(mut a, .Undo)
+    assert a.text() == "ab"
+    assert caret_of(a) == 1
+
+    let _ = move_to(mut a, .End)
+    let _ = does(mut a, .Insert("XY"))
+    types(mut a, "z")
+    let _ = does(mut a, .Undo)
+    assert a.text() == "abXY"
+    let _ = does(mut a, .Undo)
+    assert a.text() == "ab"
+
+    // Characters deleted in a row come back together.
+    let b = TextArea.new("abcdef")
+    let _ = does(mut b, .Delete(.Left))
+    let _ = does(mut b, .Delete(.Left))
+    let _ = does(mut b, .Delete(.Left))
+    put_caret(mut b, 0)
+    let _ = does(mut b, .Delete(.Right))
+    let _ = does(mut b, .Delete(.Right))
+    assert b.text() == "c"
+    let _ = does(mut b, .Undo)
+    assert b.text() == "abc"
+    let _ = does(mut b, .Undo)
+    assert b.text() == "abcdef"
+    assert caret_of(b) == 6
+}
+
+test "undo stops after a hundred steps" {
+    let a = TextArea.new("")
+    for _ in 0..150 {
+        let _ = does(mut a, .Insert("x"))
+    }
+    let undone: u64 = 0
+    while does(mut a, .Undo) == .Changed {
+        undone += 1
+    }
+    assert undone == 100
+    assert a.text().len() == 50
+}
+
+test "a read-only area only moves, selects and copies" {
+    let a = TextArea.new("one two")
+    let changes: Vec<AreaEdit> = [
+        .Type("x"),
+        .Insert("x"),
+        .Delete(.Left),
+        .Delete(.Right),
+        .Cut,
+        .Paste,
+        .Undo,
+        .Redo,
+    ]
+    for edit in changes {
+        let _ = a.apply(.SelectWord(1), true)
+        assert a.apply(edit.clone(), true) == .Nothing
+        assert a.text() == "one two"
+    }
+    assert a.apply(.Move(.Start), true) == .Moved
+    assert a.apply(.Select(.WordRight), true) == .Moved
+    assert a.apply(.Copy, true) == .Copy("one ")
+    assert a.apply(.SelectAll, true) == .Moved
+    assert a.apply(.Copy, true) == .Copy("one two")
+}
+
+test "copy, cut and paste" {
+    let a = TextArea.new("one two")
+    assert does(mut a, .Copy) == .Nothing
+    assert does(mut a, .Cut) == .Nothing
+    let _ = does(mut a, .SelectWord(5))
+    assert does(mut a, .Copy) == .Copy("two")
+    assert does(mut a, .Cut) == .CutCopy("two")
+    assert a.text() == "one "
+    assert does(mut a, .Undo) == .Changed
+    assert a.text() == "one two"
+    assert a.selected() == "two"
+    assert does(mut a, .Paste) == .Paste
+    assert a.text() == "one two"
+}
+
+test "a copy of an area goes its own way" {
+    let a = TextArea.new("one")
+    let b = a.clone()
+    types(mut b, " two")
+    assert a.text() == "one" && b.text() == "one two"
+    assert does(mut a, .Undo) == .Nothing
+    assert does(mut b, .Undo) == .Changed
+}
+
+test "a new value replaces the text and its history, and the same one changes nothing" {
+    let a = TextArea.new("200")
+    assert a.text() == "200" && caret_of(a) == 3
+    types(mut a, "0")
+    a.set("2000")
+    assert does(mut a, .Undo) == .Changed
+    assert a.text() == "200"
+    a.set("result\nof two lines")
+    assert a.text() == "result\nof two lines"
+    assert does(mut a, .Undo) == .Nothing
+    assert lines_of(a).len() == 2
+}
+
+/// Whether `at` is between two clusters of `text`.
+priv fn between_clusters(text: str, at: u64) -> bool {
+    loop (i: u64 = 0) {
+        if i >= at { break i == at }
+        continue(std.text.next_grapheme(text, i))
+    }
+}
+
+/// What a random edit puts in: letters, accents, marks on their own, emoji and their joiners,
+/// breaks and spaces.
+priv fn random_words(mut rng: std.rand.Rng) -> str {
+    let words: Vec<str> = [
+        "a", "bc", " ", "  ", "\n", "\r\n", "č", "ř€@", "e\u{301}", "\u{301}", "\u{200D}",
+        "\u{1F468}", "\u{1F1E8}", "\u{1F1FF}", ".", ", ", "word word", "\t", "\u{FE0F}", "",
+    ]
+    words[rng.below(words.len())].clone()
+}
+
+priv fn random_edit(mut rng: std.rand.Rng, len: u64) -> AreaEdit {
+    let at = rng.below(len + 3)
+    let extend = rng.below(3) == 0
+    let motions: Vec<Motion> = [.Left, .Right, .WordLeft, .WordRight, .LineStart, .LineEnd, .Up, .Down, .PageUp(2), .PageDown(2), .Start, .End]
+    let motion = motions[rng.below(motions.len())]
+    match rng.below(16) {
+        0 | 1 | 2 => .Type(random_words(mut rng)),
+        3 => .Insert(random_words(mut rng)),
+        4 => .Delete(if rng.below(4) == 0 { motion } else { .Left }),
+        5 => .Delete(.Right),
+        6 => .Move(motion),
+        7 => .Select(motion),
+        8 => .Place { at, extend },
+        9 => .Press { at, extend },
+        10 => .Drag(at),
+        11 => .SelectWord(at),
+        12 => .Cut,
+        13 => .Undo,
+        14 => .Redo,
+        _ => .SelectAll,
+    }
+}
+
+test "random edits keep to cluster boundaries and can all be undone" {
+    for seed in 0u64..40 {
+        let rng = std.rand.seeded(seed)
+        let first = "start: č e\u{301} \u{1F468}\u{200D}\u{1F469}\nsecond line\n"
+        let a = TextArea.new(first)
+        // Fewer changes than the history holds.
+        for _ in 0..90 {
+            let _ = does(mut a, random_edit(mut rng, a.text().len()))
+            let text = a.text().clone()
+            assert between_clusters(text, caret_of(a))
+            assert between_clusters(text, anchor_of(a))
+            assert std.text.join(shown_lines(a), "|") == std.text.join(fresh_lines(a), "|")
+        }
+        while does(mut a, .Undo) == .Changed {
+        }
+        if a.text() != first {
+            let _ = dbg("seed $seed")
+        }
+        assert a.text() == first
+    }
+}
+
+/// Fails the test unless every display line is short enough and starts between two clusters.
+priv fn expect_sound_lines(a: TextArea) {
+    let starts = lines_of(a)
+    let text = a.text().clone()
+    assert std.text.join(shown_lines(a), "|") == std.text.join(fresh_lines(a), "|")
+    for i in 0..starts.len() {
+        let next = if i + 1 < starts.len() { starts[i + 1] } else { text.len() }
+        assert next - starts[i] <= LINE_CHUNK + 2
+        assert text.is_char_boundary(starts[i])
+    }
+}
+
+test "a very long line is cut into display lines, the same as from scratch" {
+    let text = "${"word ".repeat(2000)}${"x".repeat(9000)}\nend"
+    let a = TextArea.new(text)
+    assert lines_of(a).len() == 6
+    expect_sound_lines(a)
+    // Cut after a space where there is one near.
+    let second = lines_of(a)[1]
+    assert a.text().byte(second - 1) == ' '
+
+    let places: Vec<u64> = [0, 1, LINE_CHUNK - 1, LINE_CHUNK, LINE_CHUNK + 1, 2 * LINE_CHUNK, 10000, 18999, 19000, 19001, 19004]
+    for place in places {
+        put_caret(mut a, place)
+        let _ = does(mut a, .Type("y"))
+        expect_sound_lines(a)
+        let _ = does(mut a, .Delete(.Right))
+        expect_sound_lines(a)
+        let _ = does(mut a, .Delete(.Left))
+        expect_sound_lines(a)
+    }
+    // A break in the middle of it, and taking it out again.
+    put_caret(mut a, 6000)
+    let _ = does(mut a, .Type("\n"))
+    expect_sound_lines(a)
+    let _ = does(mut a, .Delete(.Left))
+    expect_sound_lines(a)
+    // Joined to the line after it.
+    put_caret(mut a, a.text().len() - 4)
+    let _ = does(mut a, .Delete(.Right))
+    expect_sound_lines(a)
+    // Lines without a space are cut between clusters.
+    let b = TextArea.new("e\u{301}".repeat(5000))
+    expect_sound_lines(b)
+    for start in lines_of(b) {
+        assert between_clusters(b.text().clone(), start)
+    }
+}
+
+// Drawn.
+
+/// The app with the two areas of a tool on one page, and everything `update` has asked for.
+priv struct Desk {
+    priv state: State,
+    priv asks: Vec<Ask> = [],
+    /// Whether the areas are in a page that scrolls, with more below them.
+    priv page: bool = false,
+    priv compact: bool = false,
+}
+
+priv struct Bench {
+    priv scene: ui.Scene<Msg>,
+    priv shell: ui.FakeShell,
+    priv desk: Desk,
+}
+
+/// The size of the input area, and where its text begins. Headless, a character of 14 points is
+/// 8.4 wide, so a row takes 33 of them; 4 rows of 20 points are in view.
+priv const AREA_WIDTH: f32 = 300.0
+priv const AREA_HEIGHT: f32 = 100.0
+priv const CHAR: f32 = 8.4
+priv const ROW: f32 = 20.0
+
+priv fn areas(d: Desk, mut v: ui.View<Msg>) {
+    text_area(mut v, .Input, "Input", d.state.form.input, "Paste text here…", false, AREA_WIDTH, AREA_HEIGHT, d.compact)
+    v.button("after", "After", .DismissNotice)
+    text_area(mut v, .Output, "Result", d.state.form.output, "", true, AREA_WIDTH, 60.0, d.compact)
+}
+
+priv fn desk_draw(d: Desk, mut v: ui.View<Msg>) {
+    v.col("root", ui.Box { h: .Fill, gap: 8.0, pad: ui.Insets.all(10.0) }) { mut v =>
+        if d.page {
+            v.scroll("page", ui.Box { h: .Fill }) { mut v =>
+                v.col("content", ui.Box { gap: 8.0 }) { mut v =>
+                    areas(d, mut v)
+                    v.spacer("rest", .Fill, .Fixed(600.0))
+                }
+            }
+        } else {
+            areas(d, mut v)
+        }
+    }
+    v.key(.Escape, ui.Mods {}, .Back)
+    v.key(ui.KeyIn.Char { ch: 'k' }, ui.Mods { cmd: true }, .FocusSearch)
+}
+
+priv fn desk_on(mut d: Desk, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
+    let asks = update(mut d.state, move msg)
+    d.asks.append_move(move asks)
+    move cmds
+}
+
+priv fn draw_desk(mut b: Bench) {
+    for _ in 0..2 {
+        b.scene.invalidate()
+        let _ = b.scene.step_with(b.desk, mut b.shell, ui.OutlineText {}, desk_draw)
+    }
+}
+
+priv fn send(mut b: Bench, ev: ui.Input) {
+    b.scene.input_with(mut b.desk, ev, desk_draw, desk_on)
+    draw_desk(mut b)
+}
+
+priv fn bench(input_text: str) -> Bench needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed, std.json.Bad } {
+    let state = state_in(true, true)?
+    state.form.input.set(input_text)
+    let b = Bench {
+        scene: ui.Scene.open<Msg>(4096, 420.0, 420.0),
+        shell: ui.FakeShell {},
+        desk: Desk { state: move state },
+    }
+    b.scene.prefer(.Instant)
+    draw_desk(mut b)
+    b
+}
+
+priv fn input_id() -> ui.Id {
+    ui.key("root").child("input").child("field")
+}
+
+priv fn output_id() -> ui.Id {
+    ui.key("root").child("output").child("field")
+}
+
+/// The point of the window `column` characters into the row `row` of the area `id`, from the
+/// first row in view.
+priv fn spot(b: Bench, id: ui.Id, column: u64, row: u64) -> (f32, f32) {
+    let r = b.scene.rect_of(id) ?? ui.Rect.zero()
+    assert r.w > 0.0
+    (r.x + 10.0 + CHAR * column.to_f32() + 1.0, r.y + 6.0 + ROW * row.to_f32() + 9.0)
+}
+
+priv fn press_at(mut b: Bench, id: ui.Id, column: u64, row: u64) {
+    let (x, y) = spot(b, id, column, row)
+    send(mut b, .Down { x, y })
+}
+
+priv fn release_at(mut b: Bench, id: ui.Id, column: u64, row: u64) {
+    let (x, y) = spot(b, id, column, row)
+    send(mut b, .Up { x, y })
+}
+
+priv fn point(mut b: Bench, id: ui.Id, column: u64, row: u64) {
+    let (x, y) = spot(b, id, column, row)
+    send(mut b, .Move { x, y })
+}
+
+/// A click that is no second click of the one before.
+priv fn click(mut b: Bench, id: ui.Id, column: u64, row: u64) {
+    press_at(mut b, id, column, row)
+    release_at(mut b, id, column, row)
+}
+
+priv fn keyed(mut b: Bench, key: ui.KeyIn) {
+    send(mut b, .Key { key, mods: ui.Mods {} })
+}
+
+priv fn shifted(mut b: Bench, key: ui.KeyIn) {
+    send(mut b, .Key { key, mods: ui.Mods { shift: true } })
+}
+
+priv fn chord(mut b: Bench, ch: u32) {
+    send(mut b, .Key { key: ui.KeyIn.Char { ch }, mods: ui.Mods { cmd: true } })
+}
+
+/// Text as the window delivers it: a typed character, or what a dead key made.
+priv fn commit(mut b: Bench, text: str) {
+    send(mut b, .Commit { text: text.clone() })
+}
+
+priv fn in_input(b: Bench) -> str {
+    b.desk.state.form.input.text().clone()
+}
+
+priv fn input_caret(b: Bench) -> u64 {
+    caret_of(b.desk.state.form.input)
+}
+
+priv fn input_selection(b: Bench) -> str {
+    b.desk.state.form.input.selected()
+}
+
+/// What each row on screen says, of the area whose field is `id`.
+priv fn rows_on_screen(b: Bench, id: ui.Id) -> Vec<str> {
+    let decl = b.scene.slab.v.decl
+    let rows: Vec<str> = []
+    let area = ui.NO_NODE
+    for node in 0..decl.len() {
+        if decl.id[node] == id {
+            area = decl.parent[node]
+        }
+    }
+    // The rows are the children of the face, which follows the field in the area.
+    for node in 0..decl.len() {
+        let row = decl.parent[node]
+        if row == ui.NO_NODE {
+            continue
+        }
+        let face = decl.parent[row.to_u64()]
+        if face != ui.NO_NODE && decl.parent[face.to_u64()] == area {
+            let from = decl.text_at[node].to_u64()
+            let to = from + decl.text_len[node].to_u64()
+            rows.push((try std.text.from_utf8_slice(decl.bytes.view_of()[from..to])).ok() ?? "")
+        }
+    }
+    rows
+}
+
+/// What the first row of the input on screen says.
+priv fn first_row(b: Bench) -> str {
+    let rows = rows_on_screen(b, input_id())
+    if rows.is_empty() { "" } else { rows[0].clone() }
+}
+
+priv fn sent(mut b: Bench) -> Vec<Ask> {
+    std.mem.replace(mut b.desk.asks, [])
+}
+
+/// Twenty lines, `l0` to `l19`.
+priv fn twenty_lines() -> str {
+    let lines: Vec<str> = []
+    for i in 0..20 {
+        lines.push("l$i")
+    }
+    std.text.join(lines, "\n")
+}
+
+test "a click puts the caret between the characters under it" {
+    provide { std.sys.SystemFs } {
+        let b = bench("0123456789\nabc")?
+        click(mut b, input_id(), 3, 0)
+        assert input_caret(b) == 3
+        click(mut b, input_id(), 30, 0)
+        assert input_caret(b) == 10
+        click(mut b, input_id(), 1, 1)
+        assert input_caret(b) == 12
+        // Below the text is the last row.
+        click(mut b, input_id(), 30, 3)
+        assert input_caret(b) == 14
+        let r = b.scene.rect_of(input_id()) ?? ui.Rect.zero()
+        send(mut b, .Down { x: r.x + 1.0, y: r.y + 15.0 })
+        send(mut b, .Up { x: r.x + 1.0, y: r.y + 15.0 })
+        assert input_caret(b) == 0
+    }
+}
+
+test "dragging and Shift+click select" {
+    provide { std.sys.SystemFs } {
+        let b = bench("0123456789\nabc")?
+        press_at(mut b, input_id(), 2, 0)
+        point(mut b, input_id(), 6, 0)
+        release_at(mut b, input_id(), 6, 0)
+        assert input_selection(b) == "2345"
+        // The pointer only moving selects nothing more.
+        point(mut b, input_id(), 9, 0)
+        assert input_selection(b) == "2345"
+
+        let (x, y) = spot(b, input_id(), 2, 1)
+        send(mut b, .Down { x, y })
+        send(mut b, .Up { x, y })
+        assert input_selection(b) == ""
+        click(mut b, input_id(), 3, 0)
+        // Only an event of the host says that Shift is down at a click.
+        let (x2, y2) = spot(b, input_id(), 2, 1)
+        provide { ui.WindowHost } {
+            host(mut b, DOWN, SHIFT, sixteenths(x2), sixteenths(y2))
+            host(mut b, UP, SHIFT, sixteenths(x2), sixteenths(y2))
+        }
+        assert input_selection(b) == "3456789\nab"
+    }
+}
+
+/// The kinds and modifiers of the events Windows sends the window.
+priv const DOWN: u32 = 4
+priv const UP: u32 = 5
+priv const KEY: u32 = 7
+priv const TEXT: u32 = 8
+priv const CTRL: u32 = 1
+priv const SHIFT: u32 = 2
+
+/// A coordinate as the host sends it.
+priv fn sixteenths(x: f32) -> i32 {
+    (x * 16.0).to_i32()
+}
+
+/// Delivers an event of the host, as the window of the real app gets it.
+priv fn host(mut b: Bench, kind: u32, mods: u32, a: i32, code: i32) needs { ui.WindowHost } {
+    let shell = ui.Window.headless(.Dark)
+    let event = ui.engine.HostEvent { kind, mods, a, b: code, t_ns: 0 }
+    let _ = ui.engine.route_event_dispatch_with(shell, event, mut b.scene, mut b.desk, desk_draw, desk_on)
+    draw_desk(mut b)
+}
+
+test "what Windows sends for typing and for the clipboard reaches the area" {
+    provide { std.sys.SystemFs, ui.WindowHost } {
+        let b = bench("")?
+        click(mut b, input_id(), 0, 0)
+        // Typed characters, those of AltGr and dead keys included, come as text.
+        let typed: Vec<i32> = [0x159, 0x20AC, 0x40, 0x61]
+        for c in typed {
+            host(mut b, TEXT, 0, 0, c)
+        }
+        assert in_input(b) == "ř€@a"
+        host(mut b, KEY, 0, 32, 0)
+        host(mut b, TEXT, SHIFT, 0, 0x158)
+        host(mut b, KEY, 0, 13, 0)
+        host(mut b, KEY, 0, 127, 0)
+        assert in_input(b) == "ř€@a Ř"
+        // Ctrl+A, then Ctrl+C: the window leaves the clipboard to the app.
+        host(mut b, KEY, CTRL, 97, 0)
+        host(mut b, KEY, CTRL, 99, 0)
+        assert sent(mut b) == [Ask.Copy("ř€@a Ř")]
+        host(mut b, KEY, CTRL, 118, 0)
+        assert sent(mut b) == [Ask.Paste(.Input)]
+        assert in_input(b) == "ř€@a Ř"
+    }
+}
+
+test "a double click selects the word" {
+    provide { std.sys.SystemFs } {
+        let b = bench("one two three")?
+        click(mut b, input_id(), 5, 0)
+        click(mut b, input_id(), 5, 0)
+        assert input_selection(b) == "two"
+        // A tremble of the pointer while the button is down does not undo it.
+        press_at(mut b, input_id(), 5, 0)
+        point(mut b, input_id(), 6, 0)
+        release_at(mut b, input_id(), 6, 0)
+        assert input_selection(b) == "two"
+    }
+}
+
+test "keys edit the text, and the hint is there until there is some" {
+    provide { std.sys.SystemFs } {
+        let b = bench("")?
+        assert b.scene.rect_of(ui.key("root").child("input").child("face").child("hint")).is_some()
+        click(mut b, input_id(), 0, 0)
+        assert b.scene.focused() == input_id()
+        commit(mut b, "a")
+        commit(mut b, "b")
+        keyed(mut b, .Space)
+        commit(mut b, "ř")
+        commit(mut b, "€")
+        commit(mut b, "@")
+        assert in_input(b) == "ab ř€@"
+        assert b.scene.rect_of(ui.key("root").child("input").child("face").child("hint")).is_none()
+        keyed(mut b, .Backspace)
+        keyed(mut b, .Enter)
+        commit(mut b, "cd")
+        assert in_input(b) == "ab ř€\ncd"
+        keyed(mut b, .Home)
+        assert input_caret(b) == 9
+        keyed(mut b, .Delete)
+        assert in_input(b) == "ab ř€\nd"
+        keyed(mut b, .End)
+        keyed(mut b, .Left)
+        shifted(mut b, .Right)
+        assert input_selection(b) == "d"
+        send(mut b, .Key { key: .Home, mods: ui.Mods { cmd: true } })
+        assert input_caret(b) == 0
+        send(mut b, .Key { key: .Right, mods: ui.Mods { cmd: true } })
+        assert input_caret(b) == 3
+        send(mut b, .Key { key: .Backspace, mods: ui.Mods { cmd: true } })
+        assert in_input(b) == "ř€\nd"
+        send(mut b, .Key { key: .End, mods: ui.Mods { cmd: true, shift: true } })
+        assert input_selection(b) == "ř€\nd"
+        chord(mut b, 'z')
+        assert in_input(b) == "ab ř€\nd"
+        chord(mut b, 'y')
+        assert in_input(b) == "ř€\nd"
+        chord(mut b, 'z')
+        send(mut b, .Key { key: ui.KeyIn.Char { ch: 'z' }, mods: ui.Mods { cmd: true, shift: true } })
+        assert in_input(b) == "ř€\nd"
+        chord(mut b, 'a')
+        assert input_selection(b) == "ř€\nd"
+    }
+}
+
+test "up and down go by rows of a wrapped line and keep the column" {
+    provide { std.sys.SystemFs } {
+        // Rows of 33 characters: three words of ten and their spaces.
+        let b = bench("${"abcdefghij ".repeat(7)}end\nshort\nabcdefghij abc")?
+        click(mut b, input_id(), 20, 0)
+        assert input_caret(b) == 20
+        keyed(mut b, .Down)
+        assert input_caret(b) == 53
+        keyed(mut b, .Down)
+        // The third row is shorter, "abcdefghij end".
+        assert input_caret(b) == 80
+        keyed(mut b, .Down)
+        assert input_caret(b) == 86
+        keyed(mut b, .Down)
+        assert input_caret(b) == 101
+        keyed(mut b, .Up)
+        keyed(mut b, .Up)
+        keyed(mut b, .Up)
+        // The column of the first row is still wanted.
+        assert input_caret(b) == 53
+        keyed(mut b, .Home)
+        assert input_caret(b) == 33
+        keyed(mut b, .End)
+        assert input_caret(b) == 65
+        keyed(mut b, .Right)
+        assert input_caret(b) == 66
+        shifted(mut b, .Up)
+        assert input_selection(b) == "abcdefghij abcdefghij abcdefghij "
+        keyed(mut b, .Up)
+        keyed(mut b, .Up)
+        assert input_caret(b) == 0
+        keyed(mut b, .Down)
+        keyed(mut b, .PageDown)
+        // The column kept is now that of the start of a row.
+        assert input_caret(b) == 87
+    }
+}
+
+test "Tab leaves the area and types nothing" {
+    provide { std.sys.SystemFs } {
+        let b = bench("text")?
+        click(mut b, input_id(), 2, 0)
+        keyed(mut b, .Tab)
+        assert b.scene.focused() == ui.key("root").child("after")
+        commit(mut b, "x")
+        keyed(mut b, .Backspace)
+        assert in_input(b) == "text"
+        shifted(mut b, .Tab)
+        assert b.scene.focused() == input_id()
+        commit(mut b, "x")
+        assert in_input(b) == "texxt"
+    }
+}
+
+test "Esc and Ctrl+K go to the app, and Ctrl+Enter does nothing" {
+    provide { std.sys.SystemFs } {
+        let b = bench("text")?
+        click(mut b, input_id(), 4, 0)
+        send(mut b, .Key { key: .Enter, mods: ui.Mods { cmd: true } })
+        assert in_input(b) == "text"
+        assert sent(mut b).is_empty()
+        keyed(mut b, .Escape)
+        assert sent(mut b) == [Ask.ShowWindow(false)]
+        chord(mut b, 'k')
+        assert sent(mut b) == [Ask.FocusSearch]
+        assert in_input(b) == "text"
+    }
+}
+
+test "copy, cut and paste ask the app" {
+    provide { std.sys.SystemFs } {
+        let b = bench("one two")?
+        click(mut b, input_id(), 5, 0)
+        chord(mut b, 'c')
+        assert sent(mut b).is_empty()
+        click(mut b, input_id(), 5, 0)
+        chord(mut b, 'c')
+        assert sent(mut b) == [Ask.Copy("two")]
+        chord(mut b, 'x')
+        assert sent(mut b) == [Ask.Copy("two")]
+        assert in_input(b) == "one "
+        chord(mut b, 'v')
+        assert sent(mut b) == [Ask.Paste(.Input)]
+        assert in_input(b) == "one "
+        let cmds = desk_on(mut b.desk, .Pasted(.Input, "p\r\nq"), ui.Cmds.new<Msg>())
+        cmds.drain { move _ => {} }
+        draw_desk(mut b)
+        assert in_input(b) == "one p\nq"
+    }
+}
+
+test "the output can be selected and copied but not changed" {
+    provide { std.sys.SystemFs } {
+        let b = bench("in")?
+        b.desk.state.form.output.set("result 42")
+        draw_desk(mut b)
+        press_at(mut b, output_id(), 0, 0)
+        point(mut b, output_id(), 6, 0)
+        release_at(mut b, output_id(), 6, 0)
+        chord(mut b, 'c')
+        assert sent(mut b) == [Ask.Copy("result")]
+        chord(mut b, 'x')
+        chord(mut b, 'v')
+        commit(mut b, "x")
+        keyed(mut b, .Backspace)
+        keyed(mut b, .Enter)
+        assert sent(mut b).is_empty()
+        let cmds = desk_on(mut b.desk, .Pasted(.Output, "x"), ui.Cmds.new<Msg>())
+        cmds.drain { move _ => {} }
+        assert b.desk.state.form.output.text() == "result 42"
+        assert in_input(b) == "in"
+    }
+}
+
+/// What the first row says of the input that is inside the scrolling page.
+priv fn page_top(b: Bench) -> str {
+    let rows = rows_on_screen(b, ui.key("root").child("page").child("content").child("input").child("field"))
+    if rows.is_empty() { "" } else { rows[0].clone() }
+}
+
+test "the wheel scrolls the rows, and past the last one the page" {
+    provide { std.sys.SystemFs } {
+        let b = bench(twenty_lines())?
+        b.desk.page = true
+        draw_desk(mut b)
+        let field = ui.key("root").child("page").child("content").child("input").child("field")
+        let page = ui.key("root").child("page")
+                let (x, y) = spot(b, field, 0, 0)
+        assert page_top(b) == "l0"
+        // Back past the first row is the page's: it is at its own top already.
+        send(mut b, .Wheel { x, y, dy: -40.0 })
+        assert page_top(b) == "l0" && b.scene.scroll_of(page) == 0.0
+        send(mut b, .Wheel { x, y, dy: 40.0 })
+        assert page_top(b) == "l2" && b.scene.scroll_of(page) == 0.0
+        click(mut b, field, 0, 0)
+        assert input_caret(b) == 6
+        // Small steps add up.
+        send(mut b, .Wheel { x, y, dy: 7.0 })
+        send(mut b, .Wheel { x, y, dy: 7.0 })
+        assert page_top(b) == "l2"
+        send(mut b, .Wheel { x, y, dy: 7.0 })
+        assert page_top(b) == "l3"
+        send(mut b, .Wheel { x, y, dy: 2000.0 })
+        // Four rows are in view.
+        assert page_top(b) == "l16" && b.scene.scroll_of(page) == 0.0
+        send(mut b, .Wheel { x, y, dy: 40.0 })
+        assert page_top(b) == "l16"
+        assert b.scene.scroll_of(page) > 0.0
+    }
+}
+
+test "the caret stays in view as it moves and as the text grows" {
+    provide { std.sys.SystemFs } {
+        let b = bench(twenty_lines())?
+        click(mut b, input_id(), 0, 0)
+        for _ in 0..3 {
+            keyed(mut b, .Down)
+        }
+        assert first_row(b) == "l0"
+        keyed(mut b, .Down)
+        assert first_row(b) == "l1"
+        // Going up, the view follows only once the caret reaches its top.
+        keyed(mut b, .Up)
+        keyed(mut b, .Up)
+        keyed(mut b, .Up)
+        assert first_row(b) == "l1"
+        keyed(mut b, .Up)
+        assert first_row(b) == "l0"
+
+        send(mut b, .Key { key: .End, mods: ui.Mods { cmd: true } })
+        assert first_row(b) == "l16"
+        for i in 0..6 {
+            keyed(mut b, .Enter)
+            commit(mut b, "e")
+            commit(mut b, "$i")
+        }
+        assert first_row(b) == "e2"
+        // A word too long for the row takes a second one, and the view moves on by a row.
+        for _ in 0..40 {
+            commit(mut b, "w")
+        }
+        assert first_row(b) == "e3"
+
+        // Scrolled away, the next key brings the caret back.
+        let (x, y) = spot(b, input_id(), 0, 0)
+        send(mut b, .Wheel { x, y, dy: -2000.0 })
+        assert first_row(b) == "l0"
+        keyed(mut b, .Left)
+        assert first_row(b) == "e3"
+
+        // Deleting leaves no empty rows below the text.
+        chord(mut b, 'a')
+        keyed(mut b, .Backspace)
+        assert first_row(b) == "" && b.scene.rect_of(ui.key("root").child("input").child("face").child("hint")).is_some()
+    }
+}
+
+test "selecting all leaves the view where it is" {
+    provide { std.sys.SystemFs } {
+        let b = bench(twenty_lines())?
+        click(mut b, input_id(), 0, 0)
+        chord(mut b, 'a')
+        assert input_selection(b) == twenty_lines()
+        assert first_row(b) == "l0"
+    }
+}
+
+test "dragging past an edge scrolls on" {
+    provide { std.sys.SystemFs } {
+        let b = bench(twenty_lines())?
+        press_at(mut b, input_id(), 0, 0)
+        let r = b.scene.rect_of(input_id()) ?? ui.Rect.zero()
+        send(mut b, .Move { x: r.x + 40.0, y: r.y + r.h + 30.0 })
+        assert first_row(b) == "l1"
+        send(mut b, .Move { x: r.x + 41.0, y: r.y + r.h + 30.0 })
+        assert first_row(b) == "l2"
+        send(mut b, .Move { x: r.x + 40.0, y: r.y - 30.0 })
+        assert first_row(b) == "l1"
+        send(mut b, .Up { x: r.x + 40.0, y: r.y - 30.0 })
+        send(mut b, .Move { x: r.x + 40.0, y: r.y + r.h + 30.0 })
+        assert first_row(b) == "l1"
+    }
+}
+
+/// The name, value and role and flags of the node `id`, as a screen reader is told of it.
+priv fn said(b: Bench, id: ui.Id) -> (str, str, u8, u8) {
+    let nodes: Vec<ui.engine.A11yNode> = []
+    let removed: Vec<u64> = []
+    let bytes: Vec<u8> = []
+    let _ = b.scene.a11y.pack_full(mut nodes, mut removed, mut bytes)
+    for node in nodes {
+        if node.id == id.bits {
+            let label = node.label_at.to_u64()
+            let value = node.value_at.to_u64()
+            let name = (try std.text.from_utf8_slice(bytes.view_of()[label..label + node.label_len.to_u64()])).ok() ?? ""
+            let text = (try std.text.from_utf8_slice(bytes.view_of()[value..value + node.value_len.to_u64()])).ok() ?? ""
+            return (name, text, node.role, node.flags)
+        }
+    }
+    ("", "", 0, 0)
+}
+
+test "a screen reader hears each area's name and text" {
+    provide { std.sys.SystemFs } {
+        let b = bench("první\nsecond")?
+        b.desk.state.form.output.set("done")
+        draw_desk(mut b)
+        let (name, value, role, flags) = said(b, input_id())
+        assert name == "Input" && value == "první\nsecond"
+        assert role == ui.engine.Role.raw(.TextField)
+        assert (flags & ui.READ_ONLY) == 0
+        let (name2, value2, role2, flags2) = said(b, output_id())
+        assert name2 == "Result" && value2 == "done"
+        assert role2 == ui.engine.Role.raw(.TextField)
+        assert (flags2 & ui.READ_ONLY) != 0
+        // A very long text is told only from its start.
+        b.desk.state.form.input.set("é".repeat(100000))
+        draw_desk(mut b)
+        let (_, long, _, _) = said(b, input_id())
+        assert long.len() == 65536
+    }
+}
+
+/// The findings of the layout check, as one line each.
+priv fn layout_findings(b: Bench) -> Vec<str> {
+    let found: Vec<str> = []
+    let findings = ui.lint_layout(b.scene, ui.LayoutLintConfig {})
+    for f in findings {
+        found.push("${f.rule.slug()} node=${f.node} other=${f.other} ${f.detail} x=${f.rect.x} y=${f.rect.y} w=${f.rect.w} h=${f.rect.h}")
+    }
+    found
+}
+
+test "the layout check finds nothing in either layout" {
+    provide { std.sys.SystemFs } {
+        for compact in [false, true] {
+            let b = bench("${twenty_lines()}\n${"long ".repeat(40)}\ttab")?
+            b.desk.compact = compact
+            b.desk.state.form.output.set("out\nput")
+            draw_desk(mut b)
+            assert layout_findings(b).is_empty()
+            click(mut b, input_id(), 1, 0)
+            chord(mut b, 'a')
+            let found = layout_findings(b)
+            if !found.is_empty() {
+                let _ = dbg(found.clone())
+            }
+            assert found.is_empty()
+        }
+    }
+}
+
+/// The colour of the frame of the area whose field is `id`.
+priv fn frame_colour(b: Bench, id: ui.Id) -> Option<ui.Color> {
+    let decl = b.scene.slab.v.decl
+    for node in 0..decl.len() {
+        if decl.id[node] == id {
+            return decl.style_of(decl.parent[node].to_u64()).border
+        }
+    }
+    .None
+}
+
+test "the area with the keyboard is ringed, however it got it" {
+    provide { std.sys.SystemFs } {
+        let b = bench("text")?
+        assert frame_colour(b, input_id()) == .Some(line())
+        click(mut b, input_id(), 0, 0)
+        assert frame_colour(b, input_id()) == .Some(accent())
+        assert frame_colour(b, output_id()) == .Some(line())
+        keyed(mut b, .Tab)
+        assert frame_colour(b, input_id()) == .Some(line())
+        keyed(mut b, .Tab)
+        assert b.scene.focused() == output_id()
+        assert frame_colour(b, output_id()) == .Some(accent())
+    }
+}
+
+test "only the rows in view are drawn, however long the text" {
+    provide { std.sys.SystemFs } {
+        let small = bench("x")?
+        let few = small.scene.node_count()
+        for text in ["line of text\n".repeat(80000), "word ".repeat(200000), "x".repeat(1000000)] {
+            let b = bench(text)?
+            click(mut b, input_id(), 0, 0)
+            send(mut b, .Key { key: .End, mods: ui.Mods { cmd: true } })
+            commit(mut b, "!")
+            assert b.desk.state.form.input.text().ends_with("!")
+            assert b.scene.node_count() < few + 12
+        }
+    }
+}

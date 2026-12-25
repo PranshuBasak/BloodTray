@@ -11,8 +11,8 @@ pub enum Page {
 
 /// What the user has put into the open tool. Each tool page uses the parts it needs.
 pub struct Form {
-    pub input: str,
-    pub output: str,
+    pub input: TextArea,
+    pub output: TextArea,
     pub mode: str,
     pub n: f64,
     pub files: Vec<str>,
@@ -25,8 +25,8 @@ pub struct Form {
 /// An empty form.
 pub fn Form.new() -> Form {
     Form {
-        input: "",
-        output: "",
+        input: TextArea.new(""),
+        output: TextArea.new(""),
         mode: "",
         n: 0.0,
         files: [],
@@ -152,6 +152,12 @@ pub enum Msg {
     OpenOutput,
     /// The window has settled at this width and height.
     Resized(f32, f32),
+    /// An edit of a text area.
+    Area(AreaId, AreaEdit),
+    /// What the user did in a text area that showed the given row first.
+    AreaAt(AreaId, u64, AreaEdit),
+    /// The text of the clipboard, for the area that asked for it.
+    Pasted(AreaId, str),
 }
 
 /// What `update` wants done outside itself.
@@ -170,4 +176,6 @@ pub enum Ask {
     Resize(f32, f32),
     /// Move keyboard focus to `search_id`.
     FocusSearch,
+    /// Send the text of the clipboard back as `Msg.Pasted` for this area.
+    Paste(AreaId),
 }

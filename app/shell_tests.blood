@@ -589,11 +589,11 @@ test "the language switch swaps the catalogue and keeps the tool and the search"
         assert shows(rig, "Generátor UUID")
 
         activate(mut rig, "Generátor UUID")
-        rig.app.state.form.input = "kept"
+        rig.app.state.form.input.set("kept")
         activate(mut rig, "Čeština")
         assert page_is(rig, .Tool)
         assert rig.app.state.tool == index_of(rig, "uuid")
-        assert rig.app.state.form.input == "kept"
+        assert rig.app.state.form.input.text() == "kept"
         assert shows(rig, "UUID generator")
     }
 }

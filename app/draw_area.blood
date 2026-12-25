@@ -1,0 +1,588 @@
+namespace traylit.app
+
+// A text area on screen: the wrapped rows that are in view, the selection, the caret, and what the
+// pointer and the keys do. The editing itself is in `area`.
+
+/// The space between the frame of an area and its text.
+priv const AREA_PAD_X: f32 = 10.0
+priv const AREA_PAD_Y: f32 = 6.0
+
+/// The most of a text a screen reader is given, in bytes.
+priv const SPOKEN_BYTES: u64 = 65536
+
+priv fn row_height(compact: bool) -> f32 {
+    if compact { 19.0 } else { 20.0 }
+}
+
+/// What a piece of a text looks like: a tab is four spaces, and other control characters are one.
+priv fn visible(piece: str) -> str {
+    let out = std.text.with_capacity(piece.len())
+    for c in piece.chars() {
+        if c == '\t' {
+            out.push("    ")
+        } else if c < 32 || (c >= 127 && c < 160) {
+            out.push(" ")
+        } else {
+            out.push_char(c)
+        }
+    }
+    out
+}
+
+/// The wrapping of one area in one frame. A spot is a row: its display line in the upper half,
+/// its row of that line in the lower, so that spots compare as they lie.
+priv struct Wrap {
+    priv font: ui.Font,
+    /// How wide a row may get.
+    priv width: f32,
+    /// Where the rows of each line looked at so far start.
+    priv rows: Map<u64, Vec<u64>>,
+}
+
+priv fn packed(line: u64, row: u64) -> u64 {
+    (line << 32) | row
+}
+
+priv fn line_in(at: u64) -> u64 {
+    at >> 32
+}
+
+priv fn row_in(at: u64) -> u64 {
+    at & 0xFFFFFFFF
+}
+
+/// Where the text of the display line `line` ends, before its break.
+priv fn line_end(a: TextArea, line: u64) -> u64 {
+    let lines = lines_of(a)
+    if line + 1 >= lines.len() {
+        return a.text().len()
+    }
+    let end = lines[line + 1]
+    if end > lines[line] && a.text().byte(end - 1) == '\n' {
+        end -= 1
+        if end > lines[line] && a.text().byte(end - 1) == '\r' {
+            end -= 1
+        }
+    }
+    end
+}
+
+/// Cuts the display line `line` into rows that fit: after a space, or inside a word that is wider
+/// than a row. Spaces hang over the edge instead of starting a row.
+priv fn break_rows(mut v: ui.View<Msg>, w: Wrap, a: TextArea, line: u64) -> Vec<u64> {
+    let at = lines_of(a)[line]
+    let end = line_end(a, line)
+    let starts: Vec<u64> = [at]
+    let row = at
+    // The width of the row so far, the last place it may break, and the width since then.
+    let used: f32 = 0.0
+    let space_end = at
+    let since: f32 = 0.0
+    while at < end {
+        let next = next_boundary(a.text().clone(), at)
+        let wide = v.measure_text(visible(a.text()[at..next].clone()), w.font)
+        let first = a.text().byte(at)
+        if first == ' ' || first == '\t' {
+            used += wide
+            space_end = next
+            since = 0.0
+        } else {
+            if used + wide > w.width && at > row {
+                if space_end > row {
+                    row = space_end
+                    used = since
+                } else {
+                    row = at
+                    used = 0.0
+                    since = 0.0
+                }
+                starts.push(row)
+                // The word on its own can be too wide for a row.
+                if used + wide > w.width && at > row {
+                    row = at
+                    used = 0.0
+                    since = 0.0
+                    starts.push(row)
+                }
+            }
+            used += wide
+            since += wide
+        }
+        at = next
+    }
+    starts
+}
+
+/// How many rows the display line `line` takes.
+priv fn rows_of(mut v: ui.View<Msg>, mut w: Wrap, a: TextArea, line: u64) -> u64 {
+    if !w.rows.contains(line) {
+        let starts = break_rows(mut v, w, a, line)
+        w.rows.insert(line, move starts)
+    }
+    if w.rows.get_view(line) is .Some(starts) { starts.len() } else { 1 }
+}
+
+/// The bytes a row holds: from its first to the next row's, or to the end of the line.
+priv fn row_span(mut v: ui.View<Msg>, mut w: Wrap, a: TextArea, at: u64) -> (u64, u64) {
+    let line = line_in(at)
+    let row = row_in(at)
+    let count = rows_of(mut v, mut w, a, line)
+    let from: u64 = 0
+    let to: u64 = 0
+    if w.rows.get_view(line) is .Some(starts) {
+        from = starts[row]
+        to = if row + 1 < count { starts[row + 1] } else { line_end(a, line) }
+    }
+    (from, to)
+}
+
+/// Whether the row at `at` is the last of its display line.
+priv fn ends_line(mut v: ui.View<Msg>, mut w: Wrap, a: TextArea, at: u64) -> bool {
+    row_in(at) + 1 >= rows_of(mut v, mut w, a, line_in(at))
+}
+
+priv fn last_spot(mut v: ui.View<Msg>, mut w: Wrap, a: TextArea) -> u64 {
+    let line = lines_of(a).len() - 1
+    packed(line, rows_of(mut v, mut w, a, line) - 1)
+}
+
+/// The row that holds the caret when it stands at `offset`.
+priv fn spot_of(mut v: ui.View<Msg>, mut w: Wrap, a: TextArea, offset: u64) -> u64 {
+    let line = line_of(lines_of(a), offset)
+    let row = rows_of(mut v, mut w, a, line) - 1
+    if w.rows.get_view(line) is .Some(starts) {
+        while row > 0 && starts[row] > offset {
+            row -= 1
+        }
+    }
+    packed(line, row)
+}
+
+/// The spot `count` rows above `at`, or the first one.
+priv fn rows_up(mut v: ui.View<Msg>, mut w: Wrap, a: TextArea, at: u64, count: u64) -> u64 {
+    let line = line_in(at)
+    let row = row_in(at)
+    for _ in 0..count {
+        if row > 0 {
+            row -= 1
+        } else if line > 0 {
+            line -= 1
+            row = rows_of(mut v, mut w, a, line) - 1
+        } else {
+            break
+        }
+    }
+    packed(line, row)
+}
+
+/// The spot `count` rows below `at`, or the last one.
+priv fn rows_down(mut v: ui.View<Msg>, mut w: Wrap, a: TextArea, at: u64, count: u64) -> u64 {
+    let lines = lines_of(a).len()
+    let line = line_in(at)
+    let row = row_in(at)
+    for _ in 0..count {
+        if row + 1 < rows_of(mut v, mut w, a, line) {
+            row += 1
+        } else if line + 1 < lines {
+            line += 1
+            row = 0
+        } else {
+            break
+        }
+    }
+    packed(line, row)
+}
+
+/// How far from the start of the row the offset `at` is, given that the row starts at `from`.
+priv fn x_of(mut v: ui.View<Msg>, w: Wrap, a: TextArea, from: u64, at: u64) -> f32 {
+    std.f32.min(v.measure_text(visible(a.text()[from..at].clone()), w.font), w.width)
+}
+
+/// One place the caret can take in a row.
+@derive(Copy)
+priv struct Stop {
+    priv x: f32,
+    priv at: u64,
+}
+
+/// How many places lie between two that are measured exactly, in a run without spaces.
+priv const EXACT_EVERY: u64 = 16
+
+/// The places of the row at `at`, from left to right.
+///
+/// Letters drawn together can be closer than one by one, so the start of every word is measured as
+/// it is drawn, and only the places between are shared out by the widths of the single letters.
+/// Measuring every place would be too much for the cache of measured texts.
+priv fn stops_of(mut v: ui.View<Msg>, mut w: Wrap, a: TextArea, at: u64) -> Vec<Stop> {
+    let (from, to) = row_span(mut v, mut w, a, at)
+    // The end of a wrapped row is the start of the next one.
+    let ends = ends_line(mut v, mut w, a, at)
+    let stops: Vec<Stop> = [Stop { x: 0.0, at: from }]
+    let offset = from
+    let x: f32 = 0.0
+    while offset < to {
+        let next = next_boundary(a.text().clone(), offset)
+        x += v.measure_text(visible(a.text()[offset..next].clone()), w.font)
+        offset = next
+        if offset < to || ends {
+            stops.push(Stop { x, at: offset })
+        }
+    }
+    // The last place measured exactly: which it is, and where it was by the single letters.
+    let pinned: u64 = 0
+    let pinned_raw: f32 = 0.0
+    for i in 1..stops.len() {
+        let word_starts = a.text().byte(stops[i].at - 1) == ' '
+        if i + 1 == stops.len() || word_starts || i - pinned == EXACT_EVERY {
+            let raw = stops[i].x
+            let exact = v.measure_text(visible(a.text()[from..stops[i].at].clone()), w.font)
+            let start = stops[pinned].x
+            let share = if raw > pinned_raw { (exact - start) / (raw - pinned_raw) } else { 1.0 }
+            for k in pinned + 1..=i {
+                stops[k].x = start + (stops[k].x - pinned_raw) * share
+            }
+            pinned = i
+            pinned_raw = raw
+        }
+    }
+    stops
+}
+
+/// The offset of the place nearest to `x`.
+priv fn nearest(stops: Vec<Stop>, x: f32) -> u64 {
+    let at: u64 = 0
+    let distance: f32 = 1.0e30
+    for stop in stops {
+        let away = (stop.x - x).abs()
+        if away < distance {
+            at = stop.at
+            distance = away
+        }
+    }
+    at
+}
+
+/// What the pointer and the keys need to know of the rows, gathered while they are drawn.
+priv struct Reach {
+    priv id: AreaId,
+    /// The first row shown, which goes back with what the user does.
+    priv top: u64,
+    priv height: f32,
+    priv row_h: f32,
+    /// The places of the rows in view, from the top one.
+    priv view: Vec<Vec<Stop>>,
+    /// The places of the row above the view and of the one below it, if there are any.
+    priv above: Vec<Stop>,
+    priv below: Vec<Stop>,
+    priv dragging: bool,
+    priv caret: u64,
+    /// Where the arrows and the pages up and down take the caret, and the column they keep.
+    priv goal: f32,
+    priv up: u64,
+    priv down: u64,
+    priv page_up: u64,
+    priv page_down: u64,
+    priv home: u64,
+    priv end: u64,
+    /// Whether the wheel can turn further each way, and what is left of its last turn.
+    priv can_rise: bool,
+    priv can_sink: bool,
+    priv wheel: f32,
+}
+
+/// The offset under the point `x`, `y` of the area. A drag beyond its top or bottom reaches the
+/// row that is just out of view there.
+priv fn under(r: Reach, x: f32, y: f32) -> u64 {
+    let along = x - AREA_PAD_X
+    if r.dragging && y < 0.0 && !r.above.is_empty() {
+        return nearest(r.above, along)
+    }
+    if r.dragging && y > r.height && !r.below.is_empty() {
+        return nearest(r.below, along)
+    }
+    // `to_u64` takes a point above the first row to it.
+    let row = std.num.min<u64>(((y - AREA_PAD_Y) / r.row_h).to_u64(), r.view.len() - 1)
+    nearest(r.view[row], along)
+}
+
+priv fn to_area(r: Reach, move edit: AreaEdit) -> ui.Reply<Msg> {
+    .Send(.AreaAt(r.id, r.top, move edit))
+}
+
+/// What the area does with an event. What it passes on is the app's: Tab, Esc and its shortcuts.
+priv fn respond(r: Reach, e: ui.InputEvent) -> ui.Reply<Msg> {
+    match e.kind {
+        .Down { button, clicks } => {
+            if !(button is .Left) {
+                .Pass
+            } else if clicks >= 2 {
+                to_area(r, .SelectWord(under(r, e.x, e.y)))
+            } else {
+                to_area(r, .Press { at: under(r, e.x, e.y), extend: e.mods.shift })
+            }
+        }
+        .Move => if r.dragging {
+            let at = under(r, e.x, e.y)
+            if at == r.caret { .Take } else { to_area(r, .Drag(at)) }
+        } else {
+            .Pass
+        },
+        .Up { button: _ } => if r.dragging { to_area(r, .Release) } else { .Pass },
+        .Cancel => if r.dragging { to_area(r, .Release) } else { .Pass },
+        .Wheel { dx: _, dy, precise: _ } => {
+            // A wheel the area cannot follow is the page's.
+            if (dy < 0.0 && !r.can_rise) || (dy > 0.0 && !r.can_sink) || dy == 0.0 {
+                .Pass
+            } else {
+                let turned = r.wheel + dy / r.row_h
+                let rows = turned.to_i64()
+                to_area(r, .Scroll { rows, rest: turned - rows.to_f32() })
+            }
+        }
+        .Text { text } => to_area(r, .Type(text.clone())),
+        .Key { key, repeat: _ } => on_key(r, key, e.mods),
+        .Focus => to_area(r, .Focus(true)),
+        .Blur => to_area(r, .Focus(false)),
+        _ => .Pass,
+    }
+}
+
+priv fn on_key(r: Reach, key: ui.KeyIn, mods: ui.Mods) -> ui.Reply<Msg> {
+    // AltGr arrives as text; a chord with Alt or the Windows key is not the area's.
+    if mods.opt || mods.ctrl {
+        return .Pass
+    }
+    if mods.cmd {
+        return on_chord(r, key, mods.shift)
+    }
+    let extend = mods.shift
+    match key {
+        .Left => to_area(r, moving(.Left, extend)),
+        .Right => to_area(r, moving(.Right, extend)),
+        .Up => to_area(r, .Vertical { at: r.up, extend, x: r.goal }),
+        .Down => to_area(r, .Vertical { at: r.down, extend, x: r.goal }),
+        .PageUp => to_area(r, .Vertical { at: r.page_up, extend, x: r.goal }),
+        .PageDown => to_area(r, .Vertical { at: r.page_down, extend, x: r.goal }),
+        .Home => to_area(r, .Place { at: r.home, extend }),
+        .End => to_area(r, .Place { at: r.end, extend }),
+        .Backspace => to_area(r, .Delete(.Left)),
+        .Delete => to_area(r, .Delete(.Right)),
+        .Enter => to_area(r, .Type("\n")),
+        .Space => to_area(r, .Type(" ")),
+        _ => .Pass,
+    }
+}
+
+priv fn moving(motion: Motion, extend: bool) -> AreaEdit {
+    if extend { .Select(motion) } else { .Move(motion) }
+}
+
+/// A key held with Ctrl.
+priv fn on_chord(r: Reach, key: ui.KeyIn, shift: bool) -> ui.Reply<Msg> {
+    match key {
+        .Char { ch } => {
+            if ch == 'a' {
+                to_area(r, .SelectAll)
+            } else if ch == 'c' {
+                to_area(r, .Copy)
+            } else if ch == 'x' {
+                to_area(r, .Cut)
+            } else if ch == 'v' {
+                to_area(r, .Paste)
+            } else if ch == 'z' {
+                to_area(r, if shift { .Redo } else { .Undo })
+            } else if ch == 'y' {
+                to_area(r, .Redo)
+            } else {
+                .Pass
+            }
+        }
+        .Left => to_area(r, moving(.WordLeft, shift)),
+        .Right => to_area(r, moving(.WordRight, shift)),
+        .Home => to_area(r, moving(.Start, shift)),
+        .End => to_area(r, moving(.End, shift)),
+        .Backspace => to_area(r, .Delete(.WordLeft)),
+        .Delete => to_area(r, .Delete(.WordRight)),
+        _ => .Pass,
+    }
+}
+
+/// The first row to show: where the area was last seen, scrolled by what the wheel has asked since,
+/// moved as far as it takes to keep the caret in view if it is to be kept there, and never further
+/// down than fills the area.
+priv fn scrolled(mut v: ui.View<Msg>, mut w: Wrap, a: TextArea, fits: u64) -> u64 {
+    let last = last_spot(mut v, mut w, a)
+    // The text may have changed since the area was seen.
+    let line = std.num.min<u64>(line_in(top_of(a)), lines_of(a).len() - 1)
+    let top = packed(line, std.num.min<u64>(row_in(top_of(a)), rows_of(mut v, mut w, a, line) - 1))
+    let turn = turn_of(a)
+    if turn > 0 {
+        top = rows_down(mut v, mut w, a, top, turn.to_u64())
+    } else if turn < 0 {
+        top = rows_up(mut v, mut w, a, top, turn.unsigned_abs())
+    }
+    if follows(a) {
+        let caret = spot_of(mut v, mut w, a, caret_of(a))
+        top = std.num.max<u64>(top, rows_up(mut v, mut w, a, caret, fits - 1))
+        top = std.num.min<u64>(top, caret)
+    }
+    std.num.min<u64>(top, rows_up(mut v, mut w, a, last, fits - 1))
+}
+
+/// Draws `a` in a box of `width` by `height` points, called `label` by screen readers. `hint` shows
+/// while it is empty. A read-only area can be scrolled, selected and copied.
+priv fn text_area(mut v: ui.View<Msg>, id: AreaId, label: str, a: TextArea, hint: str, read_only: bool, width: f32, height: f32, compact: bool) {
+    let font = regular(body_size(compact))
+    let row_h = row_height(compact)
+    let inner = width - 2.0 * AREA_PAD_X
+    let fits = std.num.max<u64>(((height - 2.0 * AREA_PAD_Y) / row_h).to_u64(), 1)
+    let w = Wrap { font, width: inner, rows: Map.new() }
+
+    let top = scrolled(mut v, mut w, a, fits)
+    let last = last_spot(mut v, mut w, a)
+    let shown: Vec<u64> = [top]
+    while shown.len() < fits && shown[shown.len() - 1] < last {
+        shown.push(rows_down(mut v, mut w, a, shown[shown.len() - 1], 1))
+    }
+
+    // Where the keys that go by rows lead.
+    let caret = caret_of(a)
+    let at = spot_of(mut v, mut w, a, caret)
+    let (from, to) = row_span(mut v, mut w, a, at)
+    let goal = goal_of(a) ?? x_of(mut v, w, a, from, caret)
+    let above_caret = rows_up(mut v, mut w, a, at, 1)
+    let below_caret = rows_down(mut v, mut w, a, at, 1)
+    let page_above = rows_up(mut v, mut w, a, at, fits)
+    let page_below = rows_down(mut v, mut w, a, at, fits)
+    let ends = ends_line(mut v, mut w, a, at)
+    let bottom = rows_up(mut v, mut w, a, last, fits - 1)
+    let reach = Reach {
+        id,
+        height,
+        row_h,
+        view: [],
+        above: [],
+        below: [],
+        dragging: is_dragging(a),
+        caret,
+        goal,
+        up: if at == 0 { 0 } else { nearest(stops_of(mut v, mut w, a, above_caret), goal) },
+        down: if at == last { a.text().len() } else { nearest(stops_of(mut v, mut w, a, below_caret), goal) },
+        page_up: if page_above == at { 0 } else { nearest(stops_of(mut v, mut w, a, page_above), goal) },
+        page_down: if page_below == at { a.text().len() } else { nearest(stops_of(mut v, mut w, a, page_below), goal) },
+        home: from,
+        end: if ends || to == from { to } else { prev_boundary(a.text().clone(), to) },
+        can_rise: top > 0,
+        can_sink: top < bottom,
+        wheel: wheel_of(a),
+        top,
+    }
+    for row in shown {
+        reach.view.push(stops_of(mut v, mut w, a, row))
+    }
+    if top > 0 {
+        let above = rows_up(mut v, mut w, a, top, 1)
+        reach.above = stops_of(mut v, mut w, a, above)
+    }
+    if shown[shown.len() - 1] < last {
+        let below = rows_down(mut v, mut w, a, shown[shown.len() - 1], 1)
+        reach.below = stops_of(mut v, mut w, a, below)
+    }
+
+    // The toolkit shows the focus of a button by its fill, which would be hidden here.
+    let ring = if is_focused(a) { accent() } else { line() }
+    let frame = v.style(ui.Style { bg: .Some(field_fill()), border_w: 1.0, border: .Some(ring), radius: WIDGET_RADIUS })
+    // Nothing of the field itself is seen: it holds the name, the text for screen readers and the
+    // keyboard.
+    let unseen = v.style(ui.Style {
+        font: ui.Font.sized(0.0, ui.FACE_REGULAR),
+        color: .Some(ui.Color.clear()),
+        bg: .Some(ui.Color.clear()),
+        hover_bg: .Some(ui.Color.clear()),
+        pressed_bg: .Some(ui.Color.clear()),
+        pad: ui.Insets.zero(),
+        radius: WIDGET_RADIUS,
+    })
+    let key = if id == .Input { "input" } else { "output" }
+    v.stack(key, ui.Box { w: .Fixed(width), h: .Fixed(height), style: frame }) { mut v =>
+        let text = a.text()
+        let spoken = text[..text.floor_char_boundary(std.num.min<u64>(text.len(), SPOKEN_BYTES))].clone()
+        let selection = ui.FieldSelection {
+            anchor: std.num.min<u64>(anchor_of(a), spoken.len()),
+            caret: std.num.min<u64>(caret, spoken.len()),
+        }
+        v.platform_field("field", label, spoken, selection, rev_of(a), true, ui.FieldSpec { w: .Fixed(width), h: .Fixed(height), style: unseen })
+        v.on_input({ move event => respond(reach, event) })
+        if read_only {
+            v.describe(ui.READ_ONLY, spoken)
+        }
+        draw_rows(mut v, mut w, a, shown, hint, row_h, height)
+    }
+}
+
+/// The text of the rows `shown`, with the selection and the caret under it.
+priv fn draw_rows(mut v: ui.View<Msg>, mut w: Wrap, a: TextArea, shown: Vec<u64>, hint: str, row_h: f32, height: f32) {
+    let words = text_style(mut v, w.font, ink())
+    let faint = text_style(mut v, w.font, muted())
+    let clip = v.style(ui.Style { clip_children: true, radius: WIDGET_RADIUS })
+    let pad = ui.Insets { left: AREA_PAD_X, top: AREA_PAD_Y, right: 0.0, bottom: 0.0 }
+    v.col("face", ui.Box { h: .Fixed(height), pad, style: clip }) { mut v =>
+        v.decorative()
+        // Marks go under the text, so they come before it.
+        mark_selection(mut v, mut w, a, shown, row_h)
+        mark_caret(mut v, mut w, a, shown, row_h)
+        if a.text().is_empty() {
+            v.text("hint", hint, faint)
+        }
+        for i in 0..shown.len() {
+            let (from, to) = row_span(mut v, mut w, a, shown[i])
+            // Spaces at the end of a row would only widen it.
+            let end = to
+            while end > from && a.text().byte(end - 1) == ' ' {
+                end -= 1
+            }
+            v.row_ix(i, ui.Box { h: .Fixed(row_h), align: .Center }) { mut v =>
+                if end > from {
+                    v.text("words", visible(a.text()[from..end].clone()), words)
+                }
+            }
+        }
+    }
+}
+
+priv fn mark_selection(mut v: ui.View<Msg>, mut w: Wrap, a: TextArea, shown: Vec<u64>, row_h: f32) {
+    let (start, stop) = selection_of(a)
+    if start == stop {
+        return
+    }
+    let fill = ui.Color.srgb(88, 132, 255, 0.32)
+    for i in 0..shown.len() {
+        let (from, to) = row_span(mut v, mut w, a, shown[i])
+        let first = std.num.max<u64>(start, from)
+        let last = std.num.min<u64>(stop, to)
+        // A selected line break shows as a little more than the text.
+        let breaks = ends_line(mut v, mut w, a, shown[i]) && stop > to && start <= to
+        if first < last || (breaks && first == to) {
+            let left = x_of(mut v, w, a, from, first)
+            let right = x_of(mut v, w, a, from, std.num.max<u64>(last, first)) + (if breaks { 4.0 } else { 0.0 })
+            let box = ui.Rect.new(AREA_PAD_X + left, AREA_PAD_Y + row_h * i.to_f32(), right - left, row_h)
+            let _ = v.paint_rect(ui.PaintRect { at: box, fill })
+        }
+    }
+}
+
+priv fn mark_caret(mut v: ui.View<Msg>, mut w: Wrap, a: TextArea, shown: Vec<u64>, row_h: f32) {
+    if !is_focused(a) {
+        return
+    }
+    let caret = caret_of(a)
+    let at = spot_of(mut v, mut w, a, caret)
+    for i in 0..shown.len() {
+        if shown[i] == at {
+            let (from, _) = row_span(mut v, mut w, a, at)
+            let x = x_of(mut v, w, a, from, caret)
+            let box = ui.Rect.new(AREA_PAD_X + x, AREA_PAD_Y + row_h * i.to_f32() + 2.0, 1.5, row_h - 4.0)
+            let _ = v.paint_rect(ui.PaintRect { at: box, fill: ink() })
+        }
+    }
+}

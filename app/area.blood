@@ -1,0 +1,782 @@
+namespace traylit.app
+
+// The editing of a multi-line text, without any drawing. `draw_area` lays it out and turns the
+// pointer and the keys into the edits below. Offsets are bytes, and a caret stands only between
+// two grapheme clusters.
+
+/// The longest a display line gets, in bytes. A line of the text that is longer is cut into several,
+/// so that only the part in view has to be wrapped.
+priv const LINE_CHUNK: u64 = 4096
+
+/// How far back from the longest a display line gets a space is looked for to cut after.
+priv const CUT_REACH: u64 = 256
+
+priv const UNDO_STEPS: u64 = 100
+
+/// Which of the open tool's two areas.
+@derive(Copy, Eq)
+pub enum AreaId {
+    Input,
+    Output,
+}
+
+/// Where a move or a deletion goes from the caret. `Up`, `Down` and the pages go by lines of the
+/// text; where lines are wrapped the window goes by rows, with `Place` and `Vertical`.
+@derive(Copy, Eq)
+pub enum Motion {
+    Left,
+    Right,
+    WordLeft,
+    WordRight,
+    LineStart,
+    LineEnd,
+    Up,
+    Down,
+    PageUp(u64),
+    PageDown(u64),
+    Start,
+    End,
+}
+
+/// One thing done to a text area.
+pub enum AreaEdit {
+    /// Typed at the caret, over the selection.
+    Type(str),
+    /// Put in at the caret as one step to undo, such as what was pasted.
+    Insert(str),
+    /// Delete the selection, or else from the caret to where the motion goes.
+    Delete(Motion),
+    Move(Motion),
+    /// Move, keeping the other end of the selection where it is.
+    Select(Motion),
+    /// Put the caret at `at`, with `extend` keeping the other end of the selection.
+    Place { at: u64, extend: bool },
+    /// `Place` for a move up or down, remembering the column `x` for the next one.
+    Vertical { at: u64, extend: bool, x: f32 },
+    /// `Place` by a press of the pointer, which may then drag.
+    Press { at: u64, extend: bool },
+    Drag(u64),
+    Release,
+    SelectWord(u64),
+    SelectAll,
+    Undo,
+    Redo,
+    Cut,
+    Copy,
+    Paste,
+    /// Scroll by `rows`, down if positive. `rest` is the part of a row still to scroll.
+    Scroll { rows: i64, rest: f32 },
+    /// The area gained or lost the keyboard.
+    Focus(bool),
+}
+
+/// What an edit did, and what it wants done outside.
+@derive(Eq)
+pub enum AreaResult {
+    Nothing,
+    /// The caret, the selection or what is shown changed.
+    Moved,
+    /// The text changed.
+    Changed,
+    Copy(str),
+    /// The selection was cut; this is what it was.
+    CutCopy(str),
+    Paste,
+}
+
+/// What the last step of the history can still take in.
+@derive(Copy, Eq)
+priv enum Run {
+    Closed,
+    Typing,
+    Backspacing,
+    Deleting,
+}
+
+/// One change of the text: at `at`, `removed` gave way to `inserted`.
+priv struct Step {
+    priv at: u64,
+    priv removed: str,
+    priv inserted: str,
+    /// The selection before the change.
+    priv anchor: u64,
+    priv caret: u64,
+}
+
+/// A text with a caret, a selection, a history and a place it is scrolled to.
+pub struct TextArea {
+    priv text: str,
+    /// The end of the selection that stays, and the one that moves. Equal without a selection.
+    priv anchor: u64,
+    priv caret: u64,
+    /// The column a run of moves up and down keeps to.
+    priv goal: Option<f32>,
+    /// Where each display line starts.
+    priv lines: Vec<u64>,
+    priv undo: Vec<Step>,
+    priv redo: Vec<Step>,
+    priv run: Run,
+    priv dragging: bool,
+    priv focused: bool,
+    /// Whether the caret is to be kept in view. A scroll of its own ends that until the next key.
+    priv follow: bool,
+    /// The part of a row the wheel has turned past the last whole one.
+    priv wheel: f32,
+    /// Counts the changes of the text.
+    priv rev: u64,
+    // Only the drawing knows where the rows break, so the two below are what it last reported,
+    // with `saw`, and what has been asked of it since.
+    /// The first row shown: its display line in the upper half, its row of that line in the lower.
+    priv top: u64,
+    /// Rows to scroll by from there.
+    priv turn: i64,
+}
+
+/// An area holding `text`, the caret after it and the view at its start.
+pub fn TextArea.new(text: str) -> TextArea {
+    TextArea {
+        text: text.clone(),
+        anchor: text.len(),
+        caret: text.len(),
+        goal: .None,
+        lines: line_starts(text),
+        undo: [],
+        redo: [],
+        run: .Closed,
+        dragging: false,
+        focused: false,
+        follow: false,
+        wheel: 0.0,
+        rev: 0,
+        top: 0,
+        turn: 0,
+    }
+}
+
+/// Replaces the text, as the app does with a new value or result: the history goes and the view
+/// returns to the start. The text the area holds already changes nothing.
+pub fn TextArea.set(mut a: TextArea, text: str) {
+    if a.text == text {
+        return
+    }
+    let focused = a.focused
+    let rev = a.rev
+    a = TextArea.new(text)
+    a.focused = focused
+    a.rev = rev + 1
+}
+
+pub fn TextArea.text(a: TextArea) -> view str from { a } {
+    a.text
+}
+
+/// The selected text, empty if nothing is selected.
+pub fn TextArea.selected(a: TextArea) -> str {
+    let (from, to) = selection_of(a)
+    a.text[from..to].clone()
+}
+
+/// Does `edit`. A read-only area only lets the caret move and the selection be copied.
+pub fn TextArea.apply(mut a: TextArea, move edit: AreaEdit, read_only: bool) -> AreaResult {
+    match move edit {
+        .Type(words) => if read_only { .Nothing } else { put_in(mut a, words, .Typing) },
+        .Insert(words) => if read_only { .Nothing } else { put_in(mut a, words, .Closed) },
+        .Delete(motion) => if read_only { .Nothing } else { delete(mut a, motion) },
+        .Move(motion) => {
+            let (from, to) = selection_of(a)
+            // An arrow leaves a selection at the end it points to.
+            let at = match motion {
+                .Left => if from != to { from } else { target(a, motion) },
+                .Right => if from != to { to } else { target(a, motion) },
+                _ => target(a, motion),
+            }
+            place(mut a, at, false)
+        }
+        .Select(motion) => {
+            let at = target(a, motion)
+            place(mut a, at, true)
+        }
+        .Place { at, extend } => {
+            a.dragging = false
+            let at = snap_down(a, at)
+            place(mut a, at, extend)
+        }
+        .Vertical { at, extend, x } => {
+            let at = snap_down(a, at)
+            let done = place(mut a, at, extend)
+            a.goal = .Some(x)
+            done
+        }
+        .Press { at, extend } => {
+            a.dragging = true
+            let at = snap_down(a, at)
+            place(mut a, at, extend)
+        }
+        .Drag(at) => if a.dragging {
+            let at = snap_down(a, at)
+            place(mut a, at, true)
+        } else {
+            .Nothing
+        },
+        .Release => {
+            a.dragging = false
+            .Nothing
+        }
+        .SelectWord(at) => select_word(mut a, at),
+        .SelectAll => {
+            let moved = place(mut a, 0, false)
+            let all = place(mut a, a.text.len(), true)
+            // The view stays, though the caret is now at the end.
+            a.follow = false
+            if moved == .Moved { moved } else { all }
+        }
+        .Undo => if read_only { .Nothing } else { undo(mut a) },
+        .Redo => if read_only { .Nothing } else { redo(mut a) },
+        .Cut => {
+            let words = a.selected()
+            if read_only || words.is_empty() {
+                .Nothing
+            } else {
+                let _ = delete(mut a, .Left)
+                .CutCopy(move words)
+            }
+        }
+        .Copy => {
+            let words = a.selected()
+            if words.is_empty() { .Nothing } else { .Copy(move words) }
+        }
+        .Paste => if read_only { .Nothing } else { .Paste },
+        .Scroll { rows, rest } => {
+            a.follow = false
+            a.wheel = rest
+            a.turn = std.i64.saturating_add(a.turn, rows)
+            .Moved
+        }
+        .Focus(on) => {
+            a.focused = on
+            if !on {
+                a.dragging = false
+            }
+            .Moved
+        }
+    }
+}
+
+priv fn anchor_of(a: TextArea) -> u64 {
+    a.anchor
+}
+
+priv fn caret_of(a: TextArea) -> u64 {
+    a.caret
+}
+
+/// The selection from its first byte to just after its last.
+priv fn selection_of(a: TextArea) -> (u64, u64) {
+    (std.num.min<u64>(a.anchor, a.caret), std.num.max<u64>(a.anchor, a.caret))
+}
+
+/// Where each display line starts: the lines of the text, the very long ones cut up.
+priv fn lines_of(a: TextArea) -> [u64] from { a } {
+    a.lines.view_of()
+}
+
+priv fn goal_of(a: TextArea) -> Option<f32> {
+    a.goal
+}
+
+priv fn is_focused(a: TextArea) -> bool {
+    a.focused
+}
+
+priv fn is_dragging(a: TextArea) -> bool {
+    a.dragging
+}
+
+priv fn follows(a: TextArea) -> bool {
+    a.follow
+}
+
+priv fn wheel_of(a: TextArea) -> f32 {
+    a.wheel
+}
+
+priv fn rev_of(a: TextArea) -> u64 {
+    a.rev
+}
+
+/// Notes that the area is on screen with the row `top` first. The drawing reports this with what
+/// the user does, so that the next frame scrolls on from there.
+priv fn saw(mut a: TextArea, top: u64) {
+    a.top = top
+    a.turn = 0
+}
+
+/// The row last reported as the first shown.
+priv fn top_of(a: TextArea) -> u64 {
+    a.top
+}
+
+priv fn turn_of(a: TextArea) -> i64 {
+    a.turn
+}
+
+// The caret.
+
+/// Puts the caret at `at`, which is between two clusters.
+priv fn place(mut a: TextArea, at: u64, extend: bool) -> AreaResult {
+    let before = (a.anchor, a.caret)
+    a.caret = at
+    if !extend {
+        a.anchor = at
+    }
+    a.run = .Closed
+    a.goal = .None
+    a.follow = true
+    if (a.anchor, a.caret) == before { .Nothing } else { .Moved }
+}
+
+/// Where the cluster that starts at `at` ends.
+priv fn next_boundary(text: str, at: u64) -> u64 {
+    let len = text.len()
+    if at >= len {
+        return len
+    }
+    // Two ASCII bytes are two clusters, CR LF aside.
+    if text.byte(at) < 128 && text.byte(at) != '\r' && (at + 1 == len || text.byte(at + 1) < 128) {
+        at + 1
+    } else {
+        std.text.next_grapheme(text, at)
+    }
+}
+
+/// Where the cluster that ends at `at` starts.
+priv fn prev_boundary(text: str, at: u64) -> u64 {
+    if at == 0 {
+        return 0
+    }
+    if text.byte(at - 1) < 128 && text.byte(at - 1) != '\n' && (at < 2 || text.byte(at - 2) < 128) {
+        at - 1
+    } else {
+        std.text.prev_grapheme(text, at)
+    }
+}
+
+/// The last place between two clusters at or before `at`.
+priv fn snap_down(a: TextArea, at: u64) -> u64 {
+    let len = a.text.len()
+    if at >= len {
+        return len
+    }
+    // Clusters cannot be told apart from the middle, so this walks from the start of the line.
+    let from = a.lines[line_of(a.lines.view_of(), at)]
+    loop {
+        let next = next_boundary(a.text, from)
+        if next > at {
+            break
+        }
+        from = next
+    }
+    from
+}
+
+/// The first place between two clusters at or after `at`.
+priv fn snap_up(a: TextArea, at: u64) -> u64 {
+    let below = snap_down(a, at)
+    if below < at { next_boundary(a.text, below) } else { below }
+}
+
+/// The display line that the offset `at` is in.
+priv fn line_of(lines: [u64], at: u64) -> u64 {
+    let low: u64 = 0
+    let high = lines.len()
+    while high - low > 1 {
+        let mid = low + (high - low) / 2
+        if lines[mid] <= at {
+            low = mid
+        } else {
+            high = mid
+        }
+    }
+    low
+}
+
+/// Where the motion goes from the caret.
+priv fn target(a: TextArea, motion: Motion) -> u64 {
+    match motion {
+        .Left => prev_boundary(a.text, a.caret),
+        .Right => next_boundary(a.text, a.caret),
+        .WordLeft => word_left(a.text, a.caret),
+        .WordRight => word_right(a.text, a.caret),
+        .LineStart => logical_start(a, a.caret),
+        .LineEnd => logical_end(a.text, a.caret),
+        .Up => lines_up(a, 1),
+        .Down => lines_down(a, 1),
+        .PageUp(count) => lines_up(a, count),
+        .PageDown(count) => lines_down(a, count),
+        .Start => 0,
+        .End => a.text.len(),
+    }
+}
+
+/// The start of the line of the text that `at` is in.
+priv fn logical_start(a: TextArea, at: u64) -> u64 {
+    let line = line_of(a.lines.view_of(), at)
+    while line > 0 && a.text.byte(a.lines[line] - 1) != '\n' {
+        line -= 1
+    }
+    a.lines[line]
+}
+
+/// The end of the line of the text that `at` is in, before its break.
+priv fn logical_end(text: str, at: u64) -> u64 {
+    if find_break(text, at) is .Some(end) {
+        if end > at && text.byte(end - 1) == '\r' { end - 1 } else { end }
+    } else {
+        text.len()
+    }
+}
+
+/// `column` clusters into the line that starts at `from`, or its end.
+priv fn into_line(text: str, from: u64, column: u64) -> u64 {
+    let end = logical_end(text, from)
+    let at = from
+    for _ in 0..column {
+        if at >= end {
+            break
+        }
+        at = next_boundary(text, at)
+    }
+    at
+}
+
+/// How many clusters into its line the caret is.
+priv fn column_of(a: TextArea) -> u64 {
+    let at = logical_start(a, a.caret)
+    let column: u64 = 0
+    while at < a.caret {
+        at = next_boundary(a.text, at)
+        column += 1
+    }
+    column
+}
+
+/// The same column `count` lines of the text up, or the start of the text.
+priv fn lines_up(a: TextArea, count: u64) -> u64 {
+    let start = logical_start(a, a.caret)
+    for _ in 0..count {
+        if start == 0 {
+            return 0
+        }
+        start = logical_start(a, start - 1)
+    }
+    into_line(a.text, start, column_of(a))
+}
+
+/// The same column `count` lines of the text down, or the end of the text.
+priv fn lines_down(a: TextArea, count: u64) -> u64 {
+    let start = a.caret
+    for _ in 0..count {
+        if find_break(a.text, start) is .Some(end) {
+            start = end + 1
+        } else {
+            return a.text.len()
+        }
+    }
+    into_line(a.text, start, column_of(a))
+}
+
+// Words.
+
+priv const BREAK_CLASS: u8 = 0
+priv const BLANK_CLASS: u8 = 1
+priv const WORD_CLASS: u8 = 2
+priv const MARK_CLASS: u8 = 3
+
+/// What the cluster at `at` is part of: a line break, blank space, a word or punctuation.
+priv fn class_at(text: str, at: u64) -> u8 {
+    let class = MARK_CLASS
+    for c in text[at..].chars() {
+        if c == '\n' || c == '\r' {
+            class = BREAK_CLASS
+        } else if std.text.is_whitespace(c) {
+            class = BLANK_CLASS
+        } else if c == '_' || std.text.is_alphanumeric(c) {
+            class = WORD_CLASS
+        }
+        break
+    }
+    class
+}
+
+/// The start of the next word, or the end of the line's last one.
+priv fn word_right(text: str, at: u64) -> u64 {
+    let len = text.len()
+    if at >= len {
+        return len
+    }
+    let class = class_at(text, at)
+    let to = next_boundary(text, at)
+    if class == BREAK_CLASS {
+        return to
+    }
+    while to < len && class_at(text, to) == class {
+        to = next_boundary(text, to)
+    }
+    if class != BLANK_CLASS {
+        while to < len && class_at(text, to) == BLANK_CLASS {
+            to = next_boundary(text, to)
+        }
+    }
+    to
+}
+
+/// The start of the word before `at`.
+priv fn word_left(text: str, at: u64) -> u64 {
+    if at == 0 {
+        return 0
+    }
+    let from = prev_boundary(text, at)
+    if class_at(text, from) == BREAK_CLASS {
+        return from
+    }
+    while from > 0 && class_at(text, from) == BLANK_CLASS {
+        from = prev_boundary(text, from)
+    }
+    if class_at(text, from) == BREAK_CLASS {
+        return next_boundary(text, from)
+    }
+    run_start(text, from)
+}
+
+/// The start of the run of one class that the cluster at `at` is in.
+priv fn run_start(text: str, at: u64) -> u64 {
+    let class = class_at(text, at)
+    let from = at
+    while from > 0 {
+        let before = prev_boundary(text, from)
+        if class_at(text, before) != class {
+            break
+        }
+        from = before
+    }
+    from
+}
+
+/// Selects the word, the blank space or the punctuation at `at`. At the end of a line that is what
+/// comes before it.
+priv fn select_word(mut a: TextArea, at: u64) -> AreaResult {
+    let on = snap_down(a, at)
+    a.dragging = false
+    if on == a.text.len() || class_at(a.text, on) == BREAK_CLASS {
+        if on == 0 || class_at(a.text, prev_boundary(a.text, on)) == BREAK_CLASS {
+            return place(mut a, on, false)
+        }
+        on = prev_boundary(a.text, on)
+    }
+    let class = class_at(a.text, on)
+    let from = run_start(a.text, on)
+    let to = next_boundary(a.text, on)
+    while to < a.text.len() && class_at(a.text, to) == class {
+        to = next_boundary(a.text, to)
+    }
+    let start = place(mut a, from, false)
+    let end = place(mut a, to, true)
+    if start == .Moved { start } else { end }
+}
+
+// Changes of the text.
+
+/// Puts `words` in place of the selection. Line breaks of any kind become newlines.
+priv fn put_in(mut a: TextArea, words: str, run: Run) -> AreaResult {
+    let clean = words.replace("\r\n", "\n").replace("\r", "\n")
+    let (from, to) = selection_of(a)
+    if clean.is_empty() && from == to {
+        return .Nothing
+    }
+    change(mut a, from, to, clean, run)
+    .Changed
+}
+
+priv fn delete(mut a: TextArea, motion: Motion) -> AreaResult {
+    let (from, to) = selection_of(a)
+    let run: Run = .Closed
+    if from == to {
+        let other = target(a, motion)
+        if other == a.caret {
+            return .Nothing
+        }
+        from = std.num.min<u64>(other, a.caret)
+        to = std.num.max<u64>(other, a.caret)
+        run = match motion {
+            .Left => .Backspacing,
+            .Right => .Deleting,
+            _ => .Closed,
+        }
+    }
+    change(mut a, from, to, "", run)
+    .Changed
+}
+
+/// Replaces the bytes `from..to` with `words`, puts the caret after them and remembers the change.
+priv fn change(mut a: TextArea, from: u64, to: u64, words: str, run: Run) {
+    let step = Step { at: from, removed: a.text[from..to].clone(), inserted: words.clone(), anchor: a.anchor, caret: a.caret }
+    // Placing the caret closes the run, so it is read first.
+    let open = a.run
+    splice(mut a, from, to, words)
+    let after = snap_up(a, from + words.len())
+    let _ = place(mut a, after, false)
+    a.redo.clear()
+    remember(mut a, move step, open, run)
+}
+
+/// Whether `words` ends in a space or a line break.
+priv fn ends_blank(words: str) -> bool {
+    words.ends_with(" ") || words.ends_with("\n") || words.ends_with("\t")
+}
+
+/// Adds `step` to the history, or adds it to the step before if both are one run: letters of one
+/// word typed one after another, or characters deleted one after another.
+priv fn remember(mut a: TextArea, move step: Step, open: Run, run: Run) {
+    let joined = false
+    if run == open && run != .Closed && !a.undo.is_empty() {
+        let last = a.undo.len() - 1
+        match run {
+            .Typing => {
+                let next_word = ends_blank(a.undo[last].inserted) && !ends_blank(step.inserted)
+                if step.removed.is_empty() && step.at == a.undo[last].at + a.undo[last].inserted.len() && !next_word {
+                    a.undo[last].inserted.push(step.inserted)
+                    joined = true
+                }
+            }
+            .Backspacing => {
+                if step.at + step.removed.len() == a.undo[last].at {
+                    a.undo[last].removed = "${step.removed}${a.undo[last].removed}"
+                    a.undo[last].at = step.at
+                    joined = true
+                }
+            }
+            .Deleting => {
+                if step.at == a.undo[last].at {
+                    a.undo[last].removed.push(step.removed)
+                    joined = true
+                }
+            }
+            .Closed => {}
+        }
+    }
+    if !joined {
+        a.undo.push(move step)
+        if a.undo.len() > UNDO_STEPS {
+            a.undo.drop_front(1)
+        }
+    }
+    a.run = run
+}
+
+priv fn undo(mut a: TextArea) -> AreaResult {
+    let taken = (try a.undo.pop()).ok()
+    let .Some(step) = move taken else { return .Nothing }
+    splice(mut a, step.at, step.at + step.inserted.len(), step.removed)
+    let _ = place(mut a, step.anchor, false)
+    let _ = place(mut a, step.caret, true)
+    a.redo.push(move step)
+    .Changed
+}
+
+priv fn redo(mut a: TextArea) -> AreaResult {
+    let taken = (try a.redo.pop()).ok()
+    let .Some(step) = move taken else { return .Nothing }
+    splice(mut a, step.at, step.at + step.removed.len(), step.inserted)
+    let after = snap_up(a, step.at + step.inserted.len())
+    let _ = place(mut a, after, false)
+    a.undo.push(move step)
+    .Changed
+}
+
+// The display lines.
+
+priv fn find_break(text: str, from: u64) -> Option<u64> {
+    (try text.find_from("\n", from)).ok()
+}
+
+/// Replaces the bytes `from..to` of the text and finds the display lines again where they can have
+/// changed: from the one before the change to the end of the line of the text it ends in.
+priv fn splice(mut a: TextArea, from: u64, to: u64, words: str) {
+    let first = line_of(a.lines.view_of(), from)
+    // Where a long line is cut depends on how much of it follows.
+    if first > 0 && a.text.byte(a.lines[first] - 1) != '\n' {
+        first -= 1
+    }
+    let start = a.lines[first]
+    let text = "${a.text[..from]}$words${a.text[to..]}"
+    a.text = move text
+    a.rev += 1
+
+    let end = if find_break(a.text, from + words.len()) is .Some(at) { at + 1 } else { a.text.len() }
+    let lines: Vec<u64> = a.lines.slice(0, first)
+    cut_lines(a.text, start, end, mut lines)
+    if end < a.text.len() {
+        // The lines after are as they were, moved along.
+        let old_end = end - words.len() + (to - from)
+        for line in a.lines {
+            if line >= old_end {
+                lines.push(line - (to - from) + words.len())
+            }
+        }
+    }
+    a.lines = move lines
+}
+
+/// The display lines of `text`, found from scratch.
+priv fn line_starts(text: str) -> Vec<u64> {
+    let lines: Vec<u64> = []
+    cut_lines(text, 0, text.len(), mut lines)
+    lines
+}
+
+/// Adds the starts of the display lines from `from` to `to`, which is the end of the text or
+/// follows a line break.
+priv fn cut_lines(text: str, from: u64, to: u64, mut lines: Vec<u64>) {
+    let at = from
+    loop {
+        lines.push(at)
+        let found = find_break(text, at)
+        let end = found ?? text.len()
+        while end - at > LINE_CHUNK {
+            at = cut_after(text, at)
+            lines.push(at)
+        }
+        if found.is_none() {
+            break
+        }
+        at = end + 1
+        // After the last line break of the text there is one more, empty line.
+        if at == to && to < text.len() {
+            break
+        }
+    }
+}
+
+/// Where to cut a line that is too long from `from`: after a space near the longest a display
+/// line gets, or else between two clusters.
+priv fn cut_after(text: str, from: u64) -> u64 {
+    let most = from + LINE_CHUNK
+    let at = most
+    while at > most - CUT_REACH {
+        // A plain character after a space starts a cluster.
+        if text.byte(at - 1) == ' ' && text.byte(at) < 128 {
+            return at
+        }
+        at -= 1
+    }
+    let end = from
+    loop {
+        let next = next_boundary(text, end)
+        if next > most {
+            break
+        }
+        end = next
+    }
+    // One cluster can be longer than a display line.
+    if end == from { next_boundary(text, from) } else { end }
+}
