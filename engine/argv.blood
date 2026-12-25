@@ -10,19 +10,22 @@ pub struct Job {
 
 /// The file name of the result for a source file named `stem`, without its extension.
 pub fn output_name(kind: str, option: str, stem: str) -> str fails { Error } {
-    let tail: str = match kind {
-        "speed" | "fps" | "vsize" | "turn" | "vcrop" | "repeat" | "mp4" => "${kind}.mp4",
-        "normalize" | "denoise" | "mono" | "tempo" | "bass" | "fade" | "silence" => "${kind}.mp3",
-        "frame" => "snimek.png",
-        "volume" => "hlasitost.mp3",
-        "gif" => "animace.gif",
-        "mute" => "bez zvuku.mp4",
-        "compress" => "mensi.mp4",
-        "extract" => match option {
-            "mp3" | "wav" | "flac" => "zvuk.$option",
-            _ => fail .InvalidFormat,
+    let tail: str = match family(kind) {
+        .Video => "${kind}.mp4",
+        .Sound => "${kind}.mp3",
+        .Single => match kind {
+            "frame" => "snimek.png",
+            "volume" => "hlasitost.mp3",
+            "gif" => "animace.gif",
+            "mute" => "bez zvuku.mp4",
+            "compress" => "mensi.mp4",
+            "extract" => {
+                // Only for its check: there is no name for a format that cannot be written.
+                extract_codec(option)?
+                "zvuk.$option"
+            }
+            _ => fail .UnknownTool,
         },
-        _ => fail .UnknownTool,
     }
     "$stem - $tail"
 }
@@ -44,11 +47,37 @@ pub fn ffmpeg_args(job: Job, out: str) -> Vec<str> fails { Error } {
     args
 }
 
+/// How a tool's result is made and named.
+@derive(Copy)
+priv enum Family {
+    /// Re-encodes the picture into an MP4 named after the tool.
+    Video,
+    /// Runs the sound through a filter into an MP3 named after the tool.
+    Sound,
+    /// Has arguments and a name of its own, or is not a tool at all.
+    Single,
+}
+
+priv fn family(kind: str) -> Family {
+    match kind {
+        "speed" | "fps" | "vsize" | "turn" | "vcrop" | "repeat" | "mp4" => .Video,
+        "normalize" | "denoise" | "mono" | "tempo" | "bass" | "fade" | "silence" => .Sound,
+        _ => .Single,
+    }
+}
+
 /// Appends what says how to turn the input into the result.
 priv fn add_output_args(mut args: Vec<str>, kind: str, option: str) fails { Error } {
+    match family(kind) {
+        .Video => add_video_args(mut args, kind, option)?,
+        .Sound => add_mp3_args(mut args, audio_filter(kind, option)?),
+        .Single => add_single_args(mut args, kind, option)?,
+    }
+}
+
+/// The arguments of the tools that are in neither family.
+priv fn add_single_args(mut args: Vec<str>, kind: str, option: str) fails { Error } {
     match kind {
-        "speed" | "fps" | "vsize" | "turn" | "vcrop" | "repeat" | "mp4" => add_video_args(mut args, kind, option)?,
-        "normalize" | "denoise" | "mono" | "tempo" | "bass" | "fade" | "silence" => add_mp3_args(mut args, audio_filter(kind, option)?),
         "frame" => args.append_move(["-map", "0:V:0", "-frames:v", "1", "-an", "-update", "1"]),
         "volume" => add_volume_args(mut args, option)?,
         "gif" => {
@@ -66,7 +95,10 @@ priv fn add_output_args(mut args: Vec<str>, kind: str, option: str) fails { Erro
             args.append_move(["-c:v", "libx264", "-pix_fmt", "yuv420p", "-preset", "veryfast", "-crf", option.clone(), "-threads", "6"])
             args.append_move(["-c:a", "aac", "-b:a", "128k", "-movflags", "+faststart"])
         }
-        "extract" => add_extract_args(mut args, option)?,
+        "extract" => {
+            args.append_move(["-map", "0:a:0", "-vn"])
+            args.append_move(extract_codec(option)?)
+        }
         _ => fail .UnknownTool,
     }
 }
@@ -132,13 +164,12 @@ priv fn add_volume_args(mut args: Vec<str>, option: str) fails { Error } {
     args.append_move(["-map", "0:a:0", "-vn", "-af", filter, "-c:a", "libmp3lame", "-q:a", "2"])
 }
 
-/// `option` is the format to take the sound out as.
-priv fn add_extract_args(mut args: Vec<str>, option: str) fails { Error } {
-    args.append_move(["-map", "0:a:0", "-vn"])
-    match option {
-        "mp3" => args.append_move(["-c:a", "libmp3lame", "-q:a", "2"]),
-        "wav" => args.append_move(["-c:a", "pcm_s16le"]),
-        "flac" => args.append_move(["-c:a", "flac"]),
+/// The encoder arguments for the format `extract` takes the sound out as.
+priv fn extract_codec(format: str) -> Vec<str> fails { Error } {
+    match format {
+        "mp3" => ["-c:a", "libmp3lame", "-q:a", "2"],
+        "wav" => ["-c:a", "pcm_s16le"],
+        "flac" => ["-c:a", "flac"],
         _ => fail .InvalidFormat,
     }
 }

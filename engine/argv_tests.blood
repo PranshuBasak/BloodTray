@@ -259,3 +259,9 @@ test "messages in both languages" {
     expect_texts(.Tool { line: "x.mp4: Invalid data found" }, "x.mp4: Invalid data found", "x.mp4: Invalid data found")
     expect_texts(.Io { detail: "disk full" }, "disk full", "disk full")
 }
+
+test "a tool that failed without saying why still gets a message" {
+    for line in ["", "   ", " \t\r\n"] {
+        expect_texts(.Tool { line: line.clone() }, "The conversion failed.", "Převod se nepovedl.")
+    }
+}

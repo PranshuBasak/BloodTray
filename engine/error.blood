@@ -15,7 +15,7 @@ pub enum Error {
     EmptyResult,
     TooManyNames,
     UnknownTool,
-    /// What the program itself said went wrong.
+    /// What the program itself said went wrong. `line` is empty when it failed and said nothing.
     Tool { line: str },
     /// What the system said when a file or a folder failed.
     Io { detail: str },
@@ -36,7 +36,11 @@ pub fn message(e: Error, en: bool) -> str {
         .EmptyResult => tr(en, "Výsledek je prázdný.", "The result is empty."),
         .TooManyNames => tr(en, "Příliš mnoho souborů se stejným názvem.", "Too many files with the same name."),
         .UnknownTool => tr(en, "Neznámý nástroj.", "Unknown tool."),
-        .Tool { line } => line.clone(),
+        .Tool { line } => if line.trim().is_empty() {
+            tr(en, "Převod se nepovedl.", "The conversion failed.")
+        } else {
+            line.clone()
+        },
         .Io { detail } => detail.clone(),
     }
 }
