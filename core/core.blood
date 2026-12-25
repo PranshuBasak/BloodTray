@@ -1,0 +1,4 @@
+namespace traylit.core
+
+/// The version of this build of Traylit.
+pub const VERSION: str = "0.1.0"

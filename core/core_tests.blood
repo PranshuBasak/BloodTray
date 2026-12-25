@@ -1,0 +1,5 @@
+namespace traylit.core
+
+test "version" {
+    assert VERSION == "0.1.0"
+}
