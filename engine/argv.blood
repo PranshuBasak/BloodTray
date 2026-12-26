@@ -38,6 +38,7 @@ pub fn output_name(kind: str, option: str, stem: str, en: bool) -> str fails { E
         .Own => match kind {
             "mega" => "Traylit.${mega_choice(option)?.0}",
             "fit" | "reframe" => "$kind.mp4",
+            "cutout" => tr(en, "bez pozadi.png", "no background.png"),
             _ => fail .UnknownTool,
         },
         .Single => match kind {
@@ -95,7 +96,7 @@ priv fn family(kind: str) -> Family {
         "normalize" | "denoise" | "mono" | "tempo" | "bass" | "fade" | "silence" => .Sound,
         "crop" | "effects" | "blur" | "jpeg" | "pixel" | "sharpen" | "avatar" | "border" | "rotate"
         | "convert" | "resize" => .Picture,
-        "qr" | "mega" | "paper" | "fit" | "reframe" => .Own,
+        "qr" | "mega" | "paper" | "fit" | "reframe" | "cutout" => .Own,
         _ => .Single,
     }
 }

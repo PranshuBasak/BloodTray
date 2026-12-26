@@ -85,6 +85,7 @@ priv fn launch(render: bool) -> u8 needs { ui.WindowHost, traylit.host.HostSys, 
     let programs = traylit.engine.Programs {
         tools_dir: inside(beside, "tools"),
         worker: program_path,
+        models_dir: inside(beside, "models"),
         path: whole_folders(std.sys.Env.var("PATH") ?? ""),
         roots: whole_folders("${std.sys.Env.var("ProgramFiles") ?? ""};${std.sys.Env.var("ProgramFiles(x86)") ?? ""}"),
         temp: std.sys.temp_dir(),

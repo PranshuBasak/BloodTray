@@ -1,0 +1,86 @@
+namespace traylit.engine
+
+/// A picture `w` × `h` of one colour.
+priv fn plain(w: u32, h: u32, color: Vec<u8>) -> image.Image {
+    let pixels = Vec.with_capacity<u8>(w.to_u64() * h.to_u64() * 4)
+    for _ in 0..w.to_u64() * h.to_u64() {
+        pixels.push_bytes(color.view_of())
+    }
+    image.Image { w, h, pixels }
+}
+
+priv fn near(a: f32, b: f32) -> bool {
+    std.f32.abs(a - b) < 0.0001
+}
+
+/// How opaque `img` is at `x`, `y`.
+priv fn opacity(img: image.Image, x: u64, y: u64) -> u8 {
+    img.pixels[(y * img.w.to_u64() + x) * 4 + 3]
+}
+
+/// Where the model is that `tools\\setup.ps1` fetches.
+priv const MODELS: str = ".toolchain/models"
+
+test "the model gets the colours one after another, against the brightest of them" {
+    let input = cutout_input(plain(40, 30, [200, 100, 50, 255]))?
+    let area: u64 = 320 * 320
+    assert input.len() == area * 3
+    assert near(input[0], (1.0 - 0.485) / 0.229) && near(input[area - 1], (1.0 - 0.485) / 0.229)
+    assert near(input[area], (0.5 - 0.456) / 0.224) && near(input[area * 3 - 1], (0.25 - 0.406) / 0.225)
+    // What cannot be seen is white, whatever its colour is.
+    let clear = cutout_input(plain(8, 8, [0, 0, 0, 0]))?
+    assert near(clear[0], (1.0 - 0.485) / 0.229)
+}
+
+test "the mask becomes transparency and leaves the colours alone" {
+    let area: u64 = 320 * 320
+    let mask = Vec.with_capacity<f32>(area)
+    for i in 0..area {
+        mask.push(if i % 320 < 160 { 0.9 } else { 0.1 })
+    }
+    let cut = with_mask(plain(100, 50, [10, 20, 30, 128]), mask.view_of())?
+    assert cut.w == 100 && cut.h == 50
+    assert opacity(cut, 10, 25) == 128 && opacity(cut, 90, 25) == 0
+    let right = (25 * 100 + 90) * 4
+    assert cut.pixels[right] == 10 && cut.pixels[right + 1] == 20 && cut.pixels[right + 2] == 30
+    for flat in [Vec.filled<f32>(area, 0.5), Vec.filled<f32>(area, 0.0 / 0.0)] {
+        assert (try with_mask(plain(4, 4, [1, 2, 3, 255]), flat.view_of())).err() == .Some(.NoSubject)
+    }
+}
+
+test "the background of a red disc goes" {
+    provide { std.sys.Host, traylit.vision.VisionSys } {
+        if !std.sys.Fs.exists("$MODELS/$CUT_MODEL")? {
+            std.sys.Stdio.eprintln("Skipped: run tools\\setup.ps1 for the model.")
+            return
+        }
+        let temp = std.r#test.TempDir.with_prefix("traylit-cutout")?
+        defer std.r#test.TempDir.close_quiet(move temp)
+        let root = std.r#test.TempDir.path(temp)
+        let disc = plain(600, 400, [255, 255, 255, 255])
+        for y in 0u64..400 {
+            for x in 0u64..600 {
+                let (across, down) = (x.to_i64() - 300, y.to_i64() - 200)
+                if across * across + down * down < 120 * 120 {
+                    let at = (y * 600 + x) * 4
+                    disc.pixels[at] = 200
+                    disc.pixels[at + 1] = 20
+                    disc.pixels[at + 2] = 20
+                }
+            }
+        }
+        let source = inside(root, "žlutá.png")
+        std.sys.Fs.write(source, image.png.encode(disc)?)?
+        let cancel: std.sync.Shared<std.sync.Atomic<u64>> = std.sync.Shared.new_atomic<u64>(0)
+        defer std.sync.Shared.release_atomic(move cancel)
+        let job = job_for("cutout", "", source, true)
+        let made = process(job, inside(root, "out"), Programs { models_dir: MODELS }, cancel)?
+        assert made == [inside(inside(inside(root, "out"), "Images"), "žlutá - no background.png")]
+        let cut = open_picture(made[0])?
+        assert cut.w == 600 && cut.h == 400
+        assert opacity(cut, 300, 200) > 200 && opacity(cut, 5, 5) < 30 && opacity(cut, 594, 394) < 30
+        assert cut.pixels[(200 * 600 + 300) * 4] == 200
+        // Without the model there is a reason.
+        assert (try process(job, inside(root, "out"), Programs { models_dir: root }, cancel)).err() == .Some(.BadModel)
+    }
+}

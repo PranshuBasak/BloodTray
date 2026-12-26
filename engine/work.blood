@@ -1,8 +1,9 @@
 namespace traylit.engine
 
 // Work that a broken file could end, or that needs more memory than there is. The app does it in a
-// child, `Traylit.exe --work <kind> <option> <en|cs> <source> <folder>`. The child leaves its
-// results in the folder `made` inside `folder`, and says in one line on stderr why there are none.
+// child, `Traylit.exe --work <kind> <option> <en|cs> <source> <folder> <tools> <models>`. The child
+// leaves its results in the folder `made` inside `folder`, and says in one line on stderr why there
+// are none.
 
 priv const FLAG: str = "--work"
 priv const MADE: str = "made"
@@ -18,12 +19,13 @@ pub fn is_work(args: Vec<str>) -> bool {
 
 /// What the child does. The result is what it ends with: 0 if there are results.
 pub fn work(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, traylit.vision.VisionSys } {
-    if args.len() != 6 {
+    if args.len() != 8 {
         std.sys.Stdio.eprintln("$ERROR_MARK${error_code(.UnknownTool)}")
         return 1
     }
     let job = Job { kind: args[1].clone(), option: args[2].clone(), en: args[3] == "en", source: args[4].clone() }
-    let done = try work_here(job, args[5])
+    let programs = Programs { tools_dir: args[6].clone(), models_dir: args[7].clone() }
+    let done = try work_here(job, args[5], programs)
     if done is .Err(error) {
         std.sys.Stdio.eprintln("$ERROR_MARK${error_code(error)}")
         return 1
@@ -35,10 +37,11 @@ pub fn work(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, traylit.vis
 /// results in the order of their names.
 priv fn make_apart(job: Job, folder: str, programs: Programs, cancel: std.sync.Shared<std.sync.Atomic<u64>>) -> Vec<str> needs { std.sys.Fs, std.sys.Process, traylit.vision.VisionSys } fails { std.sys.IoError, Error } {
     if programs.worker.is_empty() {
-        work_here(job, folder)?
+        work_here(job, folder, programs)?
     } else {
         let log = join(folder, LOG_NAME)
         let args: Vec<str> = [FLAG, job.kind.clone(), job.option.clone(), if job.en { "en" } else { "cs" }, job.source.clone(), folder.clone()]
+        args.append_move([programs.tools_dir.clone(), programs.models_dir.clone()])
         if !ended_well(programs.worker, move args, log, "", cancel)? {
             fail told_error(read_log(log))
         }
@@ -61,7 +64,7 @@ priv fn told_error(log: str) -> Error {
 }
 
 /// Does `job` in this process.
-priv fn work_here(job: Job, folder: str) needs { std.sys.Fs, traylit.vision.VisionSys } fails { Error } {
+priv fn work_here(job: Job, folder: str, programs: Programs) needs { std.sys.Fs, traylit.vision.VisionSys } fails { Error } {
     try {
         let made = join(folder, MADE)
         std.sys.Fs.make_dir_all(made)?
@@ -69,6 +72,8 @@ priv fn work_here(job: Job, folder: str) needs { std.sys.Fs, traylit.vision.Visi
             make_picture(job, made)?
         } else if job.kind == "paper" {
             read_paper(job, made)?
+        } else if job.kind == "cutout" {
+            cut_out(job, made, programs)?
         } else {
             fail Error.UnknownTool
         }

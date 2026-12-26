@@ -68,3 +68,22 @@ test "what is no PDF cannot be opened" {
         }
     }
 }
+
+test "a model that is not there or damaged cannot be opened" {
+    provide { std.sys.Host, VisionSys } {
+        let temp = std.r#test.TempDir.with_prefix("traylit-model")?
+        defer std.r#test.TempDir.close_quiet(move temp)
+        let root = std.r#test.TempDir.path(temp)
+        std.sys.write_text("$root\\ž.onnx", "no model")?
+        for path in ["$root\\ž.onnx", "$root\\gone.onnx", ""] {
+            let opened = try open_model(path, root)
+            match move opened {
+                .Ok(model) => {
+                    model.close()
+                    assert false
+                }
+                .Err(e) => assert e == .BadModel,
+            }
+        }
+    }
+}

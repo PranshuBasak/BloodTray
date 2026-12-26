@@ -6,7 +6,7 @@ priv fn some_errors() -> Vec<Error> {
         .MissingFile, .InvalidOption, .InvalidFormat, .InvalidVolume, .InvalidFrameTime, .PastEnd,
         .MissingTrack, .Unreadable, .Cancelled, .EmptyResult, .TooManyNames, .UnknownTool,
         .NeedsOffice, .NeedsGhostscript, .NoOcrLanguage, .PdfUnreadable, .PdfNotSmaller, .WrongAction,
-        .FitLimit, .NoLength,
+        .FitLimit, .NoLength, .NoSubject, .NoRuntime, .BadModel,
         .PictureTooLarge, .PictureUnreadable, .TooLargeForWebp, .NoText, .TextTooLong, .OutOfMemory,
         .CantStart { name: "a b.exe" }, .Tool { line: "x: 1 ž" }, .Io { detail: r"C:\a: 5" },
     ]
@@ -140,9 +140,9 @@ test "what the child does with its arguments" {
         let source = inside(root, "a.png")
         save_sample(source)?
         assert is_work(["--work", "blur"]) && !is_work(["a", "--work"]) && !is_work([])
-        assert work(["--work", "rotate", "left", "cs", source.clone(), root.clone()]) == 0
+        assert work(["--work", "rotate", "left", "cs", source.clone(), root.clone(), "", ""]) == 0
         assert names_in(inside(root, "made"))? == ["a - otoceno.png"]
-        assert work(["--work", "rotate", "up", "cs", source.clone(), root.clone()]) == 1
+        assert work(["--work", "rotate", "up", "cs", source.clone(), root.clone(), "", ""]) == 1
         assert work(["--work", "rotate"]) == 1
     }
 }

@@ -1,0 +1,102 @@
+namespace traylit.engine
+
+// Remove background. U-2-Net says for a small copy of the picture how much each place belongs to what
+// the picture is of, and that becomes the transparency.
+
+/// The side of the copy.
+priv const CUT_SIDE: u32 = 320
+
+/// The file of the model in the folder for models.
+priv const CUT_MODEL: str = "u2netp.onnx"
+
+/// What the model was taught with: the mean and the spread of red, green and blue.
+priv const CUT_MEAN: [f32; 3] = [0.485, 0.456, 0.406]
+priv const CUT_SPREAD: [f32; 3] = [0.229, 0.224, 0.225]
+
+/// Makes the result of Remove background in the folder `made`.
+priv fn cut_out(job: Job, made: str, programs: Programs) needs { std.sys.Fs, traylit.vision.VisionSys } fails { std.sys.IoError, Error } {
+    let img = open_picture(job.source)?
+    let input = cutout_input(img)?
+    let mask = predict(join(programs.models_dir, CUT_MODEL), programs.tools_dir, input.view_of())?
+    let cut = with_mask(move img, mask.view_of())?
+    let name = output_name(job.kind, job.option, result_stem(job.source), job.en)?
+    std.sys.Fs.write(join(made, name), saved_picture(cut, "png", JPEG_QUALITY)?)?
+}
+
+priv fn predict(path: str, tools_dir: str, input: [f32]) -> Vec<f32> needs { traylit.vision.VisionSys } fails { Error } {
+    let side = CUT_SIDE.to_u64()
+    try {
+        let model = traylit.vision.open_model(path, tools_dir)?
+        defer model.close()
+        model.run([1, 3, side, side], input, side * side)?
+    } catch {
+        e => fail model_error(e),
+    }
+}
+
+priv fn model_error(e: traylit.vision.ModelError) -> Error {
+    match e {
+        .NoRuntime => .NoRuntime,
+        .BadModel | .Failed => .BadModel,
+    }
+}
+
+/// What the model is given of `img`: all the red, all the green, then all the blue of the small copy.
+/// What is see-through counts as white.
+priv fn cutout_input(img: image.Image) -> Vec<f32> fails { Error } {
+    let small = try {
+        image.resample(img, CUT_SIDE, CUT_SIDE, .Lanczos)?
+    } catch {
+        _ => fail .PictureTooLarge,
+    }
+    let area = CUT_SIDE.to_u64() * CUT_SIDE.to_u64()
+    let shades = Vec.with_capacity<u32>(area * 3)
+    let most: u32 = 1
+    for color in 0u64..3 {
+        for i in 0..area {
+            let see = small.pixels[i * 4 + 3].to_u32()
+            let shade = 255 - ((255 - small.pixels[i * 4 + color].to_u32()) * see + 127) / 255
+            shades.push(shade)
+            if shade > most {
+                most = shade
+            }
+        }
+    }
+    let input = Vec.with_capacity<f32>(area * 3)
+    for i in 0..area * 3 {
+        let color = i / area
+        input.push((shades[i].to_f32() / most.to_f32() - CUT_MEAN[color]) / CUT_SPREAD[color])
+    }
+    input
+}
+
+/// `img` with the parts see-through that have a low number in `mask`, which is what the model gave.
+priv fn with_mask(move img: image.Image, mask: [f32]) -> image.Image fails { Error } {
+    let (low, high) = (mask[0], mask[0])
+    for value in mask {
+        low = std.f32.min(low, value)
+        high = std.f32.max(high, value)
+    }
+    // Written so that a number that is none ends here too.
+    if !(high - low >= 0.00001) {
+        fail .NoSubject
+    }
+    let pixels = Vec.with_capacity<u8>(mask.len() * 4)
+    for value in mask {
+        let shade = std.f32.round((value - low) * 255.0 / (high - low)).to_u8()
+        for part in [shade, shade, shade, 255] {
+            pixels.push(part)
+        }
+    }
+    let small = image.Image { w: CUT_SIDE, h: CUT_SIDE, pixels }
+    let large = try {
+        image.resample(small, img.w, img.h, .Bicubic)?
+    } catch {
+        _ => fail .PictureTooLarge,
+    }
+    for i in 0..img.pixels.len() / 4 {
+        let see = img.pixels[i * 4 + 3].to_u32() * large.pixels[i * 4].to_u32()
+        img.pixels[i * 4 + 3] = ((see + 127) / 255).to_u8()
+    }
+    img
+}

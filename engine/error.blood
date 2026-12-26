@@ -31,6 +31,12 @@ pub enum Error {
     FitLimit,
     /// The file does not say how long it lasts.
     NoLength,
+    /// The picture is of nothing in particular.
+    NoSubject,
+    /// Windows has no ONNX Runtime that is new enough.
+    NoRuntime,
+    /// A model that belongs to the app is missing or damaged.
+    BadModel,
     /// The child process ended without a word, as one does that finds no memory.
     OutOfMemory,
     CantStart { name: str },
@@ -69,6 +75,9 @@ pub fn message(e: Error, en: bool) -> str {
         .WrongAction => tr(en, "Tahle akce pro tenhle soubor nejde.", "This action doesn't work with this file."),
         .FitLimit => tr(en, "Na tak dlouhé video je limit příliš nízký. Zvyš počet MB.", "This video needs a higher size limit. Increase the MB value."),
         .NoLength => tr(en, "U tohohle souboru nejde zjistit délka. Nejdřív video převeď do MP4.", "This file doesn't say how long it is. Convert the video to MP4 first."),
+        .NoSubject => tr(en, "Nedaří se rozpoznat popředí. Zkus výraznější objekt.", "Can't find the foreground. Try a more distinct subject."),
+        .NoRuntime => tr(en, "Chybí novější ONNX Runtime. Dej onnxruntime.dll do složky tools vedle Traylitu.", "This needs a newer ONNX Runtime. Put onnxruntime.dll into the tools folder beside Traylit."),
+        .BadModel => tr(en, "Soubor s modelem chybí nebo je poškozený. Nainstaluj Traylit znovu.", "A model file is missing or damaged. Install Traylit again."),
         .OutOfMemory => tr(en, "Soubor je na tento počítač příliš velký, nebo je poškozený.", "The file is too large for this PC, or it is damaged."),
         .CantStart { name } => "${tr(en, "Nelze spustit", "Can't start")} $name",
         .Cancelled => tr(en, "Zrušeno", "Cancelled"),
@@ -108,6 +117,9 @@ priv fn plain_errors() -> Vec<(str, Error)> {
         ("wrong-action", .WrongAction),
         ("fit-limit", .FitLimit),
         ("no-length", .NoLength),
+        ("no-subject", .NoSubject),
+        ("no-runtime", .NoRuntime),
+        ("bad-model", .BadModel),
         ("out-of-memory", .OutOfMemory),
         ("cancelled", .Cancelled),
         ("empty-result", .EmptyResult),
