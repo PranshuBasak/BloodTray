@@ -34,3 +34,13 @@ export function byGroup(tools: readonly Tool[]): Record<Group, Tool[]> {
   for (const tool of tools) groups[tool.group].push(tool);
   return groups;
 }
+
+/** Those of `tools` that are in `group` and have every word of `query` in their name or line. */
+export function findTools(tools: readonly Tool[], query: string, group: Group | "all"): Tool[] {
+  const words = query.toLowerCase().split(/\s+/).filter(Boolean);
+  return tools.filter((tool) => {
+    if (group !== "all" && tool.group !== group) return false;
+    const text = `${tool.title} ${tool.sub}`.toLowerCase();
+    return words.every((word) => text.includes(word));
+  });
+}
