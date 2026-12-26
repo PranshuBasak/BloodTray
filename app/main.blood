@@ -83,18 +83,20 @@ priv fn launch(render: bool) -> u8 needs { ui.WindowHost, traylit.host.HostSys, 
     let status = scope {
         let worker = fork {
             // On the worker, so that a slow drive does not hold up the start.
-            let _ = remove_leftovers(tidied, now)
+            let _ = remove_leftovers(tidied, now, cancel)
             work(orders, ended, cancel, tools)
         }
         let status = show(mut program, render, places.data, bitmaps, assets.mark, orders, ended, cancel)
         stop_worker(orders, cancel)
+        // Before the worker is waited for: a drive that does not answer can hold it longer than an
+        // ending Windows session waits.
+        if !render {
+            write_last(program.driver, program.state.prefs, places.data)
+        }
         worker.join_ok()
         status
     }
-    // Before `stop`, which lets an ending Windows session go on.
-    if !render {
-        write_last(program.driver, program.state.prefs, places.data)
-    }
+    // After the save, as this lets an ending session go on.
     traylit.host.stop()
     if status == NO_WINDOW {
         complain(window_failed_message(program.state.prefs.en), render)

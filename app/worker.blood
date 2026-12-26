@@ -45,6 +45,10 @@ priv fn ask_to_stop(cancel: std.sync.Shared<std.sync.Atomic<u64>>) {
     cancel.with { a => a.store(1, .Release) }
 }
 
+priv fn asked_to_stop(cancel: std.sync.Shared<std.sync.Atomic<u64>>) -> bool {
+    cancel.with { a => a.load(.Acquire) } != 0
+}
+
 /// The message that tells `update` how the job ended.
 priv fn told_by(outcome: Outcome) -> Msg {
     match outcome {
