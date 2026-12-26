@@ -353,3 +353,61 @@ test "what a failed write left out is written at exit" {
         assert std.sys.Fs.read_text("$dir\\preferences.json")?.contains("favs")
     }
 }
+
+/// Whether the one banner is the clipboard's, in these words.
+priv fn says_refused(t: Trial, words: str) -> bool {
+    t.state.notice is .Some(shown) && shown.tone == .Bad && shown.text == words && shown.until_ns.is_none()
+}
+
+test "a copy the clipboard refuses is not confirmed, and the reason shows until a copy works" {
+    provide { std.sys.SystemFs, std.sys.Clock.Fixed, std.sys.Random.Fixed } {
+        let t = trial()?
+        visit(mut t, "case")
+        served(mut t, .Input("abc"))
+        t.refuse = true
+        served(mut t, .CopyOutput)
+        assert done_so_far(mut t) == [.Copy("ABC")]
+        assert t.state.copied.is_none()
+        assert says_refused(t, "Clipboard busy. Try again.")
+        served(mut t, .Area(.Input, .SelectAll))
+        served(mut t, .Area(.Input, .Copy))
+        assert says_refused(t, "Clipboard busy. Try again.")
+        t.refuse = false
+        served(mut t, .CopyOutput)
+        assert t.state.copied.is_some() && t.state.notice.is_none()
+        served(mut t, .SetLanguage(false))
+        t.refuse = true
+        served(mut t, .CopyValue("#000000"))
+        assert t.state.copied.is_none()
+        assert says_refused(t, "Schránka je obsazená. Zkus to znovu.")
+        t.refuse = false
+        served(mut t, .CopySymbol("←"))
+        assert t.state.copied.is_some() && t.state.notice.is_none()
+    }
+}
+
+test "a cut the clipboard refuses puts the text back, and its result" {
+    provide { std.sys.SystemFs, std.sys.Clock.Fixed, std.sys.Random.Fixed } {
+        let t = trial()?
+        visit(mut t, "case")
+        served(mut t, .Input("abc def"))
+        served(mut t, .Area(.Input, .Place { at: 4, extend: false, after: false }))
+        served(mut t, .Area(.Input, .Select(.End)))
+        t.refuse = true
+        served(mut t, .Area(.Input, .Cut))
+        assert done_so_far(mut t) == [.Copy("def")]
+        assert t.state.form.input.text() == "abc def" && t.state.form.input.selected() == "def"
+        assert t.state.form.output.text() == "ABC DEF"
+        assert says_refused(t, "Clipboard busy. Try again.")
+        // All of it, which leaves nothing to compute in between.
+        served(mut t, .Area(.Input, .SelectAll))
+        served(mut t, .Area(.Input, .Cut))
+        assert t.state.form.input.text() == "abc def" && t.state.form.output.text() == "ABC DEF"
+        served(mut t, .Area(.Input, .Redo))
+        assert t.state.form.input.text() == "abc def"
+        // A cut that works takes the text, and the banner goes.
+        t.refuse = false
+        served(mut t, .Area(.Input, .Cut))
+        assert t.state.form.input.text().is_empty() && t.state.notice.is_none()
+    }
+}

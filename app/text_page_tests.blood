@@ -230,7 +230,7 @@ test "what is pasted or cut computes the result anew" {
         assert run_ids(taken(mut rig)).is_empty()
         deliver(mut rig, .Area(.Input, .Cut))
         // Nothing is left to compute.
-        assert taken(mut rig) == [Ask.Copy("paste")]
+        assert taken(mut rig) == [Ask.Cut(.Input, "paste")]
         assert result_text(rig).is_empty()
     }
 }

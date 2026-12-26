@@ -98,6 +98,8 @@ pub enum AreaEdit {
     Undo,
     Redo,
     Cut,
+    /// Take back the cut just made, as when the clipboard did not take what was cut.
+    PutBack,
     Copy,
     Paste,
     /// Scroll by `rows` rows of the layout `laid`, down if positive. `rest` is the part of a row the
@@ -276,6 +278,14 @@ pub fn TextArea.apply(mut a: TextArea, move edit: AreaEdit, read_only: bool) -> 
                 .CutCopy(move words)
             }
         }
+        .PutBack => if read_only {
+            .Nothing
+        } else {
+            let done = undo(mut a)
+            // The cut left nothing else to redo, and it is not to be done again.
+            a.redo.clear()
+            done
+        },
         .Copy => {
             let words = a.selected()
             if words.is_empty() { .Nothing } else { .Copy(move words) }

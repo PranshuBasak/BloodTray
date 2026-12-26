@@ -109,10 +109,16 @@ priv fn carry_out(mut d: Driver, s: State, ask: Ask, outside: |Act| -> Answer) -
             let _ = outside(.CancelJob)
             .None
         }
-        .Copy(text) => {
-            let _ = outside(.Copy(text.clone()))
+        .Copy(text) => if outside(.Copy(text.clone())) == .Refused {
+            .Some(.CopyFailed(.None))
+        } else {
             .None
-        }
+        },
+        .Cut(area, text) => if outside(.Copy(text.clone())) == .Refused {
+            .Some(.CopyFailed(.Some(area)))
+        } else {
+            .None
+        },
         .PickFiles => {
             let all_files = tr(s.prefs.en, "Všechny soubory", "All files")
             if outside(.PickFiles(all_files)) == .Refused { .Some(.Picked([])) } else { .None }

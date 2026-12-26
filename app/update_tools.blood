@@ -309,14 +309,35 @@ priv fn copy_output(mut s: State) -> Vec<Ask> {
     if text.is_empty() {
         return []
     }
+    new_copy(mut s)
     s.copied = .Some(Copied { text: "", until_ns: std.u64.saturating_add(s.now_ns, COPIED_OUTPUT_NS) })
     [.Copy(move text)]
 }
 
 /// Copies `text` and names it in the confirmation, which shows for `ns`.
 priv fn copy_value(mut s: State, move text: str, ns: u64) -> Vec<Ask> {
+    new_copy(mut s)
     s.copied = .Some(Copied { text: text.clone(), until_ns: std.u64.saturating_add(s.now_ns, ns) })
     [.Copy(move text)]
+}
+
+/// A copy is tried again, so the banner of one the clipboard refused goes.
+priv fn new_copy(mut s: State) {
+    let refused = s.notice is .Some(notice) && is_copy_failed(notice)
+    if refused {
+        s.notice = .None
+        forget_cards(mut s)
+    }
+}
+
+/// The clipboard did not take a copy: nothing is confirmed, a banner says why, and what was cut
+/// from the area `cut` comes back.
+priv fn copy_failed(mut s: State, cut: Option<AreaId>) -> Vec<Ask> {
+    s.copied = .None
+    s.notice = .Some(copy_failed_notice(s.prefs.en))
+    // The banner pushes the cards down.
+    forget_cards(mut s)
+    if cut is .Some(area) { edit_area(mut s, area, .PutBack) } else { [] }
 }
 
 // The symbols.

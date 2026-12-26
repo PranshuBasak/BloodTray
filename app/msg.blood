@@ -59,6 +59,8 @@ pub enum Msg {
     /// Copy a colour or a line of CSS, and say which.
     CopyValue(str),
     CopySymbol(str),
+    /// The clipboard refused the text. `Some` is the area it was cut from, which gets it back.
+    CopyFailed(Option<AreaId>),
     /// The result of the `Ask.RunText` with this id.
     TextDone(u64, Option<str>),
     ClockStart,
@@ -117,6 +119,9 @@ pub enum Ask {
     /// Set the running job's flag. It still ends with one of those two.
     CancelJob,
     Copy(str),
+    /// As `Copy`, for a selection already cut from this area. If the clipboard refuses either, send
+    /// `Msg.CopyFailed`.
+    Cut(AreaId, str),
     /// Let the user choose one file, and send `Msg.Picked`, also if no dialog opens.
     PickFiles,
     /// Let the user choose the output folder, and send `Msg.FolderPicked`, also if no dialog

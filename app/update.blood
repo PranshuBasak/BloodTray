@@ -76,6 +76,7 @@ priv fn apply(mut s: State, move msg: Msg) -> Vec<Ask> {
         .CopyOutput => copy_output(mut s),
         .CopyValue(text) => copy_value(mut s, move text, COPIED_VALUE_NS),
         .CopySymbol(symbol) => copy_value(mut s, move symbol, COPIED_SYMBOL_NS),
+        .CopyFailed(cut) => copy_failed(mut s, cut),
         .TextDone(id, result) => {
             text_done(mut s, id, move result)
             []
@@ -167,8 +168,14 @@ priv fn edit_area(mut s: State, id: AreaId, move edit: AreaEdit) -> Vec<Ask> {
         .Output => s.form.output.apply(move edit, true),
     }
     let asks: Vec<Ask> = match move result {
-        .Copy(text) => [.Copy(move text)],
-        .CutCopy(text) => [.Copy(move text)],
+        .Copy(text) => {
+            new_copy(mut s)
+            [.Copy(move text)]
+        }
+        .CutCopy(text) => {
+            new_copy(mut s)
+            [.Cut(id, move text)]
+        }
         .Paste => [.Paste(id)],
         .Nothing | .Moved | .Changed => [],
     }

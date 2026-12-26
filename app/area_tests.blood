@@ -976,7 +976,7 @@ test "copy, cut and paste ask the app" {
         chord(mut b, 'c')
         assert sent(mut b) == [Ask.Copy("two")]
         chord(mut b, 'x')
-        assert sent(mut b) == [Ask.Copy("two")]
+        assert sent(mut b) == [Ask.Cut(.Input, "two")]
         assert in_input(b) == "one "
         chord(mut b, 'v')
         assert sent(mut b) == [Ask.Paste(.Input)]
@@ -2003,4 +2003,14 @@ test "a turn of the wheel and a page key hold through a change of width" {
         happens(mut b, .Move { x: field.x + 30.0, y: field.y + 30.0 })
         assert input_caret(b) >= shown.0 && input_caret(b) <= shown.1
     }
+}
+
+test "a cut taken back leaves the text and the selection as they were, with nothing to redo" {
+    let a = TextArea.new("one two")
+    let _ = does(mut a, .Place { at: 4, extend: false, after: false })
+    let _ = does(mut a, .Select(.End))
+    assert does(mut a, .Cut) == .CutCopy("two")
+    assert does(mut a, .PutBack) == .Changed
+    assert a.text() == "one two" && a.selected() == "two"
+    assert does(mut a, .Redo) == .Nothing
 }

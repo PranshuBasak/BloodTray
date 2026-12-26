@@ -41,6 +41,15 @@ priv fn reveal_failed_notice(en: bool) -> Notice {
     }
 }
 
+/// What is said when the clipboard does not take a copy, in the original's words.
+priv fn copy_failed_notice(en: bool) -> Notice {
+    Notice { text: tr(en, "Schránka je obsazená. Zkus to znovu.", "Clipboard busy. Try again."), tone: .Bad }
+}
+
+priv fn is_copy_failed(notice: Notice) -> bool {
+    notice.text == copy_failed_notice(true).text || notice.text == copy_failed_notice(false).text
+}
+
 /// The banner that names a tool and says how its job ended.
 priv fn job_notice(s: State, done: Finished) -> Notice {
     let title = title_of(s, done.job.kind)
@@ -60,6 +69,7 @@ priv fn known_notices(s: State) -> Vec<Notice> {
         one_file_notice(en),
         busy_notice(en),
         reveal_failed_notice(en),
+        copy_failed_notice(en),
     ]
     for id in s.finished.keys_view() {
         if s.finished.get_view(id) is .Some(done) {

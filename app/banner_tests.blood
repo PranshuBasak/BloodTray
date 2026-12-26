@@ -313,3 +313,18 @@ test "cut text that takes the keyboard is ringed like the other controls" {
         expect_clean(file)
     }
 }
+
+test "a refused copy takes the confirmation from the page, and its banner follows the language" {
+    provide { std.sys.SystemFs } {
+        let rig = english_page("case")?
+        deliver(mut rig, .Input("abc"))
+        let _ = answer_runs(mut rig)
+        deliver(mut rig, .CopyOutput)
+        assert shows(rig, "Copied")
+        deliver(mut rig, .CopyFailed(.None))
+        assert shows(rig, "Copy") && !shows(rig, "Copied")
+        assert drawn_all(rig).contains("Clipboard busy. Try again.")
+        deliver(mut rig, .ToggleLanguage)
+        assert drawn_all(rig).contains("Schránka je obsazená. Zkus to znovu.")
+    }
+}
