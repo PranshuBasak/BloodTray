@@ -1,0 +1,236 @@
+namespace traylit.app
+
+// The banners under the header, and what is cut short and shows whole under the pointer.
+
+/// Every text of the frame, joined as drawn.
+priv fn drawn_all(rig: Rig) -> str {
+    let all: str = ""
+    let decl = rig.scene.slab.v.decl
+    for node in 0..decl.text_len.len() {
+        let from = decl.text_at[node].to_u64()
+        let to = from + decl.text_len[node].to_u64()
+        all.push((try std.text.from_utf8_slice(decl.bytes.view_of()[from..to])).ok() ?? "")
+    }
+    all
+}
+
+/// The first text drawn that starts with `start`, and where it is. `""` if there is none.
+priv fn text_from(rig: Rig, start: str) -> (str, ui.Rect) {
+    let decl = rig.scene.slab.v.decl
+    for node in 0..decl.text_len.len() {
+        let from = decl.text_at[node].to_u64()
+        let to = from + decl.text_len[node].to_u64()
+        let text = (try std.text.from_utf8_slice(decl.bytes.view_of()[from..to])).ok() ?? ""
+        if text.starts_with(start) && rig.scene.rect_of(decl.id[node]) is .Some(r) && r.w > 0.0 {
+            return (text.clone(), r)
+        }
+    }
+    ("", ui.Rect.zero())
+}
+
+/// Moves the pointer onto the middle of the first text that starts with `start`.
+priv fn point_over(mut rig: Rig, start: str) {
+    let (_, r) = text_from(rig, start)
+    assert r.w > 0.0
+    input(mut rig, .Move { x: r.x + r.w / 2.0, y: r.y + r.h / 2.0 })
+}
+
+/// Fails unless a tooltip is up and every line of it lies on its chip.
+priv fn expect_chip(rig: Rig) {
+    let decl = rig.scene.slab.v.decl
+    let lines: u64 = 0
+    let off: u64 = 0
+    for node in 0..decl.text_len.len() {
+        let parent = decl.parent[node].to_u64()
+        if decl.text_len[node] == 0 || parent >= decl.len() || !decl.styles[decl.style[parent].to_u64()].overlay {
+            continue
+        }
+        lines += 1
+        let line = rig.scene.rect_of(decl.id[node]) ?? ui.Rect.zero()
+        let chip = rig.scene.rect_of(decl.id[parent]) ?? ui.Rect.zero()
+        if line.y < chip.y || line.y + line.h > chip.y + chip.h + 0.5 || line.x + line.w > chip.x + chip.w + 0.5 {
+            off += 1
+        }
+    }
+    assert lines > 0 && off == 0
+}
+
+priv fn pointer_away(mut rig: Rig) {
+    input(mut rig, .Move { x: 2.0, y: 2.0 })
+}
+
+priv fn banner_tone(rig: Rig) -> Option<Tone> {
+    if rig.app.state.notice is .Some(notice) { .Some(notice.tone) } else { .None }
+}
+
+priv const WORKING: str = "Working… · Audio volume"
+
+test "a running job shows on every page, with its tool's title and Cancel" {
+    provide { std.sys.SystemFs } {
+        let rig = working_on("volume")?
+        assert shows(rig, WORKING) && has_button(rig, "Cancel")
+        for page in [Page.Tools, Page.Favorites, Page.Settings] {
+            deliver(mut rig, .Go(page))
+            assert shows(rig, WORKING) && has_button(rig, "Cancel")
+        }
+        for id in ["uuid", "gif", "capture", "volume"] {
+            open_page(mut rig, id)
+            assert shows(rig, WORKING) && has_button(rig, "Cancel")
+        }
+        deliver(mut rig, .ToggleLanguage)
+        assert shows(rig, "Zpracovávám… · Hlasitost") && has_button(rig, "Zrušit")
+        deliver(mut rig, .ToggleLanguage)
+        deliver(mut rig, .JobDone(SONG_RESULT))
+        assert !shows(rig, WORKING) && !has_button(rig, "Cancel")
+    }
+}
+
+test "the job is cancelled from the home page and from the settings, also in a narrow window" {
+    provide { std.sys.SystemFs } {
+        for (width, height) in [(980.0f32, 660.0f32), (476.0, 300.0)] {
+            for page in [Page.Tools, Page.Settings] {
+                let rig = open_rig(state_in(true, true)?, width, height)
+                open_page(mut rig, "volume")
+                drop_on(mut rig, [SONG])
+                deliver(mut rig, .Start)
+                deliver(mut rig, .Go(page))
+                let _ = taken(mut rig)
+                expect_clean(rig)
+                assert sideways(rig, width) == 0
+                activate(mut rig, "Cancel")
+                assert taken(mut rig) == [Ask.CancelJob]
+                assert shows(rig, "Stopping…") && !has_button(rig, "Stopping…") && !has_button(rig, "Cancel")
+                expect_clean(rig)
+                deliver(mut rig, .JobFailed(.Cancelled))
+                assert !shows(rig, WORKING) && !shows(rig, "Stopping…")
+                // A cancellation is neither a success nor a failure.
+                assert shows(rig, "Audio volume: Cancelled") && banner_tone(rig) == .Some(.Neutral)
+                assert ink_at(rig, "✓").is_none() && ink_at(rig, "!").is_none()
+                assert ink_at(rig, "i") == .Some(muted())
+                expect_clean(rig)
+            }
+        }
+    }
+}
+
+test "the banner comes and goes without keeping a card or its menu from before" {
+    provide { std.sys.SystemFs } {
+        for cancelled in [false, true] {
+            let rig = working_on("volume")?
+            deliver(mut rig, .Back)
+            right_click(mut rig, "capture")
+            assert rig.app.state.hover.is_some() && rig.app.state.menu.is_some()
+            let end: Msg = if cancelled { .JobFailed(.Cancelled) } else { .JobDone(SONG_RESULT) }
+            deliver(mut rig, move end)
+            assert rig.app.state.hover.is_none() && rig.app.state.menu.is_none()
+        }
+    }
+}
+
+test "a banner is one line, cut, and shows all of itself under the pointer" {
+    provide { std.sys.SystemFs } {
+        let rig = open_rig(state_in(true, true)?, 476.0, 300.0)
+        open_page(mut rig, "volume")
+        drop_on(mut rig, [SONG])
+        deliver(mut rig, .Start)
+        deliver(mut rig, .Back)
+        let line: str = "Invalid data found when processing input, in a file with a name that goes on and on"
+        deliver(mut rig, .JobFailed(.Tool { line: line.clone() }))
+        let full = "Audio volume: $line"
+        let (shown, at) = text_from(rig, "Audio volume: ")
+        assert shown.ends_with("…") && at.h < 24.0
+        assert !drawn_all(rig).contains(full)
+        point_over(mut rig, "Audio volume: ")
+        assert drawn_all(rig).contains(full)
+        expect_chip(rig)
+        expect_clean(rig)
+        pointer_away(mut rig)
+        assert !drawn_all(rig).contains(full)
+    }
+}
+
+test "the Done banner shows for 3 s when a job ends on its own page" {
+    provide { std.sys.SystemFs } {
+        let rig = working_on("volume")?
+        tick(mut rig, 5000)
+        deliver(mut rig, .JobDone(SONG_RESULT))
+        assert all_named(rig, "Done").len() == 1 && banner_tone(rig) == .Some(.Good)
+        assert needs_ticks(rig.app.state)
+        tick(mut rig, 6000)
+        deliver(mut rig, .ToggleLanguage)
+        assert shows(rig, "Hotovo") && !shows(rig, "Done")
+        tick(mut rig, 7999)
+        assert shows(rig, "Hotovo")
+        tick(mut rig, 8000)
+        assert !shows(rig, "Hotovo") && rig.app.state.notice.is_none()
+        assert !needs_ticks(rig.app.state)
+
+        // Only a success is called done.
+        for error in [traylit.engine.Error.EmptyResult, traylit.engine.Error.Cancelled] {
+            deliver(mut rig, .Start)
+            deliver(mut rig, .JobFailed(error.clone()))
+            assert rig.app.state.notice.is_none()
+        }
+    }
+}
+
+priv const DEEP: str = r"D:\Projekty\Příliš dlouhá složka & mezery\a ještě jedna hodně dlouhá\další úroveň\Traylit"
+
+test "a cut output folder shows whole under the pointer, and keeps its end in a narrow window" {
+    provide { std.sys.SystemFs } {
+        let narrow = open_rig(state_in(true, true)?, 476.0, 420.0)
+        deliver(mut narrow, .Go(.Settings))
+        narrow.app.state.prefs.folder = DEEP
+        frame(mut narrow)
+        let (shown, _) = text_from(narrow, r"D:\")
+        assert shown.contains("…") && shown.ends_with("Traylit")
+        assert !drawn_all(narrow).contains(DEEP)
+        point_over(mut narrow, r"D:\")
+        assert drawn_all(narrow).contains(DEEP)
+        expect_chip(narrow)
+        expect_clean(narrow)
+
+        // A wide window cuts the end, as the original does.
+        let wide = open_rig(state_in(true, true)?, 620.0, 660.0)
+        deliver(mut wide, .Go(.Settings))
+        wide.app.state.prefs.folder = DEEP
+        frame(mut wide)
+        let (cut, _) = text_from(wide, r"D:\")
+        assert cut.ends_with("…")
+        point_over(mut wide, r"D:\")
+        assert drawn_all(wide).contains(DEEP)
+    }
+}
+
+test "a cut file name and a result show their whole path under the pointer" {
+    provide { std.sys.SystemFs } {
+        let source = r"C:\videa\Příliš žluťoučký kůň úpěl ďábelské ódy a nahrál je na velmi dlouhé video.mp4"
+        let result = r"C:\Users\me\Downloads\Traylit\Audio\Příliš žluťoučký kůň úpěl ďábelské ódy a nahrál - hlasitost.mp3"
+        for (width, height) in [(476.0f32, 420.0f32), (980.0, 660.0)] {
+            let narrow = width < 580.0
+            let rig = open_rig(state_in(true, true)?, width, height)
+            open_page(mut rig, "volume")
+            drop_on(mut rig, [source.clone()])
+            let (name, _) = text_from(rig, "Příliš")
+            if narrow {
+                assert name.contains("…") && name.ends_with(".mp4")
+                assert !drawn_all(rig).contains(source)
+                point_over(mut rig, "Příliš")
+                assert drawn_all(rig).contains(source)
+                expect_chip(rig)
+                expect_clean(rig)
+                pointer_away(mut rig)
+            }
+            deliver(mut rig, .Start)
+            deliver(mut rig, .JobDone(result.clone()))
+            assert has_button(rig, "Příliš žluťoučký kůň úpěl ďábelské ódy a nahrál - hlasitost.mp3")
+            assert !drawn_all(rig).contains(result)
+            let button = button_named(rig, "Příliš žluťoučký kůň úpěl ďábelské ódy a nahrál - hlasitost.mp3") ?? ui.Id.none()
+            let r = rig.scene.rect_of(button) ?? ui.Rect.zero()
+            input(mut rig, .Move { x: r.x + r.w / 2.0, y: r.y + r.h / 2.0 })
+            assert drawn_all(rig).contains(result)
+            expect_chip(rig)
+            expect_clean(rig)
+        }
+    }
+}

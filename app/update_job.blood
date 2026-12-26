@@ -3,14 +3,16 @@ namespace traylit.app
 // What `update` does on the pages of the tools that turn a file into another one, and with the
 // one job they run.
 
-/// Whether the tool turns one file into another through the engine.
-priv fn is_file_tool(id: str) -> bool {
-    match id {
-        "speed" | "fps" | "vsize" | "turn" | "vcrop" | "repeat" | "mp4" | "normalize" | "denoise"
-        | "mono" | "tempo" | "bass" | "fade" | "silence" | "volume" | "extract" | "frame" | "gif"
-        | "mute" | "compress" => true,
-        _ => false,
-    }
+priv const DONE_BANNER_NS: u64 = 3_000_000_000
+
+/// Whether the tool turns one file into another through the engine, as the catalogue says.
+priv fn is_file_tool(t: traylit.core.Tool) -> bool {
+    t.kind == "file" && traylit.core.is_ported(t.id)
+}
+
+/// Whether the open tool is one of those.
+priv fn open_file_tool(s: State) -> bool {
+    s.tool < s.tools.len() && is_file_tool(s.tools[s.tool])
 }
 
 /// The title of the tool `id` in the language of the window, or the id of one that is not there.
@@ -26,10 +28,9 @@ priv fn title_of(s: State, id: str) -> str {
 /// `value` as an option of the tool `t`, written as the engine reads it, or `.None` if the tool
 /// does not offer it.
 priv fn offered(t: traylit.core.Tool, value: str) -> Option<str> {
-    if number_range(t.id) is .Some((least, most)) {
+    if number_range(t) is .Some((least, most)) {
         let .Some(x) = traylit.core.parse_number(value) else { return .None }
-        // Only the time of a frame can have a fraction.
-        if x < least || x > most || (t.id != "frame" && x != std.f64.round(x)) {
+        if x < least || x > most || (!takes_fractions(t) && x != std.f64.round(x)) {
             return .None
         }
         return .Some(traylit.core.show_f64(x))
@@ -42,28 +43,37 @@ priv fn offered(t: traylit.core.Tool, value: str) -> Option<str> {
     .None
 }
 
+/// Whether the open form still shows the file and the option that `job` was made from.
+priv fn is_choice_of(s: State, job: traylit.engine.Job) -> bool {
+    s.form.files == [job.source.clone()] && s.form.mode == job.option
+}
+
 /// Gives the form of the file tool just opened the option it had last. Its running job, or one
-/// that ended while the tool was not on screen, brings back its file and option with it.
+/// that ended while the tool was not on screen, brings back the file chosen for it, and the result
+/// if that is still of this file and option.
 priv fn set_up_file_tool(mut s: State) {
-    let id = open_id(s)
-    if !is_file_tool(id) {
+    if !open_file_tool(s) {
         return
     }
+    let id = open_id(s)
     let kept = s.prefs.options.lookup(id) ?? ""
     s.form.mode = offered(s.tools[s.tool], kept) ?? s.tools[s.tool].opt.clone()
+    let ended = s.finished.remove(id)
     if s.running is .Some(run) && run.job.kind == id {
-        s.form.files = [run.job.source.clone()]
-        s.form.mode = run.job.option.clone()
-    } else if s.finished.remove(id) is .Some(done) {
-        s.form.files = [done.job.source.clone()]
-        s.form.mode = done.job.option.clone()
-        s.form.outcome = .Some(done.outcome.clone())
+        s.form.files = run.files.clone()
+    } else if ended is .Some(done) {
+        s.form.files = done.files.clone()
+        if is_choice_of(s, done.job) {
+            s.form.outcome = .Some(done.outcome.clone())
+        }
     }
 }
 
-/// What is said when a tool gets more files than it takes.
-priv fn one_file_notice(en: bool) -> Notice {
-    Notice { text: tr(en, "Vyber jen jeden soubor.", "Choose just one file."), bad: true }
+/// Keeps what the open tool now has chosen for its next run, if its job is running.
+priv fn keep_choice(mut s: State) {
+    let .Some(run) = std.mem.replace(mut s.running, .None) else { return }
+    let files = if run.job.kind == open_id(s) { s.form.files.clone() } else { run.files.clone() }
+    s.running = .Some(Running { job: run.job.clone(), stopping: run.stopping, files })
 }
 
 /// Takes the first of `paths` as the open tool's file. None at all changes nothing.
@@ -72,20 +82,20 @@ priv fn take_files(mut s: State, move paths: Vec<str>) {
     s.form.files = [move first]
     s.form.outcome = .None
     s.notice = if paths.len() > 1 { .Some(one_file_notice(s.prefs.en)) } else { .None }
+    keep_choice(mut s)
 }
 
 priv fn drop_files(mut s: State, move paths: Vec<str>) {
-    if s.page == .Tool && is_file_tool(open_id(s)) {
+    if s.page == .Tool && open_file_tool(s) {
         take_files(mut s, move paths)
     }
 }
 
 priv fn pick(mut s: State) -> Vec<Ask> {
-    let id = open_id(s)
-    if s.page != .Tool || !is_file_tool(id) || s.dialog.is_some() {
+    if s.page != .Tool || !open_file_tool(s) || s.dialog.is_some() {
         return []
     }
-    s.dialog = .Some(.File(id))
+    s.dialog = .Some(.File(open_id(s)))
     [.PickFiles]
 }
 
@@ -105,11 +115,12 @@ priv fn remove_file(mut s: State) {
     s.form.files = []
     s.form.outcome = .None
     s.notice = .None
+    keep_choice(mut s)
 }
 
 priv fn set_option(mut s: State, value: str) -> Vec<Ask> {
     let id = open_id(s)
-    if s.page != .Tool || !is_file_tool(id) {
+    if s.page != .Tool || !open_file_tool(s) {
         return []
     }
     let .Some(option) = offered(s.tools[s.tool], value) else { return [] }
@@ -125,34 +136,44 @@ priv fn set_option(mut s: State, value: str) -> Vec<Ask> {
 /// Starts the open tool on its file, unless a job runs already.
 priv fn start_job(mut s: State) -> Vec<Ask> {
     let id = open_id(s)
-    if s.page != .Tool || !is_file_tool(id) || s.running.is_some() {
+    if s.page != .Tool || !open_file_tool(s) || s.running.is_some() {
         return []
     }
     let .Some(source) = s.form.files.get_cloned(0) else { return [] }
     let job = traylit.engine.Job { kind: id, source: move source, option: s.form.mode.clone() }
-    s.running = .Some(Running { job: job.clone(), stopping: false })
+    s.running = .Some(Running { job: job.clone(), stopping: false, files: s.form.files.clone() })
     s.form.typed = .None
     s.form.outcome = .None
     s.notice = .None
     let _ = s.finished.remove(job.kind)
+    // The banner of the running job pushes the cards down.
+    forget_cards(mut s)
     [.StartJob(move job)]
 }
 
 priv fn cancel_job(mut s: State) -> Vec<Ask> {
     let .Some(run) = std.mem.replace(mut s.running, .None) else { return [] }
     let asks: Vec<Ask> = if run.stopping { [] } else { [.CancelJob] }
-    s.running = .Some(Running { job: run.job.clone(), stopping: true })
+    s.running = .Some(Running { job: run.job.clone(), stopping: true, files: run.files.clone() })
     asks
 }
 
-/// The banner that says elsewhere how the job of a tool ended.
-priv fn job_notice(s: State, done: Finished) -> Notice {
-    let title = title_of(s, done.job.kind)
-    let (words, bad): (str, bool) = match done.outcome {
-        .Done(_) => (tr(s.prefs.en, "Hotovo", "Done"), false),
-        .Failed(error) => (traylit.engine.message(error, s.prefs.en), error != .Cancelled),
+/// The job's tool is on screen. A success is said in the banner for a moment. What came of the
+/// job stands under the file and the option it was made from; after another choice only the
+/// banner tells of a failure.
+priv fn tell_on_page(mut s: State, move done: Finished) {
+    let own = is_choice_of(s, done.job)
+    if own {
+        s.form.outcome = .Some(done.outcome.clone())
     }
-    Notice { text: "$title: $words", bad }
+    if done.outcome is .Done(_) {
+        let until_ns: Option<u64> = .Some(std.u64.saturating_add(s.now_ns, DONE_BANNER_NS))
+        let words = done_notice(s.prefs.en)
+        s.notice = .Some(Notice { text: words.text.clone(), tone: words.tone, until_ns })
+    } else if !own {
+        s.notice = .Some(job_notice(s, done))
+        s.told = .Some(move done)
+    }
 }
 
 /// Shows how the job ended on its tool's page, or says it in the banner and keeps it for when
@@ -163,15 +184,15 @@ priv fn job_ended(mut s: State, move outcome: Outcome) -> Vec<Ask> {
     if s.prefs.reveal_result && outcome is .Done(path) {
         asks.push(.Reveal(path.clone()))
     }
+    let done = Finished { job: run.job.clone(), outcome: move outcome, files: run.files.clone() }
     if s.page == .Tool && open_id(s) == run.job.kind {
-        s.form.outcome = .Some(move outcome)
+        tell_on_page(mut s, move done)
     } else {
-        let done = Finished { job: run.job.clone(), outcome: move outcome }
         s.notice = .Some(job_notice(s, done))
         s.finished.insert(run.job.kind.clone(), move done)
-        // The banner pushes the cards down.
-        forget_cards(mut s)
     }
+    // The banner of the running job goes, and one of its end may come.
+    forget_cards(mut s)
     asks
 }
 

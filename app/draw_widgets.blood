@@ -11,12 +11,14 @@ priv const CHOICE_GAP: f32 = 6.0
 /// The half width of a slider's knob.
 priv const KNOB: f32 = 6.0
 
-/// How a button looks: the one to press, the choice that is on, or any other.
+/// How a button looks.
 @derive(Copy, Eq)
 priv enum Weight {
+    /// The one to press, or the choice that is on.
     Primary,
-    Chosen,
     Plain,
+    /// The choice that is on while none can be made.
+    Held,
 }
 
 /// The height of a button of the wide or the compact layout.
@@ -42,7 +44,10 @@ priv fn framed(fill: ui.Color, over: ui.Color, edge: ui.Color) -> ui.Style {
 /// pressed or reached.
 priv fn action(mut v: ui.View<Msg>, key: str, words: str, weight: Weight, enabled: bool, height: f32, compact: bool, move msg: Msg) {
     let size: f32 = if compact { 12.5 } else { 14.0 }
-    let color = if !enabled {
+    let held = !enabled && weight == .Held
+    let color = if held {
+        background()
+    } else if !enabled {
         rgb(128, 128, 138)
     } else if weight == .Plain {
         ink()
@@ -53,17 +58,23 @@ priv fn action(mut v: ui.View<Msg>, key: str, words: str, weight: Weight, enable
     v.stack(key, ui.Box { h: .Fixed(height) }) { mut v =>
         if enabled {
             let look = match weight {
-                .Primary => framed(accent(), rgb(126, 236, 178), accent()),
-                .Chosen => framed(ink(), rgb(227, 227, 233), ink()),
+                .Primary | .Held => framed(accent(), rgb(126, 236, 178), accent()),
                 .Plain => framed(field_fill(), hover_fill(), line()),
             }
             hit_area(mut v, words, look, move msg)
             centred(mut v, words, st)
         } else {
-            let off = v.style(ui.Style { bg: .Some(rgb(22, 22, 26)), border_w: 1.0, border: .Some(line()), radius: WIDGET_RADIUS })
+            // A held choice is the filled one, faded.
+            let faded = ui.Color.mix_srgb(background(), accent(), 0.6)
+            let off = v.style(ui.Style {
+                bg: .Some(if held { faded } else { rgb(22, 22, 26) }),
+                border_w: 1.0,
+                border: .Some(if held { faded } else { line() }),
+                radius: WIDGET_RADIUS,
+            })
             v.col("off", ui.Box { h: .Fill, align: .Center, justify: .Center, style: off }) { mut v =>
                 v.text("words", words, st)
-                v.describe(ui.DISABLED, "")
+                v.describe(if held { ui.DISABLED | ui.SELECTABLE | ui.SELECTED } else { ui.DISABLED }, "")
             }
         }
     }
@@ -193,6 +204,13 @@ priv fn slider(mut v: ui.View<Msg>, key: str, name: str, value: f32, least: f32,
         v.on_key(.End, ui.Mods {}, send(most))
         slider_face(mut v, move rail, travel, share, ink())
     }
+}
+
+/// The ends of the slider of the open tool's number.
+priv fn slider_ends(s: State) -> (f32, f32) {
+    // Only the pages of tools with a number ask.
+    let (least, most) = number_range(s.tools[s.tool]) ?? (0.0, 100.0)
+    (least.to_f32(), most.to_f32())
 }
 
 /// A row of a label and a number that a slider or a box sets.

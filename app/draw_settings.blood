@@ -55,15 +55,21 @@ priv fn draw_folder(s: State, mut v: ui.View<Msg>, compact: bool, width: f32) {
     let height: f32 = if compact { 31.0 } else { 38.0 }
     let path: str = if s.prefs.folder.is_empty() { s.default_folder.clone() } else { s.prefs.folder.clone() }
     let label = text_style(mut v, setting_font(compact), ink())
-    let font = regular(if compact { 12.0 } else { 13.0 })
-    let st = text_style(mut v, font, muted())
-    let shown = fit(mut v, path, font, width - 2.0 * (button + CHOICE_GAP) - 2.0)
+    let shown = Line {
+        key: "path",
+        text: path.clone(),
+        full: path,
+        size: if compact { 12.0 } else { 13.0 },
+        color: muted(),
+        room: width - 2.0 * (button + CHOICE_GAP) - 2.0,
+        middle: compact,
+    }
     let row = setting_height(compact) + (if compact { 4.0 } else { 8.0 })
     v.col("folder", ui.Box {}) { mut v =>
         v.row("line", ui.Box { h: .Fixed(row), align: .Center, gap: CHOICE_GAP }) { mut v =>
             v.col("words", ui.Box { gap: if compact { 1.0 } else { 4.0 } }) { mut v =>
                 v.text("label", tr(en, "Složka výsledků", "Output folder"), label)
-                v.text("path", shown, st)
+                cut_line(mut v, shown)
             }
             v.col("change", ui.Box { w: .Fixed(button) }) { mut v =>
                 action(mut v, "button", tr(en, "Změnit", "Change"), .Plain, true, height, compact, .PickFolder)

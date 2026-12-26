@@ -1,0 +1,94 @@
+namespace traylit.app
+
+// The time: what `update` does with each tick and for the stopwatch and the countdown.
+
+priv const MINUTE_NS: u64 = 60_000_000_000
+
+priv fn take_time(mut s: State, now_ns: u64, unix_s: i64) {
+    s.now_ns = now_ns
+    s.unix_s = unix_s
+    let over = s.copied is .Some(copied) && now_ns >= copied.until_ns
+    if over {
+        s.copied = .None
+    }
+    let gone = s.notice is .Some(notice) && notice.until_ns is .Some(until) && now_ns >= until
+    if gone {
+        s.notice = .None
+        forget_cards(mut s)
+    }
+    if s.countdown.since_ns.is_some() && s.countdown.left(now_ns) == 0 {
+        s.countdown.since_ns = .None
+        s.countdown.elapsed_ns = std.u64.saturating_mul(s.countdown.minutes, MINUTE_NS)
+        s.notice = .Some(done_notice(s.prefs.en))
+        // The banner pushes the cards down.
+        forget_cards(mut s)
+    }
+}
+
+/// Whether something runs that `main` has to send `Msg.Tick` for on a timer: a clock, or a
+/// confirmation or a banner that is to go.
+pub fn needs_ticks(s: State) -> bool {
+    let banner_goes = s.notice is .Some(notice) && notice.until_ns.is_some()
+    s.watch.since_ns.is_some() || s.countdown.since_ns.is_some() || s.copied.is_some() || banner_goes
+}
+
+/// Takes the notice of an ended countdown away.
+priv fn forget_done(mut s: State) {
+    let done = s.notice is .Some(notice) && is_done(notice)
+    if done {
+        s.notice = .None
+    }
+}
+
+priv fn clock_start(mut s: State) {
+    match open_id(s) {
+        "watch" => s.watch.start(s.now_ns),
+        "countdown" => {
+            forget_done(mut s)
+            // An ended countdown starts over.
+            if s.countdown.left(s.now_ns) == 0 {
+                s.countdown.reset()
+            }
+            s.countdown.start(s.now_ns)
+        }
+        _ => {}
+    }
+}
+
+priv fn clock_pause(mut s: State) {
+    match open_id(s) {
+        "watch" => s.watch.pause(s.now_ns),
+        "countdown" => s.countdown.pause(s.now_ns),
+        _ => {}
+    }
+}
+
+priv fn clock_reset(mut s: State) {
+    match open_id(s) {
+        "watch" => s.watch.reset(),
+        "countdown" => {
+            forget_done(mut s)
+            s.countdown.reset()
+        }
+        _ => {}
+    }
+}
+
+priv fn clock_lap(mut s: State) {
+    if open_id(s) == "watch" {
+        s.watch.lap(s.now_ns)
+    }
+}
+
+/// Sets the minutes of a countdown that is not running, and takes it back to its start.
+priv fn set_minutes(mut s: State, minutes: u64) {
+    let next = std.num.clamp<u64>(minutes, 1, 1440)
+    // A slider's key at its end names the number there is, which must not take a paused
+    // countdown back to its start.
+    if s.countdown.since_ns.is_some() || next == s.countdown.minutes {
+        return
+    }
+    forget_done(mut s)
+    s.countdown.minutes = next
+    s.countdown.reset()
+}

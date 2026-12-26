@@ -289,7 +289,7 @@ priv fn toggle_language(mut s: State) -> Vec<Ask> {
         }
     }
     if banner is .Some(place) {
-        s.notice = known_notices(s).get_cloned(place)
+        reword_notice(mut s, place)
     }
     forget_cards(mut s)
     let asks: Vec<Ask> = [.SavePrefs]
@@ -298,15 +298,6 @@ priv fn toggle_language(mut s: State) -> Vec<Ask> {
         asks.append_move(compute(mut s))
     }
     asks
-}
-
-/// The one notice of a failed save, in the language of the window.
-priv fn save_failed_notice(en: bool) -> Notice {
-    Notice { text: tr(en, "Nastavení se nepodařilo uložit.", "Settings could not be saved."), bad: true }
-}
-
-priv fn is_save_failed(notice: Notice) -> bool {
-    notice.text == save_failed_notice(true).text || notice.text == save_failed_notice(false).text
 }
 
 /// Says once that the settings were not written.

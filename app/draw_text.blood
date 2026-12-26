@@ -75,13 +75,16 @@ priv fn rows_needed(mut v: ui.View<Msg>, a: TextArea, width: f32, compact: bool,
     rows
 }
 
-/// The result, if there is one, under its label. It is as high as its text, up to a point.
-priv fn draw_result(s: State, mut v: ui.View<Msg>, compact: bool, width: f32) {
+/// The result, if there is one, under its label where `titled`. It is as high as its text, up to
+/// a point.
+priv fn draw_result(s: State, mut v: ui.View<Msg>, compact: bool, width: f32, titled: bool) {
     if s.form.output.text().is_empty() {
         return
     }
     let label = tr(s.prefs.en, "Výsledek", "Result")
-    section(mut v, "result", label, compact)
+    if titled {
+        section(mut v, "result", label, compact)
+    }
     let rows = rows_needed(mut v, s.form.output, width, compact, result_most(compact))
     let height = rows.to_f32() * row_height(compact) + 2.0 * AREA_PAD_Y
     text_area(mut v, .Output, label, s.form.output, "", true, width, height, compact)
@@ -94,11 +97,12 @@ priv fn draw_setting(s: State, mut v: ui.View<Msg>, id: str, compact: bool, widt
         draw_percentage(s, mut v, compact, width)
     } else {
         let password = id == "password"
+        let (least, most) = slider_ends(s)
         let row = NumberRow {
             label: if password { tr(en, "Délka", "Length") } else { tr(en, "Počet", "Count") },
             value: s.form.n,
-            least: if password { 8.0 } else { 1.0 },
-            most: if password { 256.0 } else { 100.0 },
+            least,
+            most,
             typed: s.form.typed.clone(),
         }
         number_row(mut v, row, width, compact, { x => Msg.Number(x.to_f64()) })
@@ -177,7 +181,7 @@ priv fn draw_text_tool(s: State, mut v: ui.View<Msg>, compact: bool, width: f32)
     if generator && s.form.output.text().is_empty() {
         return
     }
-    draw_result(s, mut v, compact, width)
+    draw_result(s, mut v, compact, width, true)
     draw_result_buttons(s, mut v, compact, generator)
 }
 

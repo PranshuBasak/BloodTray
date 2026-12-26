@@ -1,0 +1,104 @@
+namespace traylit.app
+
+// The banners under the header: the job that runs, and what has happened.
+
+/// The width of the running banner's Cancel button.
+priv const STOP_WIDTH: f32 = 84.0
+
+priv fn banner_height(compact: bool) -> f32 {
+    if compact { 34.0 } else { 40.0 }
+}
+
+/// A banner's box, its fill and border tinted with `tint` by these shares.
+priv fn banner_style(mut v: ui.View<Msg>, tint: ui.Color, fill: f32, edge: f32) -> ui.StyleId {
+    v.style(ui.Style {
+        bg: .Some(ui.Color.mix_srgb(panel(), tint, fill)),
+        border_w: 1.0,
+        border: .Some(ui.Color.mix_srgb(line(), tint, edge)),
+        radius: WIDGET_RADIUS,
+    })
+}
+
+/// The space between a banner and what is under it.
+priv fn banner_gap(mut v: ui.View<Msg>, key: str, compact: bool) {
+    v.spacer(key, .Fill, .Fixed(if compact { 6.0 } else { 10.0 }))
+}
+
+/// The job that runs, on every page, with its tool's title and a button that stops it. `room` is
+/// the width of the banner.
+priv fn draw_running(s: State, mut v: ui.View<Msg>, compact: bool, room: f32) {
+    let .Some(run) = s.running else { return }
+    let en = s.prefs.en
+    let words = "${tr(en, "Zpracovávám…", "Working…")} · ${title_of(s, run.job.kind)}"
+    let stopping = run.stopping
+    let look = banner_style(mut v, ink(), 0.025, 0.12)
+    let inner = ui.Insets { left: 14.0, top: 2.0, right: 5.0, bottom: 2.0 }
+    let size: f32 = if compact { 12.0 } else { 13.0 }
+    v.row("running", ui.Box { h: .Fixed(banner_height(compact)), align: .Center, gap: 10.0, pad: inner, style: look }) { mut v =>
+        v.col("spin", ui.Box { w: .Fixed(14.0) }) { mut v =>
+            ui.kit.spinner(mut v, "arc", 14.0, ink())
+        }
+        v.col("message", ui.Box {}) { mut v =>
+            let text_room = room - 14.0 - 5.0 - 14.0 - 2.0 * 10.0 - STOP_WIDTH - 2.0
+            cut_line(mut v, Line { key: "words", text: words.clone(), full: words.clone(), size, color: ink(), room: text_room })
+        }
+        v.col("end", ui.Box { w: .Fixed(STOP_WIDTH), align: .Center }) { mut v =>
+            if stopping {
+                let st = text_style(mut v, regular(size), muted())
+                v.text("stopping", tr(en, "Zastavuji…", "Stopping…"), st)
+            } else {
+                action(mut v, "cancel", tr(en, "Zrušit", "Cancel"), .Plain, true, 26.0, compact, .Cancel)
+            }
+        }
+    }
+    banner_gap(mut v, "under running", compact)
+}
+
+/// The notice, one line of it, with a button that takes it away.
+priv fn draw_notice(s: State, mut v: ui.View<Msg>, compact: bool, room: f32) {
+    let .Some(notice) = s.notice else { return }
+    let en = s.prefs.en
+    let tone = notice.tone
+    let tint = match tone {
+        .Good => accent(),
+        .Neutral => muted(),
+        .Bad => red(),
+    }
+    let banner = banner_style(mut v, tint, 0.055, 0.12)
+    let mark = text_style(mut v, bold(body_size(compact)), tint)
+    let close = if compact { 16.0 } else { 19.0 }
+    let size: f32 = if compact { 12.0 } else { 13.0 }
+    let glyph = text_style(mut v, regular(size), ink())
+    let inner = ui.Insets { left: 14.0, top: 2.0, right: 5.0, bottom: 2.0 }
+    v.row("notice", ui.Box { h: .Fixed(banner_height(compact)), align: .Center, gap: 10.0, pad: inner, style: banner }) { mut v =>
+        // A success has its tick and a failure a "!", as in the original.
+        v.col("mark", ui.Box { w: .Fixed(16.0), align: .Center }) { mut v =>
+            if tone == .Good && s.icons.lookup("check") is .Some(image) {
+                v.image("icon", ui.Size { w: 16.0, h: 16.0 }, image)
+            } else {
+                let sign = match tone {
+                    .Good => "✓",
+                    .Neutral => "i",
+                    .Bad => "!",
+                }
+                v.text("sign", sign, mark)
+            }
+        }
+        v.col("message", ui.Box {}) { mut v =>
+            let text_room = room - 14.0 - 5.0 - 16.0 - 2.0 * 10.0 - 26.0 - 2.0
+            cut_line(mut v, Line { key: "words", text: notice.text.clone(), full: notice.text.clone(), size, color: ink(), room: text_room })
+        }
+        v.stack("close", ui.Box { w: .Fixed(26.0), h: .Fixed(26.0) }) { mut v =>
+            hit_area(mut v, tr(en, "Zavřít", "Dismiss"), ui.Style { hover_bg: .Some(rgb(41, 41, 47)), radius: 6.0 }, .DismissNotice)
+            v.row("face", ui.Box { h: .Fill, align: .Center, justify: .Center }) { mut v =>
+                v.decorative()
+                if s.icons.lookup("close") is .Some(image) {
+                    v.image("icon", ui.Size { w: close, h: close }, image)
+                } else {
+                    v.text("glyph", "×", glyph)
+                }
+            }
+        }
+    }
+    banner_gap(mut v, "under notice", compact)
+}

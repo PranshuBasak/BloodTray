@@ -36,7 +36,7 @@ pub fn icon_wishes(tools: Vec<traylit.core.Tool>) -> Vec<IconWish> {
     }
     // The head of a tool's own page shows its icon in the accent.
     for t in tools {
-        if has_page(t.id) {
+        if has_page(t) {
             wishes.push(wish("page-${t.id}", t.id, ACCENT))
         }
     }

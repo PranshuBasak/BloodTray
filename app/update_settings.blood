@@ -1,52 +1,6 @@
 namespace traylit.app
 
-// What `update` does for the settings page, and the banners that follow a language switch.
-
-/// What is said when the output folder is to change under a job. The words are the original's,
-/// which has recordings too.
-priv fn busy_notice(en: bool) -> Notice {
-    Notice {
-        text: tr(en, "Nejprve zastav záznam a aktivní úlohy.", "Stop recording and active tasks first."),
-        bad: true,
-    }
-}
-
-priv fn reveal_failed_notice(en: bool) -> Notice {
-    Notice {
-        text: tr(en, "Složku nelze otevřít. Zkontroluj cestu v nastavení.", "Can't open folder. Check the output path in Settings."),
-        bad: true,
-    }
-}
-
-/// Every banner that can be showing, in the language of the window and always in the same order.
-priv fn known_notices(s: State) -> Vec<Notice> {
-    let en = s.prefs.en
-    let known: Vec<Notice> = [
-        save_failed_notice(en),
-        done_notice(en),
-        one_file_notice(en),
-        busy_notice(en),
-        reveal_failed_notice(en),
-    ]
-    for id in s.finished.keys_view() {
-        if s.finished.get_view(id) is .Some(done) {
-            known.push(job_notice(s, done))
-        }
-    }
-    known
-}
-
-/// The place of the banner that shows among `known_notices`.
-priv fn notice_place(s: State) -> Option<u64> {
-    let .Some(shown) = s.notice else { return .None }
-    let known = known_notices(s)
-    for i in 0..known.len() {
-        if known[i].text == shown.text {
-            return .Some(i)
-        }
-    }
-    .None
-}
+// What `update` does for the settings page, and for a reveal that failed.
 
 priv fn reveal_failed(mut s: State) {
     s.notice = .Some(reveal_failed_notice(s.prefs.en))

@@ -1,0 +1,139 @@
+namespace traylit.app
+
+// What comes into `update` and what it asks to have done.
+
+/// What the user or Windows did.
+pub enum Msg {
+    Go(Page),
+    /// Open the tool at this index of `State.tools`.
+    Open(u64),
+    Search(str),
+    Category(u64),
+    Group(u64),
+    /// Put the tool among the favorites, or take it out.
+    Star(u64),
+    /// Hide the tool from the home page, or show it there again.
+    Hide(u64),
+    ToggleLanguage,
+    ToggleSize,
+    /// What Esc and the back arrow do: close the menu, else go back to Tools, else hide the window.
+    Back,
+    Host(traylit.host.Event),
+    /// The monotonic time in nanoseconds (`std.sys.Clock.now`) and the Unix time in seconds.
+    /// `main` sends one before every other message, and on its timer while `needs_ticks`.
+    Tick { now_ns: u64, unix_s: i64 },
+    CloseWindow,
+    Quit,
+    DismissNotice,
+    /// The pointer entered or left a card: the tool of the card now under it.
+    Hover(Option<u64>),
+    /// The settings could not be written.
+    SaveFailed,
+    /// Show the search field and put the keyboard into it.
+    FocusSearch,
+    /// Open the folder where results go.
+    OpenOutput,
+    /// The window has settled at this width and height.
+    Resized(f32, f32),
+    /// An edit of a text area.
+    Area(AreaId, AreaEdit),
+    /// What the user did in a text area, with what it showed then.
+    AreaAt(AreaId, AreaSeen, AreaEdit),
+    /// The text of the clipboard, for the area that asked for it.
+    Pasted(AreaId, str),
+    /// The text of a single line field or of the symbols' search, or a whole new input.
+    Input(str),
+    /// One of the tool's choices.
+    Mode(str),
+    /// The tool's number, from its slider.
+    Number(f64),
+    /// What has been typed into the number box.
+    NumberText(str),
+    /// The number box was left.
+    NumberDone,
+    /// The button of a tool that generates.
+    Run,
+    /// Empty the input and the result.
+    Clear,
+    CopyOutput,
+    /// Copy a colour or a line of CSS, and say which.
+    CopyValue(str),
+    CopySymbol(str),
+    /// The result of the `Ask.RunText` with this id.
+    TextDone(u64, Option<str>),
+    ClockStart,
+    ClockPause,
+    ClockReset,
+    ClockLap,
+    ClockMinutes(u64),
+    /// Give the colour 0 or 1 this value.
+    PickColor(u8, traylit.core.Rgb),
+    /// Open the colour picker for the colour 0 or 1, or close it.
+    Picker(u8),
+    /// Where the picker's sliders now stand: hue in degrees, saturation and value.
+    Hsv(f32, f32, f32),
+    /// What has been typed into the picker's hex field.
+    HexText(str),
+    Angle(u32),
+    SymbolGroup(u64),
+    /// Ask for the file of the open tool.
+    Pick,
+    /// The answer of `Ask.PickFiles`; none if the dialog was cancelled.
+    Picked(Vec<str>),
+    /// Take the file away from the open tool.
+    RemoveFile,
+    /// One of the open file tool's options.
+    SetOption(str),
+    /// Start the open file tool on its file.
+    Start,
+    /// Stop the running job.
+    Cancel,
+    /// The running job put its result at this path.
+    JobDone(str),
+    JobFailed(traylit.engine.Error),
+    /// Show the open tool's result in its folder.
+    Reveal,
+    /// What `Ask.Reveal` named could not be shown.
+    RevealFailed,
+    /// Ask for the output folder.
+    PickFolder,
+    /// The answer of `Ask.PickFolder`, `""` if the dialog was cancelled.
+    FolderPicked(str),
+    /// English if true, else Czech.
+    SetLanguage(bool),
+    SetOrder(traylit.core.Order),
+    SetReveal(bool),
+    SetPinned(bool),
+}
+
+/// What `update` wants done outside itself.
+@derive(Eq)
+pub enum Ask {
+    /// Run the job into the output folder, and send `Msg.JobDone` or `Msg.JobFailed`.
+    StartJob(traylit.engine.Job),
+    /// Set the running job's flag. It still ends with one of those two.
+    CancelJob,
+    Copy(str),
+    /// Let the user choose one file, and send `Msg.Picked`, also if no dialog opens.
+    PickFiles,
+    /// Let the user choose the output folder, and send `Msg.FolderPicked`, also if no dialog
+    /// opens.
+    PickFolder,
+    /// Show a file or a folder in Explorer. `""` is the default output folder. Send
+    /// `Msg.RevealFailed` if it cannot be shown.
+    Reveal(str),
+    /// Keep the window on top of others, or let it be covered again.
+    Pin(bool),
+    SavePrefs,
+    ShowWindow(bool),
+    Quit,
+    /// Give the window this width and height.
+    Resize(f32, f32),
+    /// Move keyboard focus to `search_id`.
+    FocusSearch,
+    /// Send the text of the clipboard back as `Msg.Pasted` for this area.
+    Paste(AreaId),
+    /// Call `traylit.core.transform_live` with these and send what it gives back as
+    /// `Msg.TextDone` with this `id`.
+    RunText { id: u64, tool: str, input: str, mode: str, n: f64, en: bool },
+}

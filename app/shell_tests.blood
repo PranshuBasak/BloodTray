@@ -1079,7 +1079,7 @@ priv fn tour(mut rig: Rig, mut images: Set<u32>, mut stand_ins: Set<str>) {
     look(rig, mut images, mut stand_ins)
     deliver(mut rig, .SaveFailed)
     look(rig, mut images, mut stand_ins)
-    rig.app.state.notice = .Some(Notice { text: "Done", bad: false })
+    rig.app.state.notice = .Some(Notice { text: "Done", tone: .Good })
     frame(mut rig)
     look(rig, mut images, mut stand_ins)
     deliver(mut rig, .Go(.Favorites))
@@ -1095,7 +1095,7 @@ priv fn tour(mut rig: Rig, mut images: Set<u32>, mut stand_ins: Set<str>) {
     deliver(mut rig, .JobDone("C:\\b.mp3"))
     look(rig, mut images, mut stand_ins)
     for i in 0..rig.app.state.tools.len() {
-        if has_page(rig.app.state.tools[i].id) {
+        if has_page(rig.app.state.tools[i]) {
             deliver(mut rig, .Open(i))
             look(rig, mut images, mut stand_ins)
         }

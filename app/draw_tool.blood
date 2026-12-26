@@ -72,7 +72,7 @@ priv fn draw_tool(s: State, mut v: ui.View<Msg>, compact: bool, room: f32) {
         return
     }
     let id = open_id(s)
-    let paged = has_page(id)
+    let paged = has_page(s.tools[s.tool])
     let width = page_content(compact, room)
     let about = text_style(mut v, regular(body_size(compact)), muted())
     let later = text_style(mut v, bold(body_size(compact)), ink())
@@ -93,7 +93,7 @@ priv fn draw_tool(s: State, mut v: ui.View<Msg>, compact: bool, room: f32) {
                 "countdown" => draw_clock(s, mut v, true, compact, width),
                 "contrast" | "shades" | "gradient" => draw_studio(s, mut v, compact, width),
                 "symbols" => draw_symbols(s, mut v, compact, width),
-                _ => if is_file_tool(id) {
+                _ => if is_file_tool(s.tools[s.tool]) {
                     draw_job(s, mut v, compact, width)
                 } else {
                     draw_text_tool(s, mut v, compact, width)

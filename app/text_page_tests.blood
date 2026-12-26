@@ -968,3 +968,57 @@ test "the controls of the tool pages are reached with Tab" {
         }
     }
 }
+
+test "a slider key at its end leaves a paused countdown where it was" {
+    provide { std.sys.SystemFs } {
+        let rig = english_page("countdown")?
+        activate(mut rig, "1 min")
+        tick(mut rig, 10000)
+        activate(mut rig, "Start")
+        tick(mut rig, 40000)
+        activate(mut rig, "Pause")
+        slide(mut rig, "Minutes", .Left)
+        slide(mut rig, "Minutes", .Home)
+        assert rig.app.state.countdown.minutes == 1 && shows(rig, "00:00:30.00")
+        assert has_button(rig, "Resume")
+        slide(mut rig, "Minutes", .Right)
+        assert rig.app.state.countdown.minutes == 2 && shows(rig, "00:02:00.00")
+    }
+}
+
+test "a running countdown keeps its preset marked, faded" {
+    provide { std.sys.SystemFs } {
+        let rig = english_page("countdown")?
+        activate(mut rig, "10 min")
+        activate(mut rig, "Start")
+        // None can be pressed, and the one in force is still told apart.
+        assert !has_button(rig, "10 min") && !has_button(rig, "5 min")
+        assert ink_at(rig, "10 min") == .Some(background())
+        assert ink_at(rig, "5 min") != .Some(background())
+    }
+}
+
+test "the gradient page labels its result once" {
+    provide { std.sys.SystemFs } {
+        let rig = english_page("gradient")?
+        assert all_named(rig, "Result").len() == 1 && field_named(rig, "Result").is_some()
+        // The other pages keep the label over the area.
+        open_page(mut rig, "count")
+        let _ = answer_runs(mut rig)
+        assert all_named(rig, "Result").len() == 2
+    }
+}
+
+test "the symbols' search and group are there again when the tool is reopened" {
+    provide { std.sys.SystemFs } {
+        let rig = english_page("symbols")?
+        deliver(mut rig, .SymbolGroup(2))
+        deliver(mut rig, .Input("→"))
+        let found = rig.app.state.form.found.clone()
+        deliver(mut rig, .Back)
+        open_page(mut rig, "uuid")
+        open_page(mut rig, "symbols")
+        assert input_text(rig) == "→" && rig.app.state.form.symbol_group == 2
+        assert rig.app.state.form.found == found
+    }
+}

@@ -7,8 +7,6 @@ priv const COPIED_OUTPUT_NS: u64 = 1_000_000_000
 priv const COPIED_VALUE_NS: u64 = 1_250_000_000
 priv const COPIED_SYMBOL_NS: u64 = 1_400_000_000
 
-priv const MINUTE_NS: u64 = 60_000_000_000
-
 /// The id of the open tool, or "" if there is none.
 priv fn open_id(s: State) -> str {
     if s.tool < s.tools.len() { s.tools[s.tool].id.clone() } else { "" }
@@ -24,10 +22,10 @@ priv fn is_text_tool(id: str) -> bool {
 }
 
 /// Whether the tool has a page of its own.
-priv fn has_page(id: str) -> bool {
-    match id {
+priv fn has_page(t: traylit.core.Tool) -> bool {
+    match t.id.clone() {
         "watch" | "countdown" | "contrast" | "shades" | "gradient" | "symbols" => true,
-        _ => is_text_tool(id) || is_file_tool(id),
+        _ => is_text_tool(t.id) || is_file_tool(t),
     }
 }
 
@@ -52,18 +50,26 @@ priv fn modes_of(id: str) -> Vec<str> {
     }
 }
 
-/// The least and the most the tool's number can be.
-priv fn number_range(id: str) -> Option<(f64, f64)> {
-    match id {
+/// The least and the most the tool's number can be: the catalogue's, or the original's for a
+/// tool whose number the catalogue leaves out.
+priv fn number_range(t: traylit.core.Tool) -> Option<(f64, f64)> {
+    if t.number is .Some(range) {
+        return .Some((range.min, range.max))
+    }
+    match t.id.clone() {
         "password" => .Some((8.0, 256.0)),
         "uuid" | "draw" => .Some((1.0, 100.0)),
         "percent" => .Some((-10000.0, 10000.0)),
         "gradient" => .Some((0.0, 360.0)),
         "countdown" => .Some((1.0, 1440.0)),
-        "volume" => .Some((1.0, 400.0)),
-        "frame" => .Some((0.0, 86400.0)),
         _ => .None,
     }
+}
+
+/// Whether the tool's number can have a fraction: as the catalogue's step says, and of the others
+/// only the percentage.
+priv fn takes_fractions(t: traylit.core.Tool) -> bool {
+    if t.number is .Some(range) { range.step < 1.0 } else { t.id == "percent" }
 }
 
 /// The number the tool's number box holds.
@@ -71,8 +77,7 @@ priv fn number_of_tool(s: State) -> f64 {
     match open_id(s) {
         "gradient" => s.form.angle.to_f64(),
         "countdown" => s.countdown.minutes.to_f64(),
-        "volume" | "frame" => traylit.core.parse_number(s.form.mode) ?? 0.0,
-        _ => s.form.n,
+        _ => if open_file_tool(s) { traylit.core.parse_number(s.form.mode) ?? 0.0 } else { s.form.n },
     }
 }
 
@@ -104,6 +109,9 @@ priv fn set_up_tool(mut s: State) -> Vec<Ask> {
         for g in traylit.core.symbol_groups() {
             s.form.groups.push((g.en.clone(), g.cs.clone()))
         }
+        let (query, group) = (s.symbol_search.0.clone(), s.symbol_search.1)
+        s.form.input.set(query)
+        s.form.symbol_group = group
         search_symbols(mut s)
     }
     compute(mut s)
@@ -192,9 +200,11 @@ priv fn set_mode(mut s: State, mode: str) -> Vec<Ask> {
 /// in it.
 priv fn apply_number(mut s: State, value: f64) -> Vec<Ask> {
     let id = open_id(s)
-    let .Some((least, most)) = number_range(id) else { return [] }
-    // Only the percentage and the time of a frame can have a fraction.
-    let whole = if id == "percent" || id == "frame" { value } else { std.f64.round(value) }
+    if s.tool >= s.tools.len() {
+        return []
+    }
+    let .Some((least, most)) = number_range(s.tools[s.tool]) else { return [] }
+    let whole = if takes_fractions(s.tools[s.tool]) { value } else { std.f64.round(value) }
     let n = std.f64.clamp(whole, least, most)
     if n == number_of_tool(s) {
         return []
@@ -208,11 +218,12 @@ priv fn apply_number(mut s: State, value: f64) -> Vec<Ask> {
             set_minutes(mut s, n.to_u64())
             []
         }
-        "volume" | "frame" => set_option(mut s, traylit.core.show_f64(n)),
-        _ => {
+        _ => if open_file_tool(s) {
+            set_option(mut s, traylit.core.show_f64(n))
+        } else {
             s.form.n = n
             input_changed(mut s)
-        }
+        },
     }
 }
 
@@ -225,7 +236,10 @@ priv fn set_number(mut s: State, value: f64) -> Vec<Ask> {
 /// most becomes the most at once; one below the least may be the start of a longer number.
 priv fn type_number(mut s: State, text: str) -> Vec<Ask> {
     s.form.typed = .Some(text.clone())
-    let .Some((least, most)) = number_range(open_id(s)) else { return [] }
+    if s.tool >= s.tools.len() {
+        return []
+    }
+    let .Some((least, most)) = number_range(s.tools[s.tool]) else { return [] }
     let .Some(value) = traylit.core.parse_number(text) else { return [] }
     if value < least {
         return []
@@ -305,99 +319,9 @@ priv fn copy_value(mut s: State, move text: str, ns: u64) -> Vec<Ask> {
     [.Copy(move text)]
 }
 
-// The clocks.
-
-priv fn take_time(mut s: State, now_ns: u64, unix_s: i64) {
-    s.now_ns = now_ns
-    s.unix_s = unix_s
-    let over = s.copied is .Some(copied) && now_ns >= copied.until_ns
-    if over {
-        s.copied = .None
-    }
-    if s.countdown.since_ns.is_some() && s.countdown.left(now_ns) == 0 {
-        s.countdown.since_ns = .None
-        s.countdown.elapsed_ns = std.u64.saturating_mul(s.countdown.minutes, MINUTE_NS)
-        s.notice = .Some(done_notice(s.prefs.en))
-        // The banner pushes the cards down.
-        forget_cards(mut s)
-    }
-}
-
-/// Whether something runs that `main` has to send `Msg.Tick` for on a timer: a clock, or a
-/// confirmation that is to go.
-pub fn needs_ticks(s: State) -> bool {
-    s.watch.since_ns.is_some() || s.countdown.since_ns.is_some() || s.copied.is_some()
-}
-
-/// The notice of a countdown that has ended.
-priv fn done_notice(en: bool) -> Notice {
-    Notice { text: tr(en, "Hotovo", "Done"), bad: false }
-}
-
-priv fn is_done(notice: Notice) -> bool {
-    notice.text == done_notice(true).text || notice.text == done_notice(false).text
-}
-
-/// Takes the notice of an ended countdown away.
-priv fn forget_done(mut s: State) {
-    let done = s.notice is .Some(notice) && is_done(notice)
-    if done {
-        s.notice = .None
-    }
-}
-
-priv fn clock_start(mut s: State) {
-    match open_id(s) {
-        "watch" => s.watch.start(s.now_ns),
-        "countdown" => {
-            forget_done(mut s)
-            // An ended countdown starts over.
-            if s.countdown.left(s.now_ns) == 0 {
-                s.countdown.reset()
-            }
-            s.countdown.start(s.now_ns)
-        }
-        _ => {}
-    }
-}
-
-priv fn clock_pause(mut s: State) {
-    match open_id(s) {
-        "watch" => s.watch.pause(s.now_ns),
-        "countdown" => s.countdown.pause(s.now_ns),
-        _ => {}
-    }
-}
-
-priv fn clock_reset(mut s: State) {
-    match open_id(s) {
-        "watch" => s.watch.reset(),
-        "countdown" => {
-            forget_done(mut s)
-            s.countdown.reset()
-        }
-        _ => {}
-    }
-}
-
-priv fn clock_lap(mut s: State) {
-    if open_id(s) == "watch" {
-        s.watch.lap(s.now_ns)
-    }
-}
-
-/// Sets the minutes of a countdown that is not running, and takes it back to its start.
-priv fn set_minutes(mut s: State, minutes: u64) {
-    if s.countdown.since_ns.is_some() {
-        return
-    }
-    forget_done(mut s)
-    s.countdown.minutes = std.num.clamp<u64>(minutes, 1, 1440)
-    s.countdown.reset()
-}
-
 // The symbols.
 
 priv fn search_symbols(mut s: State) {
+    s.symbol_search = (s.form.input.text().to_owned(), s.form.symbol_group)
     s.form.found = traylit.core.find_symbols(s.form.input.text(), s.form.symbol_group)
 }

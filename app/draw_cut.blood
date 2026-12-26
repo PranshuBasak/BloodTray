@@ -1,0 +1,150 @@
+namespace traylit.app
+
+// Text that is too long for its place: cut short, with the whole of it in a tooltip under the
+// pointer.
+
+/// The size of a tooltip's words, the height of a line of them and the space around them.
+priv const TIP_SIZE: f32 = 12.0
+priv const TIP_LINE: f32 = 16.0
+priv const TIP_PAD: f32 = 8.0
+
+/// Where each character of `text` starts, and where the text ends.
+priv fn char_starts(text: str) -> Vec<u64> {
+    let starts: Vec<u64> = []
+    for i in 0..text.len() {
+        // Every byte but a continuation byte starts a character.
+        if text.byte(i) & 192 != 128 {
+            starts.push(i)
+        }
+    }
+    starts.push(text.len())
+    starts
+}
+
+/// `kept` characters of `text` and a "…": the first of them, or the first and the last if `middle`.
+priv fn shortened(text: str, starts: Vec<u64>, kept: u64, middle: bool) -> str {
+    let head = if middle { kept / 2 } else { kept }
+    let tail = kept - head
+    "${text[..starts[head]]}…${text[starts[starts.len() - 1 - tail]..]}"
+}
+
+/// `text`, or as much of it as `room` points take in `font`, cut at its end, or in its middle if
+/// `middle`, so that its end stays.
+priv fn cut_to(mut v: ui.View<Msg>, text: str, font: ui.Font, room: f32, middle: bool) -> str {
+    if v.measure_text(text, font) <= room {
+        return text.clone()
+    }
+    let starts = char_starts(text)
+    // The most characters that fit, found by halving: a path can be very long.
+    let low: u64 = 0
+    let high = starts.len() - 2
+    while low < high {
+        let kept = (low + high + 1) / 2
+        let candidate = shortened(text, starts, kept, middle)
+        if v.measure_text(candidate, font) <= room {
+            low = kept
+        } else {
+            high = kept - 1
+        }
+    }
+    shortened(text, starts, low, middle)
+}
+
+/// `text` in lines no wider than `width`, broken after a space or a slash where a line has one in
+/// its second half.
+priv fn broken(mut v: ui.View<Msg>, text: str, font: ui.Font, width: f32) -> Vec<str> {
+    let starts = char_starts(text)
+    let count = starts.len() - 1
+    let lines: Vec<str> = []
+    let from: u64 = 0
+    while from < count {
+        // The longest run of characters from here that fits, one at least.
+        let low = from + 1
+        let high = count
+        while low < high {
+            let to = (low + high + 1) / 2
+            let run: str = text[starts[from]..starts[to]].clone()
+            if v.measure_text(run, font) <= width {
+                low = to
+            } else {
+                high = to - 1
+            }
+        }
+        let end = low
+        if end < count {
+            let at = end
+            while at > from + (end - from) / 2 {
+                let before = text.byte(starts[at] - 1)
+                if before == ' ' || before == '\\' || before == '/' {
+                    end = at
+                    break
+                }
+                at -= 1
+            }
+        }
+        lines.push(text[starts[from]..starts[end]].clone())
+        from = end
+    }
+    lines
+}
+
+/// All of `text` in a chip `width` points wide at the most, over the place where it is cut. It lies
+/// over everything and takes no clicks.
+priv fn tooltip(mut v: ui.View<Msg>, text: str, width: f32) {
+    let font = regular(TIP_SIZE)
+    let lines = broken(mut v, text, font, width - 2.0 * TIP_PAD)
+    let chip = v.style(ui.Style {
+        overlay: true,
+        blocks_input: false,
+        bg: .Some(rgb(41, 41, 47)),
+        border_w: 1.0,
+        border: .Some(rgb(70, 70, 78)),
+        radius: 6.0,
+    })
+    let words = text_style(mut v, font, ink())
+    // It is told its height, or it would be held to that of the line it lies over.
+    let height = lines.len().to_f32() * TIP_LINE + TIP_PAD
+    v.col("tip", ui.Box { w: .Hug, h: .Fixed(height), pad: ui.Insets.xy(TIP_PAD, TIP_PAD / 2.0), style: chip }) { mut v =>
+        v.decorative()
+        for i in 0..lines.len() {
+            v.text_box("$i", lines[i], .Hug, .Fixed(TIP_LINE), words)
+        }
+    }
+}
+
+/// One line of text and what to show of it under the pointer.
+priv struct Line {
+    priv key: str,
+    priv text: str,
+    /// The whole of what the line stands for, such as the path behind a file's name.
+    priv full: str,
+    priv size: f32,
+    priv strong: bool = false,
+    priv color: ui.Color,
+    /// How wide it can be.
+    priv room: f32,
+    /// Cut in the middle and not at the end.
+    priv middle: bool = false,
+}
+
+/// Draws `line`. One that had to be cut shows the whole of it while the pointer is on it, and
+/// says it to a screen reader.
+priv fn cut_line(mut v: ui.View<Msg>, line: Line) {
+    let font = if line.strong { bold(line.size) } else { regular(line.size) }
+    let words = text_style(mut v, font, line.color)
+    let shown = cut_to(mut v, line.text, font, line.room, line.middle)
+    if shown == line.text {
+        v.text(line.key, shown, words)
+        return
+    }
+    v.stack(line.key, ui.Box { h: .Fixed(std.f32.ceil(line.size * 1.45)) }) { mut v =>
+        let over = v.is_hovered(v.scope_id())
+        v.text("words", shown, words)
+        if over {
+            tooltip(mut v, line.full, line.room)
+        }
+    }
+    // Only so that the pointer is noticed on it.
+    v.on_input({ move _ => ui.Reply<Msg>.Pass })
+    v.describe(0, line.full)
+}

@@ -55,17 +55,18 @@ priv fn draw_minutes(s: State, mut v: ui.View<Msg>, compact: bool, width: f32) {
         let presets: [u64; 4] = [1, 5, 10, 25]
         for i in 0..4 {
             let m = presets[i]
-            let weight: Weight = if m == minutes { .Primary } else { .Plain }
+            let weight: Weight = if m != minutes { .Plain } else if idle { .Primary } else { .Held }
             v.col("$m", ui.Box {}) { mut v =>
                 action(mut v, "button", "$m min", weight, idle, button_height(compact), compact, .ClockMinutes(m))
             }
         }
     }
+    let (least, most) = slider_ends(s)
     let row = NumberRow {
         label: tr(s.prefs.en, "Minuty", "Minutes"),
         value: minutes.to_f64(),
-        least: 1.0,
-        most: 1440.0,
+        least,
+        most,
         typed: s.form.typed.clone(),
         locked: !idle,
     }

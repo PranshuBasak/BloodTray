@@ -69,12 +69,20 @@ priv fn draw_file(s: State, mut v: ui.View<Msg>, compact: bool, width: f32) {
     let en = s.prefs.en
     let height: f32 = if compact { 31.0 } else { 42.0 }
     let replace: f32 = if compact { 87.0 } else { 112.0 }
-    let font = bold(if compact { 13.0 } else { 15.0 })
-    let st = text_style(mut v, font, ink())
-    let name = fit(mut v, file_name(s.form.files[0]), font, width - replace - height - 2.0 * CHOICE_GAP - 2.0)
+    let path = s.form.files[0].clone()
+    let name = Line {
+        key: "words",
+        text: file_name(path),
+        full: path,
+        size: if compact { 13.0 } else { 15.0 },
+        strong: true,
+        color: ink(),
+        room: width - replace - height - 2.0 * CHOICE_GAP - 2.0,
+        middle: compact,
+    }
     v.row("file", ui.Box { h: .Fixed(height), align: .Center, gap: CHOICE_GAP }) { mut v =>
         v.col("name", ui.Box {}) { mut v =>
-            v.text("words", name, st)
+            cut_line(mut v, name)
         }
         v.col("replace", ui.Box { w: .Fixed(replace) }) { mut v =>
             action(mut v, "button", tr(en, "Vyměnit", "Replace"), .Plain, true, height, compact, .Pick)
@@ -122,26 +130,19 @@ priv fn draw_option(s: State, mut v: ui.View<Msg>, compact: bool, width: f32) {
     }
 }
 
-/// The button that starts the tool, or that stops its job. While a job runs it is said so, with
-/// the tool's title if it is another's.
+/// The button that starts the tool, or that stops its job. The banner says what runs.
 priv fn draw_start(s: State, mut v: ui.View<Msg>, compact: bool) {
     let en = s.prefs.en
     let t = s.tools[s.tool]
     let height = button_height(compact)
-    if s.running is .Some(run) {
-        let working = tr(en, "Zpracovávám…", "Working…")
-        let words = if run.job.kind == t.id { move working } else { "$working · ${title_of(s, run.job.kind)}" }
-        let st = text_style(mut v, regular(body_size(compact)), muted())
-        v.text("status", words, st)
-        if run.job.kind == t.id {
-            // Keys of their own, so that the keyboard does not move from Start onto Cancel.
-            if run.stopping {
-                action(mut v, "stopping", tr(en, "Zastavuji…", "Stopping…"), .Plain, false, height, compact, .Cancel)
-            } else {
-                action(mut v, "cancel", tr(en, "Zrušit", "Cancel"), .Plain, true, height, compact, .Cancel)
-            }
-            return
+    if s.running is .Some(run) && run.job.kind == t.id {
+        // Keys of their own, so that the keyboard does not move from Start onto Cancel.
+        if run.stopping {
+            action(mut v, "stopping", tr(en, "Zastavuji…", "Stopping…"), .Plain, false, height, compact, .Cancel)
+        } else {
+            action(mut v, "cancel", tr(en, "Zrušit", "Cancel"), .Plain, true, height, compact, .Cancel)
         }
+        return
     }
     let ready = s.running.is_none() && !s.form.files.is_empty()
     action(mut v, "start", t.action, .Primary, ready, height, compact, .Start)
@@ -156,10 +157,11 @@ priv fn draw_done(s: State, mut v: ui.View<Msg>, path: str, compact: bool, width
     let font = bold(if compact { 13.0 } else { 14.0 })
     let st = text_style(mut v, font, ink())
     let name = file_name(path)
-    let shown = fit(mut v, name, font, width - 78.0)
+    let shown = cut_to(mut v, name, font, width - 78.0, compact)
     v.stack("result", ui.Box { h: .Fixed(height) }) { mut v =>
+        let over = v.is_hovered(v.scope_id().child("hit"))
         hit_area(mut v, name, framed(field_fill(), line(), line()), .Reveal)
-        v.describe(0, label)
+        v.describe(0, path)
         let pad = ui.Insets { left: 11.0, top: 0.0, right: 12.0, bottom: 0.0 }
         v.row("face", ui.Box { h: .Fill, align: .Center, gap: 9.0, pad }) { mut v =>
             v.decorative()
@@ -172,6 +174,10 @@ priv fn draw_done(s: State, mut v: ui.View<Msg>, path: str, compact: bool, width
             v.col("folder", ui.Box { w: .Fixed(17.0) }) { mut v =>
                 draw_icon(mut v, s.icons, "result-folder", 17.0)
             }
+        }
+        // As the original, which shows the whole path under the pointer.
+        if over {
+            tooltip(mut v, path, width)
         }
     }
 }

@@ -238,17 +238,19 @@ priv fn draw_gradient(mut v: ui.View<Msg>, angle: u32, from: traylit.core.Rgb, t
 /// The angle, the gradient itself and its CSS with a button to copy it.
 priv fn draw_gradient_tool(s: State, mut v: ui.View<Msg>, compact: bool, width: f32) {
     let en = s.prefs.en
+    let (least, most) = slider_ends(s)
     let row = NumberRow {
         label: tr(en, "Úhel (°)", "Angle (°)"),
         value: s.form.angle.to_f64(),
-        least: 0.0,
-        most: 360.0,
+        least,
+        most,
         typed: s.form.typed.clone(),
     }
     number_row(mut v, row, width, compact, { x => Msg.Angle(x.to_u64().to_u32()) })
     let (from, to) = s.form.colors
     draw_gradient(mut v, s.form.angle, from, to, width, if compact { 58.0 } else { 164.0 })
-    draw_result(s, mut v, compact, width)
+    // The CSS needs no label under the gradient it describes.
+    draw_result(s, mut v, compact, width, false)
     let css = s.form.output.text().to_owned()
     action(mut v, "copy", tr(en, "Kopírovat", "Copy"), .Plain, true, button_height(compact), compact, .CopyValue(css))
 }
