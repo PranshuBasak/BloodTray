@@ -33,6 +33,7 @@ pub extern service HostSys {
     fn limit(width: u32, height: u32, maximizable: u32) = "traylit_host_limit"
     fn language() -> u32 = "traylit_host_language"
     fn notify(title: [u8], text: [u8]) -> u32 = "traylit_host_notify"
+    fn held_keys() -> u32 = "traylit_host_held_keys"
     fn wheel(delta: i32, lines: u32, page: u32) -> i32 = "traylit_host_wheel"
 }
 
@@ -249,6 +250,12 @@ pub fn leaving() needs { HostSys } {
 pub fn limit_window(most: Option<(f32, f32)>, maximizable: bool) needs { HostSys } {
     let (width, height) = most ?? (0.0, 0.0)
     HostSys.limit(whole_points(width), whole_points(height), if maximizable { 1 } else { 0 })
+}
+
+/// Whether Ctrl and Shift are held down, as of the message of the window that is being handled.
+pub fn held_keys() -> (bool, bool) needs { HostSys } {
+    let keys = HostSys.held_keys()
+    (keys & 1 != 0, keys & 2 != 0)
 }
 
 /// The language Windows shows its own menus and dialogs in, by Windows' number for it (a LANGID).

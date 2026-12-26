@@ -33,6 +33,9 @@ priv fn app_on(mut a: App, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Ms
         cmds.focus(search_id())
     }
     for ask in asks {
+        if ask is .Focus(field) {
+            cmds.focus(field)
+        }
         if ask is .SelectAll(field, length) {
             a.select = .Some((field, length))
         }
@@ -52,6 +55,7 @@ priv fn state_in(en: bool, tray: bool) -> State needs { std.sys.Fs } fails { std
 }
 
 priv fn open_rig(move state: State, width: f32, height: f32) -> Rig {
+    state.size = (width, height)
     let rig = Rig {
         scene: ui.Scene.open<Msg>(4096, width, height),
         shell: ui.FakeShell {},
@@ -84,7 +88,11 @@ priv fn input(mut rig: Rig, ev: ui.Input) {
 /// Selects what `Ask.SelectAll` named, as `main` does after each turn.
 priv fn select_asked(mut rig: Rig) {
     if std.mem.replace(mut rig.app.select, .None) is .Some((field, length)) {
-        select_text(mut rig.scene, field, length)
+        if !select_text(mut rig.scene, field, length) {
+            // Once more when it has been drawn.
+            frame(mut rig)
+            let _ = select_text(mut rig.scene, field, length)
+        }
     }
 }
 
@@ -1141,6 +1149,20 @@ priv fn tour(mut rig: Rig, mut images: Set<u32>, mut stand_ins: Set<str>) {
     look(rig, mut images, mut stand_ins)
     deliver(mut rig, .Go(.Settings))
     look(rig, mut images, mut stand_ins)
+    // The library with a file of each kind, one of them selected, and an open picture.
+    show_library(mut rig, one_of_each())
+    look(rig, mut images, mut stand_ins)
+    deliver(mut rig, .Library(.Check(0)))
+    deliver(mut rig, .Library(.Find))
+    look(rig, mut images, mut stand_ins)
+    deliver(mut rig, .Library(.Find))
+    for _ in 0..3 {
+        deliver(mut rig, .Library(.Wheel(250.0)))
+        look(rig, mut images, mut stand_ins)
+    }
+    deliver(mut rig, .Library(.Clear))
+    deliver(mut rig, .Library(.Press(0)))
+    look(rig, mut images, mut stand_ins)
     // The head of each tool's own page, which only the wide layout has.
     rig.app.state.prefs.compact = false
     // A result, with the marks of its row, and the file's row above it.
@@ -1214,14 +1236,14 @@ test "without icons the glyphs and letters stand in" {
     }
 }
 
-test "the window opens on Favorites when the settings say so, and on Tools for a page it has none of" {
+test "the window opens on Favorites or the library when the settings say so, and on Tools for a page it has none of" {
     provide { std.sys.SystemFs } {
         let starts: Vec<str> = ["favorites", "tools", "library", "clipping", "capture", "Favorites", ""]
         for start in starts {
             let prefs = traylit.core.default_prefs()
             prefs.look.start = start.clone()
             let s = State.new(move prefs, shipped("en")?, shipped("cs")?, true)
-            let wanted: Page = if start == "favorites" { .Favorites } else { .Tools }
+            let wanted: Page = if start == "favorites" { .Favorites } else if start == "library" { .Library } else { .Tools }
             assert s.page == wanted
             // Kept for a version that has the page, and for the original.
             assert s.prefs.look.start == start

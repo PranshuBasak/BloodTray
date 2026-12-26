@@ -43,11 +43,11 @@ pub fn icon_wishes(tools: Vec<traylit.core.Tool>) -> Vec<IconWish> {
     for platform in groups_of(ONLINE, true) {
         wishes.push(wish(platform_icon(platform.key), "${platform.key}video", platform_tint(platform.key)))
     }
-    for entry in ["tools", "favorites", "folder", "settings", "language"] {
+    for entry in ["tools", "favorites", "library", "folder", "settings", "language"] {
         wishes.push(wish(entry, entry, NAV_INK))
     }
     // The selected entry of the sidebar is a light pill. Only a page can be selected.
-    for entry in ["tools", "favorites", "settings"] {
+    for entry in ["tools", "favorites", "library", "settings"] {
         wishes.push(wish("$entry-on", entry, BACKGROUND))
     }
     wishes.append_move([
@@ -66,6 +66,20 @@ pub fn icon_wishes(tools: Vec<traylit.core.Tool>) -> Vec<IconWish> {
         // The drop area of a file tool, and the end of its result.
         wish("upload", "upload", INK),
         wish("result-folder", "folder", INK),
+        // The page of the library.
+        wish("find", "glass", INK),
+        wish("find-on", "glass", ACCENT),
+        wish("refresh", "refresh", INK),
+        wish("rename", "rename", INK),
+        wish("share", "share", INK),
+        wish("download", "download", INK),
+        wish("trash", "trash", traylit.core.Rgb { r: 255, g: 116, b: 126 }),
+        wish("open", "open", INK),
+        wish("picked", "check", BACKGROUND),
+        wish("kind-audio", "audio", MUTED),
+        wish("kind-image", "image", MUTED),
+        wish("kind-paper", "paper", MUTED),
+        wish("kind-play", "play", MUTED),
     ])
     wishes
 }

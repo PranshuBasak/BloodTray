@@ -11,7 +11,7 @@ priv fn apply(mut s: State, move msg: Msg) -> Vec<Ask> {
     match move msg {
         .Go(page) => {
             go(mut s, page)
-            []
+            if page == .Library { open_library(mut s) } else { [] }
         }
         .Open(tool) => open_tool(mut s, tool),
         .Search(text) => search_for(mut s, text),
@@ -139,6 +139,7 @@ priv fn apply(mut s: State, move msg: Msg) -> Vec<Ask> {
             type_spot(mut s, down, text, w, h)
             []
         }
+        .Library(edit) => edit_shelf(mut s, move edit),
         .Pick => pick(mut s),
         .Picked(paths) => picked(mut s, move paths),
         .RemoveFile => {
@@ -157,6 +158,10 @@ priv fn apply(mut s: State, move msg: Msg) -> Vec<Ask> {
             []
         }
         .OutputFailed => output_failed(mut s),
+        .OpenFailed => {
+            s.notice = .Some(open_failed_notice(s.prefs.en))
+            []
+        }
         .PickFolder => pick_folder(mut s),
         .FolderPicked(path) => folder_picked(mut s, move path),
         .SetLanguage(en) => set_language(mut s, en),

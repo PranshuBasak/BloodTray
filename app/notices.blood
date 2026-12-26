@@ -47,6 +47,10 @@ priv fn reveal_failed_notice(en: bool) -> Notice {
     }
 }
 
+priv fn open_failed_notice(en: bool) -> Notice {
+    Notice { text: tr(en, "Soubor se nepodařilo otevřít", "Can't open file"), tone: .Bad }
+}
+
 /// What is said when the clipboard does not take a copy, in the original's words.
 priv fn copy_failed_notice(en: bool) -> Notice {
     Notice { text: tr(en, "Schránka je obsazená. Zkus to znovu.", "Clipboard busy. Try again."), tone: .Bad }
@@ -78,6 +82,7 @@ priv fn known_notices(s: State) -> Vec<Notice> {
         busy_notice(en),
         reveal_failed_notice(en),
         copy_failed_notice(en),
+        open_failed_notice(en),
     ]
     for id in s.finished.keys_view() {
         if s.finished.get_view(id) is .Some(done) {

@@ -23,6 +23,8 @@ priv enum Act {
     PickFolder(str),
     StartJob(JobOrder),
     Load(LoadOrder),
+    CopyFiles(Vec<str>),
+    OpenFile(str),
     CancelJob,
     /// Show a notification with this title and text.
     Notify(str, str),
@@ -37,7 +39,6 @@ priv enum Answer {
 }
 
 /// What `main` keeps beside the state.
-@derive(Copy)
 priv struct Driver {
     /// `SavePrefs` was asked for since the last write.
     priv unsaved: bool = false,
@@ -47,8 +48,12 @@ priv struct Driver {
     priv wrote_ns: u64 = 0,
     priv quit: bool = false,
     priv focus_search: bool = false,
+    /// The field that is to get the keyboard.
+    priv focus: Option<ui.Id> = .None,
     /// The field whose whole text is to be selected, and its length.
     priv select: Option<(ui.Id, u64)> = .None,
+    /// For how many turns that field was not there.
+    priv select_tries: u8 = 0,
     /// The size just asked for, and the one asked for a turn of the loop ago.
     priv resize: Option<(f32, f32)> = .None,
     priv resize_due: Option<(f32, f32)> = .None,
@@ -90,6 +95,18 @@ priv fn serve(mut d: Driver, mut s: State, move msg: Msg, outside: |Act| -> Answ
     }
 }
 
+/// Gives what the loader has done to the page it is for, and carries out what follows. False if it is
+/// not wanted any more.
+priv fn hear_loaded(mut d: Driver, mut s: State, move loaded: Loaded, outside: |Act| -> Answer) -> bool needs { std.sys.Clock, std.sys.Fs, std.sys.Random } {
+    let .Some(asks) = take_loaded(mut s, move loaded) else { return false }
+    for ask in asks {
+        if carry_out(mut d, s, ask, outside) is .Some(reply) {
+            serve(mut d, mut s, reply.clone(), outside)
+        }
+    }
+    true
+}
+
 /// Gives the time to a countdown that has run out while no timer runs, as its page is not shown or
 /// the window cannot be seen. The loop looks on each of its turns. True if it has, and what the
 /// window shows is out of date.
@@ -110,7 +127,8 @@ priv fn results_folder(s: State) -> str {
 priv fn carry_out(mut d: Driver, s: State, ask: Ask, outside: |Act| -> Answer) -> Option<Msg> needs { std.sys.Clock, std.sys.Fs, std.sys.Random } {
     match ask {
         .StartJob(job) => {
-            let output = results_folder(s)
+            // An export says itself where to.
+            let output = if job.kind == "export" { job.option.clone() } else { results_folder(s) }
             // The engine would take an empty folder to mean the current one.
             if output.is_empty() {
                 .Some(.JobFailed(.Io { detail: "" }))
@@ -125,6 +143,20 @@ priv fn carry_out(mut d: Driver, s: State, ask: Ask, outside: |Act| -> Answer) -
             let _ = outside(.Load(.Photo { turn, path: path.clone() }))
             .None
         }
+        .LoadLibrary(turn) => {
+            let _ = outside(.Load(.List { turn, folder: results_folder(s) }))
+            .None
+        }
+        .RenameFile(entry, name) => {
+            let _ = outside(.Load(.Rename { folder: results_folder(s), entry: entry.clone(), name: name.clone() }))
+            .None
+        }
+        .RecycleFiles(entries) => {
+            let _ = outside(.Load(.Recycle { folder: results_folder(s), entries: entries.clone() }))
+            .None
+        }
+        .CopyFiles(paths) => if outside(.CopyFiles(paths.clone())) == .Refused { .Some(.CopyFailed(.None)) } else { .None },
+        .OpenFile(path) => if outside(.OpenFile(path.clone())) == .Refused { .Some(.OpenFailed) } else { .None },
         .CancelJob => {
             let _ = outside(.CancelJob)
             .None
@@ -182,6 +214,10 @@ priv fn carry_out(mut d: Driver, s: State, ask: Ask, outside: |Act| -> Answer) -
         }
         .FocusSearch => {
             d.focus_search = true
+            .None
+        }
+        .Focus(field) => {
+            d.focus = .Some(field)
             .None
         }
         .SelectAll(field, length) => {

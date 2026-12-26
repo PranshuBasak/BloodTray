@@ -19,6 +19,9 @@ priv const TICK_MS: i64 = 32
 /// The side of the icons' bitmaps, at every scale.
 priv const ICON_SIDE: u32 = 48
 
+/// For how many turns of the loop a field may be missing whose text is to be selected.
+priv const SELECT_TRIES: u8 = 10
+
 /// The exit status when the window cannot be opened.
 priv const NO_WINDOW: u8 = 2
 
@@ -98,6 +101,11 @@ priv fn launch(render: bool) -> u8 needs { ui.WindowHost, traylit.host.HostSys, 
     }
     // A picture is taken without touching anything.
     let tidied = if render { "" } else { results_folder(program.state) }
+    let quit: std.sync.Shared<std.sync.Atomic<u64>> = std.sync.Shared.new_atomic<u64>(0)
+    let places_of_loader = LoadPlaces {
+        programs: traylit.engine.Programs { tools_dir: programs.tools_dir.clone() },
+        thumbs: inside(if places.data.is_empty() { programs.temp.clone() } else { places.data.clone() }, "thumbs"),
+    }
     let now = std.sys.Clock.wall().ns
     let status = scope {
         let worker = fork {
@@ -106,9 +114,10 @@ priv fn launch(render: bool) -> u8 needs { ui.WindowHost, traylit.host.HostSys, 
             let _ = remove_leftovers(if render { "" } else { programs.downloads_dir.clone() }, now, cancel)
             work(orders, ended, cancel, programs)
         }
-        let loader = fork { load(loads, loaded) }
+        let loader = fork { load(loads, loaded, places_of_loader, quit) }
         let status = show(mut program, render, places.data, bitmaps, assets.mark, orders, ended, loads, loaded, cancel)
         stop_worker(orders, cancel)
+        ask_to_stop(quit)
         std.sync.Channel.close(loads)
         // Before the worker is waited for: a drive that does not answer can hold it longer than an
         // ending Windows session waits.
@@ -129,6 +138,7 @@ priv fn launch(render: bool) -> u8 needs { ui.WindowHost, traylit.host.HostSys, 
     std.sync.Channel.release(move loads)
     std.sync.Channel.release(move loaded)
     std.sync.Shared.release_atomic(move cancel)
+    std.sync.Shared.release_atomic(move quit)
     status
 }
 
@@ -169,7 +179,13 @@ priv fn show(mut p: Program, render: bool, data: str, bitmaps: Vec<IconBitmap>, 
         }
         // After the turn that gave the field the keyboard, which also put the caret there.
         if std.mem.replace(mut p.driver.select, .None) is .Some((field, length)) {
-            select_in(mut runner, field, length)
+            // A field that has only just come is drawn on the next turn, or the one after.
+            if !select_in(mut runner, field, length) && p.driver.select_tries < SELECT_TRIES {
+                p.driver.select = .Some((field, length))
+                p.driver.select_tries += 1
+            } else {
+                p.driver.select_tries = 0
+            }
         }
         if std.mem.replace(mut p.driver.pin, .None) is .Some(on) {
             let _ = runner.with_window(ui.app.MAIN, { mut sh =>
@@ -179,12 +195,33 @@ priv fn show(mut p: Program, render: bool, data: str, bitmaps: Vec<IconBitmap>, 
         loop {
             let came = loaded.try_recv()
             let .Ok(came) = move came else { break }
-            if take_loaded(mut p.state, move came) {
+            let window = p.window
+            let changed = match move came {
+                .Thumb { key, picture } => show_thumb(mut p, mut runner, key, picture),
+                other => hear_loaded(mut p.driver, mut p.state, move other, { act => outside(act, window, orders, loads, cancel) }),
+            }
+            if changed {
                 runner.invalidate(ui.app.MAIN)
             }
         }
+        p.state.size = (info.w, info.h)
+        for entry in wanted_thumbs(mut p.state) {
+            let _ = loads.try_send(LoadOrder.Thumb(entry.clone()))
+        }
+        let spare = spare_thumbs(mut p.state)
+        if !spare.is_empty() {
+            let _ = runner.with_window(ui.app.MAIN, { mut sh =>
+                for id in spare {
+                    sh.release_image(id)
+                }
+            })
+        }
         show_look(mut p, mut runner, info)
         let news: Vec<Msg> = []
+        if p.state.page == .Library && p.state.shelf.turn == 0 {
+            // The app opened on this page.
+            news.push(.Library(.Refresh))
+        }
         loop {
             let event = traylit.host.next_event()
             let .Some(event) = event else { break }
@@ -239,15 +276,29 @@ priv fn show_look(mut p: Program, mut runner: ui.app.Runner<ui.app.Main, Msg>, i
     runner.invalidate(ui.app.MAIN)
 }
 
-/// Selects the first `length` bytes of `field` in the window.
-priv fn select_in(mut runner: ui.app.Runner<ui.app.Main, Msg>, field: ui.Id, length: u64) {
-    let .Some(place) = runner.find_slot(ui.app.MAIN) else { return }
+/// Uploads the small picture of a file of the library. False if it is not wanted any more.
+priv fn show_thumb(mut p: Program, mut runner: ui.app.Runner<ui.app.Main, Msg>, key: str, picture: image.Image) -> bool needs { ui.WindowHost } {
+    if !p.state.shelf.thumbs.contains(key) {
+        return false
+    }
+    let _ = runner.with_window(ui.app.MAIN, { mut sh =>
+        let id = sh.upload_image(picture.pixels.view_of(), picture.w.to_u64(), picture.h.to_u64())
+        let _ = put_thumb(mut p.state, key, id, picture.w, picture.h)
+    })
+    true
+}
+
+/// Selects the first `length` bytes of `field` in the window. False if the field is not there yet.
+priv fn select_in(mut runner: ui.app.Runner<ui.app.Main, Msg>, field: ui.Id, length: u64) -> bool {
+    let .Some(place) = runner.find_slot(ui.app.MAIN) else { return false }
+    let done = false
     let taken = runner.take_slot(place)
     if move taken is .Some(slot) {
-        select_text(mut slot.session.scene, field, length)
+        done = select_text(mut slot.session.scene, field, length)
         slot.session.invalidate()
         runner.restore_slot(place, move slot)
     }
+    done
 }
 
 /// Declares the window and the timer for this turn.
@@ -270,6 +321,7 @@ priv fn declare(p: Program, mut sh: ui.app.Shell<ui.app.Main, Msg>) {
 /// Handles one message, and what it leaves for the window's commands.
 priv fn hear(mut p: Program, move msg: Msg, mut commands: ui.Cmds<Msg>, orders: std.sync.Channel<JobOrder>, loads: std.sync.Channel<LoadOrder>, cancel: std.sync.Shared<std.sync.Atomic<u64>>) needs { ui.WindowHost, traylit.host.HostSys, std.sys.Clock, std.sys.Fs, std.sys.Random } {
     let window = p.window
+    p.state.held = traylit.host.held_keys()
     serve(mut p.driver, mut p.state, move msg, { act => outside(act, window, orders, loads, cancel) })
     if p.driver.quit {
         // At once: the window and the worker take a while to go, and a second start must not be
@@ -280,6 +332,9 @@ priv fn hear(mut p: Program, move msg: Msg, mut commands: ui.Cmds<Msg>, orders: 
     if p.driver.focus_search {
         p.driver.focus_search = false
         commands.focus(search_id())
+    }
+    if std.mem.replace(mut p.driver.focus, .None) is .Some(field) {
+        commands.focus(field)
     }
 }
 
@@ -303,6 +358,8 @@ priv fn outside(act: Act, window: u64, orders: std.sync.Channel<JobOrder>, loads
         .PickFolder(start) => answered(traylit.host.pick_folder("", start)),
         .StartJob(order) => answered(hand_over(orders, cancel, order.clone())),
         .Load(order) => answered(loads.try_send(order.clone()) is .Ok(_)),
+        .CopyFiles(paths) => answered(traylit.host.copy_files(paths)),
+        .OpenFile(path) => answered(traylit.host.open_file(path)),
         .CancelJob => {
             ask_to_stop(cancel)
             .Done

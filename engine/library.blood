@@ -120,7 +120,7 @@ pub fn check_name(typed: str, extension: str) -> Option<str> {
     let name = typed.trim()
     // The extension may have been typed too.
     let stem = name.clone()
-    if std.text.ascii_lower_str(name.clone()).ends_with(std.text.ascii_lower_str(extension.clone()).clone()) {
+    if std.text.ascii_lower_str(name).ends_with(std.text.ascii_lower_str(extension)) {
         stem = name[..name.len() - extension.len()].clone()
     }
     if stem.is_empty() || stem.ends_with(".") || stem.ends_with(" ") || is_reserved(stem) {
@@ -186,7 +186,7 @@ pub fn recycle_entry(folder: str, entry: Entry) needs { std.sys.Fs, traylit.visi
 
 /// Copies the file `source` into `folder` under its own name, or with a number if that is taken, and
 /// returns where the copy is. The copy has its name only once it is whole.
-priv fn copy_out(source: str, folder: str, cancel: std.sync.Shared<std.sync.Atomic<u64>>) -> str needs { std.sys.Fs, traylit.vision.VisionSys } fails { std.sys.IoError, Error } {
+priv fn copy_out(source: str, folder: str, cancel: std.sync.Shared<std.sync.Atomic<u64>>) -> str needs { std.sys.Fs, traylit.vision.VisionSys } fails { Error } {
     if !is_local_file(source) {
         fail .MissingFile
     }
@@ -194,7 +194,7 @@ priv fn copy_out(source: str, folder: str, cancel: std.sync.Shared<std.sync.Atom
     let part = join(folder, ".traylit-${random % 1_000_000_000}.part")
     let copied = try copy_bytes(source, part, cancel)
     if copied is .Err(e) {
-        let _ = try std.sys.Fs.remove(part)
+        drop_file(part)
         fail e
     }
     let (stem, extension) = split_extension(bare_name(source))
@@ -205,13 +205,18 @@ priv fn copy_out(source: str, folder: str, cancel: std.sync.Shared<std.sync.Atom
             .Moved => return target,
             .Taken => {}
             .Failed => {
-                let _ = try std.sys.Fs.remove(part)
+                drop_file(part)
                 fail .CannotMove
             }
         }
     }
-    let _ = try std.sys.Fs.remove(part)
+    drop_file(part)
     fail .TooManyNames
+}
+
+/// Removes a file that is not needed any more. One that will not go stays.
+priv fn drop_file(path: str) needs { std.sys.Fs } {
+    let _ = (try std.sys.Fs.remove(path)).is_ok()
 }
 
 /// Copies what is in the file `from`, and its date, to the new file `to`.
@@ -239,7 +244,7 @@ priv fn copy_bytes(from: str, to: str, cancel: std.sync.Shared<std.sync.Atomic<u
     // A copy with the wrong date is still a copy.
     if (try std.sys.Fs.stat(from)).ok() is .Some(info) {
         let date: std.sys.FileTime = .At { value: info.modified }
-        let _ = try std.sys.Fs.set_times(to, date, date)
+        let _ = (try std.sys.Fs.set_times(to, date, date)).is_ok()
     }
 }
 
@@ -257,7 +262,8 @@ pub fn small_picture(entry: Entry, folder: str, programs: Programs, cancel: std.
     }
     if entry.kind == .Image && read_small(entry.path) is .Some(img) {
         if (try traylit.pictures.save(img, "jpg", 85)).ok() is .Some(bytes) {
-            let _ = try std.sys.Fs.write(kept, bytes)
+            // Without it, it is made again the next time.
+            let _ = (try std.sys.Fs.write(kept, bytes)).is_ok()
         }
         return .Some(img)
     }
@@ -268,10 +274,9 @@ pub fn small_picture(entry: Entry, folder: str, programs: Programs, cancel: std.
         args.append_move(["-i", entry.path.clone(), "-frames:v", "1", "-an", "-vf"])
         args.append_move(["scale=$THUMB_W:$THUMB_H:force_original_aspect_ratio=decrease", "-q:v", "4", "-update", "1", part.clone()])
         let ran = try ended_well(find_tool(programs.tools_dir, "ffmpeg.exe"), move args, "$kept.log", "", cancel)
-        let _ = try std.sys.Fs.remove("$kept.log")
+        drop_file("$kept.log")
         if ran.ok() ?? false && is_local_file(part) {
-            let _ = try std.sys.Fs.rename(part, kept)
-            return read_small(kept)
+            return if (try std.sys.Fs.rename(part, kept)).is_ok() { read_small(kept) } else { .None }
         }
         if cancel.with({ a => a.load(.Acquire) }) != 0 {
             break
@@ -282,7 +287,7 @@ pub fn small_picture(entry: Entry, folder: str, programs: Programs, cancel: std.
 
 /// Forgets the small picture of `entry`.
 pub fn forget_small(entry: Entry, folder: str) needs { std.sys.Fs } {
-    let _ = try std.sys.Fs.remove(join(folder, thumb_name(entry)))
+    drop_file(join(folder, thumb_name(entry)))
 }
 
 /// What the small picture of `entry` is called. Another file, or the same one changed, has another.

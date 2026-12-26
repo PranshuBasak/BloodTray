@@ -81,7 +81,7 @@ priv fn title_of(s: State, id: str) -> str {
             return t.title.clone()
         }
     }
-    id.clone()
+    if id == "export" { "Export" } else { id.clone() }
 }
 
 /// `value` as an option of the tool `t`, written as the engine reads it, or `.None` if the tool
@@ -276,10 +276,18 @@ priv fn job_ended(mut s: State, move outcome: Outcome) -> Vec<Ask> {
         tell_on_page(mut s, move done)
     } else {
         s.notice = .Some(job_notice(s, done))
-        s.finished.insert(run.job.kind.clone(), move done)
+        // An export has no page to be told on.
+        if run.job.kind == "export" {
+            s.told = .Some(move done)
+        } else {
+            s.finished.insert(run.job.kind.clone(), move done)
+        }
     }
     // The banner of the running job goes, and one of its end may come.
     forget_cards(mut s)
+    if s.page == .Library {
+        asks.append_move(load_library(mut s))
+    }
     asks
 }
 

@@ -5,6 +5,7 @@ namespace traylit.app
 pub enum Page {
     Tools,
     Favorites,
+    Library,
     Tool,
     Settings,
 }
@@ -140,6 +141,8 @@ pub enum Dialog {
     File(str),
     /// The output folder.
     Folder,
+    /// Where to copy these files of the library.
+    Export(Vec<str>),
 }
 
 /// The menu of one tool's card, at the point of the window that was right clicked.
@@ -196,6 +199,11 @@ pub struct State {
     pub looks: u64,
     /// The uploaded picture of the open photo tool. `main` keeps it in step with `look_key`.
     pub look_image: ui.ImageId,
+    pub shelf: Shelf,
+    /// The size of the window, in points. `main` sets it on each turn.
+    pub size: (f32, f32),
+    /// Whether Ctrl and Shift are down. `main` sets it before each message.
+    pub held: (bool, bool),
     /// The catalogue in the other language.
     pub other_tools: Vec<traylit.core.Tool>,
     /// The uploaded icons, by the keys of `icon_wishes`, and the brand mark as "brand". One that is
@@ -212,14 +220,20 @@ pub struct State {
 }
 
 /// The state at start, in the language of `prefs`: the home page, or Favorites if the settings
-/// open on it. The original can also open on pages that are not here yet.
+/// or the library if the settings open on it. The original can also open on pages that are not here
+/// yet.
 pub fn State.new(move prefs: traylit.core.Prefs, move english: Vec<traylit.core.Tool>, move czech: Vec<traylit.core.Tool>, tray: bool) -> State {
     let tools = move english
     let other_tools = move czech
     if !prefs.en {
         std.mem.swap(mut tools, mut other_tools)
     }
-    let page: Page = if prefs.look.start == "favorites" { .Favorites } else { .Tools }
+    let page: Page = match prefs.look.start.clone() {
+        "favorites" => .Favorites,
+        "library" => .Library,
+        _ => .Tools,
+    }
+    let size = first_size(prefs)
     let state = State {
         prefs: move prefs,
         tools: move tools,
@@ -248,6 +262,9 @@ pub fn State.new(move prefs: traylit.core.Prefs, move english: Vec<traylit.core.
         runs: 0,
         looks: 0,
         look_image: ui.ImageId.none(),
+        shelf: new_shelf(),
+        size,
+        held: (false, false),
         other_tools: move other_tools,
         icons: Map.new(),
         hover: .None,

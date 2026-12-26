@@ -87,6 +87,8 @@ pub enum Msg {
     Look(LookEdit, f32, f32),
     /// What has been typed into the box for the chosen pixel's column, or for its row if true.
     LookSpot(bool, str, f32, f32),
+    /// What the user does on the page of the library.
+    Library(ShelfEdit),
     /// Ask for the file of the open tool.
     Pick,
     /// The answer of `Ask.PickFiles`; none if the dialog was cancelled.
@@ -108,6 +110,8 @@ pub enum Msg {
     Reveal(u64),
     /// What `Ask.Reveal` named could not be shown.
     RevealFailed,
+    /// The file that `Ask.OpenFile` named could not be opened.
+    OpenFailed,
     /// Nor could it, and it was the output folder.
     OutputFailed,
     /// Ask for the output folder.
@@ -136,6 +140,14 @@ pub enum Ask {
     Notify(str, str),
     /// Read the picture at this path and hand it to `take_loaded` with this number.
     LoadPhoto(u64, str),
+    /// List the library, for the answer with this number.
+    LoadLibrary(u64),
+    RenameFile(traylit.engine.Entry, str),
+    RecycleFiles(Vec<traylit.engine.Entry>),
+    /// Put these files on the clipboard. If it refuses, send `Msg.CopyFailed`.
+    CopyFiles(Vec<str>),
+    /// Open the file with the user's program for it. If that fails, send `Msg.OpenFailed`.
+    OpenFile(str),
     /// Let the user choose one file, or several where the open tool takes them, and send `Msg.Picked`, also if no dialog opens.
     PickFiles,
     /// Let the user choose the output folder, and send `Msg.FolderPicked`, also if no dialog
@@ -153,6 +165,8 @@ pub enum Ask {
     Resize(f32, f32),
     /// Move keyboard focus to `search_id`.
     FocusSearch,
+    /// Move keyboard focus to this field.
+    Focus(ui.Id),
     /// Select the whole text of this field, which has the keyboard: this many bytes.
     SelectAll(ui.Id, u64),
     /// Send the text of the clipboard back as `Msg.Pasted` for this area.

@@ -24,6 +24,7 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
                 draw_notice(s, mut v, compact, room)
                 match s.page {
                     .Tools | .Favorites => draw_home(s, mut v, compact, width, room),
+                    .Library => draw_library(s, mut v, compact, room),
                     .Tool => draw_tool(s, mut v, compact, room),
                     .Settings => {
                         let content = page_content(compact, room)
@@ -73,6 +74,7 @@ priv fn draw_sidebar(s: State, mut v: ui.View<Msg>, compact: bool, width: f32, h
         let on_tools = s.page == .Tools || s.page == .Tool
         nav_entry(s, mut v, "tools", tr(en, "Nástroje", "Tools"), on_tools, compact, narrow, row, .Go(.Tools))
         nav_entry(s, mut v, "favorites", tr(en, "Oblíbené", "Favorites"), s.page == .Favorites, compact, narrow, row, .Go(.Favorites))
+        nav_entry(s, mut v, "library", tr(en, "Knihovna", "Library"), s.page == .Library, compact, narrow, row, .Go(.Library))
         nav_entry(s, mut v, "folder", tr(en, "Výsledky", "Output"), false, compact, narrow, row, .OpenOutput)
         v.spacer("rest", .Fill, .Fill)
         nav_entry(s, mut v, "settings", tr(en, "Nastavení", "Settings"), s.page == .Settings, compact, narrow, row, .Go(.Settings))
@@ -172,6 +174,7 @@ priv fn page_title(s: State) -> str {
     match s.page {
         .Tools => tr(en, "Nástroje", "Tools"),
         .Favorites => tr(en, "Oblíbené", "Favorites"),
+        .Library => tr(en, "Knihovna", "Library"),
         .Settings => tr(en, "Nastavení", "Settings"),
         .Tool => if s.tool < s.tools.len() { s.tools[s.tool].title.clone() } else { "" },
     }

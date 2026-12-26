@@ -1,0 +1,371 @@
+namespace traylit.app
+
+// The page of the library. What the loader would answer is given to `take_loaded` by hand.
+
+priv fn item(sub: str, name: str, kind: traylit.engine.Kind, size: u64, age: i64) -> ShelfItem {
+    let entry = traylit.engine.Entry { path: "C:\\out\\$sub\\$name", name: name.clone(), kind, size, modified_ns: 1_000_000 - age }
+    ShelfItem { entry, about: "01.01.26  10:00  ·  ${size_in_words(size)}" }
+}
+
+/// A file of each kind, the newest first. The first and the third can be shown on the page.
+priv fn one_of_each() -> Vec<ShelfItem> {
+    [
+        item("Images", "photo.png", .Image, 3000, 0),
+        item("Clips", "Traylit Clip 1.mp4", .Clip, 5_000_000, 1),
+        item("Images", "Žluť.JPG", .Image, 200, 2),
+        item("Recordings", "Traylit Recording 1.mkv", .Recording, 9_000_000_000, 3),
+        item("Voice", "Traylit Voice 1.wav", .Voice, 1_000_000, 4),
+        item("Videos", "a - fit.mp4", .Video, 1024, 5),
+        item("Audio", "song - Voice.flac", .Audio, 7, 6),
+        item("Documents", "scan - OCR.txt", .Document, 1500, 7),
+    ]
+}
+
+/// Opens the library with these files in it.
+priv fn show_library(mut rig: Rig, move items: Vec<ShelfItem>) {
+    deliver(mut rig, .Go(.Library))
+    let turn = rig.app.state.shelf.turn
+    assert take_loaded(mut rig.app.state, .List { turn, items }).is_some()
+    frame(mut rig)
+}
+
+/// The library with a file of each kind, and nothing asked for since.
+priv fn library_page(width: f32, height: f32) -> Rig needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed, std.json.Bad } {
+    let rig = open_rig(state_in(true, true)?, width, height)
+    show_library(mut rig, one_of_each())
+    let _ = taken(mut rig)
+    rig
+}
+
+/// The names of what shows, in order.
+priv fn names_shown(rig: Rig) -> Vec<str> {
+    let shelf = rig.app.state.shelf
+    [shelf.items[i].entry.name.clone() for i in shelf.shown]
+}
+
+priv fn picked_names(rig: Rig) -> Vec<str> {
+    [entry.name.clone() for entry in picked_entries(rig.app.state)]
+}
+
+/// The presses of a file with these keys held.
+priv fn press_with(mut rig: Rig, place: u64, held: (bool, bool)) {
+    rig.app.state.held = held
+    deliver(mut rig, .Library(.Press(place)))
+    rig.app.state.held = (false, false)
+}
+
+test "the library is listed when it is opened, and only the last list counts" {
+    provide { std.sys.SystemFs } {
+        let rig = english()?
+        activate(mut rig, "Library")
+        assert taken(mut rig) == [Ask.LoadLibrary(1)] && shows(rig, "Loading…")
+        activate(mut rig, "Refresh")
+        assert taken(mut rig) == [Ask.LoadLibrary(2)]
+        assert take_loaded(mut rig.app.state, .List { turn: 1, items: one_of_each() }).is_none()
+        assert take_loaded(mut rig.app.state, .List { turn: 2, items: [] }).is_some()
+        frame(mut rig)
+        assert shows(rig, "Saved clips and media will appear here.")
+    }
+}
+
+test "kind, search and order work together" {
+    provide { std.sys.SystemFs } {
+        let rig = library_page(980.0, 660.0)?
+        assert names_shown(rig).len() == 8 && has_button(rig, "photo.png")
+        activate(mut rig, "Kind: All")
+        activate(mut rig, "Images")
+        assert names_shown(rig) == ["photo.png", "Žluť.JPG"] && has_button(rig, "Kind: Images")
+        activate(mut rig, "Order: Newest")
+        activate(mut rig, "Size")
+        assert names_shown(rig) == ["photo.png", "Žluť.JPG"]
+        activate(mut rig, "Order: Size")
+        activate(mut rig, "Oldest")
+        assert names_shown(rig) == ["Žluť.JPG", "photo.png"]
+        activate(mut rig, "Search files")
+        assert taken(mut rig) == [Ask.Focus(library_search_id())]
+        deliver(mut rig, .Library(.Query("  ŽLUŤ ")))
+        assert names_shown(rig) == ["Žluť.JPG"]
+        deliver(mut rig, .Library(.Query("fit")))
+        assert names_shown(rig).is_empty() && shows(rig, "No matching files.")
+        deliver(mut rig, .Library(.Kind(.None)))
+        assert names_shown(rig) == ["a - fit.mp4"]
+        // The search goes with its field.
+        activate(mut rig, "Search files")
+        deliver(mut rig, .Library(.Order(2)))
+        assert names_shown(rig)[0] == "a - fit.mp4" && names_shown(rig)[7] == "Žluť.JPG"
+        deliver(mut rig, .Library(.Order(3)))
+        assert names_shown(rig)[0] == "Traylit Recording 1.mkv" && names_shown(rig)[7] == "song - Voice.flac"
+    }
+}
+
+test "a click opens a file, and with Ctrl or Shift selects" {
+    provide { std.sys.SystemFs } {
+        let rig = library_page(980.0, 660.0)?
+        activate(mut rig, "Traylit Clip 1.mp4")
+        assert taken(mut rig) == [Ask.OpenFile(r"C:\out\Clips\Traylit Clip 1.mp4")]
+        press_with(mut rig, 1, (true, false))
+        assert picked_names(rig) == ["Traylit Clip 1.mp4"] && taken(mut rig).is_empty()
+        press_with(mut rig, 4, (false, true))
+        assert picked_names(rig) == ["Traylit Clip 1.mp4", "Žluť.JPG", "Traylit Recording 1.mkv", "Traylit Voice 1.wav"]
+        // While there is a selection, a plain click changes it too.
+        activate(mut rig, "Žluť.JPG")
+        assert picked_names(rig).len() == 3 && taken(mut rig).is_empty()
+        activate(mut rig, "Select: photo.png")
+        assert picked_names(rig).len() == 4
+        // Shift goes the other way as well, from the one selected last.
+        deliver(mut rig, .Library(.Clear))
+        press_with(mut rig, 3, (true, false))
+        press_with(mut rig, 2, (false, true))
+        assert picked_names(rig) == ["Žluť.JPG", "Traylit Recording 1.mkv"]
+        ctrl(mut rig, 'a')
+        assert picked_names(rig).len() == 8 && !has_button(rig, "Select all")
+        escape(mut rig)
+        assert picked_names(rig).is_empty() && page_is(rig, .Library)
+        escape(mut rig)
+        assert page_is(rig, .Tools)
+    }
+}
+
+test "select all takes only what shows, and what no longer shows is left alone" {
+    provide { std.sys.SystemFs } {
+        let rig = library_page(980.0, 660.0)?
+        deliver(mut rig, .Library(.Check(1)))
+        deliver(mut rig, .Library(.Kind(.Some(.Image))))
+        assert picked_names(rig).is_empty()
+        deliver(mut rig, .Library(.Check(0)))
+        activate(mut rig, "Select all")
+        assert picked_names(rig) == ["photo.png", "Žluť.JPG"]
+        activate(mut rig, "Share · copy selected")
+        assert taken(mut rig) == [Ask.CopyFiles([r"C:\out\Images\photo.png", r"C:\out\Images\Žluť.JPG"])]
+        assert notice_is(rig, "Copied: 2 files · paste with Ctrl+V")
+        // Files that are gone after a refresh are not selected any more.
+        activate(mut rig, "Refresh")
+        let turn = rig.app.state.shelf.turn
+        let _ = take_loaded(mut rig.app.state, .List { turn, items: [item("Images", "photo.png", .Image, 3000, 0)] })
+        assert picked_names(rig) == ["photo.png"] && rig.app.state.shelf.picked.len() == 1
+    }
+}
+
+priv fn notice_is(rig: Rig, words: str) -> bool {
+    rig.app.state.notice is .Some(notice) && notice.text == words
+}
+
+test "recycling asks first, and does nothing when it is cancelled" {
+    provide { std.sys.SystemFs } {
+        let rig = library_page(980.0, 660.0)?
+        deliver(mut rig, .Library(.Recycle(0)))
+        assert shows(rig, "Move to Recycle Bin?") && shows(rig, "photo.png") && shows(rig, "You can restore this file from the Recycle Bin.")
+        activate(mut rig, "Cancel")
+        assert has_button(rig, "photo.png") && taken(mut rig).is_empty()
+        deliver(mut rig, .Library(.Recycle(0)))
+        escape(mut rig)
+        assert has_button(rig, "photo.png") && taken(mut rig).is_empty()
+
+        deliver(mut rig, .Library(.Check(0)))
+        deliver(mut rig, .Library(.Check(5)))
+        activate(mut rig, "Move selected to recycle bin")
+        assert shows(rig, "Move 2 files to Recycle Bin?") && shows(rig, "photo.png + 1 file")
+        activate(mut rig, "Move to bin")
+        let items = one_of_each()
+        assert taken(mut rig) == [Ask.RecycleFiles([items[0].entry.clone(), items[5].entry.clone()])]
+        // Once, however often the button is pressed.
+        deliver(mut rig, .Library(.Accept))
+        escape(mut rig)
+        assert taken(mut rig).is_empty() && rig.app.state.shelf.question.is_some()
+        let asks = take_loaded(mut rig.app.state, .Recycled { all: 2, failed: 1, why: .Some(.FileChanged) })
+        assert asks == .Some([Ask.LoadLibrary(rig.app.state.shelf.turn)])
+        assert notice_is(rig, "Not moved: 1 / 2 · File changed or missing. Refresh the library.")
+        assert rig.app.state.shelf.question.is_none()
+        let _ = take_loaded(mut rig.app.state, .Recycled { all: 1, failed: 0, why: .None })
+        assert notice_is(rig, "Moved to Recycle Bin")
+    }
+}
+
+test "a rename that fails keeps what was typed" {
+    provide { std.sys.SystemFs } {
+        let rig = library_page(980.0, 660.0)?
+        activate(mut rig, "Rename")
+        assert taken(mut rig) == [Ask.Focus(rename_id()), Ask.SelectAll(rename_id(), 5)]
+        assert shows(rig, "Rename file") && rig.app.state.shelf.question is .Some(q) && q.name == .Some("photo")
+        // What is typed goes into the field, in place of the name.
+        input(mut rig, .Commit { text: "nový" })
+        assert rig.app.state.shelf.question is .Some(q) && q.name == .Some("nový")
+        press(mut rig, .Enter, ui.Mods {})
+        assert taken(mut rig) == [Ask.RenameFile(one_of_each()[0].entry.clone(), "nový")]
+        assert take_loaded(mut rig.app.state, .Renamed(.Some(.NameTaken))) == .Some([])
+        frame(mut rig)
+        assert shows(rig, "This name is already taken.") && rig.app.state.shelf.question is .Some(q) && q.name == .Some("nový")
+        activate(mut rig, "Save")
+        assert taken(mut rig).len() == 1
+        assert take_loaded(mut rig.app.state, .Renamed(.None)) == .Some([Ask.LoadLibrary(rig.app.state.shelf.turn)])
+        assert rig.app.state.shelf.question.is_none() && notice_is(rig, "Renamed")
+    }
+}
+
+test "an export asks for a folder and runs as a job" {
+    provide { std.sys.SystemFs } {
+        let rig = library_page(980.0, 660.0)?
+        deliver(mut rig, .Library(.Check(0)))
+        deliver(mut rig, .Library(.Check(1)))
+        activate(mut rig, "Export to folder")
+        assert taken(mut rig) == [Ask.PickFolder]
+        deliver(mut rig, .FolderPicked(""))
+        assert taken(mut rig).is_empty()
+        activate(mut rig, "Export to folder")
+        let _ = taken(mut rig)
+        deliver(mut rig, .FolderPicked(r"D:\to"))
+        let job = traylit.engine.Job { kind: "export", source: r"C:\out\Images\photo.png", option: r"D:\to", en: true, more: [r"C:\out\Clips\Traylit Clip 1.mp4"] }
+        assert taken(mut rig) == [Ask.StartJob(job)] && !has_button(rig, "Export to folder") && has_button(rig, "Cancel")
+        deliver(mut rig, .JobPartly([r"D:\to\photo.png"], [("Traylit Clip 1.mp4", .MissingFile)]))
+        assert rig.app.state.notice is .Some(notice) && notice.text.starts_with("Export: Traylit Clip 1.mp4: ")
+        assert taken(mut rig).contains(Ask.LoadLibrary(rig.app.state.shelf.turn))
+        // The output folder of the settings stays what it was.
+        assert rig.app.state.prefs.folder.is_empty()
+    }
+}
+
+test "a picture opens on the page, with the next and the one before" {
+    provide { std.sys.SystemFs } {
+        let rig = library_page(980.0, 660.0)?
+        activate(mut rig, "photo.png")
+        let turn = rig.app.state.shelf.look.turn
+        assert taken(mut rig) == [Ask.LoadPhoto(turn, r"C:\out\Images\photo.png")]
+        assert !has_button(rig, "Previous") && has_button(rig, "Next") && look_key(rig.app.state, 980.0, 660.0, 1.0).is_none()
+        assert take_loaded(mut rig.app.state, .Photo { turn, photo: chart(400, 300) }).is_some()
+        assert look_key(rig.app.state, 980.0, 660.0, 1.0).is_some()
+        press(mut rig, .Right, ui.Mods {})
+        assert taken(mut rig) == [Ask.LoadPhoto(turn + 1, r"C:\out\Images\Žluť.JPG")]
+        press(mut rig, .Right, ui.Mods {})
+        assert taken(mut rig).is_empty() && has_button(rig, "Previous") && !has_button(rig, "Next")
+        // What the first one gives now is too late.
+        assert take_loaded(mut rig.app.state, .Photo { turn, photo: chart(9, 9) }).is_none()
+        activate(mut rig, "Open in another program")
+        assert taken(mut rig) == [Ask.OpenFile(r"C:\out\Images\Žluť.JPG")]
+        escape(mut rig)
+        assert has_button(rig, "photo.png") && rig.app.state.shelf.look.photo.is_none()
+    }
+}
+
+test "the page fits the window in every state, layout and language" {
+    provide { std.sys.SystemFs } {
+        for (width, height) in [(980.0f32, 660.0f32), (476.0, 300.0), (820.0, 420.0), (1900.0, 1000.0)] {
+            for en in [true, false] {
+                let rig = open_rig(state_in(en, true)?, width, height)
+                show_library(mut rig, [])
+                expect_clean(rig)
+                show_library(mut rig, one_of_each())
+                expect_clean(rig)
+                deliver(mut rig, .Library(.Menu(.Kinds)))
+                expect_clean(rig)
+                deliver(mut rig, .Library(.Menu(.Orders)))
+                deliver(mut rig, .Library(.Find))
+                deliver(mut rig, .Library(.Check(1)))
+                expect_clean(rig)
+                deliver(mut rig, .Library(.RecyclePicked))
+                expect_clean(rig)
+                deliver(mut rig, .Library(.Cancel))
+                deliver(mut rig, .Library(.Rename(1)))
+                let _ = take_loaded(mut rig.app.state, .Renamed(.Some(.InvalidName)))
+                frame(mut rig)
+                expect_clean(rig)
+                deliver(mut rig, .Library(.Cancel))
+                deliver(mut rig, .Library(.Clear))
+                deliver(mut rig, .Library(.Press(0)))
+                expect_clean(rig)
+            }
+        }
+    }
+}
+
+test "of 5000 files only the rows in view are drawn, and the last one can be reached" {
+    provide { std.sys.SystemFs } {
+        for (width, height) in [(980.0f32, 660.0f32), (476.0, 300.0)] {
+            let items: Vec<ShelfItem> = [item("Images", "p$i.png", .Image, i, i.to_i64()) for i in 0u64..5000]
+            let rig = open_rig(state_in(true, true)?, width, height)
+            show_library(mut rig, items)
+            let (first, end) = rows_in_view(rig.app.state)
+            assert first == 0 && end >= 2 && end < 60 && has_button(rig, "p0.png") && !has_button(rig, "p60.png")
+            expect_clean(rig)
+            press(mut rig, .End, ui.Mods {})
+            assert has_button(rig, "p4999.png") && rows_in_view(rig.app.state).1 == 5000
+            expect_clean(rig)
+            press(mut rig, .PageDown, ui.Mods {})
+            assert rows_in_view(rig.app.state).1 == 5000
+            deliver(mut rig, .Library(.Drag(0.5)))
+            let (middle, _) = rows_in_view(rig.app.state)
+            assert middle > 2450 && middle < 2550
+            expect_clean(rig)
+            deliver(mut rig, .Library(.Release))
+            press(mut rig, .Home, ui.Mods {})
+            input(mut rig, .Wheel { x: width - 120.0, y: height - 60.0, dy: 100.0 })
+            assert rig.app.state.shelf.scroll == 100.0
+            // A shorter list is not scrolled past its end.
+            deliver(mut rig, .Library(.Drag(1.0)))
+            deliver(mut rig, .Library(.Kind(.Some(.Audio))))
+            assert rig.app.state.shelf.scroll == 0.0
+        }
+    }
+}
+
+test "only files in view ask for a small picture, once, and old ones go" {
+    provide { std.sys.SystemFs } {
+        let items: Vec<ShelfItem> = [item("Images", "p$i.png", .Image, i, i.to_i64()) for i in 0u64..1000]
+        items.push(item("Documents", "a.txt", .Document, 1, 2000))
+        let rig = open_rig(state_in(true, true)?, 980.0, 660.0)
+        show_library(mut rig, items)
+        let (_, end) = rows_in_view(rig.app.state)
+        let wanted = wanted_thumbs(mut rig.app.state)
+        assert wanted.len() == end && wanted[0].name == "p0.png" && wanted_thumbs(mut rig.app.state).is_empty()
+        assert put_thumb(mut rig.app.state, thumb_key(wanted[0]), ui.ImageId { raw: 9000 }, 480, 270)
+        assert !put_thumb(mut rig.app.state, "gone", ui.ImageId { raw: 1 }, 480, 270)
+        assert spare_thumbs(mut rig.app.state).is_empty()
+        let next: u32 = 1
+        for _ in 0..80 {
+            deliver(mut rig, .Library(.Wheel(500.0)))
+            for entry in wanted_thumbs(mut rig.app.state) {
+                assert put_thumb(mut rig.app.state, thumb_key(entry), ui.ImageId { raw: next }, 480, 270)
+                next += 1
+            }
+        }
+        let spare = spare_thumbs(mut rig.app.state)
+        assert spare.contains(ui.ImageId { raw: 9000 }) && rig.app.state.shelf.thumbs.len() <= THUMBS_KEPT
+        assert !spare.contains(ui.ImageId { raw: next - 1 }) && spare_thumbs(mut rig.app.state).is_empty()
+        // One that went is asked for again.
+        press(mut rig, .Home, ui.Mods {})
+        assert !wanted_thumbs(mut rig.app.state).is_empty()
+        // A document has none, and nothing is asked for on another page.
+        press(mut rig, .End, ui.Mods {})
+        for entry in wanted_thumbs(mut rig.app.state) {
+            assert entry.name != "a.txt"
+        }
+        deliver(mut rig, .Go(.Tools))
+        assert wanted_thumbs(mut rig.app.state).is_empty()
+    }
+}
+
+test "the loader does what the user waits for before the small pictures" {
+    let entry = one_of_each()[0].entry
+    let other = one_of_each()[1].entry
+    let waiting: Vec<LoadOrder> = [
+        .Thumb(entry.clone()),
+        .List { turn: 1, folder: "a" },
+        .Photo { turn: 2, path: "a" },
+        .Rename { folder: "a", entry: entry.clone(), name: "b" },
+        .Photo { turn: 3, path: "b" },
+        .Thumb(other.clone()),
+        .List { turn: 4, folder: "a" },
+    ]
+    assert next_order(mut waiting) == .Some(.Rename { folder: "a", entry: entry.clone(), name: "b" })
+    assert next_order(mut waiting) == .Some(.Photo { turn: 3, path: "b" })
+    assert next_order(mut waiting) == .Some(.List { turn: 4, folder: "a" })
+    assert next_order(mut waiting) == .Some(.Thumb(other.clone()))
+    assert next_order(mut waiting) == .Some(.Thumb(entry.clone()))
+    assert next_order(mut waiting).is_none() && waiting.is_empty()
+}
+
+test "the size of a file in words" {
+    let cases: [(u64, str); 6] = [(0, "0 B"), (1023, "1023 B"), (1024, "1.0 KB"), (5_000_000, "4.8 MB"), (9_000_000_000, "8.4 GB"), (std.u64.MAX, "16777216.0 TB")]
+    for (size, words) in cases {
+        assert size_in_words(size) == words
+    }
+}

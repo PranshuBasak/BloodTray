@@ -45,7 +45,7 @@ priv fn draw_photo(s: State, mut v: ui.View<Msg>, compact: bool, width: f32) {
         return
     }
     let (w, h) = photo_room(s, v.width(), v.height())
-    draw_picture(s, mut v, w, h)
+    draw_picture(s, mut v, s.form.look, open_id(s) == "finder", w, h)
     let .Some(photo) = s.form.look.photo else { return }
     if open_id(s) == "finder" {
         draw_finder_controls(s, mut v, photo, compact, w, h)
@@ -66,13 +66,13 @@ priv fn draw_photo(s: State, mut v: ui.View<Msg>, compact: bool, width: f32) {
     draw_copied(s, mut v, compact)
 }
 
-/// The picture in its frame, or a sign that it is being opened.
-priv fn draw_picture(s: State, mut v: ui.View<Msg>, w: f32, h: f32) {
+/// The picture of `look` in its frame, or a sign that it is being opened. The `finder` takes the
+/// pointer on it.
+priv fn draw_picture(s: State, mut v: ui.View<Msg>, look: Look, finder: bool, w: f32, h: f32) {
     let frame = v.style(ui.Style { bg: .Some(field_fill()), border_w: 1.0, border: .Some(line()) })
-    let finder = open_id(s) == "finder"
-    let held = s.form.look.grip.is_some()
+    let held = look.grip.is_some()
     v.stack("picture", ui.Box { h: .Fixed(h + 2.0), pad: ui.Insets.all(1.0), style: frame }) { mut v =>
-        if s.form.look.waiting {
+        if look.waiting {
             v.row("wait", ui.Box { h: .Fill, align: .Center, justify: .Center }) { mut v =>
                 if in_sight(s) {
                     ui.kit.spinner(mut v, "arc", 18.0, ink())
@@ -83,7 +83,7 @@ priv fn draw_picture(s: State, mut v: ui.View<Msg>, w: f32, h: f32) {
         }
     }
     // For the box as a whole, so that it comes after what lies on it.
-    if finder && s.form.look.photo.is_some() {
+    if finder && look.photo.is_some() {
         v.on_input({ move event => look_input(event, held, w, h) })
     }
 }

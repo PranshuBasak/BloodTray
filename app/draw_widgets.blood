@@ -280,9 +280,14 @@ priv fn number_field(mut v: ui.View<Msg>, name: str, value: str, compact: bool) 
     v.on_key(.Enter, ui.Mods {}, .NumberDone)
 }
 
-/// Selects the first `length` bytes of the text of `field`.
-priv fn select_text(mut scene: ui.Scene<Msg>, field: ui.Id, length: u64) {
+/// Selects the first `length` bytes of `field`, all of its text, which has the keyboard. False if
+/// the field has not been drawn yet, or lacks the keyboard.
+priv fn select_text(mut scene: ui.Scene<Msg>, field: ui.Id, length: u64) -> bool {
+    if scene.focused() != field || scene.rect_of(field).is_none() {
+        return false
+    }
     let _ = scene.eph.select(field, 0, length.to_u32())
+    true
 }
 
 /// A line across the page.

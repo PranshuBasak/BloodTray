@@ -23,7 +23,7 @@ priv fn photo_page(id: str, w: u32, h: u32, width: f32, height: f32) -> Rig need
     open_page(mut rig, id)
     drop_on(mut rig, [r"C:\in\photo.png"])
     let turn = rig.app.state.looks
-    assert take_loaded(mut rig.app.state, .Photo { turn, photo: chart(w, h) })
+    assert take_loaded(mut rig.app.state, .Photo { turn, photo: chart(w, h) }).is_some()
     frame(mut rig)
     let _ = taken(mut rig)
     rig
@@ -53,16 +53,16 @@ test "a picture is read once it is chosen, and only the last one chosen shows" {
         assert taken(mut rig) == [Ask.LoadPhoto(1, r"C:\in\a.png")] && shows(rig, "a.png")
         drop_on(mut rig, [r"C:\in\b.png"])
         assert taken(mut rig) == [Ask.LoadPhoto(2, r"C:\in\b.png")]
-        assert !take_loaded(mut rig.app.state, .Photo { turn: 1, photo: chart(9, 9) })
+        assert take_loaded(mut rig.app.state, .Photo { turn: 1, photo: chart(9, 9) }).is_none()
         assert rig.app.state.form.look.photo.is_none() && rig.app.state.form.look.waiting
-        assert take_loaded(mut rig.app.state, .Photo { turn: 2, photo: chart(30, 20) })
+        assert take_loaded(mut rig.app.state, .Photo { turn: 2, photo: chart(30, 20) }).is_some()
         assert rig.app.state.form.look.spot == (15, 10)
         activate(mut rig, "Remove")
         assert rig.app.state.form.look.photo.is_none() && has_button(rig, "Select or drop an image")
         // Nor does a picture come to another page.
         drop_on(mut rig, [r"C:\in\b.png"])
         open_page(mut rig, "palette")
-        assert !take_loaded(mut rig.app.state, .Photo { turn: 3, photo: chart(9, 9) })
+        assert take_loaded(mut rig.app.state, .Photo { turn: 3, photo: chart(9, 9) }).is_none()
     }
 }
 
@@ -70,7 +70,7 @@ test "a file that is no picture says why, and another can be chosen" {
     provide { std.sys.SystemFs } {
         let rig = file_page("imageinfo")?
         drop_on(mut rig, [r"C:\in\a.png"])
-        assert take_loaded(mut rig.app.state, .NoPhoto { turn: 1, error: .PictureUnreadable })
+        assert take_loaded(mut rig.app.state, .NoPhoto { turn: 1, error: .PictureUnreadable }).is_some()
         frame(mut rig)
         assert shows(rig, traylit.engine.message(.PictureUnreadable, true)) && has_button(rig, "Replace")
         assert lint(rig).is_empty()
@@ -202,7 +202,7 @@ test "only an open picture is drawn, and anew only when something changed" {
 }
 
 test "the loader reads pictures, tells what is none, and skips to the last one wanted" {
-    provide { std.sys.Host, std.tasks.PoolTasks } {
+    provide { std.sys.Host, std.tasks.PoolTasks, traylit.vision.VisionSys } {
         let temp = std.r#test.TempDir.with_prefix("traylit-loader")?
         defer std.r#test.TempDir.close_quiet(move temp)
         let root = std.r#test.TempDir.path(temp)
@@ -210,11 +210,13 @@ test "the loader reads pictures, tells what is none, and skips to the last one w
         std.sys.write_text("$root\\b.png", "none")?
         let orders = std.sync.Channel.new<LoadOrder>(0)
         let loaded = std.sync.Channel.new<Loaded>(0)
+        let places = LoadPlaces { programs: traylit.engine.Programs {}, thumbs: "$root\\thumbs" }
+        let quit: std.sync.Shared<std.sync.Atomic<u64>> = std.sync.Shared.new_atomic<u64>(0)
         for (turn, path) in [(1u64, "$root\\b.png"), (2, "$root\\ž.png")] {
             assert orders.try_send(LoadOrder.Photo { turn, path: path.clone() }) is .Ok(_)
         }
         scope {
-            let loader = fork { load(orders, loaded) }
+            let loader = fork { load(orders, loaded, places, quit) }
             let came = try loaded.recv()
             assert came is .Ok(.Photo { turn: 2, photo }) && photo.img.w == 20 && photo.colors.len() > 0
             for (name, error) in [("b.png", traylit.engine.Error.PictureUnreadable), ("gone.png", .MissingFile)] {
@@ -227,5 +229,6 @@ test "the loader reads pictures, tells what is none, and skips to the last one w
         }
         std.sync.Channel.release(move orders)
         std.sync.Channel.release(move loaded)
+        std.sync.Shared.release_atomic(move quit)
     }
 }

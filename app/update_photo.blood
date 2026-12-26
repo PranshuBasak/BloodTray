@@ -6,7 +6,7 @@ namespace traylit.app
 priv const DRAG_FROM: f32 = 3.0
 
 /// How much a turn of the wheel by one point zooms.
-priv const WHEEL_ZOOM: f64 = 0.006
+priv const WHEEL_ZOOM: f64 = 0.003
 
 /// The picture on the page of the open tool.
 pub struct Look {
@@ -68,27 +68,51 @@ priv fn open_photo(mut s: State, path: str) -> Vec<Ask> {
     [.LoadPhoto(s.looks, path.clone())]
 }
 
-/// Takes in what the loader has read. False if it is not wanted any more.
-priv fn take_loaded(mut s: State, move loaded: Loaded) -> bool {
+/// Takes in what the loader has done, and returns what has to be done outside. None if it is not
+/// wanted any more. The small pictures are `put_thumb`'s.
+priv fn take_loaded(mut s: State, move loaded: Loaded) -> Option<Vec<Ask>> {
     match move loaded {
         .Photo { turn, photo } => {
-            if turn != s.form.look.turn {
-                return false
+            if turn == s.form.look.turn {
+                show_photo(mut s.form.look, move photo)
+            } else if turn == s.shelf.look.turn {
+                show_photo(mut s.shelf.look, move photo)
+            } else {
+                return .None
             }
-            s.form.look.waiting = false
-            s.form.look.spot = (photo.img.w / 2, photo.img.h / 2)
-            s.form.look.photo = .Some(move photo)
-            write_spot(mut s.form.look)
         }
         .NoPhoto { turn, error } => {
-            if turn != s.form.look.turn {
-                return false
+            if turn == s.form.look.turn {
+                show_no_photo(mut s.form.look, error)
+            } else if turn == s.shelf.look.turn {
+                show_no_photo(mut s.shelf.look, error)
+            } else {
+                return .None
             }
-            s.form.look.waiting = false
-            s.form.look.error = .Some(error)
         }
+        .List { turn, items } => {
+            if turn != s.shelf.turn {
+                return .None
+            }
+            library_came(mut s, move items)
+        }
+        .Thumb { .. } => return .None,
+        .Renamed(failed) => return .Some(renamed(mut s, failed)),
+        .Recycled { all, failed, why } => return .Some(recycled(mut s, all, failed, why)),
     }
-    true
+    .Some([])
+}
+
+priv fn show_photo(mut look: Look, move photo: Photo) {
+    look.waiting = false
+    look.spot = (photo.img.w / 2, photo.img.h / 2)
+    look.photo = .Some(move photo)
+    write_spot(mut look)
+}
+
+priv fn show_no_photo(mut look: Look, error: traylit.engine.Error) {
+    look.waiting = false
+    look.error = .Some(error.clone())
 }
 
 priv fn write_spot(mut look: Look) {
@@ -216,6 +240,11 @@ priv struct LookKey {
 
 /// What there is to show in a window of this size, if a picture is open.
 priv fn look_key(s: State, width: f32, height: f32, dots: f32) -> Option<LookKey> {
+    if s.page == .Library && s.shelf.look.photo.is_some() {
+        let (w, h) = view_room(s)
+        let room = room_of(s.shelf.look, w, h)
+        return .Some(LookKey { turn: s.shelf.look.turn, lens: traylit.pictures.fitted(room), room, dots: dots.to_f64(), aim: .None })
+    }
     if s.page != .Tool || !open_photo_tool(s) || s.form.look.photo.is_none() {
         return .None
     }
@@ -229,7 +258,7 @@ priv fn look_key(s: State, width: f32, height: f32, dots: f32) -> Option<LookKey
 
 /// The picture that `key` stands for.
 priv fn look_picture(s: State, key: LookKey) -> Option<image.Image> {
-    let .Some(photo) = s.form.look.photo else { return .None }
+    let .Some(photo) = (if s.page == .Library { s.shelf.look.photo } else { s.form.look.photo }) else { return .None }
     let ground = FIELD_RGB
     .Some(traylit.pictures.render_view(photo.img, photo.small, key.lens, key.room, key.dots, (ground.r, ground.g, ground.b), key.aim))
 }
