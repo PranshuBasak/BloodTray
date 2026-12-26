@@ -12,6 +12,14 @@ pub enum Error {
     MissingTrack,
     /// ffmpeg cannot make sense of the source.
     Unreadable,
+    PictureTooLarge,
+    PictureUnreadable,
+    TooLargeForWebp,
+    /// There is no text to make a QR code of.
+    NoText,
+    TextTooLong,
+    /// The child process ended without a word, as one does that finds no memory.
+    OutOfMemory,
     CantStart { name: str },
     Cancelled,
     EmptyResult,
@@ -35,6 +43,12 @@ pub fn message(e: Error, en: bool) -> str {
         .PastEnd => tr(en, "Čas je za koncem videa. Zvol dřívější snímek.", "The time is past the end. Choose an earlier frame."),
         .MissingTrack => tr(en, "Soubor neobsahuje požadovanou stopu.", "The file doesn't have the needed track."),
         .Unreadable => tr(en, "Soubor je poškozený, nebo to není video ani zvuk.", "This file is damaged, or it isn't a video or a sound."),
+        .PictureTooLarge => tr(en, "Vyber obrázek do 67 megapixelů.", "Choose an image up to 67 megapixels."),
+        .PictureUnreadable => tr(en, "Tento formát obrázku nelze otevřít.", "This image format can't be opened."),
+        .TooLargeForWebp => tr(en, "WebP má nejvýš 16384 pixelů na stranu. Zvol PNG nebo JPG.", "WebP allows at most 16384 pixels a side. Choose PNG or JPG."),
+        .NoText => tr(en, "Zadej odkaz nebo text.", "Enter a link or text."),
+        .TextTooLong => tr(en, "Text je pro QR kód příliš dlouhý.", "The text is too long for a QR code."),
+        .OutOfMemory => tr(en, "Soubor je na tento počítač příliš velký, nebo je poškozený.", "The file is too large for this PC, or it is damaged."),
         .CantStart { name } => "${tr(en, "Nelze spustit", "Can't start")} $name",
         .Cancelled => tr(en, "Zrušeno", "Cancelled"),
         .EmptyResult => tr(en, "Výsledek je prázdný.", "The result is empty."),
@@ -46,6 +60,64 @@ pub fn message(e: Error, en: bool) -> str {
             line.clone()
         },
         .Io { detail } => "${tr(en, "Zkontroluj cestu v nastavení.", "Check the output path in Settings.")} $detail",
+    }
+}
+
+/// The errors that carry nothing, with the words that stand for them between the app and its child.
+priv fn plain_errors() -> Vec<(str, Error)> {
+    [
+        ("missing-file", .MissingFile),
+        ("invalid-option", .InvalidOption),
+        ("invalid-format", .InvalidFormat),
+        ("invalid-volume", .InvalidVolume),
+        ("invalid-frame-time", .InvalidFrameTime),
+        ("past-end", .PastEnd),
+        ("missing-track", .MissingTrack),
+        ("unreadable", .Unreadable),
+        ("picture-too-large", .PictureTooLarge),
+        ("picture-unreadable", .PictureUnreadable),
+        ("too-large-for-webp", .TooLargeForWebp),
+        ("no-text", .NoText),
+        ("text-too-long", .TextTooLong),
+        ("out-of-memory", .OutOfMemory),
+        ("cancelled", .Cancelled),
+        ("empty-result", .EmptyResult),
+        ("too-many-names", .TooManyNames),
+        ("unknown-tool", .UnknownTool),
+    ]
+}
+
+/// `e` in one line, which `error_from` turns back.
+priv fn error_code(e: Error) -> str {
+    match e {
+        .CantStart { name } => "cant-start:$name",
+        .Tool { line } => "tool:$line",
+        .Io { detail } => "io:$detail",
+        _ => {
+            for (code, error) in plain_errors() {
+                if error == e {
+                    return code.clone()
+                }
+            }
+            "tool:"
+        }
+    }
+}
+
+priv fn error_from(code: str) -> Option<Error> {
+    for (known, error) in plain_errors() {
+        if known == code {
+            return .Some(error.clone())
+        }
+    }
+    if code.starts_with("cant-start:") {
+        .Some(.CantStart { name: code["cant-start:".len()..].clone() })
+    } else if code.starts_with("tool:") {
+        .Some(.Tool { line: code["tool:".len()..].clone() })
+    } else if code.starts_with("io:") {
+        .Some(.Io { detail: code["io:".len()..].clone() })
+    } else {
+        .None
     }
 }
 
