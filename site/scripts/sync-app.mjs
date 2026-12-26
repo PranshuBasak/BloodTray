@@ -19,6 +19,14 @@ export function portedIds(source) {
   return [...list[1].matchAll(/"(\w+)"/g)].map((m) => m[1]);
 }
 
+/** What a tool works on. The app's own groups only colour its icons, and count four image tools and
+ * the Mega Converter as video.
+ * @param {any} entry @returns {Group} */
+function groupOf(entry) {
+  if (entry.category === "images") return "photo";
+  return entry.id === "mega" ? "utils" : entry.group;
+}
+
 /** @param {any[]} catalogue @param {string[]} ported @param {Record<string, string | undefined>} icons
  * @returns {Tool[]} */
 export function buildTools(catalogue, ported, icons) {
@@ -32,7 +40,7 @@ export function buildTools(catalogue, ported, icons) {
         id: entry.id,
         title: entry.title,
         sub: entry.sub,
-        group: entry.group,
+        group: groupOf(entry),
         icon: icon ?? "",
         working,
         shot: working ? `/shots/${entry.id}.webp` : null,

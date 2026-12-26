@@ -5,5 +5,7 @@
   "programMb": 5.5,
   "formats": 34,
   "voiceModelMb": 49,
-  "measured": "Measured on one Windows 11 PC, December 2026."
+  "measured": "Measured on one Windows 11 PC, December 2026.",
+  "jpeg": { "quality": 55, "before": 554335, "after": 281507 },
+  "pictureFormats": ["png", "jpg", "webp", "avif", "tiff", "bmp", "ico", "tga", "ppm", "pdf"]
 }

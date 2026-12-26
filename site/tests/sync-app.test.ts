@@ -18,7 +18,13 @@ describe("the tool list comes from the app", () => {
     const counts: Record<string, number> = {};
     for (const t of working) counts[t.group] = (counts[t.group] ?? 0) + 1;
     expect(working).toHaveLength(60);
-    expect(counts).toEqual({ video: 18, photo: 14, audio: 10, utils: 9, text: 6, time: 3 });
+    expect(counts).toEqual({ photo: 18, video: 13, audio: 10, utils: 10, text: 6, time: 3 });
+  });
+
+  test("an image tool is among the images, and the converter of everything is a utility", () => {
+    const group = (id: string) => tools.find((t) => t.id === id)?.group;
+    expect(["rotate", "resize", "convert", "cutout"].map(group)).toEqual(["photo", "photo", "photo", "photo"]);
+    expect(group("mega")).toBe("utils");
   });
 
   test("every working tool has a title, a line about it, an icon and a picture", () => {
