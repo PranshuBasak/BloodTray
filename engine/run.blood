@@ -90,9 +90,26 @@ priv fn tool_error(log: str) -> Error {
     if log.contains("matches no streams") {
         return .MissingTrack
     }
+    if log.contains("Error opening input") && log.contains("Invalid data found when processing input") {
+        return .Unreadable
+    }
     let lines = log.lines()
     let at = lines.find_index { line => line.starts_with("ERROR") } ?? 0
-    .Tool { line: first_chars(lines.get_cloned(at) ?? "", MAX_LINE_CHARS) }
+    .Tool { line: first_chars(without_speaker(lines.get_cloned(at) ?? ""), MAX_LINE_CHARS) }
+}
+
+/// `line` without the parts of ffmpeg it starts with, such as `[libx264 @ 000001ea9baf8740] `.
+priv fn without_speaker(line: str) -> str {
+    let rest = line.clone()
+    while rest.starts_with("[") {
+        let found = try rest.find("] ")
+        let .Ok(end) = found else { break }
+        if !rest[..end].contains(" @ ") {
+            break
+        }
+        rest = rest[end + 2..].clone()
+    }
+    rest
 }
 
 /// The first `most` characters of `s`.

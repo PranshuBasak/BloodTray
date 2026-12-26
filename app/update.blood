@@ -50,7 +50,12 @@ priv fn apply(mut s: State, move msg: Msg) -> Vec<Ask> {
         }
         .FocusSearch => {
             start_search(mut s)
-            [.FocusSearch]
+            let asks: Vec<Ask> = [.FocusSearch]
+            // The text of a search that is open already gives way to what is typed next.
+            if !s.search.is_empty() {
+                asks.push(.SelectAll(search_id(), s.search.len()))
+            }
+            asks
         }
         .OpenOutput => open_output(s),
         .Resized(width, height) => resized(mut s, width, height),
@@ -67,6 +72,16 @@ priv fn apply(mut s: State, move msg: Msg) -> Vec<Ask> {
         .Mode(mode) => set_mode(mut s, mode),
         .Number(n) => set_number(mut s, n),
         .NumberText(text) => type_number(mut s, text),
+        .NumberEntered(field) => {
+            s.form.entering = true
+            [select_number(s, field)]
+        }
+        .NumberClicked(field) => if std.mem.replace(mut s.form.entering, false) {
+            // The click that entered the box has put the caret where it was.
+            [select_number(s, field)]
+        } else {
+            []
+        },
         .NumberDone => leave_number(mut s),
         .Run => run(mut s),
         .Clear => clear(mut s),

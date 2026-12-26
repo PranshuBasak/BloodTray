@@ -31,6 +31,7 @@ pub extern service HostSys {
     fn limit(width: u32, height: u32, maximizable: u32) = "traylit_host_limit"
     fn language() -> u32 = "traylit_host_language"
     fn notify(title: [u8], text: [u8]) -> u32 = "traylit_host_notify"
+    fn wheel(delta: i32, lines: u32, page: u32) -> i32 = "traylit_host_wheel"
 }
 
 /// Something that happened outside the window the UI library draws.

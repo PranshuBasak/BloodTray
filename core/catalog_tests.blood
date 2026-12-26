@@ -144,18 +144,23 @@ test "number ranges of the catalogue" {
     }
 }
 
-test "choices come in the order QUANT shows them" {
+test "choices come in the order the catalogue lists them" {
     provide { std.sys.SystemFs } {
         let en = asset_catalog("en")?
         let cs = asset_catalog("cs")?
-        // Numbers by value, everything else by the alphabet.
         assert choice_values(tool_with(en, "border")?) == "8 16 32"
         assert choice_values(tool_with(en, "ytvideo")?) == "360 720 1080 2160"
-        assert choice_values(tool_with(en, "rotate")?) == "half left mirror right"
+        assert choice_values(tool_with(en, "rotate")?) == "left right half mirror"
+        assert choice_values(tool_with(en, "speed")?) == "half slow fast double"
+        assert choice_values(tool_with(en, "vcrop")?) == "square wide tall post"
+        // From the lowest to the highest, as every other tool with such a choice.
+        for tools in [en.clone(), cs.clone()] {
+            assert choice_values(tool_with(tools, "silence")?) == "50 40 30"
+        }
         let border = tool_with(en, "border")?
         assert border.options[0].label == "8 px"
         assert border.opt == "16"
-        assert tool_with(cs, "rotate")?.options[2].label == "Zrcadlit"
+        assert tool_with(cs, "rotate")?.options[3].label == "Zrcadlit"
         assert tool_with(en, "count")?.options.is_empty()
     }
 }
@@ -259,4 +264,35 @@ test "name order is the same with and without the groups" {
             assert grouped[i] == plain[i]
         }
     }
+}
+
+/// The ids the search `query` finds, best first.
+priv fn found_ids(tools: Vec<Tool>, query: str) -> str {
+    let order: Vec<u64> = [i for i in 0..tools.len()]
+    std.text.join([tools[i].id.clone() for i in ranked(tools, order, query)], " ")
+}
+
+test "a search for a tool's title finds that tool first" {
+    provide { std.sys.SystemFs } {
+        for language in ["en", "cs"] {
+            let tools = asset_catalog(language)?
+            let order: Vec<u64> = [i for i in 0..tools.len()]
+            for t in tools {
+                assert tools[ranked(tools, order, t.title)[0]].title == t.title
+            }
+        }
+    }
+}
+
+test "a search puts the closest titles first and keeps the given order among equals" {
+    let tools = load_catalog(
+        r#"[{"id":"tag","title":"Zebra","tags":"crop video"},{"id":"both","title":"Video to crop"},
+            {"id":"start","title":"Crop video now"},{"id":"same","title":"Črop  Video"},
+            {"id":"sub","title":"Yak","sub":"crop video"},{"id":"none","title":"Crop"}]"#,
+    )?
+    assert found_ids(tools, " crop VIDEO ") == "same start both tag sub"
+    assert found_ids(tools, "nothing") == ""
+    assert found_ids(tools, " ") == "tag both start same sub none"
+    let backwards: Vec<u64> = [5, 4, 3, 2, 1, 0]
+    assert std.text.join([tools[i].id.clone() for i in ranked(tools, backwards, "crop video")], " ") == "same start both sub tag"
 }

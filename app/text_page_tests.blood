@@ -175,6 +175,35 @@ test "the numbers stay within the ranges of the original" {
     }
 }
 
+test "a number box that is entered has its number selected, so that typing replaces it" {
+    provide { std.sys.SystemFs } {
+        // With the keyboard.
+        let rig = english_page("uuid")?
+        let box = field_named(rig, "Count") ?? ui.Id.none()
+        input(mut rig, .Focus { id: box })
+        input(mut rig, .Commit { text: "5" })
+        assert rig.app.state.form.n == 5.0
+
+        // With a click, wherever it lands in the box.
+        open_page(mut rig, "password")
+        let r = rig.scene.rect_of(field_named(rig, "Length") ?? ui.Id.none()) ?? ui.Rect.zero()
+        assert r.w > 0.0
+        for x in [r.x + 3.0, r.x + r.w - 3.0] {
+            click_at(mut rig, x, r.y + r.h / 2.0)
+            input(mut rig, .Commit { text: "3" })
+            input(mut rig, .Commit { text: "1" })
+            assert rig.app.state.form.n == 31.0
+            // A second click only puts the caret somewhere.
+            click_at(mut rig, r.x + r.w - 3.0, r.y + r.h / 2.0)
+            input(mut rig, .Commit { text: "0" })
+            assert rig.app.state.form.typed == .Some("256")
+            press(mut rig, .Enter, ui.Mods {})
+            deliver(mut rig, .Number(20.0))
+            input(mut rig, .Focus { id: ui.Id.none() })
+        }
+    }
+}
+
 test "typing into the number box and leaving it shows the number in force" {
     provide { std.sys.SystemFs } {
         let rig = english_page("password")?
@@ -582,10 +611,10 @@ test "the countdown stops at zero with one notice, and starts again from the ful
         assert shows(rig, "00:00:00.00")
         assert rig.app.state.countdown.since_ns.is_none()
         assert !needs_ticks(rig.app.state)
-        assert all_named(rig, "Done").len() == 1
+        assert all_named(rig, "Countdown: Time's up").len() == 1
         activate(mut rig, "Dismiss")
         tick(mut rig, 76000)
-        assert !shows(rig, "Done")
+        assert !shows(rig, "Countdown: Time's up")
 
         activate(mut rig, "Start")
         tick(mut rig, 77000)
@@ -608,10 +637,10 @@ test "the countdown ends while another page shows, and says so there" {
         deliver(mut rig, .CloseWindow)
         tick(mut rig, 100000)
         tick(mut rig, 101000)
-        assert all_named(rig, "Done").len() == 1
+        assert all_named(rig, "Countdown: Time's up").len() == 1
         assert rig.app.state.countdown.since_ns.is_none()
         deliver(mut rig, .ToggleLanguage)
-        assert shows(rig, "Hotovo") && !shows(rig, "Done")
+        assert shows(rig, "Minutka: Čas vypršel") && !shows(rig, "Countdown: Time's up")
     }
 }
 
@@ -1030,9 +1059,9 @@ test "the preset that is set starts its countdown over, after its end and while 
         tick(mut rig, 10000)
         activate(mut rig, "Start")
         tick(mut rig, 75000)
-        assert shows(rig, "00:00:00.00") && shows(rig, "Done")
+        assert shows(rig, "00:00:00.00") && shows(rig, "Countdown: Time's up")
         activate(mut rig, "1 min")
-        assert shows(rig, "00:01:00.00") && has_button(rig, "Start") && !shows(rig, "Done")
+        assert shows(rig, "00:01:00.00") && has_button(rig, "Start") && !shows(rig, "Countdown: Time's up")
 
         activate(mut rig, "Start")
         tick(mut rig, 105000)

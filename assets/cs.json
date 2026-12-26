@@ -671,9 +671,9 @@
     "sub": "Pauzy delší než 0,7 s",
     "label": "Nastavení",
     "options": {
-      "30": "Silně",
+      "50": "Jemně",
       "40": "Středně",
-      "50": "Jemně"
+      "30": "Silně"
     },
     "opt": "40",
     "group": "audio",

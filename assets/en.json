@@ -671,9 +671,9 @@
     "sub": "Gaps longer than 0.7 s",
     "label": "Setting",
     "options": {
-      "30": "High",
+      "50": "Low",
       "40": "Medium",
-      "50": "Low"
+      "30": "High"
     },
     "opt": "40",
     "group": "audio",

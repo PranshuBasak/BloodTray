@@ -49,6 +49,8 @@ pub struct Form {
     pub failed: bool,
     /// What has been typed into the number box, until it is left.
     pub typed: Option<str>,
+    /// The number box has just got the keyboard, and nothing has been typed or clicked there since.
+    pub entering: bool,
     pub picker: Option<Picker>,
 }
 
@@ -70,6 +72,7 @@ pub fn Form.new() -> Form {
         awaiting: 0,
         failed: false,
         typed: .None,
+        entering: false,
         picker: .None,
     }
 }

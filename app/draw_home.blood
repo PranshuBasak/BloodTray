@@ -28,6 +28,13 @@ priv fn listed_on_page(s: State, t: traylit.core.Tool, tabs: Option<Filter>) -> 
     s.search.is_empty() || traylit.core.matches(t, s.search)
 }
 
+/// The tools the page has a card for, in their order. A search has its closest matches first.
+priv fn shown_tools(s: State, tabs: Option<Filter>) -> Vec<u64> {
+    let order = traylit.core.ordered(s.tools, s.prefs, s.page == .Tools && s.search.is_empty())
+    let shown: Vec<u64> = [i for i in order if listed_on_page(s, s.tools[i], tabs)]
+    if s.search.is_empty() { shown } else { traylit.core.ranked(s.tools, shown, s.search) }
+}
+
 /// The key of the list's scroll view. `update` numbers the list anew when it shows something else,
 /// so that starts at its top, and coming back to the same list finds it where it was left.
 priv fn list_key(s: State) -> str {
@@ -56,12 +63,7 @@ priv fn draw_home(s: State, mut v: ui.View<Msg>, compact: bool, width: f32, room
             draw_tabs(s, mut v, compact, content)
         }
         let tabs: Option<Filter> = if has_tabs(s) { chosen_tabs(s) } else { .None }
-        let shown: Vec<u64> = []
-        for i in traylit.core.ordered(s.tools, s.prefs, s.page == .Tools && s.search.is_empty()) {
-            if listed_on_page(s, s.tools[i], tabs) {
-                shown.push(i)
-            }
-        }
+        let shown = shown_tools(s, tabs)
         v.scroll(list_key(s), ui.Box { h: .Fill }) { mut v =>
             if shown.is_empty() {
                 draw_nothing(s, mut v, compact)
@@ -173,10 +175,13 @@ priv fn draw_card(s: State, mut v: ui.View<Msg>, tool: u64, t: traylit.core.Tool
     let room = cell - left - tile - tile_gap - star_area - 4.0
     let name_font = bold(if compact { 13.0 } else if width >= 900.0 { 16.0 } else { 14.0 })
     let about_font = regular(if width >= 900.0 { 13.0 } else { SMALL_SIZE })
-    let name_style = text_style(mut v, name_font, ink())
+    // A tool that is not there yet stands back, and says so before it is opened.
+    let ready = traylit.core.is_ported(t.id)
+    let words = if ready { t.sub.clone() } else { "${tr(s.prefs.en, "Brzy", "Soon")} · ${t.sub}" }
+    let name_style = text_style(mut v, name_font, if ready { ink() } else { muted() })
     let about_style = text_style(mut v, about_font, muted())
     let name = fit(mut v, t.title, name_font, room)
-    let about = fit(mut v, t.sub, about_font, room)
+    let about = fit(mut v, words, about_font, room)
 
     v.col(t.id, ui.Box { h: .Fixed(height), style: card }) { mut v =>
         // The line under a compact card takes one point.
@@ -185,7 +190,7 @@ priv fn draw_card(s: State, mut v: ui.View<Msg>, tool: u64, t: traylit.core.Tool
             v.stack("open", ui.Box { h: .Fill }) { mut v =>
                 hit_area(mut v, t.title, ui.Style { radius }, .Open(tool))
                 report_hover(mut v, tool, hovered, true, star_area)
-                v.describe(0, t.sub)
+                v.describe(0, words)
                 v.row("face", ui.Box { h: .Fill, align: .Center, gap: tile_gap, pad: ui.Insets { left, top: 0.0, right: 0.0, bottom: 0.0 } }) { mut v =>
                     v.decorative()
                     draw_tile(s, mut v, t, compact, hovered)

@@ -146,7 +146,7 @@ priv fn start_job(mut s: State) -> Vec<Ask> {
         return []
     }
     let .Some(source) = s.form.files.get_cloned(0) else { return [] }
-    let job = traylit.engine.Job { kind: id, source: move source, option: s.form.mode.clone() }
+    let job = traylit.engine.Job { kind: id, source: move source, option: s.form.mode.clone(), en: s.prefs.en }
     s.running = .Some(Running { job: job.clone(), stopping: false, files: s.form.files.clone() })
     s.form.typed = .None
     s.form.outcome = .None

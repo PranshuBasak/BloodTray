@@ -30,6 +30,8 @@
 
 using namespace traylit_host;
 
+extern "C" int32_t traylit_host_wheel(int32_t delta, uint32_t lines, uint32_t page);
+
 namespace {
 
 constexpr wchar_t kHostClass[] = L"TraylitHost";
@@ -423,6 +425,16 @@ LRESULT CALLBACK main_proc(HWND window, UINT message, WPARAM w, LPARAM l, UINT_P
             case WM_RBUTTONUP:
                 push_right_click(window, w, l);
                 break;  // The UI library has to see it too.
+            case WM_MOUSEWHEEL: {
+                UINT lines = 3;
+                SystemParametersInfoW(SPI_GETWHEELSCROLLLINES, 0, &lines, 0);
+                RECT client{};
+                GetClientRect(window, &client);
+                UINT dpi = GetDpiForWindow(window);
+                int page = MulDiv(client.bottom, 96, dpi ? static_cast<int>(dpi) : 96);
+                int turn = traylit_host_wheel(GET_WHEEL_DELTA_WPARAM(w), lines, static_cast<uint32_t>(page));
+                return DefSubclassProc(window, message, MAKEWPARAM(LOWORD(w), static_cast<WORD>(static_cast<short>(turn))), l);
+            }
             case WM_GETMINMAXINFO: {
                 // The UI library gives the least size; the most comes on top.
                 LRESULT result = DefSubclassProc(window, message, w, l);
@@ -736,6 +748,27 @@ extern "C" void traylit_host_leaving(void) {
 // Holds the inside of the main window to at most this size in logical points, 0 by 0 for any, and
 // gives it the maximize button or takes it away. Without the button there is no maximizing by the
 // title bar or by the keys either.
+// A turn of the wheel as the UI library has to be told of it. The library scrolls 24 points for each
+// notch, whatever Windows is set to. `lines` is that setting, WHEEL_PAGESCROLL for whole screens of
+// `page` points. A line is a third of 100 points, as in browsers. What a small step leaves over is
+// kept for the next one that goes the same way.
+extern "C" int32_t traylit_host_wheel(int32_t delta, uint32_t lines, uint32_t page) {
+    static int64_t left = 0;
+    constexpr int64_t kLibrary = 24;
+    // Points for one notch, three times over so that a line is a whole number.
+    int64_t points = lines == WHEEL_PAGESCROLL ? int64_t{page} * 27 / 10 : int64_t{lines} * 100;
+    int64_t turned = int64_t{delta} * points;
+    if ((turned > 0) != (left > 0)) left = 0;
+    turned += left;
+    constexpr int64_t kUnit = 3 * kLibrary;
+    int64_t whole = turned / kUnit;
+    left = turned - whole * kUnit;
+    // A message carries the turn in 16 bits.
+    if (whole > SHRT_MAX) whole = SHRT_MAX;
+    if (whole < -SHRT_MAX) whole = -SHRT_MAX;
+    return static_cast<int32_t>(whole);
+}
+
 extern "C" void traylit_host_limit(uint32_t width, uint32_t height, uint32_t maximizable) {
     if (!g_main) return;
     g_most_width = static_cast<int>(width);

@@ -232,9 +232,20 @@ priv fn set_number(mut s: State, value: f64) -> Vec<Ask> {
     apply_number(mut s, value)
 }
 
+/// What the number box shows for the number `value`: what is typed into it, until it is left.
+priv fn number_text(typed: Option<str>, value: f64) -> str {
+    if typed is .Some(text) { text.clone() } else { traylit.core.show_f64(value) }
+}
+
+/// Asks for all of the number box to be selected, so that typing replaces the number.
+priv fn select_number(s: State, field: ui.Id) -> Ask {
+    .SelectAll(field, number_text(s.form.typed, number_of_tool(s)).len())
+}
+
 /// Takes what is in the number box as soon as it is a number the tool can have. One above the
 /// most becomes the most at once; one below the least may be the start of a longer number.
 priv fn type_number(mut s: State, text: str) -> Vec<Ask> {
+    s.form.entering = false
     s.form.typed = .Some(text.clone())
     if s.tool >= s.tools.len() {
         return []
@@ -252,6 +263,7 @@ priv fn type_number(mut s: State, text: str) -> Vec<Ask> {
 
 /// The box was left: it takes what was typed, within the range, and shows the number again.
 priv fn leave_number(mut s: State) -> Vec<Ask> {
+    s.form.entering = false
     let typed = std.mem.replace(mut s.form.typed, .None)
     let .Some(text) = typed else { return [] }
     let .Some(value) = traylit.core.parse_number(text) else { return [] }

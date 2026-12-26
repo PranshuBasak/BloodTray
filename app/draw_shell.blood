@@ -163,15 +163,10 @@ priv fn header_button(s: State, mut v: ui.View<Msg>, b: HeaderButton, compact: b
     }
 }
 
-/// The index of the first tool in the catalogue that the search finds.
+/// The index of the tool that the search shows first.
 priv fn first_match(s: State) -> Option<u64> {
-    for i in 0..s.tools.len() {
-        // A search has no tabs.
-        if listed_on_page(s, s.tools[i], .None) {
-            return .Some(i)
-        }
-    }
-    .None
+    // A search has no tabs.
+    shown_tools(s, .None).get_cloned(0)
 }
 
 priv fn page_title(s: State) -> str {

@@ -21,11 +21,11 @@ priv fn take_time(mut s: State, now_ns: u64, unix_s: i64) -> Vec<Ask> {
     if s.countdown.since_ns.is_some() && s.countdown.left(now_ns) == 0 {
         s.countdown.since_ns = .None
         s.countdown.elapsed_ns = std.u64.saturating_mul(s.countdown.minutes, MINUTE_NS)
-        s.notice = .Some(done_notice(s.prefs.en))
+        s.notice = .Some(countdown_notice(s))
         // The banner pushes the cards down.
         forget_cards(mut s)
         if !in_sight(s) {
-            return [.Notify(title_of(s, "countdown"), done_notice(s.prefs.en).text.clone())]
+            return [.Notify(title_of(s, "countdown"), time_up(s.prefs.en))]
         }
     }
     []
@@ -46,8 +46,8 @@ pub fn needs_ticks(s: State) -> bool {
 
 /// Takes the notice of an ended countdown away.
 priv fn forget_done(mut s: State) {
-    let done = s.notice is .Some(notice) && is_done(notice)
-    if done {
+    let over = s.notice is .Some(notice) && notice.text == countdown_notice(s).text
+    if over {
         s.notice = .None
     }
 }

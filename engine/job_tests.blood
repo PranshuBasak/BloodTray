@@ -197,7 +197,7 @@ test "a time past the end and a missing track each have their own error" {
     }
 }
 
-test "a file that is no video gives what ffmpeg said about it" {
+test "a file that is no video is called unreadable" {
     provide { std.sys.Host } {
         let temp = std.r#test.TempDir.with_prefix("traylit-damaged")?
         defer std.r#test.TempDir.close_quiet(move temp)
@@ -205,11 +205,7 @@ test "a file that is no video gives what ffmpeg said about it" {
         let source = inside(root, "damaged.mp4")
         std.sys.write_text(source, "not a video")?
         let out = inside(root, "out")
-        let failure = (try run_tool("mp4", source, "", out)).err()
-        assert failure is .Some(.Tool { .. })
-        if failure is .Some(.Tool { line }) {
-            assert !line.is_empty()
-        }
+        assert (try run_tool("mp4", source, "", out)).err() == .Some(.Unreadable)
         assert names_in(out)?.is_empty()
     }
 }
@@ -519,6 +515,21 @@ test "what ffmpeg wrote becomes the matching error" {
     assert tool_error("") == .Tool { line: "" }
 }
 
+test "a file ffmpeg cannot make sense of is called unreadable" {
+    let broken = "[in#0 @ 00000188bf844400] moov atom not found\n[in#0 @ 00000188bf844280] Error opening input: Invalid data found when processing input\nError opening input file a.mp4.\nError opening input files: Invalid data found when processing input\n"
+    assert tool_error(broken) == .Unreadable
+    // The input was read here, and only a part of it is bad.
+    assert tool_error("[h264 @ 0000] Invalid data found when processing input\n") == .Tool { line: "Invalid data found when processing input" }
+    assert tool_error("[in#0 @ 00] Error opening input: Permission denied\n") == .Tool { line: "Error opening input: Permission denied" }
+}
+
+test "the part of ffmpeg that speaks is left out of its message" {
+    assert tool_error("[libx264 @ 000001ea9baf8740] height not divisible by 2\r\n") == .Tool { line: "height not divisible by 2" }
+    // Brackets of the message itself stay.
+    assert tool_error("[a] b @ c] d\n") == .Tool { line: "[a] b @ c] d" }
+    assert tool_error("[in @ 1] \n") == .Tool { line: "" }
+}
+
 test "a long line from ffmpeg is cut to 350 characters, never inside one" {
     let long = ""
     let cut = ""
@@ -543,5 +554,19 @@ test "only the start of a log is read, and bytes that are not UTF-8 do no harm" 
         std.sys.Fs.write(log, Vec.filled<u8>(70_000, 'x'))?
         assert read_log(log).len() == 64000
         assert read_log(inside(root, "none.log")) == ""
+    }
+}
+
+test "a job in English gives its result an English name" {
+    provide { std.sys.Host } {
+        let temp = std.r#test.TempDir.with_prefix("traylit-english")?
+        defer std.r#test.TempDir.close_quiet(move temp)
+        let root = std.r#test.TempDir.path(temp)
+        let source = inside(root, "clip.mp4")
+        make_clip(source, 1)?
+        let cancel: std.sync.Shared<std.sync.Atomic<u64>> = std.sync.Shared.new_atomic<u64>(0)
+        defer std.sync.Shared.release_atomic(move cancel)
+        let job = Job { kind: "volume", source: source.clone(), option: "150", en: true }
+        assert process(job, inside(root, "out"), "", cancel)? == inside(inside(inside(root, "out"), "Audio"), "clip - volume.mp3")
     }
 }

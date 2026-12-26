@@ -10,6 +10,8 @@ pub enum Error {
     InvalidFrameTime,
     PastEnd,
     MissingTrack,
+    /// ffmpeg cannot make sense of the source.
+    Unreadable,
     CantStart { name: str },
     Cancelled,
     EmptyResult,
@@ -32,6 +34,7 @@ pub fn message(e: Error, en: bool) -> str {
         .InvalidFrameTime => tr(en, "Neplatný čas snímku.", "Invalid frame time."),
         .PastEnd => tr(en, "Čas je za koncem videa. Zvol dřívější snímek.", "The time is past the end. Choose an earlier frame."),
         .MissingTrack => tr(en, "Soubor neobsahuje požadovanou stopu.", "The file doesn't have the needed track."),
+        .Unreadable => tr(en, "Soubor je poškozený, nebo to není video ani zvuk.", "This file is damaged, or it isn't a video or a sound."),
         .CantStart { name } => "${tr(en, "Nelze spustit", "Can't start")} $name",
         .Cancelled => tr(en, "Zrušeno", "Cancelled"),
         .EmptyResult => tr(en, "Výsledek je prázdný.", "The result is empty."),

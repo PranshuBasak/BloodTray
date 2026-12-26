@@ -266,3 +266,36 @@ test "a shorter line that took the long one's place is read by its own length" {
 test "a longer line that took the long one's place is asked for again" {
     assert event_after(long_drop(5000), long_drop(9000)) == .Some(.Drop { paths: ["a".repeat(9000)] })
 }
+
+/// What the UI library makes of a turn of the wheel by `delta`, in points: 24 for each 120.
+priv fn turned(delta: i32, lines: u32, page: u32) -> f64 needs { HostSys } {
+    HostSys.wheel(delta, lines, page).to_f64() * 24.0 / 120.0
+}
+
+test "a notch of the wheel scrolls as many lines as Windows is set to" {
+    provide { HostSys } {
+        // Windows' own setting is three lines, which other programs take for 100 points.
+        assert turned(120, 3, 600) == 100.0
+        assert turned(-120, 3, 600) == -100.0
+        assert turned(120, 6, 600) == 200.0
+        assert turned(120, 0, 600) == 0.0
+        // "One screen at a time", with a little of the old one left.
+        assert turned(-120, 4294967295, 600) == -540.0
+        // No more than a message can carry.
+        assert HostSys.wheel(120, 100000, 600) == 32767
+        assert HostSys.wheel(-120, 100000, 600) == -32767
+    }
+}
+
+test "the small steps of a touchpad add up to whole notches" {
+    provide { HostSys } {
+        let sum: i64 = 0
+        for _ in 0..120 {
+            sum += HostSys.wheel(1, 3, 600).to_i64()
+        }
+        assert sum == 500
+        // What is left over of one way does not count for the other.
+        assert HostSys.wheel(1, 3, 600) == 4
+        assert HostSys.wheel(-1, 3, 600) == -4
+    }
+}

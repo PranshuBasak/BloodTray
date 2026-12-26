@@ -52,7 +52,7 @@ priv fn mp3_with(af: str) -> str {
 
 /// The middle of the list for a tool that re-encodes the picture with the video filter `vf`.
 priv fn mp4_with(vf: str) -> str {
-    "-map 0:V:0 -map 0:a:0? -vf $vf,pad=ceil(iw/2)*2:ceil(ih/2)*2 -c:v libx264 -preset veryfast -threads 4 -crf 19 -pix_fmt yuv420p -c:a aac -b:a 192k -movflags +faststart"
+    "-map 0:V:0 -map 0:a:0? -vf $vf,pad=ceil(iw/2)*2:ceil(ih/2)*2 -c:v libx264 -preset veryfast -threads 8 -crf 19 -pix_fmt yuv420p -c:a aac -b:a 192k -movflags +faststart"
 }
 
 test "video tools" {
@@ -80,7 +80,7 @@ test "frame, volume, gif, mute, compress and extract" {
     expect_args("volume", "150", "", "-map 0:a:0 -vn -af volume=1.50,alimiter=limit=0.97:level=false:latency=true -c:a libmp3lame -q:a 2")?
     expect_args("gif", "5", "", r"-t 5 -map 0:V:0 -an -vf fps=12,scale=min(640\,iw):-1:flags=lanczos,split[a][b];[a]palettegen[p];[b][p]paletteuse -loop 0")?
     expect_args("mute", "", "", "-map 0:V:0 -an -vf pad=ceil(iw/2)*2:ceil(ih/2)*2 -c:v libx264 -preset veryfast -crf 18 -pix_fmt yuv420p -movflags +faststart")?
-    expect_args("compress", "28", "", "-map 0:V:0 -map 0:a:0? -vf scale=trunc(iw/2)*2:trunc(ih/2)*2 -c:v libx264 -pix_fmt yuv420p -preset veryfast -crf 28 -threads 6 -c:a aac -b:a 128k -movflags +faststart")?
+    expect_args("compress", "28", "", "-map 0:V:0 -map 0:a:0? -vf scale=trunc(iw/2)*2:trunc(ih/2)*2 -c:v libx264 -pix_fmt yuv420p -preset veryfast -crf 28 -threads 8 -c:a aac -b:a 128k -movflags +faststart")?
     expect_args("extract", "mp3", "", "-map 0:a:0 -vn -c:a libmp3lame -q:a 2")?
     expect_args("extract", "wav", "", "-map 0:a:0 -vn -c:a pcm_s16le")?
     expect_args("extract", "flac", "", "-map 0:a:0 -vn -c:a flac")?
@@ -203,7 +203,7 @@ test "every tool takes every option it offers" {
 
 /// Checks the result's file name for a source named `s`.
 priv fn expect_name(kind: str, option: str, name: str) fails { Error } {
-    assert output_name(kind, option, "s")? == name
+    assert output_name(kind, option, "s", false)? == name
 }
 
 test "result names" {
@@ -229,12 +229,24 @@ test "result names" {
     expect_name("extract", "mp3", "s - zvuk.mp3")?
     expect_name("extract", "wav", "s - zvuk.wav")?
     expect_name("extract", "flac", "s - zvuk.flac")?
-    assert output_name("mp4", "", "příliš dlouhý název & mezery")? == "příliš dlouhý název & mezery - mp4.mp4"
+    assert output_name("mp4", "", "příliš dlouhý název & mezery", true)? == "příliš dlouhý název & mezery - mp4.mp4"
+}
+
+test "result names in English" {
+    assert output_name("frame", "1", "s", true)? == "s - frame.png"
+    assert output_name("volume", "150", "s", true)? == "s - volume.mp3"
+    assert output_name("gif", "5", "s", true)? == "s - animation.gif"
+    assert output_name("mute", "", "s", true)? == "s - no sound.mp4"
+    assert output_name("compress", "28", "s", true)? == "s - smaller.mp4"
+    assert output_name("extract", "wav", "s", true)? == "s - audio.wav"
+    // These were English already.
+    assert output_name("speed", "double", "s", true)? == "s - speed.mp4"
+    assert output_name("bass", "3", "s", true)? == "s - bass.mp3"
 }
 
 test "a name is refused for an unknown format or tool" {
-    assert (try output_name("extract", "ogg", "s")).err() == .Some(.InvalidFormat)
-    assert (try output_name("nope", "", "s")).err() == .Some(.UnknownTool)
+    assert (try output_name("extract", "ogg", "s", true)).err() == .Some(.InvalidFormat)
+    assert (try output_name("nope", "", "s", true)).err() == .Some(.UnknownTool)
 }
 
 /// Checks both wordings of one error.
@@ -251,6 +263,7 @@ test "messages in both languages" {
     expect_texts(.InvalidFrameTime, "Invalid frame time.", "Neplatný čas snímku.")
     expect_texts(.PastEnd, "The time is past the end. Choose an earlier frame.", "Čas je za koncem videa. Zvol dřívější snímek.")
     expect_texts(.MissingTrack, "The file doesn't have the needed track.", "Soubor neobsahuje požadovanou stopu.")
+    expect_texts(.Unreadable, "This file is damaged, or it isn't a video or a sound.", "Soubor je poškozený, nebo to není video ani zvuk.")
     expect_texts(.CantStart { name: "ffmpeg.exe" }, "Can't start ffmpeg.exe", "Nelze spustit ffmpeg.exe")
     expect_texts(.Cancelled, "Cancelled", "Zrušeno")
     expect_texts(.EmptyResult, "The result is empty.", "Výsledek je prázdný.")

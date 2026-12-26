@@ -49,6 +49,10 @@ pub enum Msg {
     Number(f64),
     /// What has been typed into the number box.
     NumberText(str),
+    /// The number box, which is this field, got the keyboard.
+    NumberEntered(ui.Id),
+    /// The mouse button went up on the number box.
+    NumberClicked(ui.Id),
     /// The number box was left.
     NumberDone,
     /// The button of a tool that generates.
@@ -141,6 +145,8 @@ pub enum Ask {
     Resize(f32, f32),
     /// Move keyboard focus to `search_id`.
     FocusSearch,
+    /// Select the whole text of this field, which has the keyboard: this many bytes.
+    SelectAll(ui.Id, u64),
     /// Send the text of the clipboard back as `Msg.Pasted` for this area.
     Paste(AreaId),
     /// Call `traylit.core.transform_live` with these and send what it gives back as

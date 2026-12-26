@@ -119,24 +119,10 @@ priv fn tool_of(e: Entry) -> Tool {
     }
 }
 
-/// The choices in the order QUANT shows them: by number if every value is one, else by the
-/// alphabet. The order in the file does not count.
+/// The choices in the order of the file, which goes from the least to the most. QUANT sorts them by
+/// their values, which puts 2x before 0.5x.
 priv fn choices(options: Map<str, str>) -> Vec<Choice> {
-    let out: Vec<Choice> = []
-    let numbers = true
-    for value in options.keys_view() {
-        out.push(Choice { value: value.clone(), label: options.lookup(value) ?? "" })
-        numbers = numbers && number_of(value).is_some()
-    }
-    out.sort_by_key { c => c.value.clone() }
-    if numbers {
-        out.sort_by_key { c => number_of(c.value) ?? 0 }
-    }
-    out
-}
-
-priv fn number_of(text: str) -> Option<u64> {
-    (try std.num.parse_u64(text)).ok()
+    [Choice { value: value.clone(), label: options.lookup(value) ?? "" } for value in options.keys_view()]
 }
 
 /// `s` in lower case without Czech accents, the form in which QUANT searches and sorts.
@@ -180,6 +166,52 @@ pub fn matches(t: Tool, query: str) -> bool {
         }
     }
     text.contains(word)
+}
+
+/// Those of `order`, indexes of `tools`, that `query` finds: the closest titles first, and among
+/// equals as in `order`.
+pub fn ranked(tools: Vec<Tool>, order: Vec<u64>, query: str) -> Vec<u64> {
+    let wanted = words_of(query)
+    let found: Vec<u64> = [i for i in order if matches(tools[i], query)]
+    // Stable, so that equals stay as they were.
+    found.sort_by_key { i => distance(tools[i].title, wanted) }
+    found
+}
+
+/// The words of `s`, folded, with one space between them.
+priv fn words_of(s: str) -> str {
+    let out = ""
+    let gap = false
+    for c in fold(s).chars() {
+        if std.text.is_whitespace(c) {
+            gap = true
+        } else {
+            if gap && !out.is_empty() {
+                out.push(" ")
+            }
+            gap = false
+            out.push_char(c)
+        }
+    }
+    out
+}
+
+/// How far `title` is from the words `wanted`: it is them, starts with them, has all of them, or
+/// they were found elsewhere.
+priv fn distance(title: str, wanted: str) -> u64 {
+    let name = words_of(title)
+    if wanted.is_empty() || name == wanted {
+        return 0
+    }
+    if name.starts_with(wanted) {
+        return 1
+    }
+    for word in wanted.split(" ") {
+        if !name.contains(word) {
+            return 3
+        }
+    }
+    2
 }
 
 /// The indexes of `tools` in the order the settings ask for. `grouped` keeps the home page's

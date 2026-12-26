@@ -8,6 +8,8 @@ priv struct App {
     priv state: State,
     priv asks: Vec<Ask> = [],
     priv hovers: u64 = 0,
+    /// The field whose whole text is to be selected, and its length.
+    priv select: Option<(ui.Id, u64)> = .None,
 }
 
 /// A window without a window: the scene, its stand-in shell and the app in it.
@@ -29,6 +31,11 @@ priv fn app_on(mut a: App, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Ms
     let asks = update(mut a.state, move msg)
     if asks.contains(Ask.FocusSearch) {
         cmds.focus(search_id())
+    }
+    for ask in asks {
+        if ask is .SelectAll(field, length) {
+            a.select = .Some((field, length))
+        }
     }
     a.asks.append_move(move asks)
     move cmds
@@ -70,13 +77,22 @@ priv fn frame(mut rig: Rig) {
 
 priv fn input(mut rig: Rig, ev: ui.Input) {
     rig.scene.input_with(mut rig.app, ev, app_draw, app_on)
+    select_asked(mut rig)
     frame(mut rig)
+}
+
+/// Selects what `Ask.SelectAll` named, as `main` does after each turn.
+priv fn select_asked(mut rig: Rig) {
+    if std.mem.replace(mut rig.app.select, .None) is .Some((field, length)) {
+        select_text(mut rig.scene, field, length)
+    }
 }
 
 /// A message from outside the window, as `main` delivers one.
 priv fn deliver(mut rig: Rig, move msg: Msg) {
     let cmds = app_on(mut rig.app, move msg, ui.Cmds.new<Msg>())
     cmds.drain { move _ => {} }
+    select_asked(mut rig)
     frame(mut rig)
 }
 
@@ -299,6 +315,43 @@ test "searching json and pressing Enter opens json" {
         press(mut rig, .Enter, ui.Mods {})
         assert page_is(rig, .Tool)
         assert rig.app.state.tool == index_of(rig, "json")
+    }
+}
+
+test "a search puts the tool of that title first, on the page and for Enter" {
+    provide { std.sys.SystemFs } {
+        let rig = english()?
+        ctrl(mut rig, 'k')
+        input(mut rig, .Commit { text: "color picker" })
+        let (picker, finder) = (card_rect(rig, "color"), card_rect(rig, "finder"))
+        assert picker.w > 0.0 && finder.w > 0.0 && picker.x < finder.x
+        press(mut rig, .Enter, ui.Mods {})
+        assert rig.app.state.tool == index_of(rig, "color")
+    }
+}
+
+test "Ctrl+K in an open search selects its text, so that typing starts a new one" {
+    provide { std.sys.SystemFs } {
+        let rig = english()?
+        ctrl(mut rig, 'k')
+        input(mut rig, .Commit { text: "json" })
+        ctrl(mut rig, 'k')
+        assert rig.app.state.search == "json"
+        input(mut rig, .Commit { text: "uuid" })
+        assert rig.app.state.search == "uuid"
+    }
+}
+
+test "the cards of tools that are not there yet say so, in both layouts and languages" {
+    provide { std.sys.SystemFs } {
+        let widths: [f32; 2] = [980.0, 460.0]
+        for width in widths {
+            let rig = open_rig(state_in(true, true)?, width, 4000.0)
+            assert drawn_all(rig).contains("Soon · Screen, window & audio")
+            assert drawn_all(rig).contains("Characters, words, lines") && !drawn_all(rig).contains("Soon · Characters")
+            deliver(mut rig, .ToggleLanguage)
+            assert drawn_all(rig).contains("Brzy · ") && !drawn_all(rig).contains("Soon · ")
+        }
     }
 }
 
@@ -630,12 +683,13 @@ test "tools are ordered as the settings ask, grouped only on the Tools page with
         // No groups here: the catalogue's order, in which the clicker comes first.
         assert card_rect(rig, "clicker").x < card_rect(rig, "narration").x
 
-        // Nor in a search, which follows the catalogue.
+        // Nor in a search, which follows the catalogue where two titles are as close.
         activate(mut rig, "Tools")
         rig.app.state.prefs.favs = []
-        deliver(mut rig, .Search("cli"))
-        assert card_rect(rig, "clicker").y < card_rect(rig, "clipping").y
-        assert cards(rig).contains("clicker") && cards(rig).contains("clipping")
+        deliver(mut rig, .Search("voice"))
+        assert cards(rig).contains("voice") && cards(rig).contains("narration")
+        // "Voice Split" leads, so these two are on either side of a row's end.
+        assert card_rect(rig, "voice").y < card_rect(rig, "narration").y
 
         activate(mut rig, "Tools")
         rig.app.state.prefs.look.order = .Name

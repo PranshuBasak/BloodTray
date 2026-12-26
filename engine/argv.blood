@@ -1,28 +1,35 @@
 namespace traylit.engine
 
+/// How many threads x264 gets. QUANT gives it 4; 8 are about a sixth faster on 12 processors, and
+/// still leave some of them to the rest of the PC.
+priv const THREADS: str = "8"
+
 /// One run of one tool: the tool's id, the file it reads and its chosen option.
 @derive(Eq)
 pub struct Job {
     pub kind: str,
     pub source: str,
     pub option: str,
+    /// Whether the result gets an English name, else a Czech one.
+    pub en: bool = false,
 }
 
-/// The file name of the result for a source file named `stem`, without its extension.
-pub fn output_name(kind: str, option: str, stem: str) -> str fails { Error } {
+/// The file name of the result for a source file named `stem`, without its extension, in English if
+/// `en`. The tools named after their id have one name in both languages.
+pub fn output_name(kind: str, option: str, stem: str, en: bool) -> str fails { Error } {
     let tail: str = match family(kind) {
         .Video => "${kind}.mp4",
         .Sound => "${kind}.mp3",
         .Single => match kind {
-            "frame" => "snimek.png",
-            "volume" => "hlasitost.mp3",
-            "gif" => "animace.gif",
-            "mute" => "bez zvuku.mp4",
-            "compress" => "mensi.mp4",
+            "frame" => tr(en, "snimek.png", "frame.png"),
+            "volume" => tr(en, "hlasitost.mp3", "volume.mp3"),
+            "gif" => tr(en, "animace.gif", "animation.gif"),
+            "mute" => tr(en, "bez zvuku.mp4", "no sound.mp4"),
+            "compress" => tr(en, "mensi.mp4", "smaller.mp4"),
             "extract" => {
                 // Only for its check: there is no name for a format that cannot be written.
                 extract_codec(option)?
-                "zvuk.$option"
+                "${tr(en, "zvuk", "audio")}.$option"
             }
             _ => fail .UnknownTool,
         },
@@ -92,7 +99,7 @@ priv fn add_single_args(mut args: Vec<str>, kind: str, option: str) fails { Erro
         "compress" => {
             check_listed(option, ["23", "28", "33"])?
             args.append_move(["-map", "0:V:0", "-map", "0:a:0?", "-vf", "scale=trunc(iw/2)*2:trunc(ih/2)*2"])
-            args.append_move(["-c:v", "libx264", "-pix_fmt", "yuv420p", "-preset", "veryfast", "-crf", option.clone(), "-threads", "6"])
+            args.append_move(["-c:v", "libx264", "-pix_fmt", "yuv420p", "-preset", "veryfast", "-crf", option.clone(), "-threads", THREADS])
             args.append_move(["-c:a", "aac", "-b:a", "128k", "-movflags", "+faststart"])
         }
         "extract" => {
@@ -120,7 +127,7 @@ priv fn add_video_args(mut args: Vec<str>, kind: str, option: str) fails { Error
         _ => fail .UnknownTool,
     }
     args.append_move(["-map", "0:V:0", "-map", "0:a:0?", "-vf", "$filter,pad=ceil(iw/2)*2:ceil(ih/2)*2"])
-    args.append_move(["-c:v", "libx264", "-preset", "veryfast", "-threads", "4", "-crf", "19", "-pix_fmt", "yuv420p"])
+    args.append_move(["-c:v", "libx264", "-preset", "veryfast", "-threads", THREADS, "-crf", "19", "-pix_fmt", "yuv420p"])
     args.append_move(["-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart"])
 }
 

@@ -46,6 +46,8 @@ priv struct Driver {
     priv wrote_ns: u64 = 0,
     priv quit: bool = false,
     priv focus_search: bool = false,
+    /// The field whose whole text is to be selected, and its length.
+    priv select: Option<(ui.Id, u64)> = .None,
     /// The size just asked for, and the one asked for a turn of the loop ago.
     priv resize: Option<(f32, f32)> = .None,
     priv resize_due: Option<(f32, f32)> = .None,
@@ -172,6 +174,10 @@ priv fn carry_out(mut d: Driver, s: State, ask: Ask, outside: |Act| -> Answer) -
         }
         .FocusSearch => {
             d.focus_search = true
+            .None
+        }
+        .SelectAll(field, length) => {
+            d.select = .Some((field, length))
             .None
         }
         .Paste(area) => match outside(.ReadClipboard) {

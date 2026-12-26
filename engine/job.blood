@@ -26,7 +26,7 @@ priv fn process_in_work_folder(job: Job, output: str, tools_dir: str, cancel: st
     if !is_local_file(job.source) {
         fail .MissingFile
     }
-    let name = output_name(job.kind, job.option, result_stem(job.source))?
+    let name = output_name(job.kind, job.option, result_stem(job.source), job.en)?
     std.sys.Fs.make_dir_all(output)?
     // ffmpeg is given the whole path, so that nothing in `output` can read as an option.
     let root = if std.path.is_fully_qualified_win(output) { output.clone() } else { std.sys.Fs.resolve(output)? }

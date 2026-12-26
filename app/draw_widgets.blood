@@ -233,7 +233,7 @@ priv fn number_row(mut v: ui.View<Msg>, row: NumberRow, width: f32, compact: boo
     let gap: f32 = if compact { 6.0 } else { 10.0 }
     let height: f32 = if compact { 36.0 } else { 56.0 }
     let words = text_style(mut v, regular(if compact { 13.0 } else { 14.0 }), ink())
-    let shown: str = if row.typed is .Some(text) { text.clone() } else { traylit.core.show_f64(row.value) }
+    let shown = number_text(row.typed, row.value)
     v.col("number", ui.Box { gap: 0.0 }) { mut v =>
         // A label that takes two lines makes the row higher.
         v.row("line", ui.Box { min_h: height, align: .Center, pad: ui.Insets.xy(0.0, 2.0) }) { mut v =>
@@ -267,14 +267,22 @@ priv fn number_row(mut v: ui.View<Msg>, row: NumberRow, width: f32, compact: boo
 
 /// The box of a number, which is left with Tab, Enter or a click elsewhere.
 priv fn number_field(mut v: ui.View<Msg>, name: str, value: str, compact: bool) {
+    let field = v.scope_id().child("box")
     line_field(mut v, "box", name, value, compact, false, .Center, { move text => Msg.NumberText(text) })
     v.on_input({ move event =>
         match event.kind {
+            .Focus => .Send(.NumberEntered(field)),
+            .Up { button: _ } => .Send(.NumberClicked(field)),
             .Blur => .Send(.NumberDone),
             _ => .Pass,
         }
     })
     v.on_key(.Enter, ui.Mods {}, .NumberDone)
+}
+
+/// Selects the first `length` bytes of the text of `field`.
+priv fn select_text(mut scene: ui.Scene<Msg>, field: ui.Id, length: u64) {
+    let _ = scene.eph.select(field, 0, length.to_u32())
 }
 
 /// A line across the page.

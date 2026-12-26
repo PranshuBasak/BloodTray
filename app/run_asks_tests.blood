@@ -103,7 +103,7 @@ test "a start hands the job over with the folder its result goes to" {
         visit(mut t, "volume")
         served(mut t, .Host(.Drop { paths: [r"C:\in\a.mp4"] }))
         served(mut t, .Start)
-        let job = traylit.engine.Job { kind: "volume", source: r"C:\in\a.mp4", option: "150" }
+        let job = traylit.engine.Job { kind: "volume", source: r"C:\in\a.mp4", option: "150", en: true }
         assert done_so_far(mut t) == [.StartJob(JobOrder { job: job.clone(), output: r"C:\out" })]
         served(mut t, .Cancel)
         assert done_so_far(mut t) == [.CancelJob]
@@ -447,7 +447,7 @@ test "a countdown that ends in a hidden window is told by one notification" {
         assert t.state.countdown.since_ns.is_some()
         pass(1)
         watched(mut t)
-        assert done_so_far(mut t) == [.Notify("Countdown", "Done")]
+        assert done_so_far(mut t) == [.Notify("Countdown", "Time's up")]
         assert t.state.countdown.since_ns.is_none() && t.state.notice is .Some(shown) && shown.tone == .Good
         assert countdown_end(t.state).is_none()
         pass(1000)
@@ -472,7 +472,7 @@ test "a countdown in a minimized window notifies too, in the language of the win
         let _ = done_so_far(mut t)
         pass(50_000)
         watched(mut t)
-        assert done_so_far(mut t) == [.Notify("Minutka", "Hotovo")]
+        assert done_so_far(mut t) == [.Notify("Minutka", "Čas vypršel")]
     }
 }
 
@@ -492,6 +492,6 @@ test "a countdown that ends in sight notifies nobody, and another message can fi
         let _ = done_so_far(mut t)
         pass(61_000)
         served(mut t, .SaveFailed)
-        assert done_so_far(mut t) == [.Notify("Countdown", "Done")]
+        assert done_so_far(mut t) == [.Notify("Countdown", "Time's up")]
     }
 }

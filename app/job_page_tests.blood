@@ -177,7 +177,7 @@ test "start asks for one job with the catalogue's default option, and a second f
         drop_on(mut rig, [SONG])
         activate(mut rig, "Save MP3")
         assert taken(mut rig) == [
-            Ask.StartJob(traylit.engine.Job { kind: "volume", source: SONG, option: "150" }),
+            Ask.StartJob(traylit.engine.Job { kind: "volume", source: SONG, option: "150", en: true }),
         ]
         deliver(mut rig, .Start)
         deliver(mut rig, .Start)
@@ -202,11 +202,22 @@ test "every file tool starts with a default that the engine accepts" {
             if jobs.len() == 1 {
                 assert jobs[0].kind == id && jobs[0].option == rig.app.state.tools[rig.app.state.tool].opt
                 assert (try traylit.engine.ffmpeg_args(jobs[0], r"C:\out\x")).is_ok()
-                assert (try traylit.engine.output_name(jobs[0].kind, jobs[0].option, "clip")).is_ok()
+                assert (try traylit.engine.output_name(jobs[0].kind, jobs[0].option, "clip", jobs[0].en)).is_ok()
             }
             deliver(mut rig, .JobDone(r"C:\out\x"))
             let _ = taken(mut rig)
         }
+    }
+}
+
+test "a job names its result in the language of the window" {
+    provide { std.sys.SystemFs } {
+        let rig = file_page("volume")?
+        deliver(mut rig, .ToggleLanguage)
+        drop_on(mut rig, [SONG])
+        press_action(mut rig)
+        let jobs = jobs_in(taken(mut rig))
+        assert jobs.len() == 1 && !jobs[0].en
     }
 }
 
@@ -711,7 +722,7 @@ test "what is chosen while a job runs is kept for the next run" {
             assert has_button(rig, "a.gif")
             let _ = taken(mut rig)
             deliver(mut rig, .Start)
-            assert jobs_in(taken(mut rig)) == [traylit.engine.Job { kind: "gif", source: r"C:\in\b.mp4", option: "3" }]
+            assert jobs_in(taken(mut rig)) == [traylit.engine.Job { kind: "gif", source: r"C:\in\b.mp4", option: "3", en: true }]
         }
     }
 }

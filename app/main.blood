@@ -142,6 +142,10 @@ priv fn show(mut p: Program, render: bool, data: str, bitmaps: Vec<IconBitmap>, 
             dressed = true
             dress(mut p, mut runner, bitmaps, mark, info.scale)
         }
+        // After the turn that gave the field the keyboard, which also put the caret there.
+        if std.mem.replace(mut p.driver.select, .None) is .Some((field, length)) {
+            select_in(mut runner, field, length)
+        }
         if std.mem.replace(mut p.driver.pin, .None) is .Some(on) {
             let _ = runner.with_window(ui.app.MAIN, { mut sh =>
                 let _ = sh.set_window_level(if on { .Floating } else { .Normal })
@@ -177,6 +181,17 @@ priv fn show(mut p: Program, render: bool, data: str, bitmaps: Vec<IconBitmap>, 
         }
     }
     0
+}
+
+/// Selects the first `length` bytes of `field` in the window.
+priv fn select_in(mut runner: ui.app.Runner<ui.app.Main, Msg>, field: ui.Id, length: u64) {
+    let .Some(place) = runner.find_slot(ui.app.MAIN) else { return }
+    let taken = runner.take_slot(place)
+    if move taken is .Some(slot) {
+        select_text(mut slot.session.scene, field, length)
+        slot.session.invalidate()
+        runner.restore_slot(place, move slot)
+    }
 }
 
 /// Declares the window and the timer for this turn.

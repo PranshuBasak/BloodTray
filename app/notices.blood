@@ -11,13 +11,19 @@ priv fn is_save_failed(notice: Notice) -> bool {
     notice.text == save_failed_notice(true).text || notice.text == save_failed_notice(false).text
 }
 
-/// The notice of an ended countdown, and of a job that ended well on its own page.
+/// The notice of a job that ended well on its own page.
 priv fn done_notice(en: bool) -> Notice {
     Notice { text: tr(en, "Hotovo", "Done"), tone: .Good }
 }
 
-priv fn is_done(notice: Notice) -> bool {
-    notice.text == done_notice(true).text || notice.text == done_notice(false).text
+/// What is said of a countdown that has ended.
+priv fn time_up(en: bool) -> str {
+    tr(en, "Čas vypršel", "Time's up")
+}
+
+/// The notice of an ended countdown, which can show on any page and so names it.
+priv fn countdown_notice(s: State) -> Notice {
+    Notice { text: "${title_of(s, "countdown")}: ${time_up(s.prefs.en)}", tone: .Good }
 }
 
 /// What is said when a tool gets more files than it takes.
@@ -66,6 +72,7 @@ priv fn known_notices(s: State) -> Vec<Notice> {
     let known: Vec<Notice> = [
         save_failed_notice(en),
         done_notice(en),
+        countdown_notice(s),
         one_file_notice(en),
         busy_notice(en),
         reveal_failed_notice(en),
