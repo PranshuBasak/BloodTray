@@ -91,6 +91,25 @@ test "the timer runs for a clock in a window that can be seen" {
     }
 }
 
+test "a clock that runs on another page needs no timer" {
+    provide { std.sys.SystemFs, std.sys.Clock.Test, std.sys.Random.Fixed } {
+        let t = trial()?
+        for id in ["watch", "countdown"] {
+            visit(mut t, id)
+            served(mut t, .ClockStart)
+            assert wants_timer(t.state)
+            served(mut t, .Back)
+            assert !wants_timer(t.state)
+            // Nor does one clock's page for the other's sake.
+            visit(mut t, if id == "watch" { "countdown" } else { "count" })
+            assert !wants_timer(t.state)
+            visit(mut t, id)
+            assert wants_timer(t.state)
+            served(mut t, .ClockReset)
+        }
+    }
+}
+
 test "the brand mark is as large as 27 points are on the screen" {
     assert mark_side(1.0) == 27 && mark_side(1.25) == 34 && mark_side(1.5) == 41 && mark_side(2.0) == 54
 }

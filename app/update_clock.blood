@@ -37,11 +37,17 @@ priv fn countdown_end(s: State) -> Option<u64> {
     .Some(std.u64.saturating_add(since, s.countdown.left(since)))
 }
 
-/// Whether something runs that `main` has to send `Msg.Tick` for on a timer: a clock, or a
-/// confirmation or a banner that is to go.
+/// Whether something shows that `main` has to send `Msg.Tick` for on a timer: a clock that runs, or
+/// a confirmation or a banner that is to go. A clock runs on without ticks while its page is not
+/// shown.
 pub fn needs_ticks(s: State) -> bool {
     let banner_goes = s.notice is .Some(notice) && notice.until_ns.is_some()
-    s.watch.since_ns.is_some() || s.countdown.since_ns.is_some() || s.copied.is_some() || banner_goes
+    let clock_moves = s.page == .Tool && match open_id(s) {
+        "watch" => s.watch.since_ns.is_some(),
+        "countdown" => s.countdown.since_ns.is_some(),
+        _ => false,
+    }
+    clock_moves || s.copied.is_some() || banner_goes
 }
 
 /// Takes the notice of an ended countdown away.

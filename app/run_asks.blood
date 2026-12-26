@@ -89,13 +89,15 @@ priv fn serve(mut d: Driver, mut s: State, move msg: Msg, outside: |Act| -> Answ
     }
 }
 
-/// Gives the time to a countdown that has run out while the window cannot be seen. No timer runs
-/// for such a window and it sends no messages, so the loop looks on each of its turns. No frame is
-/// built: the window shows how things stand when it comes back.
-priv fn watch_countdown(mut d: Driver, mut s: State, outside: |Act| -> Answer) needs { std.sys.Clock, std.sys.Fs, std.sys.Random } {
-    if !in_sight(s) && countdown_end(s) is .Some(end) && std.sys.Clock.now() >= end {
+/// Gives the time to a countdown that has run out while no timer runs, as its page is not shown or
+/// the window cannot be seen. The loop looks on each of its turns. True if it has, and what the
+/// window shows is out of date.
+priv fn watch_countdown(mut d: Driver, mut s: State, outside: |Act| -> Answer) -> bool needs { std.sys.Clock, std.sys.Fs, std.sys.Random } {
+    let over = !wants_timer(s) && countdown_end(s) is .Some(end) && std.sys.Clock.now() >= end
+    if over {
         serve(mut d, mut s, .Tick { now_ns: 0, unix_s: 0 }, outside)
     }
+    over
 }
 
 /// Where results go.

@@ -579,7 +579,7 @@ test "a running clock keeps running on another page and while the window is hidd
         let rig = english_page("watch")?
         activate(mut rig, "Start")
         deliver(mut rig, .Back)
-        assert needs_ticks(rig.app.state)
+        assert !needs_ticks(rig.app.state)
         open_page(mut rig, "count")
         deliver(mut rig, .CloseWindow)
         tick(mut rig, 61000)

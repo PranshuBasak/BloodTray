@@ -413,13 +413,14 @@ test "a cut the clipboard refuses puts the text back, and its result" {
 }
 
 /// A turn of the loop's look at the countdown.
-priv fn watched(mut t: Trial) needs { std.sys.Clock, std.sys.Fs, std.sys.Random } {
+priv fn watched(mut t: Trial) -> bool needs { std.sys.Clock, std.sys.Fs, std.sys.Random } {
     let acts: Vec<Act> = []
-    watch_countdown(mut t.driver, mut t.state, { act =>
+    let ended = watch_countdown(mut t.driver, mut t.state, { act =>
         acts.push(act.clone())
         .Done
     })
     t.acts.append_move(acts)
+    ended
 }
 
 /// Starts a countdown of one minute and puts the window out of sight.
@@ -442,16 +443,16 @@ test "a countdown that ends in a hidden window is told by one notification" {
         served(mut t, .CloseWindow)
         let _ = done_so_far(mut t)
         pass(59_999)
-        watched(mut t)
+        let _ = watched(mut t)
         assert done_so_far(mut t).is_empty()
         assert t.state.countdown.since_ns.is_some()
         pass(1)
-        watched(mut t)
+        let _ = watched(mut t)
         assert done_so_far(mut t) == [.Notify("Countdown", "Time's up")]
         assert t.state.countdown.since_ns.is_none() && t.state.notice is .Some(shown) && shown.tone == .Good
         assert countdown_end(t.state).is_none()
         pass(1000)
-        watched(mut t)
+        let _ = watched(mut t)
         assert done_so_far(mut t).is_empty()
     }
 }
@@ -471,8 +472,24 @@ test "a countdown in a minimized window notifies too, in the language of the win
         t.state.minimized = true
         let _ = done_so_far(mut t)
         pass(50_000)
-        watched(mut t)
+        let _ = watched(mut t)
         assert done_so_far(mut t) == [.Notify("Minutka", "Čas vypršel")]
+    }
+}
+
+test "a countdown that ends while another page shows is told there, and the window is drawn anew" {
+    provide { std.sys.SystemFs, std.sys.Clock.Test, std.sys.Random.Fixed } {
+        let t = trial()?
+        countdown_started(mut t)
+        served(mut t, .Back)
+        let _ = done_so_far(mut t)
+        pass(59_999)
+        assert !watched(mut t)
+        pass(1)
+        assert watched(mut t)
+        assert t.state.notice is .Some(shown) && shown.text == "Countdown: Time's up"
+        assert done_so_far(mut t).is_empty()
+        assert !watched(mut t)
     }
 }
 
@@ -482,7 +499,7 @@ test "a countdown that ends in sight notifies nobody, and another message can fi
         countdown_started(mut t)
         pass(60_000)
         // The timer's ticks see to a window that can be seen.
-        watched(mut t)
+        let _ = watched(mut t)
         assert t.state.countdown.since_ns.is_some()
         served(mut t, .Tick { now_ns: 0, unix_s: 0 })
         assert done_so_far(mut t).is_empty()

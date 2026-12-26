@@ -28,6 +28,22 @@ Decisions made while building plan 1, and small issues left open on purpose. Any
 - Commits name the model that wrote them.
 - "Start with Windows" and a saved window position were missing from the roadmap and are now in plan 7.
 
+## After the full check of all 103 tools
+
+Found by using the finished app, and fixed on branch `traylit-1-fixes`. Where these differ from QUANT, that is on purpose.
+
+- Entering a number box, by click or Tab, selects the number.
+- The mouse wheel follows the Windows setting: 100 points for its usual 3 lines. Blood scrolls 24 points for each notch, whatever Windows is set to.
+- A search lists the tools with the closest titles first, also for Enter. QUANT keeps its fixed order, so 7 English titles opened another tool.
+- Ctrl+K in an open search selects its text.
+- Cards of tools that are not there yet say "Soon". The word goes by itself as tools are added to `PORTED`.
+- A damaged file is called that, in place of ffmpeg's own words.
+- In English, results get English names ("smaller", "volume", "audio"). QUANT always uses Czech ones.
+- Choices keep the catalogue's order, from the least to the most. QUANT sorts them by their internal values.
+- An ended countdown is named in its banner.
+- x264 gets 8 threads. QUANT gives it 4, and 6 for Compress video.
+- A clock that runs while another page shows no longer redraws the window.
+
 ## Known limits
 
 - Controls scrolled out of view cannot be reached with the Tab key (Blood 0.0.23). Planned for plan 7.

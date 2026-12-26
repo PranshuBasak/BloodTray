@@ -177,7 +177,11 @@ priv fn show(mut p: Program, render: bool, data: str, bitmaps: Vec<IconBitmap>, 
         }
         if !p.driver.quit {
             let window = p.window
-            watch_countdown(mut p.driver, mut p.state, { act => outside(act, window, orders, cancel) })
+            let ran_out = watch_countdown(mut p.driver, mut p.state, { act => outside(act, window, orders, cancel) })
+            // A window out of sight shows how things stand when it comes back.
+            if ran_out && in_sight(p.state) {
+                runner.invalidate(ui.app.MAIN)
+            }
         }
     }
     0
