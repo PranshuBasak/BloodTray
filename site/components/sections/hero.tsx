@@ -11,7 +11,7 @@ export function Hero() {
       <Fluid />
       <div className="wide w-full pt-16 pb-24">
         <div data-words className="hero-words w-fit">
-          <h1 className="max-w-[11ch] text-[clamp(3rem,8.6vw,8.5rem)] leading-[0.92]">
+          <h1 className="max-w-[12.8em] text-[clamp(2.25rem,6.7vw,6.75rem)] leading-[0.98]">
             Sixty small tools, one click from the clock.
           </h1>
           <p className="lead mt-8 text-foreground/85">

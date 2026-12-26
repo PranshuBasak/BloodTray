@@ -1,14 +1,13 @@
 import { ChevronDown } from "lucide-react";
 import { DownloadBox } from "@/components/download-box";
 import { ImageTrail } from "@/components/effects/image-trail";
-import { Mark } from "@/components/mark";
 import { planned, working } from "@/lib/tools";
 
 const QUESTIONS = [
   ["Is it free?", "Yes. It is open source under the MIT licence."],
   [
     "Does it go online?",
-    "Only when you first use Voice Split, which fetches its voice models from GitHub. There is no account and no tracking.",
+    "Only when you first use Voice Split, which fetches its voice models from GitHub. There is no account, and the app reports nothing to anyone.",
   ],
   [
     "Why does Windows warn me?",
@@ -52,8 +51,8 @@ export function Download() {
           <DownloadBox />
         </div>
       </div>
-      <div id="questions" className="wide grid gap-10 pt-16 pb-28 lg:grid-cols-[1fr_1.7fr]">
-        <h2 className="text-[clamp(2rem,3.4vw,3.25rem)]">Questions</h2>
+      <div id="questions" className="wide grid gap-10 pt-16 pb-32 lg:grid-cols-[1fr_1.7fr]">
+        <h2 className="text-[clamp(1.75rem,2.8vw,2.75rem)]">Questions</h2>
         <div className="border-b">
           {QUESTIONS.map(([question, answer]) => (
             <details key={question} className="question border-t">
@@ -61,22 +60,11 @@ export function Download() {
                 {question}
                 <ChevronDown aria-hidden="true" className="chevron size-5 shrink-0 text-muted-foreground" />
               </summary>
-              <p className="lead max-w-[60ch] pb-6">{answer}</p>
+              <p className="lead max-w-[39.2em] pb-6">{answer}</p>
             </details>
           ))}
         </div>
       </div>
-      <footer className="border-t">
-        <div className="wide flex flex-wrap items-center gap-x-8 gap-y-4 py-8 text-sm text-muted-foreground">
-          <Mark className="size-6 text-foreground" />
-          <p className="max-w-[70ch]">
-            Inspired by and rewritten from{" "}
-            <a className="text-foreground underline underline-offset-4" href="https://github.com/noqter/QUANT">QUANT</a> by{" "}
-            <a className="text-foreground underline underline-offset-4" href="https://github.com/noqter">noqter</a> and its
-            contributors, and written in Blood. MIT licence.
-          </p>
-        </div>
-      </footer>
     </section>
   );
 }

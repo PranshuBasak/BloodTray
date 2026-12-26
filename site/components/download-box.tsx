@@ -29,6 +29,7 @@ export function DownloadBox() {
       <div className="flex flex-col items-center gap-5">
         <p className="text-lg font-medium">Traylit is for Windows 10 and 11.</p>
         <Button
+          data-count="copy"
           className="h-12 px-6 text-base font-semibold"
           onClick={() => void navigator.clipboard.writeText(`${location.origin}/`).then(() => setCopied(true))}
         >
@@ -42,7 +43,7 @@ export function DownloadBox() {
     <div className="flex flex-col items-center gap-5">
       <BorderBeam size="pulse-outside" colorVariant="forest" staticColors active={!still} borderRadius={10}>
         <Button asChild className="h-14 rounded-[10px] px-8 text-lg font-semibold">
-          <a href={release.url}>
+          <a href={release.url} data-count="download">
             <ArrowDown aria-hidden="true" className="size-5" />
             Download Traylit
           </a>

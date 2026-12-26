@@ -118,6 +118,13 @@ see `vision/native/LICENSE-onnxruntime`.
 
 The website is in [`site/`](site), a Next.js page that takes its tool list and pictures from the app:
 `npm run sync-app`, `npm run dev`, `npm run check`, `npm run e2e`.
+
+It can count its visits: without cookies or identifiers, and straight from the browser to a Supabase
+database, so that the site stays plain files. Run [`site/metrics/setup.sql`](site/metrics/setup.sql) in
+the SQL editor of a Supabase project, and give the build `NEXT_PUBLIC_METRICS_URL` (the project's URL)
+and `NEXT_PUBLIC_METRICS_KEY` (its publishable key, never a secret one). Without the two, nothing is
+counted, and the privacy page says so. `select * from traylit.daily;` shows the result; `sources`,
+`visitors` and `how_far` show the rest.
 `tools\package.ps1 <version>` makes the zip of a release. It puts Microsoft's own `onnxruntime.dll` in it,
 as the one in an older Windows is too old for Remove background and Voice Split. Put that file with its
 `LICENSE` and `ThirdPartyNotices.txt` into `.toolchain\onnxruntime` first; they are in the `onnxruntime`

@@ -20,7 +20,7 @@ export function Numbers() {
           {NUMBERS.map(([value, words]) => (
             <div key={words} className="flex flex-col-reverse border-t border-primary-foreground/30 pt-5">
               <dt className="mt-3 text-lg">{words}</dt>
-              <dd className="text-[clamp(3rem,7.4vw,7rem)] leading-none font-semibold tracking-[-0.045em]">
+              <dd className="font-heading text-[clamp(2.5rem,6vw,5.75rem)] leading-none tracking-[-0.03em]">
                 {value}
               </dd>
             </div>
@@ -76,11 +76,11 @@ export function Numbers() {
           </div>
           <div id="why">
             <h3>Why it exists</h3>
-            <p className="mt-5 max-w-[46ch] text-lg leading-relaxed text-pretty">
+            <p className="mt-5 max-w-[30.1em] text-lg leading-relaxed text-pretty">
               Blood is a brand-new language, and it was making waves. I wanted to know how it holds up in a real
               app, so I rebuilt one I like in it and measured the result.
             </p>
-            <p className="mt-4 max-w-[46ch] text-lg leading-relaxed text-pretty">
+            <p className="mt-4 max-w-[30.1em] text-lg leading-relaxed text-pretty">
               That one is{" "}
               <a className="underline underline-offset-4" href="https://github.com/noqter/QUANT">QUANT</a> by{" "}
               <a className="underline underline-offset-4" href="https://github.com/noqter">noqter</a>. The idea,

@@ -7,7 +7,6 @@ import { Local } from "@/components/sections/local";
 import { Numbers } from "@/components/sections/numbers";
 import { Opening } from "@/components/sections/opening";
 import { Tools } from "@/components/sections/tools";
-import { Taskbar } from "@/components/taskbar";
 import { release } from "@/lib/release";
 
 const about = {
@@ -18,6 +17,8 @@ const about = {
   url: "https://traylit.pranshubasak.site",
   operatingSystem: "Windows 10, Windows 11",
   applicationCategory: "UtilitiesApplication",
+  author: { "@type": "Person", name: "Pranshu Basak", url: "https://www.pranshubasak.site" },
+  isBasedOn: "https://github.com/noqter/QUANT",
   offers: { "@type": "Offer", price: "0", priceCurrency: "USD" },
   license: "https://opensource.org/license/mit",
   ...(release && { softwareVersion: release.version, downloadUrl: release.url }),
@@ -37,7 +38,6 @@ export default function Page() {
         <Tools />
         <Download />
       </main>
-      <Taskbar />
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(about) }} />
     </>
   );

@@ -8,9 +8,11 @@ test.beforeEach(({}, info) => {
 /** The mean colour of the hero's bottom right, where the light comes from. */
 async function lightColour(png: Buffer) {
   const { width, height } = await sharp(png).metadata();
-  const { channels } = await sharp(png)
+  // A picture of its own first: stats() reads what sharp was given, not what was cut out of it.
+  const corner = await sharp(png)
     .extract({ left: Math.round(width * 0.7), top: Math.round(height * 0.6), width: Math.round(width * 0.25), height: Math.round(height * 0.3) })
-    .stats();
+    .toBuffer();
+  const { channels } = await sharp(corner).stats();
   return channels.map((c) => c.mean);
 }
 
@@ -23,7 +25,8 @@ test("green light rises beside the clock", async ({ page }, info) => {
   const canvas = page.locator("#top canvas");
   const first = await canvas.screenshot();
   const [r, g, b] = await lightColour(first);
-  expect(g).toBeGreaterThan(30);
+  // The background alone is 11.
+  expect(g).toBeGreaterThan(20);
   expect(g).toBeGreaterThan(r * 1.2);
   expect(g).toBeGreaterThan(b);
   await page.waitForTimeout(400);

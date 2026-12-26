@@ -30,7 +30,7 @@ MIT licence text, for the parts above that carry it:
 
 ## Fonts
 
-[Schibsted Grotesk](https://github.com/schibsted/schibsted-grotesk) and
+[Special Gothic](https://github.com/alistairmccready/Special-Gothic), in its plain and its expanded cut, and
 [Martian Mono](https://github.com/evilmartians/mono), both under the
 [SIL Open Font License 1.1](https://openfontlicense.org), served from the site itself.
 

@@ -1,0 +1,51 @@
+import { Doc } from "@/components/pages/doc";
+import { pageMetadata } from "@/lib/page-metadata";
+import { site } from "@/lib/site";
+import { byGroup, GROUP_NAMES, GROUPS, planned, working } from "@/lib/tools";
+
+export const metadata = pageMetadata("/changelog", "What is new", "Every version of Traylit, with what came in it, what is still missing and what is known not to work yet.");
+
+export default function Changelog() {
+  const groups = byGroup(working);
+  return (
+    <Doc
+      title="What is new"
+      intro={
+        <p>
+          Every version of Traylit. The downloads are <a className="underline decoration-primary underline-offset-4" href={`${site.source}/releases`}>on GitHub</a>.
+        </p>
+      }
+      sections={[
+        {
+          id: "v0-1-0-preview",
+          title: "0.1.0 preview",
+          body: (
+            <>
+              <p>December 2026. The first version for everyone.</p>
+              <h3>In it</h3>
+              <ul>
+                {GROUPS.map((group) => (
+                  <li key={group}>
+                    <strong>
+                      {GROUP_NAMES[group]}, {groups[group].length}:
+                    </strong>{" "}
+                    {groups[group].map((tool) => tool.title).join(", ")}.
+                  </li>
+                ))}
+                <li>A library of everything the app has made, with search, rename, copy and export.</li>
+                <li>English and Czech.</li>
+              </ul>
+              <h3>Not yet</h3>
+              <ul>
+                <li>{planned.length} planned tools, such as screen recording, clipping and online media.</li>
+                <li>An installer, updates from inside the app, and a signature that Windows knows.</li>
+                <li>Controls that are scrolled out of view cannot be reached with the Tab key.</li>
+                <li>Pictures can have at most 67 megapixels.</li>
+              </ul>
+            </>
+          ),
+        },
+      ]}
+    />
+  );
+}

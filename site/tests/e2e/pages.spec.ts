@@ -1,0 +1,82 @@
+import { expect, test } from "@playwright/test";
+
+const PAGES = {
+  "/about": "About Traylit",
+  "/creator": "Pranshu Basak",
+  "/changelog": "What is new",
+  "/contact": "Contact",
+  "/privacy": "Privacy",
+  "/terms": "Terms of use",
+  "/cookies": "Cookies",
+  "/licences": "Licences and credits",
+  "/accessibility": "Accessibility",
+} as const;
+
+for (const [path, title] of Object.entries(PAGES)) {
+  test(`${path} is whole`, async ({ page }) => {
+    const errors: string[] = [];
+    page.on("console", (m) => m.type() === "error" && errors.push(m.text()));
+    const answer = await page.goto(path);
+    expect(answer!.status()).toBe(200);
+    await expect(page.locator("h1")).toHaveCount(1);
+    await expect(page.locator("h1")).toHaveText(title);
+    await expect(page).toHaveTitle(/Traylit/);
+    expect((await page.locator('meta[name="description"]').getAttribute("content"))!.length).toBeGreaterThan(50);
+    await expect(page.locator('link[rel="canonical"]')).toHaveAttribute("href", `https://traylit.pranshubasak.site${path}`);
+    await expect(page.getByRole("navigation", { name: "Main" })).toBeVisible();
+    await expect(page.locator("footer")).toContainText("Pranshu Basak");
+    const [content, view] = await page.evaluate(() => [document.documentElement.scrollWidth, document.documentElement.clientWidth]);
+    expect(content).toBe(view);
+    expect(errors).toEqual([]);
+  });
+}
+
+test("the footer leads everywhere, and every inner link arrives", async ({ page, request }, info) => {
+  test.skip(info.project.name !== "desktop", "the same links everywhere");
+  await page.goto("/");
+  const footer = page.locator("footer");
+  for (const path of Object.keys(PAGES)) await expect(footer.locator(`a[href="${path}"]`)).toHaveCount(1);
+  for (const link of await footer.getByRole("link", { name: "QUANT", exact: true }).all()) await expect(link).toHaveAttribute("href", "https://github.com/noqter/QUANT");
+  const seen = new Set<string>();
+  for (const path of ["/", ...Object.keys(PAGES)]) {
+    await page.goto(path);
+    for (const href of await page.locator("a[href^='/'], a[href^='#']").evaluateAll((all) => all.map((a) => (a as HTMLAnchorElement).href))) {
+      const url = new URL(href);
+      if (!seen.has(url.pathname)) expect((await request.get(url.pathname)).status(), href).toBe(200);
+      seen.add(url.pathname);
+      if (url.hash && url.pathname === new URL(page.url()).pathname) await expect(page.locator(url.hash), `${path} ${href}`).toHaveCount(1);
+    }
+  }
+});
+
+test("a page that is not there says so, and leads back", async ({ page }) => {
+  const answer = await page.goto("/nowhere");
+  expect(answer!.status()).toBe(404);
+  await expect(page.locator("h1")).toHaveText("This light is off.");
+  await expect(page.locator("main").getByRole("link", { name: "Back to Traylit" })).toHaveAttribute("href", "/");
+});
+
+test("the taskbar leads from another page to a section", async ({ page }, info) => {
+  test.skip(info.project.name === "phone", "a phone shows only the mark, Download and the clock");
+  await page.goto("/terms");
+  await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "All tools" }).click();
+  await expect(page.locator("#tools h2")).toBeInViewport();
+});
+
+test("the site keeps its own look", async ({ page }) => {
+  await page.goto("/");
+  // The lock by which a site tells Dark Reader that it is dark already.
+  await expect(page.locator('head meta[name="darkreader-lock"]')).toHaveCount(1);
+  await expect(page.locator('meta[name="color-scheme"]')).toHaveAttribute("content", "dark");
+  const look = await page.evaluate(() => {
+    const of = (selector: string, part: string) => {
+      const s = getComputedStyle(document.querySelector(selector)!, part);
+      return [s.backgroundColor, s.color];
+    };
+    return { text: of("h1", "::selection"), green: of("#numbers h2", "::selection"), thumb: of("html", "::-webkit-scrollbar-thumb")[0], font: getComputedStyle(document.querySelector("h1")!).fontFamily };
+  });
+  expect(look.text).toEqual(["rgb(96, 229, 160)", "rgb(11, 11, 14)"]);
+  expect(look.green).toEqual(["rgb(11, 11, 14)", "rgb(96, 229, 160)"]);
+  expect(look.thumb).toBe("rgb(96, 229, 160)");
+  expect(look.font).toContain("Special Gothic Expanded One");
+});

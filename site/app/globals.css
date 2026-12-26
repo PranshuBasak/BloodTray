@@ -4,12 +4,31 @@
 
 @custom-variant dark (&:is(.dark *));
 
+/* System fonts at the size of ours, so that no line breaks elsewhere when ours arrive (tests/e2e/fonts.spec.ts).
+   For the same reason widths are in em: a ch is as wide as the zero of whichever font is there. */
+@font-face {
+  font-family: "Wide Stand-in";
+  src: local("Arial"), local("Roboto");
+  size-adjust: 130.8%;
+  ascent-override: 77.2%;
+  descent-override: 22.9%;
+  line-gap-override: 0%;
+}
+@font-face {
+  font-family: "Text Stand-in";
+  src: local("Arial"), local("Roboto");
+  size-adjust: 94%;
+  ascent-override: 107.4%;
+  descent-override: 31.9%;
+  line-gap-override: 0%;
+}
+
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);
-  --font-sans: var(--font-schibsted);
+  --font-sans: var(--font-text);
   --font-mono: var(--font-martian);
-  --font-heading: var(--font-schibsted);
+  --font-heading: var(--font-wide);
   --color-chart-1: var(--chart-1);
   --color-chart-2: var(--chart-2);
   --color-ring: var(--ring);
@@ -84,13 +103,15 @@
   }
   h1,
   h2 {
-    font-weight: 600;
-    letter-spacing: -0.035em;
+    font-family: var(--font-heading);
+    /* The wide face has one weight, and is heavy enough at it. */
+    font-weight: 400;
+    letter-spacing: -0.025em;
     text-wrap: balance;
   }
   h2 {
-    font-size: clamp(2.25rem, 5.4vw, 5rem);
-    line-height: 0.98;
+    font-size: clamp(1.875rem, 4.5vw, 4.25rem);
+    line-height: 1.02;
   }
   h3 {
     font-size: clamp(1.375rem, 2.2vw, 1.875rem);
@@ -98,12 +119,49 @@
     letter-spacing: -0.02em;
     line-height: 1.15;
   }
+  /* Marked text, the caret and the browser's own controls in the light's colour. */
+  html {
+    accent-color: var(--primary);
+    caret-color: var(--primary);
+  }
+  ::selection {
+    background-color: var(--primary);
+    color: var(--primary-foreground);
+  }
+  .flood ::selection {
+    background-color: var(--primary-foreground);
+    color: var(--primary);
+  }
   a:focus-visible,
   button:focus-visible,
   [tabindex]:focus-visible {
     outline: 2px solid var(--ring);
     outline-offset: 3px;
   }
+}
+
+/* The scroll bar: a thread of the light. Firefox has only the two colours. */
+@supports not selector(::-webkit-scrollbar) {
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: var(--primary) var(--card);
+  }
+}
+::-webkit-scrollbar {
+  width: 12px;
+  height: 12px;
+}
+::-webkit-scrollbar-track,
+::-webkit-scrollbar-corner {
+  background-color: var(--card);
+}
+::-webkit-scrollbar-thumb {
+  border: 3px solid var(--card);
+  border-radius: 6px;
+  background-color: var(--primary);
+}
+::-webkit-scrollbar-thumb:hover {
+  border-width: 2px;
 }
 
 @layer components {
@@ -116,8 +174,90 @@
     @apply text-muted-foreground;
     font-size: clamp(1.0625rem, 1.35vw, 1.3125rem);
     line-height: 1.5;
-    max-width: 38ch;
+    max-width: 24.9em;
     text-wrap: pretty;
+  }
+  /* A page to read. */
+  .doc section {
+    border-top: 1px solid var(--border);
+    padding-block: 2.25rem 3rem;
+    scroll-margin-top: 1rem;
+  }
+  .doc h2 {
+    font-size: clamp(1.375rem, 2.1vw, 1.875rem);
+    line-height: 1.15;
+    letter-spacing: -0.01em;
+    margin-bottom: 1.25rem;
+  }
+  .doc h3 {
+    font-size: 1.1875rem;
+    letter-spacing: 0;
+    margin: 1.75rem 0 0.5rem;
+  }
+  .doc :is(p, ul, ol, dl, table) {
+    max-width: 44.5em;
+    font-size: 1.0625rem;
+    line-height: 1.65;
+    color: color-mix(in srgb, var(--foreground) 82%, var(--background));
+  }
+  .doc :is(p, ul, ol, dl, table) + :is(p, ul, ol, dl, table) {
+    margin-top: 1rem;
+  }
+  .doc li {
+    position: relative;
+    padding-left: 1.375rem;
+  }
+  .doc li + li {
+    margin-top: 0.5rem;
+  }
+  .doc li::before {
+    content: "";
+    position: absolute;
+    top: 0.7em;
+    left: 0;
+    width: 0.5rem;
+    height: 2px;
+    background: var(--primary);
+  }
+  .doc a:not([data-slot]) {
+    color: var(--foreground);
+    text-decoration: underline;
+    text-decoration-color: var(--primary);
+    text-underline-offset: 4px;
+  }
+  .doc a:not([data-slot]):hover {
+    color: var(--primary);
+  }
+  .doc strong {
+    color: var(--foreground);
+    font-weight: 600;
+  }
+  .doc table {
+    width: 100%;
+    max-width: 52rem;
+  }
+  .doc :is(th, td) {
+    border-bottom: 1px solid var(--border);
+    padding: 0.75rem 1.25rem 0.75rem 0;
+    text-align: left;
+    vertical-align: top;
+  }
+  .doc th {
+    color: var(--foreground);
+    font-weight: 600;
+  }
+  .footer-glow {
+    background: radial-gradient(70vmax 34vmax at 50% 108%, #60e5a052, transparent 70%);
+  }
+  /* The name over the whole width, sunk into the taskbar like a light on the horizon. */
+  .wordmark {
+    margin-bottom: -0.19em;
+    font-size: 25.5vw;
+    line-height: 0.8;
+    letter-spacing: -0.04em;
+    text-align: center;
+    color: var(--primary);
+    user-select: none;
   }
   /* The light: the mark beside the clock. */
   .light {
