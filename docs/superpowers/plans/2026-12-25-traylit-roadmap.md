@@ -2,7 +2,7 @@
 
 Traylit is QUANT rewritten in Blood.
 
-QUANT 1.24.1 is about 40,000 lines of Windows Rust and C++ covering several independent subsystems, so the rewrite is split into seven plans. Each one ends with an app that runs and has more tools than the last. Only [plan 1](2026-12-25-traylit-1-foundation.md) is written in detail. Each later plan is written when the one before it lands, because it depends on interfaces that will exist by then.
+QUANT 1.24.1 is about 40,000 lines of Windows Rust and C++ covering several independent subsystems, so the rewrite is split into seven plans. Each one ends with an app that runs and has more tools than the last. [Plan 1](2026-12-25-traylit-1-foundation.md) is done and [plan 2](2026-12-26-traylit-2-images-documents.md) is written. Each later plan is written when the one before it lands, because it depends on interfaces that will exist by then.
 
 **Reference source (the spec):** `https://github.com/PranshuBasak/QUANT` at commit `4d9a823c13bc51b5db1326f2fc35e24f56b58af8`. Where a plan is silent, the reference behaviour wins.
 
@@ -44,7 +44,7 @@ Blood 0.0.23, LLVM 23.1.7, Windows 11, Intel Iris Xe.
 | 2 | Images and documents, library page | crop, effects, blur, jpeg, pixel, sharpen, avatar, border, rotate, convert, resize, qr, finder, palette, imageinfo, cutout, voicesplit, mega, paper, fit, reframe | 60 |
 | 3 | Online media and recovery | 16 downloaders, netcheck, duplicate, restore | 79 |
 | 4 | System tools | disk, uninstall, sorter, display, limiter, clicker, antiscreenshare | 86 |
-| 5 | Capture and audio | capture, clipping, screenshot, mixer, microphone, voice, narration | 93 |
+| 5 | Capture and audio, video player with trimming in the library | capture, clipping, screenshot, mixer, microphone, voice, narration | 93 |
 | 6 | Vision and phone | ocr, translate, phone, filelink, wifimic, wificam, touchpad, clipboard, second, speaker | 103 |
 | 7 | Release: tabs, glass look, tour, MCP, start with Windows, saved window position, icon, installer, CI, keyboard reach for controls scrolled out of view, parity audit | none | 103 |
 
