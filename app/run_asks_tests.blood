@@ -294,3 +294,62 @@ test "a save that fails is told once, until one has worked again" {
         assert write_prefs(mut t.driver, t.state.prefs, "", 7_000_000_000) is .Some(.SaveFailed)
     }
 }
+
+test "an output folder that will not open shows a hidden window with the reason" {
+    provide { std.sys.SystemFs, std.sys.SystemEnv, std.sys.Clock.Fixed, std.sys.Random.Fixed } {
+        let temp = std.r#test.TempDir.with_prefix("traylit-output")?
+        defer std.r#test.TempDir.close_quiet(move temp)
+        let root = std.r#test.TempDir.path(temp)
+        let t = trial()?
+        t.state.default_folder = "$root\\Traylit"
+        t.refuse = true
+        // With the window on screen there is nothing to show.
+        served(mut t, .Host(.Tray { action: "folder" }))
+        assert done_so_far(mut t) == [.OpenFolder("$root\\Traylit")]
+        served(mut t, .CloseWindow)
+        let _ = done_so_far(mut t)
+        served(mut t, .Host(.Tray { action: "folder" }))
+        assert done_so_far(mut t) == [.OpenFolder("$root\\Traylit"), .ShowWindow(true)]
+        assert t.state.visible && t.state.notice is .Some(shown) && shown.tone == .Bad
+        // Minimized, it cannot be read either.
+        t.state.minimized = true
+        served(mut t, .Host(.Tray { action: "folder" }))
+        assert done_so_far(mut t) == [.OpenFolder("$root\\Traylit"), .ShowWindow(true)]
+    }
+}
+
+test "a result that cannot be shown after its job leaves a hidden window hidden" {
+    provide { std.sys.SystemFs, std.sys.Clock.Fixed, std.sys.Random.Fixed } {
+        let t = trial()?
+        t.state.prefs.reveal_result = true
+        visit(mut t, "volume")
+        served(mut t, .Host(.Drop { paths: [r"C:\in\a.mp4"] }))
+        served(mut t, .Start)
+        served(mut t, .CloseWindow)
+        let _ = done_so_far(mut t)
+        t.refuse = true
+        served(mut t, .JobDone(r"C:\out\Audio\a.mp3"))
+        assert done_so_far(mut t) == [.Reveal(r"C:\out\Audio\a.mp3")]
+        assert !t.state.visible
+    }
+}
+
+test "what a failed write left out is written at exit" {
+    provide { std.sys.SystemFs, std.sys.SystemEnv, std.sys.Clock.Fixed, std.sys.Random.Fixed } {
+        let temp = std.r#test.TempDir.with_prefix("traylit-retry")?
+        defer std.r#test.TempDir.close_quiet(move temp)
+        let root = std.r#test.TempDir.path(temp)
+        let dir = "$root\\data"
+        // A file where the folder should be, until the app exits.
+        std.sys.write_text(dir, "")?
+        let t = trial()?
+        served(mut t, .Star(0))
+        assert write_prefs(mut t.driver, t.state.prefs, dir, 1_000_000_000) is .Some(.SaveFailed)
+        std.sys.Fs.remove(dir)?
+        // Nothing new has been asked for, so no poll writes.
+        assert write_prefs(mut t.driver, t.state.prefs, dir, 2_000_000_000).is_none()
+        assert !std.sys.Fs.exists(dir)?
+        write_last(t.driver, t.state.prefs, dir)
+        assert std.sys.Fs.read_text("$dir\\preferences.json")?.contains("favs")
+    }
+}

@@ -46,8 +46,14 @@ Closing the window hides it to the tray. The tray icon, a second start and Ctrl+
 back; Quit is in the tray menu.
 
 Settings are kept in `%APPDATA%\Traylit`. On the first start they are taken over from QUANT's
-`%APPDATA%\QUANT`, which is only read. Results go to `Downloads\Traylit` unless the settings name
-another folder, and never replace a file.
+`%APPDATA%\QUANT`, which is only read. With no saved language, Traylit is in Czech on a Windows
+shown in Czech or Slovak, and in English on any other. Results go to `Downloads\Traylit` unless the
+settings name another folder, and never replace a file.
+
+## Known limits
+
+- A crash during a job ends the app at once, and can leave a `.traylit-<number>` folder with an
+  unfinished file in the output folder. A start removes such folders once they are a day old.
 
 ## Test
 

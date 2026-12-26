@@ -32,6 +32,10 @@ priv fn watch_window(mut w: Watched, mut s: State, seen: traylit.host.Shape, now
         told.push(.Hover(.None))
     }
     if seen.placement != .Normal {
+        // A size that had not settled is found anew once the window is normal again.
+        if w.since_ns.is_some() {
+            w.width = 0.0
+        }
         w.since_ns = .None
         return told
     }
@@ -61,6 +65,18 @@ priv fn in_sight(s: State) -> bool {
 /// with its next message.
 priv fn wants_timer(s: State) -> bool {
     needs_ticks(s) && in_sight(s)
+}
+
+/// The most size Windows may give the window, if there is one.
+priv fn most_size(prefs: traylit.core.Prefs) -> Option<(f32, f32)> {
+    let (_, most) = limits(prefs.compact, prefs.free_size)
+    if maximizable(prefs) { .None } else { .Some(most) }
+}
+
+/// Whether the window can be maximized. As in the original, the compact layout of the fixed sizes
+/// stays one narrow column.
+priv fn maximizable(prefs: traylit.core.Prefs) -> bool {
+    prefs.free_size || !prefs.compact
 }
 
 /// The side of the brand mark's bitmap on a screen with this scale.

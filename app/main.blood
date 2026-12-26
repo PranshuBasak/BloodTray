@@ -19,6 +19,9 @@ priv const TICK_MS: i64 = 32
 /// The side of the icons' bitmaps, at every scale.
 priv const ICON_SIDE: u32 = 48
 
+/// The exit status when the window cannot be opened.
+priv const NO_WINDOW: u8 = 2
+
 /// What the loop keeps from turn to turn.
 priv struct Program {
     priv state: State,
@@ -48,19 +51,15 @@ priv fn launch(render: bool) -> u8 needs { ui.WindowHost, traylit.host.HostSys, 
         traylit.host.known_folder(.Downloads),
         std.sys.Env.var("USERPROFILE"),
     )
-    let prefs = load_settings(places)
+    let prefs = load_settings(places, english_for(traylit.host.display_language()))
     let program_path = (try std.sys.Process.self_path()).ok() ?? ""
     let beside = (try std.path.parent_in(std.path.host_flavor(), program_path)).ok() ?? ""
     let assets = try {
         load_assets(inside(beside, "assets"))?
     } catch {
         Unreadable { path } => {
-            let words = unreadable_message(path, prefs.en)
             traylit.host.stop()
-            std.sys.Stdio.eprintln(words)
-            if !render {
-                traylit.host.alert(words)
-            }
+            complain(unreadable_message(path, prefs.en), render)
             return 1
         },
     }
@@ -78,8 +77,15 @@ priv fn launch(render: bool) -> u8 needs { ui.WindowHost, traylit.host.HostSys, 
     let ended = std.sync.Channel.new<Outcome>(0)
     let cancel: std.sync.Shared<std.sync.Atomic<u64>> = std.sync.Shared.new_atomic<u64>(0)
     let tools = inside(beside, "tools")
+    // A picture is taken without touching anything.
+    let tidied = if render { "" } else { results_folder(program.state) }
+    let now = std.sys.Clock.wall().ns
     let status = scope {
-        let worker = fork { work(orders, ended, cancel, tools) }
+        let worker = fork {
+            // On the worker, so that a slow drive does not hold up the start.
+            let _ = remove_leftovers(tidied, now)
+            work(orders, ended, cancel, tools)
+        }
         let status = show(mut program, render, places.data, bitmaps, assets.mark, orders, ended, cancel)
         stop_worker(orders, cancel)
         worker.join_ok()
@@ -90,14 +96,25 @@ priv fn launch(render: bool) -> u8 needs { ui.WindowHost, traylit.host.HostSys, 
         write_last(program.driver, program.state.prefs, places.data)
     }
     traylit.host.stop()
+    if status == NO_WINDOW {
+        complain(window_failed_message(program.state.prefs.en), render)
+    }
     std.sync.Channel.release(move orders)
     std.sync.Channel.release(move ended)
     std.sync.Shared.release_atomic(move cancel)
     status
 }
 
+/// Says why the app cannot run: on stderr and, unless this run only renders, in a message box.
+priv fn complain(words: str, render: bool) needs { traylit.host.HostSys, std.sys.Stdio } {
+    std.sys.Stdio.eprintln(words)
+    if !render {
+        traylit.host.alert(words)
+    }
+}
+
 /// The window, from its opening until the app is to quit.
-priv fn show(mut p: Program, render: bool, data: str, bitmaps: Vec<IconBitmap>, mark: Vec<u8>, orders: std.sync.Channel<Order>, ended: std.sync.Channel<Outcome>, cancel: std.sync.Shared<std.sync.Atomic<u64>>) -> u8 needs { ui.WindowHost, traylit.host.HostSys, std.sys.Clock, std.sys.Fs, std.sys.Random, std.sys.Stdio } {
+priv fn show(mut p: Program, render: bool, data: str, bitmaps: Vec<IconBitmap>, mark: Vec<u8>, orders: std.sync.Channel<Order>, ended: std.sync.Channel<Outcome>, cancel: std.sync.Shared<std.sync.Atomic<u64>>) -> u8 needs { ui.WindowHost, traylit.host.HostSys, std.sys.Clock, std.sys.Fs, std.sys.Random } {
     let runner = ui.app.Runner.open<ui.app.Main, Msg>()
     defer runner.close()
     runner.set_quit_policy(.Explicit)
@@ -109,16 +126,15 @@ priv fn show(mut p: Program, render: bool, data: str, bitmaps: Vec<IconBitmap>, 
     while runner.next(mut p, declare, { _, p, mut v => draw(p.state, mut v) }, { mut p, move msg, mut commands =>
         hear(mut p, move msg, mut commands, orders, cancel)
     }) {
-        if due_resize(mut p.driver) is .Some(size) {
-            traylit.host.resize_window(size.0, size.1)
-        }
-        let .Some(info) = runner.window(ui.app.MAIN) else {
-            std.sys.Stdio.eprintln("Traylit could not open its window.")
-            return 2
-        }
+        let .Some(info) = runner.window(ui.app.MAIN) else { return NO_WINDOW }
         p.window = runner.window_handle(ui.app.MAIN)
         if !adopted {
             adopted = traylit.host.adopt(TITLE)
+        }
+        // The most size first: the size that is due may be above the one of the layout left.
+        traylit.host.limit_window(most_size(p.state.prefs), maximizable(p.state.prefs))
+        if due_resize(mut p.driver) is .Some(size) {
+            traylit.host.resize_window(size.0, size.1)
         }
         if !dressed {
             dressed = true
@@ -179,6 +195,9 @@ priv fn hear(mut p: Program, move msg: Msg, mut commands: ui.Cmds<Msg>, orders: 
     let window = p.window
     serve(mut p.driver, mut p.state, move msg, { act => outside(act, window, orders, cancel) })
     if p.driver.quit {
+        // At once: the window and the worker take a while to go, and a second start must not be
+        // told to show a copy that will not.
+        traylit.host.leaving()
         commands.quit()
     }
     if p.driver.focus_search {

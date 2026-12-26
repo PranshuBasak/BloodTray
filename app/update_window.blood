@@ -86,6 +86,13 @@ priv fn open_output(s: State) -> Vec<Ask> {
     [.Reveal(s.prefs.folder.clone())]
 }
 
+/// The output folder was asked for and will not open. From the tray that can be with the window
+/// out of sight, which then comes up with the reason, as in the original.
+priv fn output_failed(mut s: State) -> Vec<Ask> {
+    reveal_failed(mut s)
+    if in_sight(s) { [] } else { show_window(mut s) }
+}
+
 priv fn handle_host(mut s: State, event: traylit.host.Event) -> Vec<Ask> {
     match event {
         .Tray { action } => match action.clone() {

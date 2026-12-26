@@ -27,6 +27,9 @@ pub extern service HostSys {
     fn window() -> u64 = "traylit_host_window"
     fn resize(width: u32, height: u32) = "traylit_host_resize"
     fn alert(text: [u8]) = "traylit_host_alert"
+    fn leaving() = "traylit_host_leaving"
+    fn limit(width: u32, height: u32, maximizable: u32) = "traylit_host_limit"
+    fn language() -> u32 = "traylit_host_language"
 }
 
 /// Something that happened outside the window the UI library draws.
@@ -212,6 +215,24 @@ pub fn window_shape() -> Shape needs { HostSys } {
 /// restored first. The new size reaches the UI library as any other resize does.
 pub fn resize_window(width: f32, height: f32) needs { HostSys } {
     HostSys.resize(whole_points(width), whole_points(height))
+}
+
+/// Says that this copy is about to exit. A second start from now on does not ask it to show itself
+/// but waits for it to be gone, and then starts.
+pub fn leaving() needs { HostSys } {
+    HostSys.leaving()
+}
+
+/// Holds what is in the window taken by `adopt` to at most `most`, in logical points, if there is
+/// such a size, and lets the window be maximized or not.
+pub fn limit_window(most: Option<(f32, f32)>, maximizable: bool) needs { HostSys } {
+    let (width, height) = most ?? (0.0, 0.0)
+    HostSys.limit(whole_points(width), whole_points(height), if maximizable { 1 } else { 0 })
+}
+
+/// The language Windows shows its own menus and dialogs in, by Windows' number for it (a LANGID).
+pub fn display_language() -> u32 needs { HostSys } {
+    HostSys.language()
 }
 
 /// Shows `text` in a message box titled Traylit and waits until it is closed.

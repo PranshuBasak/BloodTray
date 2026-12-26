@@ -1,0 +1,78 @@
+namespace traylit.app
+
+// The work folders that a run which crashed during a job has left in the output folder.
+
+/// How old a work folder is before it counts as left over.
+priv const LEFTOVER_NS: i64 = 86_400_000_000_000
+
+/// What the engine's work folders are called, before their number.
+priv const WORK_PREFIX: str = ".traylit-"
+
+/// What ffmpeg says goes into this file of the work folder.
+priv const WORK_LOG: str = "stderr.log"
+
+/// Removes the work folders in `folder` that are more than a day old at `now_ns`, the time since
+/// 1970, and returns how many went. A folder is only touched if the engine could have made it just
+/// so. One that cannot be looked at or removed stays, for the next start to try.
+priv fn remove_leftovers(folder: str, now_ns: i64) -> u64 needs { std.sys.Fs } {
+    let gone: u64 = 0
+    if !std.path.is_fully_qualified_win(folder) {
+        return gone
+    }
+    for entry in (try std.sys.Fs.list(folder)).ok() ?? [] {
+        // A link or a junction is not a `Dir`.
+        if entry.kind is .Dir && is_work_folder_name(entry.name) {
+            let path = std.path.join_in(std.path.host_flavor(), folder, entry.name)
+            if (try remove_leftover(path, now_ns)).ok() ?? false {
+                gone += 1
+            }
+        }
+    }
+    gone
+}
+
+/// Removes the work folder `path` if it is old and holds what a job leaves in one: nothing, or
+/// ffmpeg's words and perhaps the result it was making. True if it went.
+priv fn remove_leftover(path: str, now_ns: i64) -> bool needs { std.sys.Fs } fails { std.sys.IoError } {
+    if !is_old(std.sys.Fs.stat(path)?, now_ns) {
+        return false
+    }
+    // A name that is not UTF-8 is something the engine did not put there.
+    let listing = std.sys.Fs.list_lossless(path)?
+    if !listing.invalid.is_empty() || listing.entries.len() > 2 {
+        return false
+    }
+    let logged = false
+    for entry in listing.entries {
+        let file = std.path.join_in(std.path.host_flavor(), path, entry.name)
+        if !(entry.kind is .File) || !is_old(std.sys.Fs.stat(file)?, now_ns) {
+            return false
+        }
+        logged = logged || entry.name == WORK_LOG
+    }
+    if !listing.entries.is_empty() && !logged {
+        return false
+    }
+    for entry in listing.entries {
+        std.sys.Fs.remove(std.path.join_in(std.path.host_flavor(), path, entry.name))?
+    }
+    std.sys.Fs.remove(path)?
+    true
+}
+
+priv fn is_old(info: std.sys.Stat, now_ns: i64) -> bool {
+    now_ns - info.modified.ns > LEFTOVER_NS
+}
+
+/// Whether `name` is one the engine gives a work folder: `.traylit-` and one to nine digits.
+priv fn is_work_folder_name(name: str) -> bool {
+    if !name.starts_with(WORK_PREFIX) || name.len() == WORK_PREFIX.len() || name.len() > WORK_PREFIX.len() + 9 {
+        return false
+    }
+    for i in WORK_PREFIX.len()..name.len() {
+        if name.byte(i) < '0' || name.byte(i) > '9' {
+            return false
+        }
+    }
+    true
+}

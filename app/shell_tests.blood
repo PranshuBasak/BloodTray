@@ -823,6 +823,7 @@ priv fn moving_messages() -> Vec<Msg> {
         .DismissNotice,
         .SetOrder(.Name),
         .RevealFailed,
+        .OutputFailed,
     ]
 }
 

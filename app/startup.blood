@@ -29,10 +29,33 @@ priv fn inside(dir: str, name: str) -> str {
     if dir.is_empty() { "" } else { std.path.join_in(std.path.host_flavor(), dir, name) }
 }
 
-/// The settings at start.
-priv fn load_settings(f: Folders) -> traylit.core.Prefs needs { std.sys.Fs } {
+/// Windows' numbers for the two languages that start in Czech.
+priv const CZECH: u32 = 0x05
+priv const SLOVAK: u32 = 0x1B
+
+/// Whether a start with no saved language is in English, for the Windows display language
+/// `language`.
+priv fn english_for(language: u32) -> bool {
+    // The low ten bits of the number name the language, the rest the country.
+    let primary = language & 0x3FF
+    primary != CZECH && primary != SLOVAK
+}
+
+priv fn window_failed_message(en: bool) -> str {
+    tr(en, "Traylit nemohl otevřít své okno.", "Traylit couldn't open its window.")
+}
+
+/// The settings at start. A saved language wins; without one it is `english`.
+priv fn load_settings(f: Folders, english: bool) -> traylit.core.Prefs needs { std.sys.Fs } {
     // With no data folder, the file in the current folder would be read.
-    if f.data.is_empty() { traylit.core.default_prefs() } else { traylit.core.load_prefs(f.data, f.old) }
+    if f.data.is_empty() {
+        let prefs = traylit.core.default_prefs()
+        prefs.en = english
+        return prefs
+    }
+    let prefs = traylit.core.load_prefs(f.data, f.old)
+    prefs.en = traylit.core.saved_language(f.data, f.old) ?? english
+    prefs
 }
 
 /// The files beside the program that it cannot do without.
@@ -55,6 +78,8 @@ priv fn load_assets(dir: str) -> Assets needs { std.sys.Fs } fails { Unreadable 
     let czech = catalogue(dir, "cs.json")?
     let icons = asset_text(dir, "icons.json")?
     let mark = asset(dir, "mark.png")?
+    // The shim loads this one itself, and would show Windows' plain icon instead without a word.
+    let _ = asset(dir, "icon.ico")?
     Assets { english, czech, icons, mark }
 }
 

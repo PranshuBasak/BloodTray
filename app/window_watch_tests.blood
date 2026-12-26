@@ -55,7 +55,7 @@ test "no size counts while maximized, minimized or full screen" {
     }
 }
 
-test "a size that was still settling when the window was maximized is dropped" {
+test "a size not yet settled when the window is maximized or minimized counts after it is restored" {
     provide { std.sys.SystemFs } {
         let s = state_in(true, true)?
         let w = Watched {}
@@ -63,6 +63,14 @@ test "a size that was still settling when the window was maximized is dropped" {
         let _ = watched_at(mut w, mut s, shape(.Normal, 1000.0, 660.0), 100)
         let _ = watched_at(mut w, mut s, shape(.Maximized, 1920.0, 1000.0), 200)
         assert watched_at(mut w, mut s, shape(.Maximized, 1920.0, 1000.0), 900).is_empty()
+        assert watched_at(mut w, mut s, shape(.Normal, 1000.0, 660.0), 1000) == ["no hover"]
+        assert watched_at(mut w, mut s, shape(.Normal, 1000.0, 660.0), 1100).is_empty()
+        assert watched_at(mut w, mut s, shape(.Normal, 1000.0, 660.0), 1400) == ["resized ${1000.0f32} ${660.0f32}"]
+        let _ = watched_at(mut w, mut s, shape(.Normal, 1000.0, 700.0), 1500)
+        let _ = watched_at(mut w, mut s, shape(.Minimized, 0.0, 0.0), 1600)
+        let _ = watched_at(mut w, mut s, shape(.Normal, 1000.0, 700.0), 2000)
+        let _ = watched_at(mut w, mut s, shape(.Normal, 1000.0, 700.0), 2100)
+        assert watched_at(mut w, mut s, shape(.Normal, 1000.0, 700.0), 2400) == ["resized ${1000.0f32} ${700.0f32}"]
     }
 }
 
@@ -85,4 +93,16 @@ test "the timer runs for a clock in a window that can be seen" {
 
 test "the brand mark is as large as 27 points are on the screen" {
     assert mark_side(1.0) == 27 && mark_side(1.25) == 34 && mark_side(1.5) == 41 && mark_side(2.0) == 54
+}
+
+test "only the compact layout of the fixed sizes has a most size, and no maximize" {
+    let prefs = traylit.core.default_prefs()
+    // Free sizing, in either layout.
+    assert most_size(prefs) == .None && maximizable(prefs)
+    prefs.compact = false
+    assert most_size(prefs) == .None && maximizable(prefs)
+    prefs.free_size = false
+    assert most_size(prefs) == .None && maximizable(prefs)
+    prefs.compact = true
+    assert most_size(prefs) == .Some((560.0, 760.0)) && !maximizable(prefs)
 }

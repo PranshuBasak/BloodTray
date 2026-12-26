@@ -122,7 +122,13 @@ priv fn carry_out(mut d: Driver, s: State, ask: Ask, outside: |Act| -> Answer) -
         } else {
             .None
         },
-        .Reveal(path) => if revealed(s, path, outside) { .None } else { .Some(.RevealFailed) },
+        .Reveal(path) => if revealed(s, path, outside) {
+            .None
+        } else if names_output(s, path) {
+            .Some(.OutputFailed)
+        } else {
+            .Some(.RevealFailed)
+        },
         .Pin(on) => {
             d.pin = .Some(on)
             .None
@@ -158,10 +164,15 @@ priv fn carry_out(mut d: Driver, s: State, ask: Ask, outside: |Act| -> Answer) -
     }
 }
 
-/// Shows what `Ask.Reveal` names. `""` and the folder of the settings are folders, which are made
-/// if they are missing, as in the original; anything else is a result.
+/// Whether `Ask.Reveal` names the output folder: `""` or the folder of the settings. Anything
+/// else is a result.
+priv fn names_output(s: State, path: str) -> bool {
+    path.is_empty() || path == s.prefs.folder
+}
+
+/// Shows what `Ask.Reveal` names. The output folder is made if it is missing, as in the original.
 priv fn revealed(s: State, path: str, outside: |Act| -> Answer) -> bool needs { std.sys.Fs } {
-    if !path.is_empty() && path != s.prefs.folder {
+    if !names_output(s, path) {
         return outside(.Reveal(path.clone())) == .Done
     }
     let folder = results_folder(s)

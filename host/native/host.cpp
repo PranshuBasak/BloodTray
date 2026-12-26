@@ -33,19 +33,24 @@ using namespace traylit_host;
 namespace {
 
 constexpr wchar_t kHostClass[] = L"TraylitHost";
+// The hidden window's title, which a copy that is quitting takes off: a second copy then does not
+// find it, and waits for the first one to be gone.
+constexpr wchar_t kHostTitle[] = L"Traylit host";
 constexpr wchar_t kInstanceMutex[] = L"Local\\Traylit";
 constexpr wchar_t kShowMessage[] = L"Traylit.Show";  // What a second copy posts to the first.
 constexpr UINT kTrayMessage = WM_APP + 1;
 constexpr UINT kHotkeyMessage = WM_APP + 2;
 constexpr UINT kStopMessage = WM_APP + 3;
+constexpr UINT kLeaveMessage = WM_APP + 4;
 constexpr UINT kTrayId = 1;
 // Events not yet taken; beyond it the oldest is dropped, but never the answer of a dialog.
 constexpr size_t kQueueCap = 256;
 // One more try for the tray icon: at sign-in, Explorer may not be ready for the first.
 constexpr UINT_PTR kRetryTimer = 1;
 constexpr UINT kRetryMs = 3000;
-// How long a second copy looks for the first one's window: 40 tries of 50 ms.
-constexpr int kFindTries = 40;
+// How long a second copy looks for the first one's window: 200 tries of 50 ms, longer than a copy
+// takes to quit.
+constexpr int kFindTries = 200;
 constexpr DWORD kFindPauseMs = 50;
 // How long the end of the Windows session is held back for the app to finish. Windows calls a
 // program that takes five seconds hung.
@@ -99,6 +104,8 @@ Icon g_main_big;
 Icon g_main_small;
 HICON g_old_big = nullptr;
 HICON g_old_small = nullptr;
+int g_most_width = 0;  // Of the inside of the main window, in logical points; 0 for no limit.
+int g_most_height = 0;
 
 // Copies `text` out if it fits, and returns its length either way.
 size_t copy_out(const std::string& text, uint8_t* out, size_t cap) {
@@ -236,6 +243,9 @@ LRESULT CALLBACK host_proc(HWND window, UINT message, WPARAM w, LPARAM l) {
                 return 0;
             case kHotkeyMessage:
                 return set_hotkey(window, *reinterpret_cast<const HotkeyRequest*>(l));
+            case kLeaveMessage:
+                SetWindowTextW(window, L"");
+                return 0;
             case kStopMessage:
                 EndMenu();
                 PostQuitMessage(0);
@@ -274,7 +284,7 @@ void run_host(HANDLE ready) {
         window_class.lpszClassName = kHostClass;
         RegisterClassW(&window_class);
         // A top-level window that is never shown: a message-only one would miss TaskbarCreated.
-        window = CreateWindowExW(WS_EX_TOOLWINDOW, kHostClass, L"", WS_POPUP, 0, 0, 0, 0,
+        window = CreateWindowExW(WS_EX_TOOLWINDOW, kHostClass, kHostTitle, WS_POPUP, 0, 0, 0, 0,
                                  nullptr, nullptr, instance, nullptr);
         if (window) {
             // Run as administrator, this window would else not hear these two from Explorer or
@@ -340,6 +350,19 @@ void push_right_click(HWND window, WPARAM w, LPARAM l) {
 
 LRESULT CALLBACK main_proc(HWND window, UINT message, WPARAM w, LPARAM l, UINT_PTR id, DWORD_PTR data);
 
+// Caps the sizes in `limits` at the most the main window may have.
+void cap_size(HWND window, MINMAXINFO& limits) {
+    if (!g_most_width) return;
+    UINT dpi = GetDpiForWindow(window);
+    if (dpi == 0) dpi = USER_DEFAULT_SCREEN_DPI;
+    RECT frame{0, 0, MulDiv(g_most_width, dpi, USER_DEFAULT_SCREEN_DPI),
+               MulDiv(g_most_height, dpi, USER_DEFAULT_SCREEN_DPI)};
+    AdjustWindowRectExForDpi(&frame, static_cast<DWORD>(GetWindowLongPtrW(window, GWL_STYLE)), FALSE,
+                             static_cast<DWORD>(GetWindowLongPtrW(window, GWL_EXSTYLE)), dpi);
+    limits.ptMaxTrackSize = POINT{frame.right - frame.left, frame.bottom - frame.top};
+    limits.ptMaxSize = limits.ptMaxTrackSize;
+}
+
 // Undoes what adopt() did to the main window.
 void release_main() {
     if (!g_main || GetWindowThreadProcessId(g_main, nullptr) != GetCurrentThreadId()) return;
@@ -368,6 +391,12 @@ LRESULT CALLBACK main_proc(HWND window, UINT message, WPARAM w, LPARAM l, UINT_P
             case WM_RBUTTONUP:
                 push_right_click(window, w, l);
                 break;  // The UI library has to see it too.
+            case WM_GETMINMAXINFO: {
+                // The UI library gives the least size; the most comes on top.
+                LRESULT result = DefSubclassProc(window, message, w, l);
+                cap_size(window, *reinterpret_cast<MINMAXINFO*>(l));
+                return result;
+            }
             case WM_NCDESTROY:
                 release_main();
                 break;
@@ -441,7 +470,8 @@ HWND main_window() { return g_main; }
 
 }  // namespace traylit_host
 
-// 1 if this is the first copy. Else the first one is asked to show itself, and the answer is 0.
+// 1 if this is the first copy. Else the first one is asked to show itself, and the answer is 0. A
+// first copy that is leaving is waited for instead, and this copy then is the first.
 extern "C" uint32_t traylit_host_first_instance(void) {
     if (g_instance) return 1;
     for (int attempt = 0; attempt < kFindTries; ++attempt) {
@@ -456,7 +486,7 @@ extern "C" uint32_t traylit_host_first_instance(void) {
         // Closed at once, so that the next try sees whether the first copy has exited.
         if (mutex) CloseHandle(mutex);
         // The first copy may not have made its window yet.
-        if (HWND other = FindWindowW(kHostClass, nullptr)) {
+        if (HWND other = FindWindowW(kHostClass, kHostTitle)) {
             DWORD process = 0;
             GetWindowThreadProcessId(other, &process);
             AllowSetForegroundWindow(process);
@@ -652,6 +682,29 @@ extern "C" void traylit_host_resize(uint32_t width, uint32_t height) {
     if (y < work.top) y = work.top;
     SetWindowPos(g_main, nullptr, x, y, w, h, SWP_NOZORDER | SWP_NOACTIVATE);
 }
+
+// Takes the title off the hidden window. Posted, as the host thread may be busy holding back the
+// end of the Windows session.
+extern "C" void traylit_host_leaving(void) {
+    if (g_host) PostMessageW(g_host, kLeaveMessage, 0, 0);
+}
+
+// Holds the inside of the main window to at most this size in logical points, 0 by 0 for any, and
+// gives it the maximize button or takes it away. Without the button there is no maximizing by the
+// title bar or by the keys either.
+extern "C" void traylit_host_limit(uint32_t width, uint32_t height, uint32_t maximizable) {
+    if (!g_main) return;
+    g_most_width = static_cast<int>(width);
+    g_most_height = static_cast<int>(height);
+    LONG_PTR style = GetWindowLongPtrW(g_main, GWL_STYLE);
+    LONG_PTR wanted = maximizable ? style | WS_MAXIMIZEBOX : style & ~static_cast<LONG_PTR>(WS_MAXIMIZEBOX);
+    if (wanted == style) return;
+    SetWindowLongPtrW(g_main, GWL_STYLE, wanted);
+    SetWindowPos(g_main, nullptr, 0, 0, 0, 0,
+                 SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
+}
+
+extern "C" uint32_t traylit_host_language(void) { return GetUserDefaultUILanguage(); }
 
 // Shows `text` in a message box of its own and waits for it to be closed.
 extern "C" void traylit_host_alert(const uint8_t* text, size_t len) {

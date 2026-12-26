@@ -96,6 +96,8 @@ pub enum Msg {
     Reveal,
     /// What `Ask.Reveal` named could not be shown.
     RevealFailed,
+    /// Nor could it, and it was the output folder.
+    OutputFailed,
     /// Ask for the output folder.
     PickFolder,
     /// The answer of `Ask.PickFolder`, `""` if the dialog was cancelled.
@@ -120,8 +122,8 @@ pub enum Ask {
     /// Let the user choose the output folder, and send `Msg.FolderPicked`, also if no dialog
     /// opens.
     PickFolder,
-    /// Show a file or a folder in Explorer. `""` is the default output folder. Send
-    /// `Msg.RevealFailed` if it cannot be shown.
+    /// Show a file or a folder in Explorer. `""` is the default output folder. If it cannot be
+    /// shown, send `Msg.OutputFailed` for the output folder, else `Msg.RevealFailed`.
     Reveal(str),
     /// Keep the window on top of others, or let it be covered again.
     Pin(bool),

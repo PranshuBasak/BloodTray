@@ -308,3 +308,21 @@ test "a folder that cannot be looked into is not saved over" {
         assert !std.sys.Fs.exists("/data")?
     }
 }
+
+test "only a settings file that holds the language has saved one" {
+    provide { std.sys.MemFs } {
+        assert saved_language("/own", "/old") == .None
+        put_file("/old", "{\"en\":false}")?
+        assert saved_language("/own", "/old") == .Some(false)
+        put_file("/own", "{\"en\":true}")?
+        assert saved_language("/own", "/old") == .Some(true)
+        // Once there is a file of our own, the original's is not asked, as `load_prefs` does not.
+        for text in ["{\"pinned\":true}", "{", "[]", "{\"en\":\"yes\"}"] {
+            put_file("/own", text)?
+            assert saved_language("/own", "/old") == .None
+        }
+        // A file that cannot be read.
+        std.sys.Fs.make_dir_all("/odd/preferences.json")?
+        assert saved_language("/odd", "/old") == .None
+    }
+}

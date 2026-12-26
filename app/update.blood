@@ -137,6 +137,7 @@ priv fn apply(mut s: State, move msg: Msg) -> Vec<Ask> {
             reveal_failed(mut s)
             []
         }
+        .OutputFailed => output_failed(mut s),
         .PickFolder => pick_folder(mut s),
         .FolderPicked(path) => folder_picked(mut s, move path),
         .SetLanguage(en) => set_language(mut s, en),
