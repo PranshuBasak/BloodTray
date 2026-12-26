@@ -296,6 +296,15 @@ test "of 5000 files only the rows in view are drawn, and the last one can be rea
             assert middle > 2450 && middle < 2550
             expect_clean(rig)
             deliver(mut rig, .Library(.Release))
+            // In another layout, or with less room, the end of the list is still its end.
+            press(mut rig, .End, ui.Mods {})
+            rig.app.state.size = if width > 900.0 { (476.0, 300.0) } else { (980.0, 660.0) }
+            let (from, to) = rows_in_view(rig.app.state)
+            assert to - from >= 2
+            rig.app.state.size = (width, height)
+            deliver(mut rig, .Library(.Check(4999)))
+            assert has_button(rig, "p4999.png")
+            deliver(mut rig, .Library(.Clear))
             press(mut rig, .Home, ui.Mods {})
             input(mut rig, .Wheel { x: width - 120.0, y: height - 60.0, dy: 100.0 })
             assert rig.app.state.shelf.scroll == 100.0

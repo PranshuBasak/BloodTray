@@ -224,7 +224,7 @@ priv fn draw_files(s: State, mut v: ui.View<Msg>, compact: bool, width: f32, hei
     let long = whole > height
     let wide = width - (if long { RAIL_WIDTH + 4.0 } else { 0.0 })
     let (first, end) = rows_in_view(s)
-    let at = ui.ListAt { first, end, anchor: first, top: first.to_f32() * row - s.shelf.scroll, sticky: .None, count }
+    let at = ui.ListAt { first, end, anchor: first, top: first.to_f32() * row - shelf_scroll(s), sticky: .None, count }
     v.row("rows", ui.Box { h: .Fixed(height), gap: 4.0 }) { mut v =>
         v.list("list", ui.Box { w: .Fixed(wide), h: .Fixed(height) }, at) { mut v =>
             for place in first..end {
@@ -247,7 +247,7 @@ priv fn draw_files(s: State, mut v: ui.View<Msg>, compact: bool, width: f32, hei
 priv fn draw_shelf_bar(s: State, mut v: ui.View<Msg>, height: f32, whole: f32) {
     let knob = std.f32.max(height * height / whole, 28.0)
     let way = height - knob
-    let top = way * s.shelf.scroll / (whole - height)
+    let top = way * shelf_scroll(s) / (whole - height)
     let held = s.shelf.dragging
     let look = v.style(ui.Style { bg: .Some(if held { rgb(120, 120, 132) } else { rgb(70, 70, 80) }), radius: 4.0 })
     v.col("rail", ui.Box { w: .Fixed(RAIL_WIDTH), h: .Fixed(height), pad: ui.Insets { left: 2.0, top, right: 1.0, bottom: 0.0 } }) { mut v =>

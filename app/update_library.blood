@@ -2,8 +2,8 @@ namespace traylit.app
 
 // What `update` does on the page of the library: the results there are, and what is done with them.
 
-/// How many small pictures stay uploaded.
-priv const THUMBS_KEPT: u64 = 200
+/// How many small pictures stay uploaded, beside those in view.
+priv const THUMBS_KEPT: u64 = 60
 
 /// A file of the library, with when it was changed and its size in words.
 pub struct ShelfItem {
@@ -179,18 +179,25 @@ priv fn shelf_row(compact: bool) -> f32 {
     if compact { 100.0 } else { 108.0 }
 }
 
-/// Keeps the list from being scrolled past its ends.
-priv fn keep_scroll(mut s: State) {
+/// How many points of the list are above its top edge: no more than leave it full. The room for the
+/// list can have changed since it was scrolled.
+priv fn shelf_scroll(s: State) -> f32 {
     let row = shelf_row(is_compact(s.prefs, s.size.0))
     let most = s.shelf.shown.len().to_f32() * row - shelf_height(s)
-    s.shelf.scroll = std.f32.clamp(s.shelf.scroll, 0.0, std.f32.max(most, 0.0))
+    std.f32.clamp(s.shelf.scroll, 0.0, std.f32.max(most, 0.0))
+}
+
+/// Keeps the list from being scrolled past its ends.
+priv fn keep_scroll(mut s: State) {
+    s.shelf.scroll = shelf_scroll(s)
 }
 
 /// The places of the first row in view and of the one after the last.
 priv fn rows_in_view(s: State) -> (u64, u64) {
     let row = shelf_row(is_compact(s.prefs, s.size.0))
-    let first = (s.shelf.scroll / row).to_u64()
-    let end = std.f32.ceil((s.shelf.scroll + shelf_height(s)) / row).to_u64()
+    let top = shelf_scroll(s)
+    let first = (top / row).to_u64()
+    let end = std.f32.ceil((top + shelf_height(s)) / row).to_u64()
     (std.num.min<u64>(first, s.shelf.shown.len()), std.num.min<u64>(end, s.shelf.shown.len()))
 }
 
@@ -317,7 +324,7 @@ priv fn edit_shelf(mut s: State, move edit: ShelfEdit) -> Vec<Ask> {
             arrange(mut s)
         }
         .Wheel(by) => {
-            s.shelf.scroll += by
+            s.shelf.scroll = shelf_scroll(s) + by
             keep_scroll(mut s)
         }
         .Drag(share) => {

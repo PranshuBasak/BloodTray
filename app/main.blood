@@ -32,6 +32,11 @@ priv struct Program {
     priv watched: Watched = Watched {},
     /// What the uploaded picture of a photo tool was made from.
     priv looked: Option<LookKey> = .None,
+    /// What the icons are drawn from, and the tool whose page icon is uploaded.
+    priv drawings: str,
+    priv iconed: str = "",
+    /// How many dots of the screen a point has.
+    priv dots: f32 = 1.0,
     /// The window's handle in the UI library, 0 until it is open.
     priv window: u64 = 0,
 }
@@ -82,7 +87,7 @@ priv fn launch(render: bool) -> u8 needs { ui.WindowHost, traylit.host.HostSys, 
     let bitmaps = load_icons(assets.icons, ICON_SIDE, icon_wishes(assets.english))
     let state = State.new(move prefs, assets.english.clone(), assets.czech.clone(), tray)
     state.default_folder = places.results.clone()
-    let program = Program { driver: new_driver(state.prefs), state: move state }
+    let program = Program { driver: new_driver(state.prefs), state: move state, drawings: assets.icons.clone() }
 
     let orders = std.sync.Channel.new<JobOrder>(0)
     let ended = std.sync.Channel.new<Outcome>(0)
@@ -205,6 +210,10 @@ priv fn show(mut p: Program, render: bool, data: str, bitmaps: Vec<IconBitmap>, 
             }
         }
         p.state.size = (info.w, info.h)
+        p.dots = info.scale
+        if show_look(mut p) {
+            runner.invalidate(ui.app.MAIN)
+        }
         for entry in wanted_thumbs(mut p.state) {
             let _ = loads.try_send(LoadOrder.Thumb(entry.clone()))
         }
@@ -216,7 +225,6 @@ priv fn show(mut p: Program, render: bool, data: str, bitmaps: Vec<IconBitmap>, 
                 }
             })
         }
-        show_look(mut p, mut runner, info)
         let news: Vec<Msg> = []
         if p.state.page == .Library && p.state.shelf.turn == 0 {
             // The app opened on this page.
@@ -257,23 +265,42 @@ priv fn show(mut p: Program, render: bool, data: str, bitmaps: Vec<IconBitmap>, 
     0
 }
 
-/// Makes the uploaded picture of a photo tool anew if something else is to show.
-priv fn show_look(mut p: Program, mut runner: ui.app.Runner<ui.app.Main, Msg>, info: ui.WindowInfo) needs { ui.WindowHost } {
-    let key = look_key(p.state, info.w, info.h, info.scale)
-    if key == p.looked {
-        return
+/// Makes the uploaded picture of a photo tool anew if something else is to show. True if it did.
+/// `hear` calls this too, so that the frame after a drag has the picture in its new place at once.
+priv fn show_look(mut p: Program) -> bool needs { ui.WindowHost } {
+    let (width, height) = p.state.size
+    let key = look_key(p.state, width, height, p.dots)
+    if p.window == 0 || key == p.looked {
+        return false
     }
     let picture: Option<image.Image> = if key is .Some(wanted) { look_picture(p.state, wanted) } else { .None }
     p.looked = key
-    let _ = runner.with_window(ui.app.MAIN, { mut sh =>
-        if picture is .Some(img) {
-            p.state.look_image = sh.replace_image(p.state.look_image, img.pixels.view_of(), img.w.to_u64(), img.h.to_u64())
-        } else {
-            sh.release_image(p.state.look_image)
-            p.state.look_image = ui.ImageId.none()
-        }
-    })
-    runner.invalidate(ui.app.MAIN)
+    // What `ui.Window` does for its images; a message handler has none.
+    let old = p.state.look_image.raw.to_u64()
+    if picture is .Some(img) {
+        let new = ui.WindowHost.image(p.window, old, img.pixels.view_of(), img.w.to_u64(), img.h.to_u64())
+        p.state.look_image = ui.ImageId { raw: new.to_u32() }
+    } else if !p.state.look_image.is_none() {
+        let _ = ui.WindowHost.release_image(p.window, old)
+        p.state.look_image = ui.ImageId.none()
+    }
+    true
+}
+
+/// Has the icon of the open tool there for the head of its page, in the place of the one before.
+priv fn show_page_icon(mut p: Program) needs { ui.WindowHost } {
+    let id = open_id(p.state)
+    if p.window == 0 || p.state.page != .Tool || id == p.iconed {
+        return
+    }
+    let old = p.state.icons.remove("page-${p.iconed}")
+    p.iconed = id.clone()
+    for icon in load_icons(p.drawings, ICON_SIDE, [page_wish(id)]) {
+        let side = icon.side.to_u64()
+        let place = if old is .Some(image) { image.raw.to_u64() } else { 0 }
+        let new = ui.WindowHost.image(p.window, place, icon.rgba.view_of(), side, side)
+        p.state.icons.insert(icon.key.clone(), ui.ImageId { raw: new.to_u32() })
+    }
 }
 
 /// Uploads the small picture of a file of the library. False if it is not wanted any more.
@@ -323,6 +350,8 @@ priv fn hear(mut p: Program, move msg: Msg, mut commands: ui.Cmds<Msg>, orders: 
     let window = p.window
     p.state.held = traylit.host.held_keys()
     serve(mut p.driver, mut p.state, move msg, { act => outside(act, window, orders, loads, cancel) })
+    let _ = show_look(mut p)
+    show_page_icon(mut p)
     if p.driver.quit {
         // At once: the window and the worker take a while to go, and a second start must not be
         // told to show a copy that will not.

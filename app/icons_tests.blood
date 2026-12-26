@@ -72,9 +72,13 @@ test "every tool and every shell button gets a 48 pixel icon in its wished colou
         // No two icons share a key.
         assert keys.len() == wishes.len()
 
-        // 103 tools, the heads of those that have pages of their own, the 8 platform tabs, the 6
+        // 103 tools, the 8 platform tabs, the 6
         // sidebar entries, 4 of them also selected, and the 26 other buttons and marks below.
-        assert wishes.len() == 103 + traylit.core.PORTED.len() + 8 + 6 + 4 + 26
+        assert wishes.len() == 103 + 8 + 6 + 4 + 26
+        // The UI library has room for 256 images. Beside these there are the brand mark, the icon of
+        // the open page, an open picture, and the small pictures of the library: the most that are
+        // kept, and as many as a very high window shows on top.
+        assert wishes.len() + 3 + THUMBS_KEPT + 25 <= 256
         let shell: Vec<str> = [
             "tools", "favorites", "library", "folder", "settings", "language",
             "tools-on", "favorites-on", "library-on", "settings-on",

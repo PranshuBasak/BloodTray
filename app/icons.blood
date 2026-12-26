@@ -28,17 +28,17 @@ priv fn platform_icon(platform: str) -> str {
     "platform-$platform"
 }
 
-/// Every icon the window draws, in every colour it needs. A tool's is under its id.
+/// The icon at the head of the page of the tool `id`, in the accent. `main` has only that of the open
+/// tool there: the UI library has room for 256 images in all.
+priv fn page_wish(id: str) -> IconWish {
+    wish("page-$id", id, ACCENT)
+}
+
+/// Every icon the window draws, in every colour it needs, but `page_wish`. A tool's is under its id.
 pub fn icon_wishes(tools: Vec<traylit.core.Tool>) -> Vec<IconWish> {
     let wishes: Vec<IconWish> = []
     for t in tools {
         wishes.push(wish(t.id, t.id, tool_tint(t)))
-    }
-    // The head of a tool's own page shows its icon in the accent.
-    for t in tools {
-        if has_page(t) {
-            wishes.push(wish("page-${t.id}", t.id, ACCENT))
-        }
     }
     for platform in groups_of(ONLINE, true) {
         wishes.push(wish(platform_icon(platform.key), "${platform.key}video", platform_tint(platform.key)))
