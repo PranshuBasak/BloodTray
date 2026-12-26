@@ -5,6 +5,7 @@ priv fn some_errors() -> Vec<Error> {
     [
         .MissingFile, .InvalidOption, .InvalidFormat, .InvalidVolume, .InvalidFrameTime, .PastEnd,
         .MissingTrack, .Unreadable, .Cancelled, .EmptyResult, .TooManyNames, .UnknownTool,
+        .NeedsOffice, .NeedsGhostscript, .NoOcrLanguage, .PdfUnreadable, .PdfNotSmaller, .WrongAction,
         .PictureTooLarge, .PictureUnreadable, .TooLargeForWebp, .NoText, .TextTooLong, .OutOfMemory,
         .CantStart { name: "a b.exe" }, .Tool { line: "x: 1 ž" }, .Io { detail: r"C:\a: 5" },
     ]
@@ -39,7 +40,7 @@ priv fn job_for(kind: str, option: str, source: str, en: bool) -> Job {
 }
 
 /// Runs `job` in this process, with a flag nothing sets.
-priv fn run_job(job: Job, output: str) -> Vec<str> needs { std.sys.Fs, std.sys.Process } fails { Error } {
+priv fn run_job(job: Job, output: str) -> Vec<str> needs { std.sys.Fs, std.sys.Process, traylit.vision.VisionSys } fails { Error } {
     let cancel: std.sync.Shared<std.sync.Atomic<u64>> = std.sync.Shared.new_atomic<u64>(0)
     defer std.sync.Shared.release_atomic(move cancel)
     process(job, output, Programs {}, cancel)?
@@ -59,7 +60,7 @@ test "every picture tool makes its file, with a name in the language of the app"
         ("convert", "webp", "converted.webp", "prevod.webp", 64, 48),
         ("resize", "32", "resized.png", "zmenseno.png", 32, 24),
     ]
-    provide { std.sys.Host } {
+    provide { std.sys.Host, traylit.vision.VisionSys } {
         let temp = std.r#test.TempDir.with_prefix("traylit-pictures")?
         defer std.r#test.TempDir.close_quiet(move temp)
         let root = std.r#test.TempDir.path(temp)
@@ -79,7 +80,7 @@ test "every picture tool makes its file, with a name in the language of the app"
 }
 
 test "a QR code is made from the text itself" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, traylit.vision.VisionSys } {
         let temp = std.r#test.TempDir.with_prefix("traylit-code")?
         defer std.r#test.TempDir.close_quiet(move temp)
         let out = inside(std.r#test.TempDir.path(temp), "out")
@@ -95,7 +96,7 @@ test "a QR code is made from the text itself" {
 }
 
 test "a file that is no picture, and an option a tool lacks, have their errors" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, traylit.vision.VisionSys } {
         let temp = std.r#test.TempDir.with_prefix("traylit-nopicture")?
         defer std.r#test.TempDir.close_quiet(move temp)
         let root = std.r#test.TempDir.path(temp)
@@ -112,7 +113,7 @@ test "a file that is no picture, and an option a tool lacks, have their errors" 
 
 /// Runs the tools with a child that is cmd.exe, which knows nothing of `--work` and ends as told.
 test "a child that ends without a word means there was no room for the file" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, traylit.vision.VisionSys } {
         let temp = std.r#test.TempDir.with_prefix("traylit-child")?
         defer std.r#test.TempDir.close_quiet(move temp)
         let root = std.r#test.TempDir.path(temp)
@@ -131,7 +132,7 @@ test "a child that ends without a word means there was no room for the file" {
 }
 
 test "what the child does with its arguments" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, traylit.vision.VisionSys } {
         let temp = std.r#test.TempDir.with_prefix("traylit-args")?
         defer std.r#test.TempDir.close_quiet(move temp)
         let root = std.r#test.TempDir.path(temp)
@@ -146,7 +147,7 @@ test "what the child does with its arguments" {
 }
 
 test "each file of several is worked on, and what goes wrong is told of the one it is about" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, traylit.vision.VisionSys } {
         let temp = std.r#test.TempDir.with_prefix("traylit-several")?
         defer std.r#test.TempDir.close_quiet(move temp)
         let root = std.r#test.TempDir.path(temp)

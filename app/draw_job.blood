@@ -31,7 +31,9 @@ priv fn draw_drop_area(s: State, mut v: ui.View<Msg>, compact: bool, width: f32)
     let about_style = text_style(mut v, about_font, muted())
     let room = width - (if stacked { 20.0 } else { 54.0 })
     let words = fit(mut v, title, title_font, room)
-    let formats = fit(mut v, t.formats, about_font, room)
+    // The catalogue leaves out what Mega Converter takes.
+    let kinds = if t.formats.is_empty() { tr(s.prefs.en, "Video, zvuk, obrázky, titulky", "Video, audio, images, subtitles") } else { t.formats.clone() }
+    let formats = fit(mut v, kinds, about_font, room)
     let edge = rgb(62, 63, 72)
     let look = ui.Style {
         bg: .Some(field_fill()),
@@ -45,7 +47,7 @@ priv fn draw_drop_area(s: State, mut v: ui.View<Msg>, compact: bool, width: f32)
     }
     v.stack("drop", ui.Box { h: .Fixed(height) }) { mut v =>
         hit_area(mut v, title, look, .Pick)
-        v.describe(0, t.formats)
+        v.describe(0, kinds)
         if stacked {
             v.col("face", ui.Box { h: .Fill, align: .Center, justify: .Center, gap: if small { 5.0 } else { 7.0 } }) { mut v =>
                 v.decorative()
@@ -107,9 +109,54 @@ priv fn draw_file(s: State, mut v: ui.View<Msg>, compact: bool, width: f32) {
     }
 }
 
+/// What an action of Documents & PDF is called.
+priv fn paper_action_name(action: str, en: bool) -> str {
+    match action {
+        "pdf-png" => tr(en, "Stránky jako obrázky", "Pages to images"),
+        "ocr-pdf" => tr(en, "Přečíst text ze skenu", "Read text from a scan"),
+        "compress-pdf" => tr(en, "Zmenšit PDF", "Make the PDF smaller"),
+        _ => tr(en, "Převést do PDF", "Convert to PDF"),
+    }
+}
+
+/// What can be done with the chosen files, for the tools that take several.
+priv fn draw_offers(s: State, mut v: ui.View<Msg>, compact: bool, width: f32) {
+    if s.form.files.is_empty() {
+        return
+    }
+    let en = s.prefs.en
+    let label = text_style(mut v, bold(if compact { 13.0 } else { 14.0 }), ink())
+    let there = offers(s)
+    if there.is_empty() {
+        let st = text_style(mut v, regular(body_size(compact)), red())
+        v.text("mixed", tr(en, "Tyhle soubory nemají společnou akci. Vyber každý druh zvlášť.", "These files have no action in common. Select each kind separately."), st)
+        return
+    }
+    if open_id(s) == "paper" {
+        v.text("label", tr(en, "Akce", "Action"), label)
+        let names: Vec<str> = [paper_action_name(action, en) for action in there]
+        let chosen = there.find_index({ action => action == job_option(s) }) ?? 0
+        choices(mut v, names, chosen, compact, { i => Msg.SetOption(there[i].clone()) })
+        return
+    }
+    let (format, quality) = mega_parts(job_option(s))
+    v.text("label", tr(en, "Formát", "Format"), label)
+    let chosen = there.find_index({ one => one == format }) ?? 0
+    chips(mut v, "formats", there, chosen, width, { i => Msg.SetOption("${there[i]}:$quality") })
+    v.text("quality label", tr(en, "Kvalita", "Quality"), label)
+    let qualities: [str; 3] = ["small", "normal", "high"]
+    let names: Vec<str> = [tr(en, "Malý soubor", "Small file"), tr(en, "Běžná", "Normal"), tr(en, "Vysoká", "High")]
+    let level: u64 = if quality == "small" { 0 } else if quality == "high" { 2 } else { 1 }
+    choices(mut v, names, level, compact, { i => Msg.SetOption("$format:${qualities[i]}") })
+}
+
 /// The tool's choices or its number, if it has either.
 priv fn draw_option(s: State, mut v: ui.View<Msg>, compact: bool, width: f32) {
     let t = s.tools[s.tool]
+    if takes_many(t.id) {
+        draw_offers(s, mut v, compact, width)
+        return
+    }
     if !t.options.is_empty() {
         let st = text_style(mut v, bold(if compact { 13.0 } else { 14.0 }), ink())
         v.text("label", t.label, st)
@@ -148,8 +195,9 @@ priv fn draw_start(s: State, mut v: ui.View<Msg>, compact: bool) {
         }
         return
     }
-    let ready = s.running.is_none() && !chosen_sources(s).is_empty()
-    action(mut v, "start", t.action, .Primary, ready, height, compact, .Start)
+    let ready = s.running.is_none() && !chosen_sources(s).is_empty() && !nothing_in_common(s)
+    let words = if t.action.is_empty() { tr(en, "Převést", "Convert") } else { t.action.clone() }
+    action(mut v, "start", words, .Primary, ready, height, compact, .Start)
 }
 
 /// The results, each as a row.

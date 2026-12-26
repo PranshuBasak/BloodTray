@@ -24,6 +24,41 @@ priv fn takes_many(id: str) -> bool {
     id == "mega" || id == "paper"
 }
 
+/// What can be made of the files of a tool for several, or done with them, as far as it is the same
+/// for all of them.
+priv fn offers(s: State) -> Vec<str> {
+    match open_id(s) {
+        "mega" => traylit.engine.mega_formats(s.form.files),
+        "paper" => traylit.engine.paper_actions(s.form.files),
+        _ => [],
+    }
+}
+
+/// Whether the chosen files have nothing in common that the open tool could do.
+priv fn nothing_in_common(s: State) -> bool {
+    takes_many(open_id(s)) && !s.form.files.is_empty() && offers(s).is_empty()
+}
+
+/// The format and the quality of Mega Converter's `mode`.
+priv fn mega_parts(mode: str) -> (str, str) {
+    let parts: Vec<str> = [part.clone() for part in mode.split(":")]
+    if parts.len() == 2 { (parts[0].clone(), parts[1].clone()) } else { ("", "normal") }
+}
+
+/// The option the open tool would run with. What was chosen for other files gives way to the first
+/// thing that these can have.
+priv fn job_option(s: State) -> str {
+    let id = open_id(s)
+    if !takes_many(id) {
+        return s.form.mode.clone()
+    }
+    let there = offers(s)
+    let (format, quality) = mega_parts(s.form.mode)
+    let wanted = if id == "mega" { format } else { s.form.mode.clone() }
+    let what = if there.contains(wanted) { wanted.clone() } else { there.get_cloned(0) ?? "" }
+    if id == "mega" { "$what:$quality" } else { what }
+}
+
 /// What the open tool is set to work on: its files, or its text if there are words in it.
 priv fn chosen_sources(s: State) -> Vec<str> {
     if open_text_job(s) {
@@ -52,6 +87,15 @@ priv fn title_of(s: State, id: str) -> str {
 /// `value` as an option of the tool `t`, written as the engine reads it, or `.None` if the tool
 /// does not offer it.
 priv fn offered(t: traylit.core.Tool, value: str) -> Option<str> {
+    if t.id == "mega" {
+        let (format, quality) = mega_parts(value)
+        let known = quality == "small" || quality == "normal" || quality == "high"
+        return if known && traylit.engine.mega_formats([]).contains(format) { .Some(value.clone()) } else { .None }
+    }
+    if t.id == "paper" {
+        let known = traylit.engine.paper_actions([]).contains(value) || traylit.engine.paper_actions(["a.pdf"]).contains(value)
+        return if known { .Some(value.clone()) } else { .None }
+    }
     if number_range(t) is .Some((least, most)) {
         let .Some(x) = traylit.core.parse_number(value) else { return .None }
         if x < least || x > most || (!takes_fractions(t) && x != std.f64.round(x)) {
@@ -71,7 +115,7 @@ priv fn offered(t: traylit.core.Tool, value: str) -> Option<str> {
 priv fn is_choice_of(s: State, job: traylit.engine.Job) -> bool {
     let sources: Vec<str> = [job.source.clone()]
     sources.append_move(job.more.clone())
-    chosen_sources(s) == sources && s.form.mode == job.option
+    chosen_sources(s) == sources && job_option(s) == job.option
 }
 
 /// Whether the end of a job belongs on the open form. A result carries its own name, so it can
@@ -179,13 +223,13 @@ priv fn set_option(mut s: State, value: str) -> Vec<Ask> {
 /// Starts the open tool on its files or its text, unless a job runs already.
 priv fn start_job(mut s: State) -> Vec<Ask> {
     let id = open_id(s)
-    if s.page != .Tool || !(open_file_tool(s) || open_text_job(s)) || s.running.is_some() {
+    if s.page != .Tool || !(open_file_tool(s) || open_text_job(s)) || s.running.is_some() || nothing_in_common(s) {
         return []
     }
     let sources = chosen_sources(s)
     let .Some(source) = sources.get_cloned(0) else { return [] }
     let more: Vec<str> = [sources[i].clone() for i in 1..sources.len()]
-    let job = traylit.engine.Job { kind: id, source: move source, option: s.form.mode.clone(), en: s.prefs.en, more }
+    let job = traylit.engine.Job { kind: id, source: move source, option: job_option(s), en: s.prefs.en, more }
     s.running = .Some(Running { job: job.clone(), stopping: false, files: sources })
     s.form.typed = .None
     s.form.outcome = .None

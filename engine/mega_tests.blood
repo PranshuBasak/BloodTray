@@ -25,7 +25,7 @@ test "several files can become only what all of them can" {
 priv fn expect_mega(format: str, line: str, values: [str; 3]) fails { Error } {
     let qualities: [str; 3] = ["small", "normal", "high"]
     for i in 0..3 {
-        let args = mega_args("in.x", format, qualities[i], "out.y")?
+        let args = mega_args("in.x", "$format:${qualities[i]}", "out.y")?
         let expected = words("-hide_banner -nostdin -v error -n -protocol_whitelist file,pipe -threads 8 -i in.x -map_metadata -1 -map_chapters -1 -threads 8")
         for word in words(line) {
             expected.push(std.text.replace(word, "%", values[i]))
@@ -75,26 +75,26 @@ test "the arguments for each format are the original's" {
             ("ogv", "-c:v libtheora -q:v ${["4", "7", "9"][i]} -c:a libvorbis -q:a 5"),
         ]
         for (format, tail) in tails {
-            let args = mega_args("in.x", format, quality[i], "out.y")?
+            let args = mega_args("in.x", "$format:${quality[i]}", "out.y")?
             assert std.text.join(args, " ").ends_with("-threads 8 $video $tail out.y")
         }
         let fps: str = ["10", "15", "20"][i].clone()
         let width: str = ["480", "720", "960"][i].clone()
-        let gif = std.text.join(mega_args("in.x", "gif", quality[i], "out.y")?, " ")
+        let gif = std.text.join(mega_args("in.x", "gif:${quality[i]}", "out.y")?, " ")
         assert gif.ends_with("-map 0:V:0 -an -vf fps=$fps,scale='min(iw,$width)':-1:flags=lanczos,split[a][b];[a]palettegen=stats_mode=single[p];[b][p]paletteuse=new=1 -loop 0 out.y")
     }
 }
 
 test "a format or a quality that is not there is refused" {
-    assert (try mega_args("a", "exe", "normal", "b")).err() == .Some(.InvalidFormat)
-    assert (try mega_args("a", "mp4", "best", "b")).err() == .Some(.InvalidOption)
+    assert (try mega_args("a", "exe:normal", "b")).err() == .Some(.InvalidFormat)
+    assert (try mega_args("a", "mp4:best", "b")).err() == .Some(.InvalidOption)
     assert (try output_name("mega", "mp4", "a", true)).err() == .Some(.InvalidOption)
     assert output_name("mega", "webp:small", "a", false)? == "a - Traylit.webp"
 }
 
 /// Turns `source` into each of `formats` for real, and checks that ffprobe finds a stream of the
 /// kind `stream` in each, and sound too where `sound`.
-priv fn expect_made(source: str, out: str, formats: str, stream: str, sound: bool) needs { std.sys.Fs, std.sys.Process } fails { Error, std.sys.IoError, std.sys.Nonzero } {
+priv fn expect_made(source: str, out: str, formats: str, stream: str, sound: bool) needs { std.sys.Fs, std.sys.Process, traylit.vision.VisionSys } fails { Error, std.sys.IoError, std.sys.Nonzero } {
     for format in words(formats) {
         let made = run_job(job_for("mega", "$format:normal", source, true), out)?
         assert made.len() == 1 && made[0].ends_with("- Traylit.$format")
@@ -109,7 +109,7 @@ priv fn expect_made(source: str, out: str, formats: str, stream: str, sound: boo
 }
 
 test "a video becomes every video format" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, traylit.vision.VisionSys } {
         let temp = std.r#test.TempDir.with_prefix("traylit-mega-video")?
         defer std.r#test.TempDir.close_quiet(move temp)
         let root = std.r#test.TempDir.path(temp)
@@ -121,7 +121,7 @@ test "a video becomes every video format" {
 }
 
 test "a video becomes every sound format" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, traylit.vision.VisionSys } {
         let temp = std.r#test.TempDir.with_prefix("traylit-mega-sound")?
         defer std.r#test.TempDir.close_quiet(move temp)
         let root = std.r#test.TempDir.path(temp)
@@ -133,7 +133,7 @@ test "a video becomes every sound format" {
 }
 
 test "a picture becomes every picture format, on white where there is no transparency" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, traylit.vision.VisionSys } {
         let temp = std.r#test.TempDir.with_prefix("traylit-mega-picture")?
         defer std.r#test.TempDir.close_quiet(move temp)
         let root = std.r#test.TempDir.path(temp)
@@ -155,7 +155,7 @@ test "a picture becomes every picture format, on white where there is no transpa
 }
 
 test "subtitles become each other" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, traylit.vision.VisionSys } {
         let temp = std.r#test.TempDir.with_prefix("traylit-mega-text")?
         defer std.r#test.TempDir.close_quiet(move temp)
         let root = std.r#test.TempDir.path(temp)

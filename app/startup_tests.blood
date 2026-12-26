@@ -173,3 +173,8 @@ test "the original's default folder is known, and its settings naming it give Tr
         assert load_settings(f, true).folder == r"E:\mine"
     }
 }
+
+test "the folders of PATH come apart, without those that are no whole paths" {
+    assert whole_folders("C:\\a;;\"D:\\b c\\\"; E:\\d ;bin;.") == ["C:\\a", "D:\\b c\\", "E:\\d"]
+    assert whole_folders("").is_empty()
+}

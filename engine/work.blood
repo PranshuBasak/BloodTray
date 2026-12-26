@@ -17,7 +17,7 @@ pub fn is_work(args: Vec<str>) -> bool {
 }
 
 /// What the child does. The result is what it ends with: 0 if there are results.
-pub fn work(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio } {
+pub fn work(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, traylit.vision.VisionSys } {
     if args.len() != 6 {
         std.sys.Stdio.eprintln("$ERROR_MARK${error_code(.UnknownTool)}")
         return 1
@@ -33,13 +33,13 @@ pub fn work(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio } {
 
 /// Does `job` in a child, or in this process if there is no program for one, and returns the
 /// results in the order of their names.
-priv fn make_apart(job: Job, folder: str, programs: Programs, cancel: std.sync.Shared<std.sync.Atomic<u64>>) -> Vec<str> needs { std.sys.Fs, std.sys.Process } fails { std.sys.IoError, Error } {
+priv fn make_apart(job: Job, folder: str, programs: Programs, cancel: std.sync.Shared<std.sync.Atomic<u64>>) -> Vec<str> needs { std.sys.Fs, std.sys.Process, traylit.vision.VisionSys } fails { std.sys.IoError, Error } {
     if programs.worker.is_empty() {
         work_here(job, folder)?
     } else {
         let log = join(folder, LOG_NAME)
         let args: Vec<str> = [FLAG, job.kind.clone(), job.option.clone(), if job.en { "en" } else { "cs" }, job.source.clone(), folder.clone()]
-        if !ended_well(programs.worker, move args, log, cancel)? {
+        if !ended_well(programs.worker, move args, log, "", cancel)? {
             fail told_error(read_log(log))
         }
     }
@@ -61,12 +61,14 @@ priv fn told_error(log: str) -> Error {
 }
 
 /// Does `job` in this process.
-priv fn work_here(job: Job, folder: str) needs { std.sys.Fs } fails { Error } {
+priv fn work_here(job: Job, folder: str) needs { std.sys.Fs, traylit.vision.VisionSys } fails { Error } {
     try {
         let made = join(folder, MADE)
         std.sys.Fs.make_dir_all(made)?
         if family(job.kind) == .Picture {
             make_picture(job, made)?
+        } else if job.kind == "paper" {
+            read_paper(job, made)?
         } else {
             fail Error.UnknownTool
         }

@@ -110,7 +110,7 @@ priv layer NoNameFree: std.sys.Fs needs { std.sys.Fs } {
 }
 
 test "publishing the same name again numbers it and leaves the earlier results alone" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, traylit.vision.VisionSys } {
         let temp = std.r#test.TempDir.with_prefix("traylit-publish")?
         defer std.r#test.TempDir.close_quiet(move temp)
         let root = std.r#test.TempDir.path(temp)
@@ -132,7 +132,7 @@ test "publishing the same name again numbers it and leaves the earlier results a
 }
 
 test "publishing creates the folders that are missing" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, traylit.vision.VisionSys } {
         let temp = std.r#test.TempDir.with_prefix("traylit-publish")?
         defer std.r#test.TempDir.close_quiet(move temp)
         let root = std.r#test.TempDir.path(temp)
@@ -144,7 +144,7 @@ test "publishing creates the folders that are missing" {
 }
 
 test "a folder that is really a file is refused and the source stays" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, traylit.vision.VisionSys } {
         let temp = std.r#test.TempDir.with_prefix("traylit-publish")?
         defer std.r#test.TempDir.close_quiet(move temp)
         let root = std.r#test.TempDir.path(temp)
@@ -159,7 +159,7 @@ test "a folder that is really a file is refused and the source stays" {
 }
 
 test "a source that is gone is refused and nothing is left in the folder" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, traylit.vision.VisionSys } {
         let temp = std.r#test.TempDir.with_prefix("traylit-publish")?
         defer std.r#test.TempDir.close_quiet(move temp)
         let root = std.r#test.TempDir.path(temp)
@@ -182,7 +182,7 @@ priv fn check_numbering(root: str, name: str, numbered: str) needs { std.sys.Fs 
 }
 
 test "the number goes before the last extension, whatever the name looks like" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, traylit.vision.VisionSys } {
         let temp = std.r#test.TempDir.with_prefix("traylit-publish")?
         defer std.r#test.TempDir.close_quiet(move temp)
         let root = std.r#test.TempDir.path(temp)
@@ -195,7 +195,7 @@ test "the number goes before the last extension, whatever the name looks like" {
 }
 
 test "a name another program takes first is left to it" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, traylit.vision.VisionSys } {
         let temp = std.r#test.TempDir.with_prefix("traylit-publish")?
         defer std.r#test.TempDir.close_quiet(move temp)
         let root = std.r#test.TempDir.path(temp)
@@ -209,7 +209,7 @@ test "a name another program takes first is left to it" {
 }
 
 test "without hard links the result is copied and no other file is left" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, traylit.vision.VisionSys } {
         let temp = std.r#test.TempDir.with_prefix("traylit-publish")?
         defer std.r#test.TempDir.close_quiet(move temp)
         let root = std.r#test.TempDir.path(temp)
@@ -230,7 +230,7 @@ test "without hard links the result is copied and no other file is left" {
 }
 
 test "without hard links a name another program takes first is left to it" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, traylit.vision.VisionSys } {
         let temp = std.r#test.TempDir.with_prefix("traylit-publish")?
         defer std.r#test.TempDir.close_quiet(move temp)
         let root = std.r#test.TempDir.path(temp)
@@ -245,7 +245,7 @@ test "without hard links a name another program takes first is left to it" {
 }
 
 test "a copy refused for any other reason does not move on to the next name" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, traylit.vision.VisionSys } {
         let temp = std.r#test.TempDir.with_prefix("traylit-publish")?
         defer std.r#test.TempDir.close_quiet(move temp)
         let root = std.r#test.TempDir.path(temp)
@@ -270,7 +270,7 @@ priv fn is_read_only(path: str) -> bool needs { std.sys.Fs } fails { std.sys.IoE
 }
 
 test "without hard links the copy is flushed to the disk" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, traylit.vision.VisionSys } {
         let temp = std.r#test.TempDir.with_prefix("traylit-publish")?
         defer std.r#test.TempDir.close_quiet(move temp)
         let root = std.r#test.TempDir.path(temp)
@@ -284,7 +284,7 @@ test "without hard links the copy is flushed to the disk" {
 }
 
 test "a copy that cannot be flushed is refused and removed" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, traylit.vision.VisionSys } {
         let temp = std.r#test.TempDir.with_prefix("traylit-publish")?
         defer std.r#test.TempDir.close_quiet(move temp)
         let root = std.r#test.TempDir.path(temp)
@@ -298,7 +298,7 @@ test "a copy that cannot be flushed is refused and removed" {
 }
 
 test "a read-only source is copied, and the result is read-only like it" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, traylit.vision.VisionSys } {
         let temp = std.r#test.TempDir.with_prefix("traylit-publish")?
         defer std.r#test.TempDir.close_quiet(move temp)
         let root = std.r#test.TempDir.path(temp)
@@ -315,7 +315,7 @@ test "a read-only source is copied, and the result is read-only like it" {
 }
 
 test "a read-only source whose copy cannot be flushed leaves nothing" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, traylit.vision.VisionSys } {
         let temp = std.r#test.TempDir.with_prefix("traylit-publish")?
         defer std.r#test.TempDir.close_quiet(move temp)
         let root = std.r#test.TempDir.path(temp)
@@ -329,7 +329,7 @@ test "a read-only source whose copy cannot be flushed leaves nothing" {
 }
 
 test "the last number is 9999" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, traylit.vision.VisionSys } {
         let temp = std.r#test.TempDir.with_prefix("traylit-publish")?
         defer std.r#test.TempDir.close_quiet(move temp)
         let root = std.r#test.TempDir.path(temp)
@@ -371,7 +371,7 @@ priv fn check_two_at_once(one: str, two: str, out: str) needs { std.sys.Fs, std.
 }
 
 test "two tasks publishing one name at once both keep their file" {
-    provide { std.sys.Host, std.tasks.PoolTasks } {
+    provide { std.sys.Host, std.tasks.PoolTasks, traylit.vision.VisionSys } {
         let temp = std.r#test.TempDir.with_prefix("traylit-publish")?
         defer std.r#test.TempDir.close_quiet(move temp)
         let root = std.r#test.TempDir.path(temp)

@@ -35,13 +35,13 @@ pub fn output_name(kind: str, option: str, stem: str, en: bool) -> str fails { E
             }
             _ => "${kind}.png",
         },
+        .Own => if kind == "mega" { "Traylit.${mega_choice(option)?.0}" } else { fail .UnknownTool },
         .Single => match kind {
             "frame" => tr(en, "snimek.png", "frame.png"),
             "volume" => tr(en, "hlasitost.mp3", "volume.mp3"),
             "gif" => tr(en, "animace.gif", "animation.gif"),
             "mute" => tr(en, "bez zvuku.mp4", "no sound.mp4"),
             "compress" => tr(en, "mensi.mp4", "smaller.mp4"),
-            "mega" => "Traylit.${mega_choice(option)?.0}",
             "extract" => {
                 // Only for its check: there is no name for a format that cannot be written.
                 extract_codec(option)?
@@ -79,6 +79,8 @@ priv enum Family {
     Sound,
     /// Works on a picture, without ffmpeg.
     Picture,
+    /// Is made by a function of its own, which also names the results.
+    Own,
     /// Has arguments and a name of its own, or is not a tool at all.
     Single,
 }
@@ -89,6 +91,7 @@ priv fn family(kind: str) -> Family {
         "normalize" | "denoise" | "mono" | "tempo" | "bass" | "fade" | "silence" => .Sound,
         "crop" | "effects" | "blur" | "jpeg" | "pixel" | "sharpen" | "avatar" | "border" | "rotate"
         | "convert" | "resize" => .Picture,
+        "qr" | "mega" | "paper" => .Own,
         _ => .Single,
     }
 }
@@ -99,7 +102,7 @@ priv fn add_output_args(mut args: Vec<str>, kind: str, option: str) fails { Erro
         .Video => add_video_args(mut args, kind, option)?,
         .Sound => add_mp3_args(mut args, audio_filter(kind, option)?),
         .Single => add_single_args(mut args, kind, option)?,
-        .Picture => fail .UnknownTool,
+        .Picture | .Own => fail .UnknownTool,
     }
 }
 

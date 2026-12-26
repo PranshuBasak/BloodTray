@@ -2,8 +2,9 @@ namespace traylit.vision
 
 // What Windows can do with files without a window: draw PDF pages and read their text.
 
-/// The C++ side, in `native/`, which `main` provides.
-pub extern service VisionSys {
+/// The C++ side, in `native/`, which `main` provides. Any thread may call it: the calls share nothing
+/// but the `Pdf` they are given, and that has one owner.
+pub shareable extern service VisionSys {
     fn pdf_open(path: [u8]) -> u64 = "traylit_vision_pdf_open"
     fn pdf_pages(pdf: u64) -> u32 = "traylit_vision_pdf_pages"
     fn pdf_draw(pdf: u64, page: u32, path: [u8]) -> u32 = "traylit_vision_pdf_draw"

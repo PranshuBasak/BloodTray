@@ -26,7 +26,7 @@ priv fn stop_worker(orders: std.sync.Channel<JobOrder>, cancel: std.sync.Shared<
 
 /// The worker: runs one order at a time and answers each with one outcome, until `orders` is
 /// closed and empty. It never touches the flag.
-priv fn work(orders: std.sync.Channel<JobOrder>, ended: std.sync.Channel<Outcome>, cancel: std.sync.Shared<std.sync.Atomic<u64>>, programs: traylit.engine.Programs) needs { std.sys.Fs, std.sys.Process } {
+priv fn work(orders: std.sync.Channel<JobOrder>, ended: std.sync.Channel<Outcome>, cancel: std.sync.Shared<std.sync.Atomic<u64>>, programs: traylit.engine.Programs) needs { std.sys.Fs, std.sys.Process, traylit.vision.VisionSys } {
     loop {
         let next = try orders.recv()
         let .Ok(order) = next else { return }

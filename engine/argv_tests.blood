@@ -268,6 +268,8 @@ test "messages in both languages" {
     expect_texts(.PictureUnreadable, "This image format can't be opened.", "Tento formát obrázku nelze otevřít.")
     expect_texts(.NoText, "Enter a link or text.", "Zadej odkaz nebo text.")
     expect_texts(.TextTooLong, "The text is too long for a QR code.", "Text je pro QR kód příliš dlouhý.")
+    expect_texts(.NeedsOffice, "This needs LibreOffice. Get it free at libreoffice.org.", "Tohle potřebuje LibreOffice. Je zdarma na libreoffice.org.")
+    expect_texts(.PdfUnreadable, "This PDF can't be opened. It may be damaged or have a password.", "PDF nejde otevřít. Může být poškozené nebo zamčené heslem.")
     expect_texts(.CantStart { name: "ffmpeg.exe" }, "Can't start ffmpeg.exe", "Nelze spustit ffmpeg.exe")
     expect_texts(.Cancelled, "Cancelled", "Zrušeno")
     expect_texts(.EmptyResult, "The result is empty.", "Výsledek je prázdný.")

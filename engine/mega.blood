@@ -69,9 +69,10 @@ priv fn mega_choice(option: str) -> (str, u64) fails { Error } {
     (parts[0].clone(), quality)
 }
 
-/// ffmpeg's arguments, without the program's name, that turn `source` into `out`.
-pub fn mega_args(source: str, format: str, quality: str, out: str) -> Vec<str> fails { Error } {
-    let (_, q) = mega_choice("$format:$quality")?
+/// ffmpeg's arguments, without the program's name, that turn `source` into the format and quality of
+/// `option`, as `out`.
+pub fn mega_args(source: str, option: str, out: str) -> Vec<str> fails { Error } {
+    let (format, q) = mega_choice(option)?
     let args: Vec<str> = ["-hide_banner", "-nostdin", "-v", "error", "-n", "-protocol_whitelist", "file,pipe"]
     args.append_move(["-threads", THREADS, "-i", source.clone()])
     args.append_move(["-map_metadata", "-1", "-map_chapters", "-1", "-threads", THREADS])
@@ -173,11 +174,18 @@ priv fn add_video_format(mut args: Vec<str>, format: str, q: u64) {
 
 /// Turns the source of `job` into its format in the folder `work`, and returns where it is.
 priv fn make_mega(job: Job, work: str, programs: Programs, cancel: std.sync.Shared<std.sync.Atomic<u64>>) -> str needs { std.sys.Fs, std.sys.Process } fails { std.sys.IoError, Error } {
-    let (format, q) = mega_choice(job.option)?
     let made = join(work, output_name(job.kind, job.option, result_stem(job.source), job.en)?)
+    make_format(job, made, work, programs, cancel)?
+    made
+}
+
+/// Turns the source of `job` into the format and quality of its option, as the new file `made`. What
+/// is needed meanwhile goes into the folder `work`.
+priv fn make_format(job: Job, made: str, work: str, programs: Programs, cancel: std.sync.Shared<std.sync.Atomic<u64>>) needs { std.sys.Fs, std.sys.Process } fails { std.sys.IoError, Error } {
+    let (format, _) = mega_choice(job.option)?
     let page = join(work, "page.jpg")
     let to = if format == "pdf" { page.clone() } else { made.clone() }
-    let args = mega_args(job.source, format, by_quality(q, "small", "normal", "high"), to)?
+    let args = mega_args(job.source, job.option, to)?
     run_program(find_tool(programs.tools_dir, "ffmpeg.exe"), move args, join(work, LOG_NAME), cancel)?
     if format == "pdf" {
         let jpeg = std.sys.Fs.read(page)?
@@ -188,7 +196,6 @@ priv fn make_mega(job: Job, work: str, programs: Programs, cancel: std.sync.Shar
         }
         std.sys.Fs.write(made, picture_page(jpeg.view_of(), head.w.to_u64(), head.h.to_u64()))?
     }
-    made
 }
 
 /// A PDF of one A4 page with the JPEG picture `jpeg` in its middle, as large as it goes. The page

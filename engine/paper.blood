@@ -1,0 +1,165 @@
+namespace traylit.engine
+
+// Documents & PDF. Windows draws and reads PDF pages. LibreOffice and Ghostscript do the rest, if the
+// user has them.
+
+priv const OFFICE: str = "doc docx xls xlsx ppt pptx odt ods odp rtf"
+
+priv fn actions_for(extension: str) -> Vec<str> {
+    if extension == "pdf" { ["pdf-png", "ocr-pdf", "compress-pdf"] } else { ["to-pdf"] }
+}
+
+/// What can be done with every one of the files `sources`. Empty if they have nothing in common.
+pub fn paper_actions(sources: Vec<str>) -> Vec<str> {
+    let shared = actions_for(extension_of(sources.get_cloned(0) ?? ""))
+    for source in sources {
+        let these = actions_for(extension_of(source))
+        shared.retain { action => these.contains(action) }
+    }
+    shared
+}
+
+/// Does what the option of `job` says with its file, and returns the results in the folder `work`.
+priv fn make_paper(job: Job, work: str, programs: Programs, cancel: std.sync.Shared<std.sync.Atomic<u64>>) -> Vec<str> needs { std.sys.Fs, std.sys.Process, traylit.vision.VisionSys } fails { std.sys.IoError, Error } {
+    let extension = extension_of(job.source)
+    let stem = result_stem(job.source)
+    if !actions_for(extension).contains(job.option) {
+        fail .WrongAction
+    }
+    match job.option.clone() {
+        "to-pdf" => {
+            let made = join(work, "$stem.pdf")
+            if is_in(OFFICE, extension) {
+                office_to_pdf(job.source, made, work, programs, cancel)?
+            } else {
+                make_format(Job { kind: "mega", source: job.source.clone(), option: "pdf:high" }, made, work, programs, cancel)?
+            }
+            [made]
+        }
+        "compress-pdf" => {
+            let made = join(work, "$stem - small.pdf")
+            shrink_pdf(job.source, made, work, programs, cancel)?
+            [made]
+        }
+        _ => make_apart(job, work, programs, cancel)?,
+    }
+}
+
+/// The program `name`, with its `.exe`, from the app's own folder, `PATH`, or where LibreOffice and
+/// Ghostscript are installed.
+priv fn find_program(name: str, programs: Programs) -> Option<str> needs { std.sys.Fs } {
+    let folders: Vec<str> = [programs.tools_dir.clone()]
+    folders.append_move(programs.path.clone())
+    for root in programs.roots {
+        folders.push(join(join(root, "LibreOffice"), "program"))
+        let ghostscript = join(root, "gs")
+        for version in (try std.sys.Fs.list(ghostscript)).ok() ?? [] {
+            folders.push(join(join(ghostscript, version.name), "bin"))
+        }
+    }
+    for folder in folders {
+        let path = join(folder, name)
+        if !folder.is_empty() && is_local_file(path) {
+            return .Some(path)
+        }
+    }
+    .None
+}
+
+/// `path` as a link, as LibreOffice wants its folder.
+priv fn file_url(path: str) -> str {
+    let out = "file://"
+    for i in 0..path.len() {
+        let b = path.byte(i)
+        if i == 0 && b != '\\' {
+            out.push("/")
+        }
+        if b == '\\' {
+            out.push("/")
+        } else if std.text.is_ascii_alnum(b) || b == ':' || b == '.' || b == '-' || b == '_' || b == '~' || b == '/' {
+            out.push_scalar(b.to_u32())
+        } else {
+            out.push("%")
+            std.text.push_hex_u64_upper(mut out, b.to_u64(), 2)
+        }
+    }
+    out
+}
+
+/// LibreOffice's arguments to turn `source` into a PDF in the folder `out`. It gets a profile of its
+/// own in `profile`, or an open window of it would take the job over.
+priv fn office_args(source: str, out: str, profile: str) -> Vec<str> {
+    ["-env:UserInstallation=${file_url(profile)}", "--headless", "--convert-to", "pdf", "--outdir", out.clone(), source.clone()]
+}
+
+priv fn office_to_pdf(source: str, made: str, work: str, programs: Programs, cancel: std.sync.Shared<std.sync.Atomic<u64>>) needs { std.sys.Fs, std.sys.Process } fails { std.sys.IoError, Error } {
+    let .Some(program) = find_program("soffice.exe", programs) else { fail .NeedsOffice }
+    let out = join(work, "office")
+    std.sys.Fs.make_dir_all(out)?
+    run_program(program, office_args(source, out, join(programs.temp, "traylit-libreoffice")), join(work, LOG_NAME), cancel)?
+    let results = std.sys.Fs.list(out)?
+    if results.is_empty() {
+        fail .WrongAction
+    }
+    std.sys.Fs.rename(join(out, results[0].name), made)?
+}
+
+/// Ghostscript's arguments. It reads a `%` in the name of the result as a page number, so that is a
+/// plain name in the current folder.
+priv fn shrink_args(source: str) -> Vec<str> {
+    ["-q", "-sDEVICE=pdfwrite", "-dPDFSETTINGS=/ebook", "-dNOPAUSE", "-dBATCH", "-dSAFER", "-sOutputFile=small.pdf", source.clone()]
+}
+
+priv fn shrink_pdf(source: str, made: str, work: str, programs: Programs, cancel: std.sync.Shared<std.sync.Atomic<u64>>) needs { std.sys.Fs, std.sys.Process } fails { std.sys.IoError, Error } {
+    let .Some(program) = find_program("gswin64c.exe", programs) else { fail .NeedsGhostscript }
+    let log = join(work, LOG_NAME)
+    if !ended_well(program, shrink_args(source), log, work, cancel)? {
+        fail .PdfUnreadable
+    }
+    let small = join(work, "small.pdf")
+    if std.sys.Fs.stat(small)?.len >= std.sys.Fs.stat(source)?.len {
+        fail .PdfNotSmaller
+    }
+    std.sys.Fs.rename(small, made)?
+}
+
+priv fn pdf_error(e: traylit.vision.PdfError) -> Error {
+    match e {
+        .NoLanguage => .NoOcrLanguage,
+        .CannotOpen | .Failed => .PdfUnreadable,
+    }
+}
+
+/// Draws or reads the pages of the PDF of `job` into the folder `made`.
+priv fn read_paper(job: Job, made: str) needs { std.sys.Fs, traylit.vision.VisionSys } fails { std.sys.IoError, Error } {
+    let stem = result_stem(job.source)
+    let opened = try traylit.vision.open_pdf(job.source)
+    let pdf = match move opened {
+        .Ok(pdf) => move pdf,
+        .Err(e) => fail pdf_error(e),
+    }
+    defer pdf.close()
+    let count = pdf.pages()
+    if job.option == "pdf-png" {
+        let digits = "$count".len()
+        for page in 0..count {
+            let name = "$stem - page-"
+            name.push_u64_pad_start((page + 1).to_u64(), digits, std.text.Char('0'))
+            name.push(".png")
+            let drawn = try pdf.draw(page, join(made, name))
+            if drawn is .Err(e) {
+                fail pdf_error(e)
+            }
+        }
+        return
+    }
+    let text = ""
+    for page in 0..count {
+        let read = try pdf.text(page)
+        match read {
+            .Ok(words) => text.push("${if page > 0 { "\n" } else { "" }}--- ${page + 1} ---\n${words.trim()}\n"),
+            .Err(e) => fail pdf_error(e),
+        }
+    }
+    std.sys.write_text(join(made, "$stem - OCR.txt"), text)?
+}

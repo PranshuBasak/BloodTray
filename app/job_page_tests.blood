@@ -258,6 +258,69 @@ test "several results each have their row, and what failed is told by name" {
     }
 }
 
+/// The job that a press of the button starts now. It is cancelled at once.
+priv fn job_of(mut rig: Rig) -> traylit.engine.Job {
+    let _ = taken(mut rig)
+    deliver(mut rig, .Start)
+    let jobs = jobs_in(taken(mut rig))
+    assert jobs.len() == 1
+    deliver(mut rig, .JobFailed(.Cancelled))
+    jobs[0].clone()
+}
+
+test "Mega Converter offers what all its files can become" {
+    provide { std.sys.SystemFs } {
+        let rig = file_page("mega")?
+        assert has_button(rig, "Select or drop files") && !shows(rig, "Format")
+        drop_on(mut rig, [r"C:\in\a.png", r"C:\in\b.JPG"])
+        assert shows(rig, "2  ·  a.png") && rig.app.state.notice.is_none()
+        assert has_button(rig, "webp") && has_button(rig, "pdf") && !has_button(rig, "mp4")
+        assert job_of(mut rig) == traylit.engine.Job { kind: "mega", source: r"C:\in\a.png", option: "png:normal", en: true, more: [r"C:\in\b.JPG"] }
+        activate(mut rig, "webp")
+        activate(mut rig, "High")
+        assert job_of(mut rig).option == "webp:high"
+        assert (rig.app.state.prefs.options.lookup("mega") ?? "") == "webp:high"
+        assert lint(rig).is_empty()
+
+        // A sound cannot become a picture: the first thing it can become takes its place, and the
+        // choice is there again for the next picture.
+        drop_on(mut rig, [r"C:\in\c.wav"])
+        assert shows(rig, "1  ·  c.wav") && job_of(mut rig).option == "mp3:high"
+        drop_on(mut rig, [r"C:\in\d.bmp"])
+        assert job_of(mut rig).option == "webp:high"
+
+        drop_on(mut rig, [r"C:\in\a.png", r"C:\in\c.wav"])
+        assert shows(rig, "These files have no action in common. Select each kind separately.")
+        assert !has_button(rig, "Convert") && !shows(rig, "Format")
+        let _ = taken(mut rig)
+        deliver(mut rig, .Start)
+        assert jobs_in(taken(mut rig)).is_empty()
+
+        // A video can become anything, in as many rows of formats as it takes.
+        for (width, height) in [(980.0f32, 660.0f32), (476.0, 300.0), (820.0, 480.0)] {
+            let sized = open_rig(state_in(true, true)?, width, height)
+            open_page(mut sized, "mega")
+            drop_on(mut sized, [r"C:\in\a.mp4"])
+            assert lint(sized).is_empty()
+        }
+    }
+}
+
+test "Documents & PDF offers what fits its files" {
+    provide { std.sys.SystemFs } {
+        let rig = file_page("paper")?
+        drop_on(mut rig, [r"C:\in\a.docx"])
+        assert has_button(rig, "Convert to PDF") && job_of(mut rig).option == "to-pdf"
+        drop_on(mut rig, [r"C:\in\a.pdf", r"C:\in\b.pdf"])
+        assert job_of(mut rig).option == "pdf-png"
+        activate(mut rig, "Read text from a scan")
+        assert job_of(mut rig).option == "ocr-pdf"
+        assert lint(rig).is_empty()
+        drop_on(mut rig, [r"C:\in\a.pdf", r"C:\in\b.docx"])
+        assert shows(rig, "These files have no action in common. Select each kind separately.")
+    }
+}
+
 test "a job names its result in the language of the window" {
     provide { std.sys.SystemFs } {
         let rig = file_page("volume")?
@@ -798,7 +861,7 @@ test "a job that ends while the window is hidden is there when it comes back" {
 }
 
 test "a dropped folder is refused when it is started" {
-    provide { std.sys.SystemFs, std.sys.SystemProcess } {
+    provide { std.sys.SystemFs, std.sys.SystemProcess, traylit.vision.VisionSys } {
         let folder = std.sys.Fs.resolve("assets")?
         let rig = file_page("volume")?
         drop_on(mut rig, [folder.clone()])
@@ -832,9 +895,9 @@ test "the limits of a number and the kind of a tool come from the catalogue" {
         assert rig.app.state.form.mode == "12"
 
         // A file tool that is not ported gets no page of one, and a ported one of another kind none.
-        let convert = index_of(rig, "mega")
-        rig.app.state.tools[convert].kind = "file"
-        open_page(mut rig, "mega")
+        let capture = index_of(rig, "capture")
+        rig.app.state.tools[capture].kind = "file"
+        open_page(mut rig, "capture")
         assert shows(rig, "Coming in a later version") && !has_button(rig, "Select or drop a file")
         rig.app.state.tools[volume].kind = "studio"
         open_page(mut rig, "volume")

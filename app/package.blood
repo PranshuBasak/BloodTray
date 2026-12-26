@@ -11,7 +11,8 @@ Package {
         Dep { name: "svg", source: .Blood }
         Dep { name: "image", source: .Blood }
         Dep { name: "traylit.core" }
-        Dep { name: "traylit.engine" }
+        Dep { name: "traylit.engine", allow_ffi: true }
+        Dep { name: "traylit.vision", allow_ffi: true }
         Dep { name: "traylit.host", allow_ffi: true }
     ]
     // No console window beside the app.
