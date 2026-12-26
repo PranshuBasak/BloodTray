@@ -1,13 +1,13 @@
-// Publishes a zip of the app in Supabase: the file, its row in public.releases, latest.json, and
-// content/release.json, which is what the website offers.
-// Run: npm run publish:app -- ../out/release/Traylit-0.1.0-preview-x64.zip 0.1.0-preview "What is new"
+// Publishes a version of the app in Supabase: its setup and its zip from out/release, the row in
+// public.releases, latest.json, and content/release.json, which is what the website offers.
+// Run: npm run publish:app -- 0.1.0-preview "What is new"
 // Needs `npx supabase login` and `npx supabase link` once. No key is kept on this computer for it.
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { basename, join, resolve } from "node:path";
-import { pathToFileURL } from "node:url";
+import { basename, join } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 /** @typedef {{ version: string, name: string, url: string, bytes: number, sha256: string, notes: string }} Offer */
 
@@ -38,41 +38,54 @@ commit;`;
 /** @param {Offer} offer @param {string} now */
 export const feedOf = ({ version, notes, url, bytes, sha256 }, now) => ({ version, notes, pub_date: now, url, size: bytes, sha256 });
 
+/** What the website offers: the setup, and the zip beside it. @param {Offer} setup @param {Offer} zip */
+export const releaseOf = (setup, zip) => {
+  /** @param {Offer} offer */
+  const file = ({ url, bytes, sha256 }) => ({ url, bytes, sha256 });
+  return { version: setup.version, ...file(setup), zip: file(zip), page: `https://github.com/PranshuBasak/Traylit/releases/tag/v${setup.version}` };
+};
+
 /** @param {string[]} args */
 function supabase(...args) {
   const cli = new URL("../node_modules/supabase/dist/supabase.js", import.meta.url);
   return execFileSync(process.execPath, [cli.pathname.replace(/^\/(\w:)/, "$1"), ...args, "--remote", "--experimental", "--yes"], { stdio: "inherit", cwd: new URL("..", import.meta.url) });
 }
 
-async function main() {
-  const [file, version, ...words] = process.argv.slice(2);
-  if (!file || !version) throw new Error("Give the zip, its version and what is new.");
-  const path = resolve(file);
+/** @param {string} path @param {string} version @param {string} notes @returns {{ offer: Offer, path: string, at: string }} */
+function describe(path, version, notes) {
   const content = readFileSync(path);
-  if (content.length > LIMIT) throw new Error("The zip is over 50 MB, which is the most that Supabase takes.");
+  if (content.length > LIMIT) throw new Error(`${path} is over 50 MB, which is the most that Supabase takes.`);
   const name = basename(path);
-  if (!name.includes(version)) throw new Error(`${name} is not version ${version}.`);
-  const sha256 = createHash("sha256").update(content).digest("hex");
   const at = storagePath({ version, name });
-  const offer = { version, name, url: `${PROJECT}/storage/v1/object/public/${at}`, bytes: content.length, sha256, notes: words.join(" ") };
-  const sql = releaseSql(offer);
+  return { path, at, offer: { version, name, url: `${PROJECT}/storage/v1/object/public/${at}`, bytes: content.length, sha256: createHash("sha256").update(content).digest("hex"), notes } };
+}
+
+async function main() {
+  const [version, ...words] = process.argv.slice(2);
+  if (!version) throw new Error("Give the version and what is new.");
+  const folder = new URL("../../out/release/", import.meta.url);
+  const here = (/** @type {string} */ name) => describe(fileURLToPath(new URL(name, folder)), version, words.join(" "));
+  const setup = here(`Traylit-${version}-setup.exe`);
+  const zip = here(`Traylit-${version}-x64.zip`);
+  const sql = releaseSql(setup.offer);
 
   const temp = mkdtempSync(join(tmpdir(), "traylit-publish-"));
   try {
-    supabase("storage", "cp", path, `ss:///${at}`, "--content-type", "application/zip", "--cache-control", forever);
-    // Nobody is sent to the file before it is known to be whole.
-    const there = Buffer.from(await (await fetch(offer.url)).arrayBuffer());
-    if (createHash("sha256").update(there).digest("hex") !== sha256) throw new Error("What arrived is not what was sent. Nothing points at it yet.");
+    for (const { offer, path, at } of [setup, zip]) {
+      supabase("storage", "cp", path, `ss:///${at}`, "--content-type", at.endsWith(".zip") ? "application/zip" : "application/octet-stream", "--cache-control", forever);
+      // Nobody is sent to the file before it is known to be whole.
+      const there = Buffer.from(await (await fetch(offer.url)).arrayBuffer());
+      if (createHash("sha256").update(there).digest("hex") !== offer.sha256) throw new Error(`${offer.name} did not arrive as it was sent. Nothing points at it yet.`);
+    }
     writeFileSync(join(temp, "release.sql"), sql);
     supabase("db", "query", "--file", join(temp, "release.sql"));
-    writeFileSync(join(temp, "latest.json"), JSON.stringify(feedOf(offer, new Date().toISOString()), null, 2));
+    writeFileSync(join(temp, "latest.json"), JSON.stringify(feedOf(setup.offer, new Date().toISOString()), null, 2));
     supabase("storage", "cp", join(temp, "latest.json"), "ss:///releases/latest.json", "--content-type", "application/json", "--cache-control", aMinute);
   } finally {
     rmSync(temp, { recursive: true, force: true });
   }
-  const mirror = `https://github.com/PranshuBasak/Traylit/releases/download/v${version}/${name}`;
-  writeFileSync(new URL("../content/release.json", import.meta.url), `${JSON.stringify({ version, url: offer.url, mirror, bytes: offer.bytes, sha256 }, null, 2)}\n`);
-  console.log(`\nVersion ${version} is at ${offer.url}\ncontent/release.json points at it: commit and push it for the website to offer it.`);
+  writeFileSync(new URL("../content/release.json", import.meta.url), `${JSON.stringify(releaseOf(setup.offer, zip.offer), null, 2)}\n`);
+  console.log(`\nVersion ${version} is in Supabase. content/release.json points at it: commit and push it for the website to offer it.`);
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {

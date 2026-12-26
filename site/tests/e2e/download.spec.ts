@@ -7,12 +7,15 @@ const MAC = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.1
 test.describe("on Windows", () => {
   test.use({ userAgent: WINDOWS });
 
-  test("the button gives the zip, with its size and checksum", async ({ page }) => {
+  test("the button gives the setup, with its size and checksum, and the zip is beside it", async ({ page }) => {
     await page.goto("/");
     const section = page.locator("#download");
     if (release) {
-      await expect(section.getByRole("link", { name: /Download Traylit/ })).toHaveAttribute("href", (release as { url: string }).url);
-      await expect(section).toContainText((release as { sha256: string }).sha256);
+      await expect(section.getByRole("link", { name: /Download Traylit/ })).toHaveAttribute("href", release.url);
+      expect(release.url).toMatch(/-setup\.exe$/);
+      await expect(section).toContainText(release.sha256);
+      await expect(section.getByRole("link", { name: "zip" })).toHaveAttribute("href", release.zip.url);
+      await expect(section.getByRole("link", { name: "GitHub" })).toHaveAttribute("href", release.page);
     } else {
       await expect(section).toContainText("The first preview comes out soon.");
     }

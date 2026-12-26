@@ -127,11 +127,12 @@ privacy page says so. The browser sends its hits straight to Supabase, so the si
 "Accept all" a hit holds only what happened and on which page. `metrics_daily` and the other `metrics_` views
 are the reports.
 
-A new version of the app goes out with `npm run publish:app -- <zip> <version> "What is new"`.
+A new version of the app goes out with `npm run publish:app -- <version> "What is new"`, once
+`tools\package.ps1`, `tools\installer.ps1` and `tools\installer_test.ps1` have made and tested it.
 
 The launch film is a web page too, in [`video/`](video): `bash video/make.sh` renders it, with music made by
 `music.py`. Its fonts, Schibsted Grotesk and Martian Mono, are under the SIL Open Font License 1.1.
-`tools\package.ps1 <version>` makes the zip of a release. It puts Microsoft's own `onnxruntime.dll` in it,
+`tools\installer.ps1 <version>` makes the setup from the same files, with NSIS. `tools\package.ps1 <version>` makes the zip of a release. It puts Microsoft's own `onnxruntime.dll` in it,
 as the one in an older Windows is too old for Remove background and Voice Split. Put that file with its
 `LICENSE` and `ThirdPartyNotices.txt` into `.toolchain\onnxruntime` first; they are in the `onnxruntime`
 package of Python, 1.23.2.

@@ -34,11 +34,12 @@ export default function Changelog() {
                 ))}
                 <li>A library of everything the app has made, with search, rename, copy and export.</li>
                 <li>English and Czech.</li>
+                <li>A setup that needs no administrator rights, and a zip for those who would rather not install.</li>
               </ul>
               <h3>Not yet</h3>
               <ul>
                 <li>{planned.length} planned tools, such as screen recording, clipping and online media.</li>
-                <li>An installer, updates from inside the app, and a signature that Windows knows.</li>
+                <li>Updates from inside the app, starting quietly with Windows, and a signature that Windows knows.</li>
                 <li>Controls that are scrolled out of view cannot be reached with the Tab key.</li>
                 <li>Pictures can have at most 67 megapixels.</li>
               </ul>

@@ -9,7 +9,13 @@ import { downloadState, megabytes, release } from "@/lib/release";
 
 const never = () => () => {};
 
-/** The button that gives the zip, or what there is to say in its place. */
+const Other = ({ href, children }: { href: string; children: string }) => (
+  <a href={href} data-track="download_click" className="text-foreground underline decoration-primary underline-offset-4 hover:text-primary">
+    {children}
+  </a>
+);
+
+/** The button that gives the setup, or what there is to say in its place. */
 export function DownloadBox() {
   // The page is the same file for everyone, so it learns only in the browser where it is.
   const agent = useSyncExternalStore(never, () => navigator.userAgent, () => "");
@@ -49,16 +55,10 @@ export function DownloadBox() {
           </a>
         </Button>
       </BorderBeam>
-      <p className="text-sm text-muted-foreground">
-        Version {release.version}, {megabytes(release.bytes)} zip, 64-bit
-        {release.mirror && (
-          <>
-            , also{" "}
-            <a href={release.mirror} data-track="download_click" className="text-foreground underline decoration-primary underline-offset-4 hover:text-primary">
-              on GitHub
-            </a>
-          </>
-        )}
+      <p className="text-center text-sm leading-relaxed text-muted-foreground">
+        Version {release.version}, {megabytes(release.bytes)}, 64-bit. Installs without administrator rights.
+        <br />
+        Rather not install? Take the <Other href={release.zip.url}>zip</Other>, or see both on <Other href={release.page}>GitHub</Other>.
       </p>
       <p className="max-w-full font-mono text-[0.6875rem] break-all text-muted-foreground">SHA-256 {release.sha256}</p>
     </div>

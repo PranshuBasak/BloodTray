@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { feedOf, releaseSql, storagePath } from "../scripts/publish.mjs";
+import { feedOf, releaseOf, releaseSql, storagePath } from "../scripts/publish.mjs";
 
 const offer = { version: "0.2.0-preview", name: "Traylit-0.2.0-preview-x64.zip", url: "https://a.supabase.co/x.zip", bytes: 12, sha256: "a".repeat(64), notes: "It's new" };
 
@@ -21,5 +21,14 @@ describe("publishing a version", () => {
 
   test("the feed says what is newest", () => {
     expect(feedOf(offer, "2026-12-26T00:00:00.000Z")).toEqual({ version: offer.version, notes: offer.notes, pub_date: "2026-12-26T00:00:00.000Z", url: offer.url, size: 12, sha256: offer.sha256 });
+  });
+
+  test("the website gets the setup first and the zip beside it", () => {
+    const setup = { ...offer, name: "Traylit-0.2.0-preview-setup.exe", url: "https://a.supabase.co/s.exe", sha256: "b".repeat(64) };
+    expect(releaseOf(setup, offer)).toEqual({
+      version: "0.2.0-preview", url: setup.url, bytes: 12, sha256: setup.sha256,
+      zip: { url: offer.url, bytes: 12, sha256: offer.sha256 },
+      page: "https://github.com/PranshuBasak/Traylit/releases/tag/v0.2.0-preview",
+    });
   });
 });

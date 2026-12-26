@@ -1,7 +1,7 @@
 import { describe, expect, test } from "vitest";
 import { downloadState, megabytes, type Release } from "@/lib/release";
 
-const release: Release = { version: "0.1.0-preview", url: "https://example.test/a.zip", bytes: 8_512_345, sha256: "ab".repeat(32) };
+const release: Release = { version: "0.1.0-preview", url: "https://example.test/a-setup.exe", bytes: 8_512_345, sha256: "ab".repeat(32), zip: { url: "https://example.test/a.zip", bytes: 9, sha256: "cd".repeat(32) }, page: "https://example.test" };
 const WINDOWS = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/143.0 Safari/537.36";
 const OTHERS = {
   mac: "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 Version/18.0 Safari/605.1.15",
@@ -11,13 +11,13 @@ const OTHERS = {
 };
 
 describe("what the download button does", () => {
-  test("a Windows PC gets the zip", () => expect(downloadState(release, WINDOWS)).toBe("ready"));
+  test("a Windows PC gets the app", () => expect(downloadState(release, WINDOWS)).toBe("ready"));
 
   test.each(Object.entries(OTHERS))("%s is told that it is for Windows", (_, agent) => {
     expect(downloadState(release, agent)).toBe("not-windows");
   });
 
-  test("a browser that does not say gets the zip", () => expect(downloadState(release, "")).toBe("ready"));
+  test("a browser that does not say gets the app", () => expect(downloadState(release, "")).toBe("ready"));
 
   test("without a release there is nothing to get, on any computer", () => {
     expect(downloadState(null, WINDOWS)).toBe("soon");

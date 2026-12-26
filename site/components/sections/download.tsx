@@ -14,6 +14,10 @@ const QUESTIONS = [
     "The app is not signed yet, and Windows says so about every new unsigned program. The download shows its SHA-256, so you can check that the file is the one published here.",
   ],
   [
+    "How do I update or remove it?",
+    "Run the newer setup over the old one: it closes Traylit first and keeps your settings. To remove it, use Installed apps in the Windows settings.",
+  ],
+  [
     "Does it need anything else?",
     "The video and audio tools and the Mega Converter need ffmpeg. Install it once with “winget install Gyan.FFmpeg”. Word and Excel files need LibreOffice to become PDFs, and making a PDF smaller needs Ghostscript. Everything else works as it is.",
   ],
