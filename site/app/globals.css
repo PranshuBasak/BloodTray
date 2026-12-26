@@ -134,6 +134,49 @@
   [data-stage="paused"] > .stage-canvas {
     opacity: 1;
   }
+  /* The scene is not the size of its still picture, so that goes when the scene has come. */
+  .scene-box > img {
+    transition: opacity 0.6s;
+  }
+  .scene-box:not([data-stage="still"]) > img {
+    opacity: 0;
+  }
+  /* A scene that stays in the window while the page scrolls past it. Without motion or without
+     JavaScript it is an ordinary section. */
+  @media (scripting: enabled) and (prefers-reduced-motion: no-preference) {
+    .scroll-scene {
+      height: 350svh;
+    }
+    .scene-pin {
+      position: sticky;
+      top: 0;
+      height: calc(100svh - var(--bar));
+      padding-block: 2rem;
+    }
+    .scene-box {
+      display: grid;
+      align-items: center;
+      height: 100%;
+      min-height: 0;
+    }
+    @media (width < 64rem) {
+      .scene-pin {
+        grid-template-rows: auto minmax(0, 1fr);
+        padding-block: 3.5rem 1rem;
+      }
+    }
+  }
+  .scene-lines li {
+    transition: color 0.4s;
+  }
+  [data-line] .scene-lines li {
+    color: #6d6d78;
+  }
+  [data-line="0"] .scene-lines li:nth-child(1),
+  [data-line="1"] .scene-lines li:nth-child(2),
+  [data-line="2"] .scene-lines li:nth-child(3) {
+    color: var(--foreground);
+  }
   /* The light with no canvas to draw it. It rises from the mark in the taskbar. */
   .glow {
     background:
