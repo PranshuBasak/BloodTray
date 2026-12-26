@@ -354,9 +354,11 @@ bool start_explorer(const std::wstring& path) {
     return true;
 }
 
-// True if the shell took the request to open the folder `path`, or to show `path` in its folder.
-bool ask_shell(const std::wstring& path, bool open) {
-    if (open) return open_by_id(path);
+enum class Wish { kSelect, kOpenFolder, kOpenFile };
+
+// True if the shell took the request to open `path`, or to show it in its folder.
+bool ask_shell(const std::wstring& path, Wish wish) {
+    if (wish != Wish::kSelect) return open_by_id(path);
     if (explorer_opens(L"Directory") && explorer_opens(L"Folder")) return select_in_window(path);
     // With another program for folders, SHOpenFolderAndSelectItems starts that one, waits 20 s for
     // it to answer as Explorer would, fails and selects nothing. Explorer started by hand does
@@ -369,18 +371,20 @@ bool ask_shell(const std::wstring& path, bool open) {
 
 // Looks for the path and has the shell show it, each away from this thread with a limit: a share
 // that does not answer and a slow start of Explorer must not hold the caller for long.
-uint32_t show(const uint8_t* text, size_t len, bool open) {
+uint32_t show(const uint8_t* text, size_t len, Wish wish) {
     try {
         std::wstring path = full_path(text, len);
         if (path.empty()) return 0;
         DWORD attributes = attributes_of(path);
         if (attributes == INVALID_FILE_ATTRIBUTES) return 0;
-        if (open && !(attributes & FILE_ATTRIBUTE_DIRECTORY)) return 0;
-        return within(kShellMs, false, [path, open] {
+        bool folder = attributes & FILE_ATTRIBUTE_DIRECTORY;
+        if (wish == Wish::kOpenFolder && !folder) return 0;
+        if (wish == Wish::kOpenFile && folder) return 0;
+        return within(kShellMs, false, [path, wish] {
             if (FAILED(CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE))) {
                 return false;
             }
-            bool taken = ask_shell(path, open);
+            bool taken = ask_shell(path, wish);
             CoUninitialize();
             return taken;
         });
@@ -398,20 +402,23 @@ bool open_clipboard(HWND owner) {
     return true;
 }
 
-bool put_on_clipboard(HWND owner, const std::wstring& text) {
-    size_t bytes = (text.size() + 1) * sizeof(wchar_t);
+// Puts `bytes` of `data` on the clipboard as `format`. The clipboard is opened for it from a window of
+// this thread's own: with none, Windows takes no data.
+bool put_on_clipboard(UINT format, const void* data, size_t bytes) {
+    HWND owner = CreateWindowExW(0, L"STATIC", nullptr, 0, 0, 0, 0, 0, HWND_MESSAGE, nullptr, nullptr, nullptr);
+    if (!owner) return false;
     HGLOBAL memory = GlobalAlloc(GMEM_MOVEABLE, bytes);
-    if (!memory) return false;
     bool copied = false;
-    if (void* to = GlobalLock(memory)) {
-        memcpy(to, text.c_str(), bytes);
+    if (void* to = memory ? GlobalLock(memory) : nullptr) {
+        memcpy(to, data, bytes);
         GlobalUnlock(memory);
         if (open_clipboard(owner)) {
-            copied = EmptyClipboard() && SetClipboardData(CF_UNICODETEXT, memory);
+            copied = EmptyClipboard() && SetClipboardData(format, memory);
             CloseClipboard();
         }
     }
-    if (!copied) GlobalFree(memory);  // Else it is the clipboard's now.
+    if (memory && !copied) GlobalFree(memory);  // Else it is the clipboard's now.
+    DestroyWindow(owner);
     return copied;
 }
 
@@ -473,23 +480,41 @@ extern "C" uint32_t traylit_host_pick_folder(const uint8_t* title, size_t title_
 }
 
 extern "C" uint32_t traylit_host_reveal(const uint8_t* path, size_t len) {
-    return show(path, len, false);
+    return show(path, len, Wish::kSelect);
 }
 
 extern "C" uint32_t traylit_host_open_folder(const uint8_t* path, size_t len) {
-    return show(path, len, true);
+    return show(path, len, Wish::kOpenFolder);
+}
+
+extern "C" uint32_t traylit_host_open_file(const uint8_t* path, size_t len) {
+    return show(path, len, Wish::kOpenFile);
 }
 
 extern "C" uint32_t traylit_host_copy(const uint8_t* text, size_t len) {
     try {
         std::wstring wide = to_utf16(text, len);
-        // A window of this thread's to own the clipboard: with none, Windows takes no data.
-        HWND owner = CreateWindowExW(0, L"STATIC", nullptr, 0, 0, 0, 0, 0, HWND_MESSAGE, nullptr,
-                                     nullptr, nullptr);
-        if (!owner) return 0;
-        bool copied = put_on_clipboard(owner, wide);
-        DestroyWindow(owner);
-        return copied;
+        return put_on_clipboard(CF_UNICODETEXT, wide.c_str(), (wide.size() + 1) * sizeof(wchar_t));
+    } catch (...) {
+        return 0;
+    }
+}
+
+// `paths` holds one after another, each followed by a zero byte. They go on the clipboard as Explorer
+// puts files there.
+extern "C" uint32_t traylit_host_copy_files(const uint8_t* paths, size_t len) {
+    try {
+        // The zero bytes stay where they are, and one more ends the list.
+        std::wstring names = to_utf16(paths, len);
+        if (names.size() < 2) return 0;
+        names.push_back(L'\0');
+        DROPFILES head{};
+        head.pFiles = sizeof head;
+        head.fWide = TRUE;
+        std::vector<uint8_t> data(sizeof head + names.size() * sizeof(wchar_t));
+        memcpy(data.data(), &head, sizeof head);
+        memcpy(data.data() + sizeof head, names.data(), names.size() * sizeof(wchar_t));
+        return put_on_clipboard(CF_HDROP, data.data(), data.size());
     } catch (...) {
         return 0;
     }

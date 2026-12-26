@@ -75,6 +75,10 @@ pub fn process(job: Job, output: str, programs: Programs, cancel: std.sync.Share
 /// result's name. The folder goes when this returns, however it returns.
 priv fn process_in_work_folder(job: Job, output: str, programs: Programs, cancel: std.sync.Shared<std.sync.Atomic<u64>>) -> Vec<str> needs { std.sys.Fs, std.sys.Process, traylit.vision.VisionSys } fails { std.sys.IoError, Error } {
     check_cancel(cancel)?
+    if job.kind == "export" {
+        // The one that puts the files themselves into the folder, as they are.
+        return [copy_out(job.source, output, cancel)?]
+    }
     if job.kind != "qr" && !is_local_file(job.source) {
         fail .MissingFile
     }

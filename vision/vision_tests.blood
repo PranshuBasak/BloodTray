@@ -87,3 +87,22 @@ test "a model that is not there or damaged cannot be opened" {
         }
     }
 }
+
+test "a move never replaces a file" {
+    provide { std.sys.Host, VisionSys } {
+        let temp = std.r#test.TempDir.with_prefix("traylit-move")?
+        defer std.r#test.TempDir.close_quiet(move temp)
+        let root = std.r#test.TempDir.path(temp)
+        let (a, b) = ("$root\\žluť a.txt", "$root\\b & c.txt")
+        std.sys.write_text(a, "a")?
+        std.sys.write_text(b, "b")?
+        assert move_file(a, b) == .Taken
+        assert std.sys.Fs.read_text(a)? == "a" && std.sys.Fs.read_text(b)? == "b"
+        assert move_file(b, "$root\\d.txt") == .Moved && move_file(b, "$root\\e.txt") == .Failed
+        assert std.sys.Fs.read_text("$root\\d.txt")? == "b"
+        // Only the size of the letters changes.
+        assert move_file(a, "$root\\ŽLUŤ A.txt") == .Moved
+        // What is not there does not go to the Recycle Bin.
+        assert !trash(b) && !trash("") && !trash("$root\\gone\\x.txt")
+    }
+}

@@ -1,6 +1,7 @@
 namespace traylit.vision
 
-// What Windows can do with files without a window: draw PDF pages, read their text and run models.
+// What Windows can do with files without a window: draw PDF pages and read their text, run
+// models, and use the Recycle Bin.
 
 /// The C++ side, in `native/`, which `main` provides. Any thread may call it: the calls share nothing
 /// but the `Pdf` or `Model` they are given, which has one owner, and ONNX Runtime, which has a lock.
@@ -15,6 +16,8 @@ pub shareable extern service VisionSys {
     fn model_open(path: [u8]) -> u64 = "traylit_vision_model_open"
     fn model_run(model: u64, shape: [u64], input: [f32], mut out: [f32]) -> u32 = "traylit_vision_model_run"
     fn model_close(model: u64) = "traylit_vision_model_close"
+    fn trash(path: [u8]) -> u32 = "traylit_vision_trash"
+    fn move_file(from: [u8], to: [u8]) -> u32 = "traylit_vision_move"
 }
 
 @derive(Copy, Eq)
@@ -108,4 +111,27 @@ pub fn Model.run(model: Model, shape: Vec<u64>, input: [f32], size: u64) -> Vec<
         fail .Failed
     }
     out
+}
+
+/// Moves the file at the whole path `path` to the Recycle Bin. False if it is still there, as on a
+/// drive without a bin, where Windows asks the user before it deletes the file.
+pub fn trash(path: str) -> bool needs { VisionSys } {
+    VisionSys.trash(std.bytes.of_str(path)) != 0
+}
+
+@derive(Copy, Eq)
+pub enum MoveResult {
+    Moved,
+    /// Something is at the new path already.
+    Taken,
+    Failed,
+}
+
+/// Moves a file to another whole path on its drive, and never replaces anything.
+pub fn move_file(from: str, to: str) -> MoveResult needs { VisionSys } {
+    match VisionSys.move_file(std.bytes.of_str(from), std.bytes.of_str(to)) {
+        0 => .Moved,
+        1 => .Taken,
+        _ => .Failed,
+    }
 }

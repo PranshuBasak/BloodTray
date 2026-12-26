@@ -8,6 +8,7 @@ priv fn some_errors() -> Vec<Error> {
         .NeedsOffice, .NeedsGhostscript, .NoOcrLanguage, .PdfUnreadable, .PdfNotSmaller, .WrongAction,
         .FitLimit, .NoLength, .NoSubject, .NoRuntime, .BadModel,
         .DownloadFailed, .BadDownload,
+        .InvalidName, .NameTaken, .FileChanged, .CannotMove, .CannotRecycle,
         .PictureTooLarge, .PictureUnreadable, .TooLargeForWebp, .NoText, .TextTooLong, .OutOfMemory,
         .CantStart { name: "a b.exe" }, .Tool { line: "x: 1 ž" }, .Io { detail: r"C:\a: 5" },
     ]

@@ -23,7 +23,9 @@ pub extern service HostSys {
     fn pick_folder(title: [u8], start: [u8]) -> u32 = "traylit_host_pick_folder"
     fn reveal(path: [u8]) -> u32 = "traylit_host_reveal"
     fn open_folder(path: [u8]) -> u32 = "traylit_host_open_folder"
+    fn open_file(path: [u8]) -> u32 = "traylit_host_open_file"
     fn copy(text: [u8]) -> u32 = "traylit_host_copy"
+    fn copy_files(paths: [u8]) -> u32 = "traylit_host_copy_files"
     fn window() -> u64 = "traylit_host_window"
     fn resize(width: u32, height: u32) = "traylit_host_resize"
     fn alert(text: [u8]) = "traylit_host_alert"
@@ -199,6 +201,23 @@ pub fn reveal(path: str) -> bool needs { HostSys } {
 /// program's name or a web address. Otherwise as `reveal`.
 pub fn open_folder(path: str) -> bool needs { HostSys } {
     HostSys.open_folder(std.bytes.of_str(path)) != 0
+}
+
+/// Opens the file `path`, a full path, with the program the user opens such files with. It would run a
+/// program, so only give it files of kinds that are none. Otherwise as `open_folder`.
+pub fn open_file(path: str) -> bool needs { HostSys } {
+    HostSys.open_file(std.bytes.of_str(path)) != 0
+}
+
+/// Puts the files at these full paths on the clipboard, as copying them in Explorer does. False as
+/// for `copy_text`, or if there are none.
+pub fn copy_files(paths: Vec<str>) -> bool needs { HostSys } {
+    let packed = std.bytes.Bytes.new()
+    for path in paths {
+        packed.push_str(path)
+        packed.push_byte(0)
+    }
+    HostSys.copy_files(packed.view_of()) != 0
 }
 
 /// Puts `text` on the clipboard. False if that failed, as when another program held the clipboard
