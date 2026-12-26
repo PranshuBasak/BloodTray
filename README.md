@@ -119,12 +119,15 @@ see `vision/native/LICENSE-onnxruntime`.
 The website is in [`site/`](site), a Next.js page that takes its tool list and pictures from the app:
 `npm run sync-app`, `npm run dev`, `npm run check`, `npm run e2e`.
 
-It can count its visits: without cookies or identifiers, and straight from the browser to a Supabase
-database, so that the site stays plain files. Run [`site/metrics/setup.sql`](site/metrics/setup.sql) in
-the SQL editor of a Supabase project, and give the build `NEXT_PUBLIC_METRICS_URL` (the project's URL)
-and `NEXT_PUBLIC_METRICS_KEY` (its publishable key, never a secret one). Without the two, nothing is
-counted, and the privacy page says so. `select * from traylit.daily;` shows the result; `sources`,
-`visitors` and `how_far` show the rest.
+Supabase keeps the visits and the app's zip. [`site/supabase/migrations`](site/supabase/migrations) makes
+the tables, the reports and the public bucket `releases`: `npx supabase login`, `npx supabase link`, then
+`npx supabase db push`. The build needs `NEXT_PUBLIC_SUPABASE_URL` and
+`NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` (never a secret key). Without the two, nothing is counted, and the
+privacy page says so. The browser sends its hits straight to Supabase, so the site stays plain files. Before
+"Accept all" a hit holds only what happened and on which page. `metrics_daily` and the other `metrics_` views
+are the reports.
+
+A new version of the app goes out with `npm run publish:app -- <zip> <version> "What is new"`.
 `tools\package.ps1 <version>` makes the zip of a release. It puts Microsoft's own `onnxruntime.dll` in it,
 as the one in an older Windows is too old for Remove background and Voice Split. Put that file with its
 `LICENSE` and `ThirdPartyNotices.txt` into `.toolchain\onnxruntime` first; they are in the `onnxruntime`

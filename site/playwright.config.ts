@@ -10,7 +10,15 @@ export default defineConfig({
   retries: 0,
   reporter: "line",
   timeout: 30_000,
-  use: { baseURL: `http://localhost:${port}`, channel: "chrome" },
+  use: {
+    baseURL: `http://localhost:${port}`,
+    channel: "chrome",
+    // Somebody who has answered the question about cookies, so that it is in nobody's way.
+    storageState: {
+      cookies: [{ name: "tl_consent", value: "essential", domain: "localhost", path: "/", expires: -1, httpOnly: false, secure: false, sameSite: "Lax" }],
+      origins: [],
+    },
+  },
   webServer: {
     command: `npx next start -p ${port}`,
     url: `http://localhost:${port}`,

@@ -20,10 +20,10 @@ export function Hero() {
           </p>
           <div className="mt-10 flex flex-wrap gap-3">
             <Button asChild className="h-12 px-6 text-base font-semibold">
-              <a href="#download">Download for Windows</a>
+              <a href="#download" data-track="cta_click">Download for Windows</a>
             </Button>
             <Button asChild variant="outline" className="h-12 border-foreground/25 bg-background/40 px-6 text-base">
-              <a href="#tools">See all {working.length} tools</a>
+              <a href="#tools" data-track="cta_click">See all {working.length} tools</a>
             </Button>
           </div>
         </div>

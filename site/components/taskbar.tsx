@@ -35,7 +35,7 @@ export function Taskbar() {
       </ul>
       <div className="ml-auto flex items-center gap-3 lg:ml-0">
         <Button asChild className="h-9 px-4 font-semibold">
-          <a href="/#download">Download</a>
+          <a href="/#download" data-track="cta_click">Download</a>
         </Button>
         <a id="light" href="/#opens" aria-label="See Traylit open" className="grid size-9 place-items-center rounded-lg text-primary hover:bg-foreground/8">
           <Mark className="light size-5" />

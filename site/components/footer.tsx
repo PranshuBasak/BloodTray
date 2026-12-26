@@ -32,6 +32,7 @@ const COLUMNS: { title: string; links: [name: string, href: string][] }[] = [
       ["Privacy", "/privacy"],
       ["Terms of use", "/terms"],
       ["Cookies", "/cookies"],
+      ["Cookie settings", "/cookies#choice"],
       ["Licences and credits", "/licences"],
       ["Accessibility", "/accessibility"],
     ],

@@ -9,7 +9,8 @@
     "lint": "eslint",
     "check": "tsc --noEmit && eslint . && vitest run",
     "e2e": "node scripts/e2e.mjs",
-    "sync-app": "node scripts/sync-app.mjs"
+    "sync-app": "node scripts/sync-app.mjs",
+    "publish:app": "node scripts/publish.mjs"
   },
   "dependencies": {
     "@gsap/react": "^2.1.2",
@@ -41,6 +42,7 @@
     "@types/three": "^0.188.0",
     "eslint": "^10",
     "eslint-config-next": "16.5.3",
+    "supabase": "^3.8.0",
     "tailwindcss": "4.3.3",
     "typescript": "^5",
     "vitest": "^5.1.2"

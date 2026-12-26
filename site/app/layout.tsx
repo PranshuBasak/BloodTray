@@ -1,8 +1,9 @@
 import type { Metadata, Viewport } from "next";
 import { Martian_Mono, Schibsted_Grotesk } from "next/font/google";
+import { ConsentNote } from "@/components/consent";
 import { Footer } from "@/components/footer";
-import { Metrics } from "@/components/metrics";
 import { Taskbar } from "@/components/taskbar";
+import { Tracker } from "@/components/tracker";
 import "./globals.css";
 
 const schibsted = Schibsted_Grotesk({ variable: "--font-schibsted", subsets: ["latin"] });
@@ -36,7 +37,8 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
         {children}
         <Footer />
         <Taskbar />
-        <Metrics />
+        <ConsentNote />
+        <Tracker />
       </body>
     </html>
   );

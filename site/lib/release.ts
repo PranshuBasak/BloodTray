@@ -1,7 +1,7 @@
 import data from "@/content/release.json";
 
 /** A published zip of the app. */
-export type Release = { version: string; url: string; bytes: number; sha256: string };
+export type Release = { version: string; url: string; bytes: number; sha256: string; /** The same zip elsewhere. */ mirror?: string };
 
 /** The one to download, or `null` before the first. */
 export const release = data as Release | null;

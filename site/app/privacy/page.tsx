@@ -1,7 +1,7 @@
-import { OptOut } from "@/components/opt-out";
+import { CookieChoice } from "@/components/cookie-choice";
 import { Doc, type Section } from "@/components/pages/doc";
 import { facts } from "@/lib/facts";
-import { counts } from "@/lib/metrics";
+import { counts } from "@/lib/track";
 import { pageMetadata } from "@/lib/page-metadata";
 import { creator, site } from "@/lib/site";
 
@@ -9,39 +9,54 @@ export const metadata = pageMetadata("/privacy", "Privacy", "What the Traylit ap
 
 const Mail = () => <a href={`mailto:${creator.email}`}>{creator.email}</a>;
 
-const counting: Section = counts
-  ? {
-      id: "counting",
-      title: "What this website counts",
-      body: (
-        <>
-          <p>To learn how people find Traylit and whether the page works for them, the site counts visits. For a page you open it keeps:</p>
-          <ul>
-            <li>the page, and the name of the site you came from, without the rest of its address, or the label (“utm_source”) of the link you followed;</li>
-            <li>the kind of browser, system and device, such as “Firefox, Windows, computer”, without versions;</li>
-            <li>your language, your time zone and the width of the window to the nearest hundred;</li>
-            <li>how long the page was open, how far you scrolled, the last part of the front page you reached, and whether you pressed Download or Copy the link.</li>
-          </ul>
-          <p>
-            There is no identifier, so two visits by one person look like visits by two. No cookie is set, no IP address
-            is saved with a visit, and nothing is combined with data from elsewhere or used for ads.
-          </p>
-          <p>
-            A browser that sends Do Not Track or Global Privacy Control is not counted at all. Nor is yours, if you say so
-            here. The switch leaves one note in this browser, so that the choice is remembered:
-          </p>
-          <OptOut />
-        </>
-      ),
-    }
-  : { id: "counting", title: "What this website counts", body: <p>Nothing. This website does not count its visits at the moment.</p> };
+const COUNTED: Section[] = [
+  {
+    id: "without-yes",
+    title: "The website, without your OK",
+    body: (
+      <>
+        <p>
+          Until you choose, or if you choose “Essential only”, the site keeps an anonymous count of pages opened, buttons
+          pressed and downloads. An entry holds the name of what happened, the page and the time. There is no IP address,
+          no device and no number in it, so it cannot be tied to you. For a download, the country is kept too.
+        </p>
+        <p>A browser that sends Do Not Track or Global Privacy Control counts as “Essential only”, and is not asked.</p>
+      </>
+    ),
+  },
+  {
+    id: "with-yes",
+    title: "The website, with your OK",
+    body: (
+      <>
+        <p>If you choose “Accept all”, your browser gets a random visitor number and a session number, and the site records:</p>
+        <ul>
+          <li>your IP address, and the country that belongs to it;</li>
+          <li>your browser and its version, your system, and the kind of device;</li>
+          <li>your languages, time zone, screen and window size, and whether you like dark colours and less motion;</li>
+          <li>the number of processor cores, the memory and the kind of connection, where the browser says so;</li>
+          <li>the page you came from, and the campaign labels (“utm_…”) of the link you followed;</li>
+          <li>the pages you open, for how long and how far you read, which buttons and outside links you press, and downloads.</li>
+        </ul>
+        <p>
+          It shows me who finds Traylit, and what on the page works. It is not combined with data from elsewhere and not
+          used for ads. You can take your OK back at any time:
+        </p>
+        <CookieChoice />
+      </>
+    ),
+  },
+];
+const NOT_COUNTED: Section[] = [
+  { id: "counting", title: "The website", body: <p>It does not count or record its visits at the moment.</p> },
+];
 
 export default function Privacy() {
   return (
     <Doc
       title="Privacy"
       updated={site.updated}
-      intro={<p>The app works on your PC and reports nothing. The website counts visits without knowing whose they are. That is all of it, and the details are below.</p>}
+      intro={<p>{counts ? "The app works on your PC and reports nothing. The website counts its visits, and records yours only if you say yes." : "The app works on your PC and reports nothing, and the website does not record visits."}</p>}
       sections={[
         {
           id: "who",
@@ -74,7 +89,7 @@ export default function Privacy() {
             </>
           ),
         },
-        counting,
+        ...(counts ? COUNTED : NOT_COUNTED),
         {
           id: "others",
           title: "Who else is involved",
@@ -87,12 +102,13 @@ export default function Privacy() {
                 </li>
                 {counts && (
                   <li>
-                    <strong>Supabase</strong> stores the counted visits. It too gets your IP address with the request and
-                    may keep it for a short time in its logs. It is not stored with the visit.
+                    <strong>Supabase</strong> stores the counts, the recorded visits and the app&apos;s download, on servers in
+                    London, United Kingdom. It gets your IP address with each request and may keep it for a short time in
+                    its logs.
                   </li>
                 )}
                 <li>
-                  <strong>GitHub</strong> delivers the download, the source code and the voice models, under its own
+                  <strong>GitHub</strong> delivers the source code, a second copy of the download and the voice models, under its own
                   privacy statement.
                 </li>
               </ul>
@@ -109,7 +125,8 @@ export default function Privacy() {
           title: "How long it is kept",
           body: (
             <ul>
-              {counts && <li>Counted visits: 13 months, so that a month can be compared with the same one a year before. Then they are deleted.</li>}
+              {counts && <li>IP addresses and full browser names: 90 days, then they are deleted from the records.</li>}
+              {counts && <li>Everything else about visits, sessions and visitors: 13 months, so that a month can be compared with the same one a year before.</li>}
               <li>Emails you send me: as long as it takes to deal with them, or as long as the law asks.</li>
             </ul>
           ),
@@ -119,9 +136,10 @@ export default function Privacy() {
           title: "Why this is allowed",
           body: (
             <p>
-              Under the GDPR and the UK GDPR, the ground is legitimate interest: to deliver the site, to keep it safe, and
-              to know in general terms how it is used, in the way that says least about you. Emails are handled because you
-              asked for an answer. India&apos;s Digital Personal Data Protection Act, 2023, is followed in the same way.
+              Under the GDPR, the UK GDPR and India&apos;s Digital Personal Data Protection Act, 2023: recording your visits
+              rests on your consent, which you can take back as easily as you gave it. Delivering the site, keeping it safe
+              and counting without identifiers rest on legitimate interest. Emails are handled because you asked for an
+              answer.
             </p>
           ),
         },
@@ -132,8 +150,7 @@ export default function Privacy() {
             <>
               <p>
                 You can ask what I hold about you, have it corrected or deleted, get a copy, or object. Write to <Mail />.
-                Counted visits carry nothing by which yours could be found, so I can stop counting you, but cannot pick out
-                what was counted.
+                {counts && "For your recorded visits, send the value of the cookie “tl_vid” with it: it is the only thing by which I can find them. The anonymous count holds nothing that could be found."}
               </p>
               <p>If you are not satisfied, you can complain to the data protection authority where you live.</p>
             </>
