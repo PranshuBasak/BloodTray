@@ -46,7 +46,7 @@ Blood 0.0.23, LLVM 23.1.7, Windows 11, Intel Iris Xe.
 | 4 | System tools | disk, uninstall, sorter, display, limiter, clicker, antiscreenshare | 86 |
 | 5 | Capture and audio | capture, clipping, screenshot, mixer, microphone, voice, narration | 93 |
 | 6 | Vision and phone | ocr, translate, phone, filelink, wifimic, wificam, touchpad, clipboard, second, speaker | 103 |
-| 7 | Release: tabs, glass look, tour, MCP, icon, installer, CI, keyboard reach for controls scrolled out of view, parity audit | none | 103 |
+| 7 | Release: tabs, glass look, tour, MCP, start with Windows, saved window position, icon, installer, CI, keyboard reach for controls scrolled out of view, parity audit | none | 103 |
 
 Tools that are not ported yet stay in the list with a "Coming in a later version" page, so the gap is always visible.
 
