@@ -45,7 +45,8 @@ This makes a release build, `out\Traylit.exe`, with its `assets\` folder beside 
 belong together.
 
 Closing the window hides it to the tray. The tray icon, a second start and Ctrl+Alt+F11 bring it
-back; Quit is in the tray menu.
+back; Quit is in the tray menu. A countdown that ends while the window is hidden or minimized is
+told by a Windows notification without a sound; a click on it shows the window.
 
 Settings are kept in `%APPDATA%\Traylit`. On the first start they are taken over from QUANT's
 `%APPDATA%\QUANT`, which is only read. With no saved language, Traylit is in Czech on a Windows

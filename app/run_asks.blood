@@ -23,6 +23,8 @@ priv enum Act {
     PickFolder(str),
     StartJob(JobOrder),
     CancelJob,
+    /// Show a notification with this title and text.
+    Notify(str, str),
 }
 
 /// How an `Act` went.
@@ -68,13 +70,12 @@ priv fn due_resize(mut d: Driver) -> Option<(f32, f32)> {
 
 /// Gives `msg` to `update`, after the time, and carries out what it asks for, answers and all.
 priv fn serve(mut d: Driver, mut s: State, move msg: Msg, outside: |Act| -> Answer) needs { std.sys.Clock, std.sys.Fs, std.sys.Random } {
-    // A tick asks for nothing.
-    let _ = update(mut s, .Tick { now_ns: std.sys.Clock.now(), unix_s: std.sys.Clock.wall().ns / 1000000000 })
+    let asks = update(mut s, .Tick { now_ns: std.sys.Clock.now(), unix_s: std.sys.Clock.wall().ns / 1000000000 })
     // The timer's message stands for the time, which has been given.
-    if msg is .Tick { .. } {
-        return
+    if !(msg is .Tick { .. }) {
+        asks.append_move(update(mut s, move msg))
     }
-    for ask in update(mut s, move msg) {
+    for ask in asks {
         // An answer is dealt with at once, before whatever comes next.
         if carry_out(mut d, s, ask, outside) is .Some(reply) {
             serve(mut d, mut s, reply.clone(), outside)
@@ -83,6 +84,15 @@ priv fn serve(mut d: Driver, mut s: State, move msg: Msg, outside: |Act| -> Answ
     if s.prefs.en != d.menu_en {
         d.menu_en = s.prefs.en
         let _ = outside(.TrayMenu(tray_items(s.prefs.en)))
+    }
+}
+
+/// Gives the time to a countdown that has run out while the window cannot be seen. No timer runs
+/// for such a window and it sends no messages, so the loop looks on each of its turns. No frame is
+/// built: the window shows how things stand when it comes back.
+priv fn watch_countdown(mut d: Driver, mut s: State, outside: |Act| -> Answer) needs { std.sys.Clock, std.sys.Fs, std.sys.Random } {
+    if !in_sight(s) && countdown_end(s) is .Some(end) && std.sys.Clock.now() >= end {
+        serve(mut d, mut s, .Tick { now_ns: 0, unix_s: 0 }, outside)
     }
 }
 
@@ -119,6 +129,11 @@ priv fn carry_out(mut d: Driver, s: State, ask: Ask, outside: |Act| -> Answer) -
         } else {
             .None
         },
+        .Notify(title, text) => {
+            // If Windows will not show it, the banner waits in the window.
+            let _ = outside(.Notify(title.clone(), text.clone()))
+            .None
+        }
         .PickFiles => {
             let all_files = tr(s.prefs.en, "Všechny soubory", "All files")
             if outside(.PickFiles(all_files)) == .Refused { .Some(.Picked([])) } else { .None }

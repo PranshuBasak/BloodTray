@@ -42,6 +42,7 @@ constexpr UINT kTrayMessage = WM_APP + 1;
 constexpr UINT kHotkeyMessage = WM_APP + 2;
 constexpr UINT kStopMessage = WM_APP + 3;
 constexpr UINT kLeaveMessage = WM_APP + 4;
+constexpr UINT kNotifyMessage = WM_APP + 5;
 constexpr UINT kTrayId = 1;
 // Events not yet taken; beyond it the oldest is dropped, but never the answer of a dialog.
 constexpr size_t kQueueCap = 256;
@@ -59,6 +60,11 @@ constexpr DWORD kSessionEndMs = 4500;
 struct MenuItem {
     std::string action;
     std::wstring label;
+};
+
+struct Notification {
+    std::wstring title;
+    std::wstring text;
 };
 
 struct HotkeyRequest {
@@ -96,6 +102,7 @@ HANDLE g_stopping = nullptr;      // Signalled by stop(); made by start() and ke
 
 // Only the host thread touches these.
 Icon g_tray_icon;
+Icon g_notice_icon;  // The large one, for notifications.
 std::set<int> g_hotkeys;
 
 // Only the thread that owns the main window touches these.
@@ -161,19 +168,25 @@ NOTIFYICONDATAW tray_data(HWND host) {
     return data;
 }
 
+// Copies `text` into a field of NOTIFYICONDATAW, cut to what fits with the zero after it.
+template <size_t N>
+void fill(wchar_t (&field)[N], const std::wstring& text) {
+    size_t n = text.size();
+    if (n > N - 1) {
+        n = N - 1;
+        // Not between the two halves of a surrogate pair.
+        if (IS_HIGH_SURROGATE(text[n - 1])) --n;
+    }
+    memcpy(field, text.data(), n * sizeof(wchar_t));
+    field[n] = L'\0';
+}
+
 void add_tray_icon(HWND host) {
     NOTIFYICONDATAW data = tray_data(host);
     data.uFlags = NIF_MESSAGE | NIF_ICON | NIF_TIP | NIF_SHOWTIP;
     data.uCallbackMessage = kTrayMessage;
     data.hIcon = g_tray_icon.handle;
-    size_t n = g_tip.size();
-    const size_t most = ARRAYSIZE(data.szTip) - 1;
-    if (n > most) {
-        n = most;
-        // Not between the two halves of a surrogate pair.
-        if (IS_HIGH_SURROGATE(g_tip[n - 1])) --n;
-    }
-    memcpy(data.szTip, g_tip.data(), n * sizeof(wchar_t));
+    fill(data.szTip, g_tip);
     // The icon may still be there, as when Explorer reports a change of scale.
     bool up = Shell_NotifyIconW(NIM_ADD, &data) || Shell_NotifyIconW(NIM_MODIFY, &data);
     if (up) {
@@ -181,6 +194,20 @@ void add_tray_icon(HWND host) {
         Shell_NotifyIconW(NIM_SETVERSION, &data);
     }
     g_has_tray = up;
+}
+
+// A notification from the tray icon, without a sound. True if Windows took it.
+bool show_notification(HWND host, const Notification& notification) {
+    // With no text, this would take a notification away instead.
+    if (!g_has_tray || notification.text.empty()) return false;
+    NOTIFYICONDATAW data = tray_data(host);
+    // Without NIF_SHOWTIP a change of the icon turns its tooltip off.
+    data.uFlags = NIF_INFO | NIF_SHOWTIP;
+    data.dwInfoFlags = NIIF_USER | NIIF_LARGE_ICON | NIIF_NOSOUND;
+    data.hBalloonIcon = g_notice_icon.handle;
+    fill(data.szInfoTitle, notification.title);
+    fill(data.szInfo, notification.text);
+    return Shell_NotifyIconW(NIM_MODIFY, &data) != FALSE;
 }
 
 // Shows the tray menu at a point of the screen and waits until it closes.
@@ -231,6 +258,7 @@ LRESULT CALLBACK host_proc(HWND window, UINT message, WPARAM w, LPARAM l) {
                 switch (LOWORD(l)) {
                     case NIN_SELECT:
                     case NIN_KEYSELECT:
+                    case NIN_BALLOONUSERCLICK:
                         push_event("show");
                         break;
                     case WM_CONTEXTMENU:
@@ -243,6 +271,8 @@ LRESULT CALLBACK host_proc(HWND window, UINT message, WPARAM w, LPARAM l) {
                 return 0;
             case kHotkeyMessage:
                 return set_hotkey(window, *reinterpret_cast<const HotkeyRequest*>(l));
+            case kNotifyMessage:
+                return show_notification(window, *reinterpret_cast<const Notification*>(l));
             case kLeaveMessage:
                 SetWindowTextW(window, L"");
                 return 0;
@@ -292,6 +322,7 @@ void run_host(HANDLE ready) {
             ChangeWindowMessageFilterEx(window, g_show_message, MSGFLT_ALLOW, nullptr);
             ChangeWindowMessageFilterEx(window, g_taskbar_created, MSGFLT_ALLOW, nullptr);
             g_tray_icon = load_icon(GetSystemMetrics(SM_CXSMICON), GetSystemMetrics(SM_CYSMICON));
+            g_notice_icon = load_icon(GetSystemMetrics(SM_CXICON), GetSystemMetrics(SM_CYICON));
             add_tray_icon(window);
             if (!g_has_tray) SetTimer(window, kRetryTimer, kRetryMs, nullptr);
         }
@@ -312,6 +343,7 @@ void run_host(HANDLE ready) {
     DestroyWindow(window);
     UnregisterClassW(kHostClass, instance);
     release_icon(g_tray_icon);
+    release_icon(g_notice_icon);
 }
 
 void push_drop(HDROP drop) {
@@ -616,6 +648,18 @@ extern "C" uint32_t traylit_host_hotkey(uint32_t id, uint32_t mods, uint32_t vk)
     if (!g_host || id > 0xBFFF) return 0;
     HotkeyRequest request{static_cast<int>(id), mods, vk};
     return SendMessageW(g_host, kHotkeyMessage, 0, reinterpret_cast<LPARAM>(&request)) != 0;
+}
+
+// `title` and `text` of a notification. 1 if Windows took it.
+extern "C" uint32_t traylit_host_notify(const uint8_t* title, size_t title_len,
+                                        const uint8_t* text, size_t text_len) {
+    if (!g_host) return 0;
+    try {
+        Notification notification{to_utf16(title, title_len), to_utf16(text, text_len)};
+        return SendMessageW(g_host, kNotifyMessage, 0, reinterpret_cast<LPARAM>(&notification)) != 0;
+    } catch (...) {
+        return 0;
+    }
 }
 
 extern "C" void traylit_host_show_window(uint32_t on) {

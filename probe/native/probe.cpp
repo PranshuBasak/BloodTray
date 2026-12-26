@@ -506,6 +506,12 @@ extern "C" void traylit_probe_click_icon(void) {
     PostMessageW(host_window(), kTrayMessage, 0, MAKELPARAM(NIN_SELECT, kTrayId));
 }
 
+// What Explorer sends for a click on a notification of the tray icon. Sent, so that the event is
+// there when this returns.
+extern "C" void traylit_probe_click_notification(void) {
+    SendMessageW(host_window(), kTrayMessage, 0, MAKELPARAM(NIN_BALLOONUSERCLICK, kTrayId));
+}
+
 // What Explorer sends for a right click on the tray icon, with the menu to open above the corner
 // where the tray is.
 extern "C" void traylit_probe_open_menu(void) {

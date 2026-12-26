@@ -171,6 +171,10 @@ priv fn show(mut p: Program, render: bool, data: str, bitmaps: Vec<IconBitmap>, 
                 hear(mut p, move msg, mut commands, orders, cancel)
             })
         }
+        if !p.driver.quit {
+            let window = p.window
+            watch_countdown(mut p.driver, mut p.state, { act => outside(act, window, orders, cancel) })
+        }
     }
     0
 }
@@ -231,6 +235,7 @@ priv fn outside(act: Act, window: u64, orders: std.sync.Channel<JobOrder>, cance
             ask_to_stop(cancel)
             .Done
         }
+        .Notify(title, text) => answered(traylit.host.notify(title, text)),
     }
 }
 

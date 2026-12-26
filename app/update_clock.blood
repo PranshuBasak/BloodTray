@@ -4,7 +4,9 @@ namespace traylit.app
 
 priv const MINUTE_NS: u64 = 60_000_000_000
 
-priv fn take_time(mut s: State, now_ns: u64, unix_s: i64) {
+/// Takes the time in: what has run out goes, and a countdown ends. One that ends out of sight is
+/// also told from the tray.
+priv fn take_time(mut s: State, now_ns: u64, unix_s: i64) -> Vec<Ask> {
     s.now_ns = now_ns
     s.unix_s = unix_s
     let over = s.copied is .Some(copied) && now_ns >= copied.until_ns
@@ -22,7 +24,17 @@ priv fn take_time(mut s: State, now_ns: u64, unix_s: i64) {
         s.notice = .Some(done_notice(s.prefs.en))
         // The banner pushes the cards down.
         forget_cards(mut s)
+        if !in_sight(s) {
+            return [.Notify(title_of(s, "countdown"), done_notice(s.prefs.en).text.clone())]
+        }
     }
+    []
+}
+
+/// When the running countdown ends, on the monotonic clock.
+priv fn countdown_end(s: State) -> Option<u64> {
+    let .Some(since) = s.countdown.since_ns else { return .None }
+    .Some(std.u64.saturating_add(since, s.countdown.left(since)))
 }
 
 /// Whether something runs that `main` has to send `Msg.Tick` for on a timer: a clock, or a

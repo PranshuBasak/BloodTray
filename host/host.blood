@@ -30,6 +30,7 @@ pub extern service HostSys {
     fn leaving() = "traylit_host_leaving"
     fn limit(width: u32, height: u32, maximizable: u32) = "traylit_host_limit"
     fn language() -> u32 = "traylit_host_language"
+    fn notify(title: [u8], text: [u8]) -> u32 = "traylit_host_notify"
 }
 
 /// Something that happened outside the window the UI library draws.
@@ -233,6 +234,15 @@ pub fn limit_window(most: Option<(f32, f32)>, maximizable: bool) needs { HostSys
 /// The language Windows shows its own menus and dialogs in, by Windows' number for it (a LANGID).
 pub fn display_language() -> u32 needs { HostSys } {
     HostSys.language()
+}
+
+/// Shows a Windows notification from the tray icon, without a sound and with the app's icon. A
+/// click on it gives `ShowRequested`. A title of more than 63 UTF-16 units and a text of more than
+/// 255 are cut. False if Windows refused it, as it does without a tray icon, if `text` is empty, or
+/// before `start`. That Windows took it does not say that it shows: the user can have turned
+/// notifications off.
+pub fn notify(title: str, text: str) -> bool needs { HostSys } {
+    HostSys.notify(std.bytes.of_str(title), std.bytes.of_str(text)) != 0
 }
 
 /// Shows `text` in a message box titled Traylit and waits until it is closed.

@@ -411,3 +411,87 @@ test "a cut the clipboard refuses puts the text back, and its result" {
         assert t.state.form.input.text().is_empty() && t.state.notice.is_none()
     }
 }
+
+/// A turn of the loop's look at the countdown.
+priv fn watched(mut t: Trial) needs { std.sys.Clock, std.sys.Fs, std.sys.Random } {
+    let acts: Vec<Act> = []
+    watch_countdown(mut t.driver, mut t.state, { act =>
+        acts.push(act.clone())
+        .Done
+    })
+    t.acts.append_move(acts)
+}
+
+/// Starts a countdown of one minute and puts the window out of sight.
+priv fn countdown_started(mut t: Trial) needs { std.sys.Clock, std.sys.Fs, std.sys.Random } {
+    visit(mut t, "countdown")
+    served(mut t, .ClockMinutes(1))
+    served(mut t, .ClockStart)
+}
+
+priv fn pass(ms: i64) needs { std.sys.Clock.TestControl } {
+    std.sys.Clock.Test.advance(std.time.millis(ms))
+}
+
+test "a countdown that ends in a hidden window is told by one notification" {
+    provide { std.sys.SystemFs, std.sys.Clock.Test, std.sys.Random.Fixed } {
+        let t = trial()?
+        assert countdown_end(t.state).is_none()
+        countdown_started(mut t)
+        assert countdown_end(t.state) == .Some(60_000_000_000)
+        served(mut t, .CloseWindow)
+        let _ = done_so_far(mut t)
+        pass(59_999)
+        watched(mut t)
+        assert done_so_far(mut t).is_empty()
+        assert t.state.countdown.since_ns.is_some()
+        pass(1)
+        watched(mut t)
+        assert done_so_far(mut t) == [.Notify("Countdown", "Done")]
+        assert t.state.countdown.since_ns.is_none() && t.state.notice is .Some(shown) && shown.tone == .Good
+        assert countdown_end(t.state).is_none()
+        pass(1000)
+        watched(mut t)
+        assert done_so_far(mut t).is_empty()
+    }
+}
+
+test "a countdown in a minimized window notifies too, in the language of the window" {
+    provide { std.sys.SystemFs, std.sys.Clock.Test, std.sys.Random.Fixed } {
+        let t = trial()?
+        served(mut t, .SetLanguage(false))
+        countdown_started(mut t)
+        // Paused for a while, it ends that much later.
+        pass(10_000)
+        served(mut t, .ClockPause)
+        assert countdown_end(t.state).is_none()
+        pass(100_000)
+        served(mut t, .ClockStart)
+        assert countdown_end(t.state) == .Some(160_000_000_000)
+        t.state.minimized = true
+        let _ = done_so_far(mut t)
+        pass(50_000)
+        watched(mut t)
+        assert done_so_far(mut t) == [.Notify("Minutka", "Hotovo")]
+    }
+}
+
+test "a countdown that ends in sight notifies nobody, and another message can find it over" {
+    provide { std.sys.SystemFs, std.sys.Clock.Test, std.sys.Random.Fixed } {
+        let t = trial()?
+        countdown_started(mut t)
+        pass(60_000)
+        // The timer's ticks see to a window that can be seen.
+        watched(mut t)
+        assert t.state.countdown.since_ns.is_some()
+        served(mut t, .Tick { now_ns: 0, unix_s: 0 })
+        assert done_so_far(mut t).is_empty()
+        assert t.state.countdown.since_ns.is_none()
+        served(mut t, .ClockStart)
+        served(mut t, .CloseWindow)
+        let _ = done_so_far(mut t)
+        pass(61_000)
+        served(mut t, .SaveFailed)
+        assert done_so_far(mut t) == [.Notify("Countdown", "Done")]
+    }
+}

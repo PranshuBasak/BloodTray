@@ -122,6 +122,8 @@ pub enum Ask {
     /// As `Copy`, for a selection already cut from this area. If the clipboard refuses either, send
     /// `Msg.CopyFailed`.
     Cut(AreaId, str),
+    /// Show a notification with this title and text from the tray icon.
+    Notify(str, str),
     /// Let the user choose one file, and send `Msg.Picked`, also if no dialog opens.
     PickFiles,
     /// Let the user choose the output folder, and send `Msg.FolderPicked`, also if no dialog

@@ -32,10 +32,7 @@ priv fn apply(mut s: State, move msg: Msg) -> Vec<Ask> {
         .ToggleSize => toggle_size(mut s),
         .Back => back(mut s),
         .Host(event) => handle_host(mut s, event),
-        .Tick { now_ns, unix_s } => {
-            take_time(mut s, now_ns, unix_s)
-            []
-        }
+        .Tick { now_ns, unix_s } => take_time(mut s, now_ns, unix_s),
         .CloseWindow => close_window(mut s),
         .Quit => [.Quit],
         .DismissNotice => {
