@@ -106,16 +106,20 @@ pub struct Running {
     pub job: traylit.engine.Job,
     /// Cancel has been asked for, and the job has not ended yet.
     pub stopping: bool,
-    /// What the job's tool has chosen for its next run.
+    /// What the job's tool has chosen for its next run: files, or the text of a tool without any.
     pub files: Vec<str>,
 }
 
 /// How a job ended.
 @derive(Eq)
 pub enum Outcome {
-    /// Where the result is.
-    Done(str),
+    /// Where the results are.
+    Done(Vec<str>),
+    /// The only file there was gave no result.
     Failed(traylit.engine.Error),
+    /// Of several files, some gave none: where the results are, and the names of the others with
+    /// why.
+    Partly(Vec<str>, Vec<(str, traylit.engine.Error)>),
 }
 
 /// A job that ended while its tool was not on screen, until the tool is opened again.

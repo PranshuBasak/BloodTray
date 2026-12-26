@@ -3,6 +3,7 @@ namespace traylit.pictures
 // What the picture tools do to a picture. The options and the numbers are QUANT's.
 
 /// The tool has no such option.
+@derive(Copy)
 pub struct BadOption {}
 
 /// `img` as the tool `kind` with `option` makes it. The tools that only write another format leave
@@ -198,8 +199,8 @@ priv fn bell(sigma: f64) -> Vec<f32> {
 }
 
 priv fn clear(mut values: Vec<f32>) {
-    for i in 0..values.len() {
-        values[i] = 0.0
+    for value in mut values {
+        value = 0.0
     }
 }
 

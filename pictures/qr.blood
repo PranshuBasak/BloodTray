@@ -3,6 +3,7 @@ namespace traylit.pictures
 // QR codes: the text as bytes, with enough spare to read a code that is 15 % damaged (level M).
 
 /// The text does not fit the largest QR code.
+@derive(Copy)
 pub struct QrTooLong {}
 
 /// For each version from 1 to 40, how many blocks the data is cut into at level M, and how many check

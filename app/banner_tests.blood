@@ -98,7 +98,7 @@ test "a running job shows on every page, with its tool's title and Cancel" {
         deliver(mut rig, .ToggleLanguage)
         assert shows(rig, "Zpracovávám… · Hlasitost") && has_button(rig, "Zrušit")
         deliver(mut rig, .ToggleLanguage)
-        deliver(mut rig, .JobDone(SONG_RESULT))
+        deliver(mut rig, .JobDone([SONG_RESULT]))
         assert !shows(rig, WORKING) && !has_button(rig, "Cancel")
     }
 }
@@ -138,7 +138,7 @@ test "the banner comes and goes without keeping a card or its menu from before" 
             deliver(mut rig, .Back)
             right_click(mut rig, "capture")
             assert rig.app.state.hover.is_some() && rig.app.state.menu.is_some()
-            let end: Msg = if cancelled { .JobFailed(.Cancelled) } else { .JobDone(SONG_RESULT) }
+            let end: Msg = if cancelled { .JobFailed(.Cancelled) } else { .JobDone([SONG_RESULT]) }
             deliver(mut rig, move end)
             assert rig.app.state.hover.is_none() && rig.app.state.menu.is_none()
         }
@@ -171,7 +171,7 @@ test "the Done banner shows for 3 s when a job ends on its own page" {
     provide { std.sys.SystemFs } {
         let rig = working_on("volume")?
         tick(mut rig, 5000)
-        deliver(mut rig, .JobDone(SONG_RESULT))
+        deliver(mut rig, .JobDone([SONG_RESULT]))
         assert all_named(rig, "Done").len() == 1 && banner_tone(rig) == .Some(.Good)
         assert needs_ticks(rig.app.state)
         tick(mut rig, 6000)
@@ -240,7 +240,7 @@ test "a cut file name and a result show their whole path under the pointer" {
                 pointer_away(mut rig)
             }
             deliver(mut rig, .Start)
-            deliver(mut rig, .JobDone(result.clone()))
+            deliver(mut rig, .JobDone([result.clone()]))
             assert has_button(rig, "Příliš žluťoučký kůň úpěl ďábelské ódy a nahrál - hlasitost.mp3")
             assert !drawn_all(rig).contains(result)
             let button = button_named(rig, "Příliš žluťoučký kůň úpěl ďábelské ódy a nahrál - hlasitost.mp3") ?? ui.Id.none()

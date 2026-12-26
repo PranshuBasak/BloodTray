@@ -72,9 +72,9 @@ test "every tool and every shell button gets a 48 pixel icon in its wished colou
         // No two icons share a key.
         assert keys.len() == wishes.len()
 
-        // 103 tools, the heads of the 39 that have pages of their own, the 8 platform tabs, the 5
+        // 103 tools, the heads of those that have pages of their own, the 8 platform tabs, the 5
         // sidebar entries, 3 of them also selected, and the 13 other buttons and marks below.
-        assert wishes.len() == 103 + 39 + 8 + 5 + 3 + 13
+        assert wishes.len() == 103 + traylit.core.PORTED.len() + 8 + 5 + 3 + 13
         let shell: Vec<str> = [
             "tools", "favorites", "folder", "settings", "language",
             "tools-on", "favorites-on", "settings-on",
@@ -87,7 +87,7 @@ test "every tool and every shell button gets a 48 pixel icon in its wished colou
                 missing.push(key.clone())
             }
         }
-        for i in 0..39 {
+        for i in 0..traylit.core.PORTED.len() {
             if !keys.contains(traylit.core.PORTED[i]) {
                 missing.push(traylit.core.PORTED[i].clone())
             }

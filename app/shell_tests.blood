@@ -1147,7 +1147,7 @@ priv fn tour(mut rig: Rig, mut images: Set<u32>, mut stand_ins: Set<str>) {
     deliver(mut rig, .Open(index_of(rig, "volume")))
     deliver(mut rig, .Host(.Drop { paths: ["C:\\a.mp3"] }))
     deliver(mut rig, .Start)
-    deliver(mut rig, .JobDone("C:\\b.mp3"))
+    deliver(mut rig, .JobDone(["C:\\b.mp3"]))
     look(rig, mut images, mut stand_ins)
     for i in 0..rig.app.state.tools.len() {
         if has_page(rig.app.state.tools[i]) {

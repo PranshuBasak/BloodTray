@@ -17,8 +17,8 @@ priv enum Act {
     TrayMenu(Vec<(str, str)>),
     OpenFolder(str),
     Reveal(str),
-    /// Open the file dialog; its filter for every file is called this.
-    PickFiles(str),
+    /// Open the file dialog; its filter for every file is called this. Whether it takes several.
+    PickFiles(str, bool),
     /// Open the folder dialog in this folder.
     PickFolder(str),
     StartJob(JobOrder),
@@ -140,7 +140,7 @@ priv fn carry_out(mut d: Driver, s: State, ask: Ask, outside: |Act| -> Answer) -
         }
         .PickFiles => {
             let all_files = tr(s.prefs.en, "Všechny soubory", "All files")
-            if outside(.PickFiles(all_files)) == .Refused { .Some(.Picked([])) } else { .None }
+            if outside(.PickFiles(all_files, takes_many(open_id(s)))) == .Refused { .Some(.Picked([])) } else { .None }
         }
         .PickFolder => if outside(.PickFolder(results_folder(s))) == .Refused {
             .Some(.FolderPicked(""))

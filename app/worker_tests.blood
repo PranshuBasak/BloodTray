@@ -25,7 +25,7 @@ test "each order gets one outcome, and a cancel meant for an earlier job is forg
         assert cancel.with { a => a.load(.Acquire) } == 0
         assert hand_over(orders, cancel, order_for("not a whole path.mp4", r"C:\out"))
         std.sync.Channel.close(orders)
-        work(orders, ended, cancel, "")
+        work(orders, ended, cancel, traylit.engine.Programs {})
         assert outcomes(ended) == [.Failed(.MissingFile), .Failed(.MissingFile)]
         assert !hand_over(orders, cancel, order_for(r"C:\no\such\file.mp4", r"C:\out"))
         std.sync.Channel.release(move orders)
@@ -77,7 +77,7 @@ test "stopping the worker ends a running job, and its work folder goes" {
         let cancel: std.sync.Shared<std.sync.Atomic<u64>> = std.sync.Shared.new_atomic<u64>(0)
         assert hand_over(orders, cancel, order_for(source, output))
         let began = scope {
-            let worker = fork { work(orders, ended, cancel, "") }
+            let worker = fork { work(orders, ended, cancel, traylit.engine.Programs {}) }
             let stopper = fork { stop_when_running(orders, cancel.share(), output) }
             let began = stopper.join_ok()
             worker.join_ok()

@@ -145,7 +145,8 @@ priv fn apply(mut s: State, move msg: Msg) -> Vec<Ask> {
         .Cancel => cancel_job(mut s),
         .JobDone(path) => job_ended(mut s, .Done(move path)),
         .JobFailed(error) => job_ended(mut s, .Failed(move error)),
-        .Reveal => show_result(s),
+        .JobPartly(made, failed) => job_ended(mut s, .Partly(move made, move failed)),
+        .Reveal(result) => show_result(s, result),
         .RevealFailed => {
             reveal_failed(mut s)
             []

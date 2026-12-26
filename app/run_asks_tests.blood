@@ -144,14 +144,14 @@ test "a picker that does not open is answered at once, and one that does is wait
         let t = trial()?
         visit(mut t, "volume")
         served(mut t, .Pick)
-        assert done_so_far(mut t) == [.PickFiles("All files")]
+        assert done_so_far(mut t) == [.PickFiles("All files", false)]
         assert t.state.dialog.is_some()
         served(mut t, .Host(.Picked { paths: [] }))
         t.refuse = true
         served(mut t, .Pick)
         assert t.state.dialog.is_none()
         served(mut t, .PickFolder)
-        assert done_so_far(mut t) == [.PickFiles("All files"), .PickFolder(r"C:\out")]
+        assert done_so_far(mut t) == [.PickFiles("All files", false), .PickFolder(r"C:\out")]
         assert t.state.dialog.is_none()
         // In Czech, and from the folder of the settings.
         t.refuse = false
@@ -163,7 +163,7 @@ test "a picker that does not open is answered at once, and one that does is wait
         let _ = done_so_far(mut t)
         visit(mut t, "volume")
         served(mut t, .Pick)
-        assert done_so_far(mut t) == [.PickFiles("Všechny soubory")]
+        assert done_so_far(mut t) == [.PickFiles("Všechny soubory", false)]
     }
 }
 
@@ -185,14 +185,14 @@ test "the output folder is made before it is opened, and a result is shown in it
         visit(mut t, "volume")
         served(mut t, .Host(.Drop { paths: [r"C:\in\a.mp4"] }))
         served(mut t, .Start)
-        served(mut t, .JobDone("$root\\gone.mp3"))
+        served(mut t, .JobDone(["$root\\gone.mp3"]))
         let _ = done_so_far(mut t)
-        served(mut t, .Reveal)
+        served(mut t, .Reveal(0))
         assert done_so_far(mut t) == [.Reveal("$root\\gone.mp3")]
         assert !std.sys.Fs.exists("$root\\gone.mp3")?
         assert !(t.state.notice is .Some(shown) && shown.tone == .Bad)
         t.refuse = true
-        served(mut t, .Reveal)
+        served(mut t, .Reveal(0))
         assert t.state.notice is .Some(n) && n.tone is .Bad
     }
 }
@@ -328,7 +328,7 @@ test "a result that cannot be shown after its job leaves a hidden window hidden"
         served(mut t, .CloseWindow)
         let _ = done_so_far(mut t)
         t.refuse = true
-        served(mut t, .JobDone(r"C:\out\Audio\a.mp3"))
+        served(mut t, .JobDone([r"C:\out\Audio\a.mp3"]))
         assert done_so_far(mut t) == [.Reveal(r"C:\out\Audio\a.mp3")]
         assert !t.state.visible
     }

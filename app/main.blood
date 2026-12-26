@@ -33,7 +33,13 @@ priv struct Program {
 
 pub fn main() -> u8 {
     provide { ui.WindowHost, traylit.host.HostSys, std.sys.Host, std.tasks.PoolTasks } {
-        launch(render_only(std.os.args()))
+        let args = std.os.args()
+        if traylit.engine.is_work(args) {
+            // A child of this app that works on one file, and has no window.
+            traylit.engine.work(args)
+        } else {
+            launch(render_only(args))
+        }
     }
 }
 
@@ -76,7 +82,7 @@ priv fn launch(render: bool) -> u8 needs { ui.WindowHost, traylit.host.HostSys, 
     let orders = std.sync.Channel.new<JobOrder>(0)
     let ended = std.sync.Channel.new<Outcome>(0)
     let cancel: std.sync.Shared<std.sync.Atomic<u64>> = std.sync.Shared.new_atomic<u64>(0)
-    let tools = inside(beside, "tools")
+    let programs = traylit.engine.Programs { tools_dir: inside(beside, "tools"), worker: program_path }
     // A picture is taken without touching anything.
     let tidied = if render { "" } else { results_folder(program.state) }
     let now = std.sys.Clock.wall().ns
@@ -84,7 +90,7 @@ priv fn launch(render: bool) -> u8 needs { ui.WindowHost, traylit.host.HostSys, 
         let worker = fork {
             // On the worker, so that a slow drive does not hold up the start.
             let _ = remove_leftovers(tidied, now, cancel)
-            work(orders, ended, cancel, tools)
+            work(orders, ended, cancel, programs)
         }
         let status = show(mut program, render, places.data, bitmaps, assets.mark, orders, ended, cancel)
         stop_worker(orders, cancel)
@@ -247,7 +253,7 @@ priv fn outside(act: Act, window: u64, orders: std.sync.Channel<JobOrder>, cance
         }
         .OpenFolder(path) => answered(traylit.host.open_folder(path)),
         .Reveal(path) => answered(traylit.host.reveal(path)),
-        .PickFiles(all_files) => answered(traylit.host.pick_files("", [], false, all_files)),
+        .PickFiles(all_files, many) => answered(traylit.host.pick_files("", [], many, all_files)),
         .PickFolder(start) => answered(traylit.host.pick_folder("", start)),
         .StartJob(order) => answered(hand_over(orders, cancel, order.clone())),
         .CancelJob => {

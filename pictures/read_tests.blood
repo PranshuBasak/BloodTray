@@ -47,7 +47,7 @@ priv fn exif(turn: u64, big: bool) -> Vec<u8> {
 
 /// A PNG with `block` as its eXIf chunk, right after the header. Readers skip its checksum.
 priv fn png_with(img: image.Image, block: [u8]) -> Vec<u8> fails { image.Error } {
-    let plain = image.png_encode(img.clone())?
+    let plain = image.png_encode(img)?
     let out: Vec<u8> = []
     // The signature and the header chunk.
     out.push_bytes(plain.view_of()[..33])
@@ -75,7 +75,7 @@ priv fn crc(bytes: Vec<u8>) -> u64 {
 
 /// A JPEG with `block` as its first segment.
 priv fn jpeg_with(img: image.Image, block: [u8]) -> Vec<u8> fails { image.Error } {
-    let plain = image.jpeg_encode(img.clone(), 95)?
+    let plain = image.jpeg_encode(img, 95)?
     let out: Vec<u8> = [0xFF, 0xD8, 0xFF, 0xE1]
     push_u16(mut out, block.len() + 8, true)
     out.append_move(['E', 'x', 'i', 'f', 0, 0])
@@ -113,8 +113,8 @@ test "a picture that says it is turned opens upright" {
 
 test "a picture without a turn, or with one that makes no sense, stays as it is" {
     let stored = grays(3, 2, [10, 20, 30, 40, 50, 60])
-    assert orientation(image.png_encode(stored.clone())?.view_of()) == 1
-    assert orientation(image.webp_encode(stored.clone())?.view_of()) == 1
+    assert orientation(image.png_encode(stored)?.view_of()) == 1
+    assert orientation(image.webp_encode(stored)?.view_of()) == 1
     for turn in [0u64, 9, 60000] {
         assert orientation(png_with(stored, exif(turn, true).view_of())?.view_of()) == 1
     }

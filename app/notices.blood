@@ -61,6 +61,7 @@ priv fn job_notice(s: State, done: Finished) -> Notice {
     let title = title_of(s, done.job.kind)
     let (words, tone): (str, Tone) = match done.outcome {
         .Done(_) => (tr(s.prefs.en, "Hotovo", "Done"), .Good),
+        .Partly(_, failed) => (failures(failed, s.prefs.en), .Bad),
         .Failed(error) => (traylit.engine.message(error, s.prefs.en), if error == .Cancelled { .Neutral } else { .Bad }),
     }
     Notice { text: "$title: $words", tone }

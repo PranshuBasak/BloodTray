@@ -25,7 +25,7 @@ priv fn is_text_tool(id: str) -> bool {
 priv fn has_page(t: traylit.core.Tool) -> bool {
     match t.id.clone() {
         "watch" | "countdown" | "contrast" | "shades" | "gradient" | "symbols" => true,
-        _ => is_text_tool(t.id) || is_file_tool(t),
+        _ => is_text_tool(t.id) || is_file_tool(t) || makes_from_text(t),
     }
 }
 
@@ -159,6 +159,11 @@ priv fn input_changed(mut s: State) -> Vec<Ask> {
     let id = open_id(s)
     if id == "symbols" {
         search_symbols(mut s)
+        return []
+    }
+    if open_text_job(s) {
+        s.form.outcome = .None
+        keep_choice(mut s)
         return []
     }
     if !is_text_tool(id) {

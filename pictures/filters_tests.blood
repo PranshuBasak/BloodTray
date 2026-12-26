@@ -192,7 +192,7 @@ test "every tool takes the smallest picture, and refuses an option it does not h
             let out = apply(kind, option, plain(1, 1, [5, 6, 7, 255]))?
             assert out.w >= 1 && out.h >= 1 && out.pixels.len() == out.w.to_u64() * out.h.to_u64() * 4
         }
-        let refused = try { let _ = apply(kind, bad, plain(1, 1, [5, 6, 7, 255]))?; false } catch { BadOption {} => true, _ => false }
+        let refused = try { let _ = apply(kind, bad, plain(1, 1, [5, 6, 7, 255]))?; false } catch { BadOption {} => true, Error.TooLarge | Error.Unreadable | Error.TooLargeForWebp => false }
         assert refused
     }
     for kind in ["convert", "jpeg"] {

@@ -20,7 +20,11 @@ priv fn draw_drop_area(s: State, mut v: ui.View<Msg>, compact: bool, width: f32)
     let height: f32 = if small { if bare { 127.0 } else { 74.0 } } else if bare { 240.0 } else { 166.0 }
     // A low one has its icon beside the words.
     let stacked = height > 99.0
-    let title = tr(s.prefs.en, "Vybrat nebo přetáhnout soubor", "Select or drop a file")
+    let title = if takes_many(t.id) {
+        tr(s.prefs.en, "Vybrat nebo přetáhnout soubory", "Select or drop files")
+    } else {
+        tr(s.prefs.en, "Vybrat nebo přetáhnout soubor", "Select or drop a file")
+    }
     let title_font = bold(if small { 13.0 } else { 17.0 })
     let about_font = regular(if small { 12.0 } else { 14.0 })
     let title_style = text_style(mut v, title_font, ink())
@@ -72,7 +76,7 @@ priv fn draw_file(s: State, mut v: ui.View<Msg>, compact: bool, width: f32) {
     let path = s.form.files[0].clone()
     let name = Line {
         key: "words",
-        text: file_name(path),
+        text: if takes_many(open_id(s)) { "${s.form.files.len()}  ·  ${file_name(path)}" } else { file_name(path) },
         full: path,
         size: if compact { 13.0 } else { 15.0 },
         strong: true,
@@ -144,23 +148,33 @@ priv fn draw_start(s: State, mut v: ui.View<Msg>, compact: bool) {
         }
         return
     }
-    let ready = s.running.is_none() && !s.form.files.is_empty()
+    let ready = s.running.is_none() && !chosen_sources(s).is_empty()
     action(mut v, "start", t.action, .Primary, ready, height, compact, .Start)
 }
 
-/// The result's name, as a button that shows it in its folder.
-priv fn draw_done(s: State, mut v: ui.View<Msg>, path: str, compact: bool, width: f32) {
+/// The results, each as a row.
+priv fn draw_results(s: State, mut v: ui.View<Msg>, made: Vec<str>, compact: bool, width: f32) {
+    if made.is_empty() {
+        return
+    }
     let label = tr(s.prefs.en, "Výsledek · kliknutím zobrazíš ve složce", "Result · click to show in folder")
     let green = text_style(mut v, regular(body_size(compact)), accent())
     v.text("done", label, green)
+    for i in 0..made.len() {
+        draw_done(s, mut v, i, made[i], compact, width)
+    }
+}
+
+/// The name of the result at `path`, as a button that shows it in its folder.
+priv fn draw_done(s: State, mut v: ui.View<Msg>, index: u64, path: str, compact: bool, width: f32) {
     let height: f32 = if compact { 38.0 } else { 50.0 }
     let font = bold(if compact { 13.0 } else { 14.0 })
     let st = text_style(mut v, font, ink())
     let name = file_name(path)
     let shown = cut_to(mut v, name, font, width - 78.0, compact)
-    v.stack("result", ui.Box { h: .Fixed(height) }) { mut v =>
+    v.stack("result $index", ui.Box { h: .Fixed(height) }) { mut v =>
         let over = v.is_hovered(v.scope_id().child("hit"))
-        hit_area(mut v, name, framed(field_fill(), line(), line()), .Reveal)
+        hit_area(mut v, name, framed(field_fill(), line(), line()), .Reveal(index))
         v.describe(0, path)
         let pad = ui.Insets { left: 11.0, top: 0.0, right: 12.0, bottom: 0.0 }
         v.row("face", ui.Box { h: .Fill, align: .Center, gap: 9.0, pad }) { mut v =>
@@ -186,7 +200,12 @@ priv fn draw_done(s: State, mut v: ui.View<Msg>, path: str, compact: bool, width
 priv fn draw_outcome(s: State, mut v: ui.View<Msg>, compact: bool, width: f32) {
     let .Some(outcome) = s.form.outcome else { return }
     match outcome {
-        .Done(path) => draw_done(s, mut v, path, compact, width),
+        .Done(made) => draw_results(s, mut v, made, compact, width),
+        .Partly(made, failed) => {
+            draw_results(s, mut v, made, compact, width)
+            let st = text_style(mut v, regular(body_size(compact)), red())
+            v.text("failed", failures(failed, s.prefs.en), st)
+        }
         .Failed(error) => {
             // A cancelled job did what it was told.
             let color = if error == .Cancelled { muted() } else { red() }
@@ -197,7 +216,11 @@ priv fn draw_outcome(s: State, mut v: ui.View<Msg>, compact: bool, width: f32) {
 }
 
 priv fn draw_job(s: State, mut v: ui.View<Msg>, compact: bool, width: f32) {
-    if s.form.files.is_empty() {
+    if open_text_job(s) {
+        let label = tr(s.prefs.en, "Text nebo odkaz", "Text or URL")
+        section(mut v, "label", label, compact)
+        text_area(mut v, .Input, label, s.form.input, label, false, width, input_height(compact), compact)
+    } else if s.form.files.is_empty() {
         draw_drop_area(s, mut v, compact, width)
     } else {
         draw_file(s, mut v, compact, width)

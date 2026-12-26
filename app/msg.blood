@@ -95,11 +95,13 @@ pub enum Msg {
     Start,
     /// Stop the running job.
     Cancel,
-    /// The running job put its result at this path.
-    JobDone(str),
+    /// The running job put its results at these paths.
+    JobDone(Vec<str>),
     JobFailed(traylit.engine.Error),
-    /// Show the open tool's result in its folder.
-    Reveal,
+    /// As `Outcome.Partly`.
+    JobPartly(Vec<str>, Vec<(str, traylit.engine.Error)>),
+    /// Show this one of the open tool's results in its folder.
+    Reveal(u64),
     /// What `Ask.Reveal` named could not be shown.
     RevealFailed,
     /// Nor could it, and it was the output folder.
@@ -128,7 +130,7 @@ pub enum Ask {
     Cut(AreaId, str),
     /// Show a notification with this title and text from the tray icon.
     Notify(str, str),
-    /// Let the user choose one file, and send `Msg.Picked`, also if no dialog opens.
+    /// Let the user choose one file, or several where the open tool takes them, and send `Msg.Picked`, also if no dialog opens.
     PickFiles,
     /// Let the user choose the output folder, and send `Msg.FolderPicked`, also if no dialog
     /// opens.

@@ -3,7 +3,7 @@ namespace traylit.pictures
 // Opening a picture, the right way up.
 
 /// Why a picture could not be opened or saved.
-@derive(Eq)
+@derive(Copy, Eq)
 pub enum Error {
     /// It has more pixels than asked for.
     TooLarge,

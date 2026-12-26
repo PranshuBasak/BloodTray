@@ -26,14 +26,17 @@ priv fn stop_worker(orders: std.sync.Channel<JobOrder>, cancel: std.sync.Shared<
 
 /// The worker: runs one order at a time and answers each with one outcome, until `orders` is
 /// closed and empty. It never touches the flag.
-priv fn work(orders: std.sync.Channel<JobOrder>, ended: std.sync.Channel<Outcome>, cancel: std.sync.Shared<std.sync.Atomic<u64>>, tools_dir: str) needs { std.sys.Fs, std.sys.Process } {
+priv fn work(orders: std.sync.Channel<JobOrder>, ended: std.sync.Channel<Outcome>, cancel: std.sync.Shared<std.sync.Atomic<u64>>, programs: traylit.engine.Programs) needs { std.sys.Fs, std.sys.Process } {
     loop {
         let next = try orders.recv()
         let .Ok(order) = next else { return }
-        let outcome: Outcome = try {
-            .Done(traylit.engine.process(order.job, order.output, tools_dir, cancel)?)
-        } catch {
-            error => .Failed(error.clone()),
+        let batch = traylit.engine.process_all(order.job, order.output, programs, cancel)
+        let outcome: Outcome = if batch.failed.is_empty() {
+            .Done(batch.made.clone())
+        } else if order.job.more.is_empty() {
+            .Failed(batch.failed[0].1.clone())
+        } else {
+            .Partly(batch.made.clone(), batch.failed.clone())
         }
         // The queue of outcomes has no limit, so this fails only once the window is gone.
         let _ = ended.try_send(move outcome)
@@ -52,7 +55,8 @@ priv fn asked_to_stop(cancel: std.sync.Shared<std.sync.Atomic<u64>>) -> bool {
 /// The message that tells `update` how the job ended.
 priv fn told_by(outcome: Outcome) -> Msg {
     match outcome {
-        .Done(path) => .JobDone(path.clone()),
+        .Done(made) => .JobDone(made.clone()),
+        .Partly(made, failed) => .JobPartly(made.clone(), failed.clone()),
         .Failed(error) => .JobFailed(error.clone()),
     }
 }
