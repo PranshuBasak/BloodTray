@@ -65,6 +65,7 @@ pub enum Msg {
     ClockPause,
     ClockReset,
     ClockLap,
+    /// A preset of the countdown: these minutes, from the start.
     ClockMinutes(u64),
     /// Give the colour 0 or 1 this value.
     PickColor(u8, traylit.core.Rgb),

@@ -633,7 +633,7 @@ test "a second press of Enter on Start does not cancel the job" {
     }
 }
 
-test "another file or option chosen during a job leaves no result of the job under it" {
+test "another file or option chosen during a job takes its error away, not its result" {
     provide { std.sys.SystemFs } {
         let rig = working_on("volume")?
         drop_on(mut rig, [r"C:\in\other.mp3"])
@@ -645,17 +645,44 @@ test "another file or option chosen during a job leaves no result of the job und
         assert shows(rig, "Hlasitost: Výsledek je prázdný.")
         deliver(mut rig, .ToggleLanguage)
 
+        // A result carries its own name, so it stands under any choice.
         deliver(mut rig, .Start)
         deliver(mut rig, .Number(80.0))
-        deliver(mut rig, .JobDone(SONG_RESULT))
-        assert !has_button(rig, SONG_RESULT_NAME) && all_named(rig, "Done").len() == 1
-
-        // Chosen back as it was, the result is the file's own.
-        deliver(mut rig, .Start)
         drop_on(mut rig, [SONG])
-        drop_on(mut rig, [r"C:\in\other.mp3"])
+        let _ = taken(mut rig)
         deliver(mut rig, .JobDone(SONG_RESULT))
-        assert has_button(rig, SONG_RESULT_NAME)
+        assert has_button(rig, SONG_RESULT_NAME) && all_named(rig, "Done").len() == 1
+        activate(mut rig, SONG_RESULT_NAME)
+        assert taken(mut rig) == [Ask.Reveal(SONG_RESULT)]
+        // What is chosen once it is there takes it away.
+        drop_on(mut rig, [r"C:\in\other.mp3"])
+        assert !has_button(rig, SONG_RESULT_NAME)
+
+        // With the file taken away, too.
+        deliver(mut rig, .Start)
+        activate(mut rig, "Remove")
+        deliver(mut rig, .JobDone(SONG_RESULT))
+        assert has_button(rig, SONG_RESULT_NAME) && has_button(rig, "Select or drop a file")
+
+        // An error chosen back to what it was about is the file's own.
+        drop_on(mut rig, [SONG])
+        deliver(mut rig, .Start)
+        drop_on(mut rig, [r"C:\in\other.mp3"])
+        drop_on(mut rig, [SONG])
+        deliver(mut rig, .JobFailed(.EmptyResult))
+        assert ink_at(rig, "The result is empty.") == .Some(red())
+    }
+}
+
+test "an error of a file since replaced is not shown on the return to the tool" {
+    provide { std.sys.SystemFs } {
+        let rig = working_on("volume")?
+        drop_on(mut rig, [r"C:\in\other.mp3"])
+        deliver(mut rig, .Back)
+        deliver(mut rig, .JobFailed(.EmptyResult))
+        open_page(mut rig, "volume")
+        assert rig.app.state.form.files == [r"C:\in\other.mp3"]
+        assert rig.app.state.form.outcome.is_none() && ink_at(rig, "The result is empty.").is_none()
     }
 }
 
@@ -677,11 +704,11 @@ test "what is chosen while a job runs is kept for the next run" {
             assert rig.app.state.form.files == [r"C:\in\b.mp4"]
             assert rig.app.state.form.mode == "3"
             assert rig.app.state.prefs.options.lookup("gif") == .Some("3")
-            assert !has_button(rig, "a.gif")
             if !away {
                 deliver(mut rig, .JobDone(r"C:\out\a.gif"))
-                assert rig.app.state.form.outcome.is_none()
             }
+            // The result of the file before is there, with its own name.
+            assert has_button(rig, "a.gif")
             let _ = taken(mut rig)
             deliver(mut rig, .Start)
             assert jobs_in(taken(mut rig)) == [traylit.engine.Job { kind: "gif", source: r"C:\in\b.mp4", option: "3" }]

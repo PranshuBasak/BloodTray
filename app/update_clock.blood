@@ -82,13 +82,10 @@ priv fn clock_lap(mut s: State) {
 
 /// Sets the minutes of a countdown that is not running, and takes it back to its start.
 priv fn set_minutes(mut s: State, minutes: u64) {
-    let next = std.num.clamp<u64>(minutes, 1, 1440)
-    // A slider's key at its end names the number there is, which must not take a paused
-    // countdown back to its start.
-    if s.countdown.since_ns.is_some() || next == s.countdown.minutes {
+    if s.countdown.since_ns.is_some() {
         return
     }
     forget_done(mut s)
-    s.countdown.minutes = next
+    s.countdown.minutes = std.num.clamp<u64>(minutes, 1, 1440)
     s.countdown.reset()
 }

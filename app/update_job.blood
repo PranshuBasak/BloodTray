@@ -48,9 +48,15 @@ priv fn is_choice_of(s: State, job: traylit.engine.Job) -> bool {
     s.form.files == [job.source.clone()] && s.form.mode == job.option
 }
 
+/// Whether the end of a job belongs on the open form. A result carries its own name, so it can
+/// stand under any choice, as in the original; an error only under the one it is about.
+priv fn stands(s: State, done: Finished) -> bool {
+    done.outcome is .Done(_) || is_choice_of(s, done.job)
+}
+
 /// Gives the form of the file tool just opened the option it had last. Its running job, or one
-/// that ended while the tool was not on screen, brings back the file chosen for it, and the result
-/// if that is still of this file and option.
+/// that ended while the tool was not on screen, brings back the file chosen for it, and how the
+/// job ended.
 priv fn set_up_file_tool(mut s: State) {
     if !open_file_tool(s) {
         return
@@ -63,7 +69,7 @@ priv fn set_up_file_tool(mut s: State) {
         s.form.files = run.files.clone()
     } else if ended is .Some(done) {
         s.form.files = done.files.clone()
-        if is_choice_of(s, done.job) {
+        if stands(s, done) {
             s.form.outcome = .Some(done.outcome.clone())
         }
     }
@@ -158,19 +164,18 @@ priv fn cancel_job(mut s: State) -> Vec<Ask> {
     asks
 }
 
-/// The job's tool is on screen. A success is said in the banner for a moment. What came of the
-/// job stands under the file and the option it was made from; after another choice only the
-/// banner tells of a failure.
+/// The job's tool is on screen. A success is said in the banner for a moment, and a failure only
+/// there if it no longer stands on the page.
 priv fn tell_on_page(mut s: State, move done: Finished) {
-    let own = is_choice_of(s, done.job)
-    if own {
+    let shown = stands(s, done)
+    if shown {
         s.form.outcome = .Some(done.outcome.clone())
     }
     if done.outcome is .Done(_) {
         let until_ns: Option<u64> = .Some(std.u64.saturating_add(s.now_ns, DONE_BANNER_NS))
         let words = done_notice(s.prefs.en)
         s.notice = .Some(Notice { text: words.text.clone(), tone: words.tone, until_ns })
-    } else if !own {
+    } else if !shown {
         s.notice = .Some(job_notice(s, done))
         s.told = .Some(move done)
     }

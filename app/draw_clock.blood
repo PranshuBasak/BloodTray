@@ -70,7 +70,9 @@ priv fn draw_minutes(s: State, mut v: ui.View<Msg>, compact: bool, width: f32) {
         typed: s.form.typed.clone(),
         locked: !idle,
     }
-    number_row(mut v, row, width, compact, { x => Msg.ClockMinutes(x.to_u64()) })
+    // A number and not a preset, so that a key at the slider's end, which names the number there
+    // is, does not take a paused countdown back to its start.
+    number_row(mut v, row, width, compact, { x => Msg.Number(x.to_f64()) })
 }
 
 /// The stopwatch, or the countdown if `counting_down`.

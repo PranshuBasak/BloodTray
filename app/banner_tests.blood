@@ -234,3 +234,64 @@ test "a cut file name and a result show their whole path under the pointer" {
         }
     }
 }
+
+/// The node around the first text that starts with `start`.
+priv fn holder_of(rig: Rig, start: str) -> ui.Id {
+    let decl = rig.scene.slab.v.decl
+    for node in 0..decl.text_len.len() {
+        let from = decl.text_at[node].to_u64()
+        let to = from + decl.text_len[node].to_u64()
+        let text = (try std.text.from_utf8_slice(decl.bytes.view_of()[from..to])).ok() ?? ""
+        if text.starts_with(start) {
+            return decl.id[decl.parent[node].to_u64()]
+        }
+    }
+    ui.Id.none()
+}
+
+/// Fails unless Tab reaches the text cut short that starts with `start`, and it is then ringed as
+/// a button is.
+priv fn expect_ring(mut rig: Rig, start: str) {
+    let (shown, _) = text_from(rig, start)
+    assert shown.contains("…")
+    let id = holder_of(rig, start)
+    let reached = false
+    for _ in 0..60 {
+        press(mut rig, .Tab, ui.Mods {})
+        if rig.scene.focused() == id {
+            reached = true
+            break
+        }
+    }
+    assert reached && rig.scene.focus_visible()
+    let decl = rig.scene.slab.v.decl
+    if decl.find(id) is .Some(node) {
+        let look = decl.styles[decl.style[node.to_u64()].to_u64()]
+        // The keyboard's ring is the border a control has while pressed or focused.
+        assert look.border_w > 0.0 && look.pressed_border == .Some(ink())
+    } else {
+        assert false
+    }
+}
+
+test "cut text that takes the keyboard is ringed like the other controls" {
+    provide { std.sys.SystemFs } {
+        // High enough that Tab finds everything in view.
+        let settings = open_rig(state_in(true, true)?, 476.0, 1400.0)
+        deliver(mut settings, .Go(.Settings))
+        settings.app.state.prefs.folder = DEEP
+        frame(mut settings)
+        expect_ring(mut settings, r"D:\")
+        expect_clean(settings)
+
+        let file = open_rig(state_in(true, true)?, 476.0, 1400.0)
+        open_page(mut file, "volume")
+        drop_on(mut file, [r"C:\videa\Příliš žluťoučký kůň úpěl ďábelské ódy a nahrál je na velmi dlouhé video.mp4"])
+        expect_ring(mut file, "Příliš")
+        deliver(mut file, .Start)
+        deliver(mut file, .Back)
+        deliver(mut file, .JobFailed(.Tool { line: "Invalid data found when processing input, and a good many words more than that" }))
+        expect_ring(mut file, "Audio volume: ")
+        expect_clean(file)
+    }
+}

@@ -1022,3 +1022,23 @@ test "the symbols' search and group are there again when the tool is reopened" {
         assert rig.app.state.form.found == found
     }
 }
+
+test "the preset that is set starts its countdown over, after its end and while paused" {
+    provide { std.sys.SystemFs } {
+        let rig = english_page("countdown")?
+        activate(mut rig, "1 min")
+        tick(mut rig, 10000)
+        activate(mut rig, "Start")
+        tick(mut rig, 75000)
+        assert shows(rig, "00:00:00.00") && shows(rig, "Done")
+        activate(mut rig, "1 min")
+        assert shows(rig, "00:01:00.00") && has_button(rig, "Start") && !shows(rig, "Done")
+
+        activate(mut rig, "Start")
+        tick(mut rig, 105000)
+        activate(mut rig, "Pause")
+        assert shows(rig, "00:00:30.00") && has_button(rig, "Resume")
+        activate(mut rig, "1 min")
+        assert shows(rig, "00:01:00.00") && has_button(rig, "Start") && !has_button(rig, "Resume")
+    }
+}

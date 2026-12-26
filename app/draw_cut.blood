@@ -137,7 +137,10 @@ priv fn cut_line(mut v: ui.View<Msg>, line: Line) {
         v.text(line.key, shown, words)
         return
     }
-    v.stack(line.key, ui.Box { h: .Fixed(std.f32.ceil(line.size * 1.45)) }) { mut v =>
+    // It takes the keyboard too, so it is ringed then as a button is. The corners are square: a
+    // rounded box around one text is a pill, whose text would have to be set in from the line.
+    let ring = v.style(ui.Style { border_w: 1.0, border: .Some(ui.Color.clear()), pressed_border: .Some(ink()) })
+    v.stack(line.key, ui.Box { h: .Fixed(std.f32.ceil(line.size * 1.45)), style: ring }) { mut v =>
         let over = v.is_hovered(v.scope_id())
         v.text("words", shown, words)
         if over {
