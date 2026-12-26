@@ -50,6 +50,7 @@ export async function rippleShow(canvas: HTMLCanvasElement, src: string): Promis
     },
     dispose() {
       run.pause();
+      output.dispose();
       picture.destroy();
     },
   };

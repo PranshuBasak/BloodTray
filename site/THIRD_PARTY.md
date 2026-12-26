@@ -5,11 +5,11 @@
 | Part | From | Licence |
 |---|---|---|
 | `shaders/fluid/` | [vgpu](https://vgpu.sh), example `fluid` | MIT, © 2025 Vercel, Inc. (`shaders/fluid/LICENSE`) |
-| `components/ui/cover-flow.tsx` | [affectUI](https://www.affectui.com/components/cover-flow), free item | MIT |
+| `components/ui/cover-flow.tsx` | [affectUI](https://www.affectui.com/components/cover-flow), free item | MIT, © affectUI |
 | `components/ui/image-compare.tsx` | [Bencho](https://bencho.dev/blocks/image-compare), free block | MIT, © 2026 Lorenzo Cabra |
-| `components/ui/text-scramble.tsx` | [beUI](https://beui.dev), `text-scramble` | MIT, © starc007 |
+| `components/ui/text-scramble.tsx` | [beUI](https://beui.dev), `text-scramble` | MIT, © starc007 (beUI) |
 | the questions' motion in `app/globals.css` | [transitions.dev](https://transitions.dev/transitions/accordion/) | free to use in a site, © 2026 Jakub Antalik |
-| `components/ui/` button, input, switch, tooltip | [shadcn/ui](https://ui.shadcn.com) | MIT |
+| `components/ui/` button, input, switch, tooltip | [shadcn/ui](https://ui.shadcn.com) | MIT, © 2023 shadcn |
 
 Each of these files says what was changed. The packages in `package.json` keep their own licences:
 `border-beam`, `three`, `vgpu` and `next` are MIT, GSAP has its
@@ -27,6 +27,17 @@ MIT licence text, for the parts above that carry it:
 > PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR
 > ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 > OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+
+## Fonts
+
+[Schibsted Grotesk](https://github.com/schibsted/schibsted-grotesk) and
+[Martian Mono](https://github.com/evilmartians/mono), both under the
+[SIL Open Font License 1.1](https://openfontlicense.org), served from the site itself.
+
+## Demo files
+
+`scripts/demo/coast.mp4` is a slow pan over the photo of La Marina, and `scripts/demo/interview.mp3` a
+plain tone. Both were made for this site with ffmpeg.
 
 ## Photos
 

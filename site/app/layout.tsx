@@ -17,9 +17,16 @@ export const metadata: Metadata = {
 
 export const viewport: Viewport = { themeColor: "#0b0b0e", colorScheme: "dark" };
 
+/** Says at once that scripts run, so that the scenes have their height from the first paint. If the
+ * page's own scripts have not come after a while, the scenes become ordinary sections again. */
+const LIVE = `(function(d){d.classList.add("live");setTimeout(function(){window.traylit||d.classList.remove("live")},6000)})(document.documentElement)`;
+
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
-    <html lang="en" className={`dark ${schibsted.variable} ${martian.variable}`}>
+    <html lang="en" suppressHydrationWarning className={`dark ${schibsted.variable} ${martian.variable}`}>
+      <head>
+        <script dangerouslySetInnerHTML={{ __html: LIVE }} />
+      </head>
       <body>{children}</body>
     </html>
   );

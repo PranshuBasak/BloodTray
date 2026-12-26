@@ -44,6 +44,7 @@ export async function fluidShow(canvas: HTMLCanvasElement, room: HTMLElement, li
     lost: gpu.lost,
     dispose() {
       run.pause();
+      output.dispose();
       stir.dispose();
       destroyFluid(fluid);
     },

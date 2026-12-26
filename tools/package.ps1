@@ -24,10 +24,20 @@ $blood = Join-Path $env:USERPROFILE '.blood'
 Copy-Item (Join-Path $blood 'LICENSE') (Join-Path $folder 'licences\Blood.txt')
 Copy-Item (Join-Path $blood 'THIRD-PARTY-NOTICES.md') (Join-Path $folder 'licences\Blood-third-party.md')
 Copy-Item (Join-Path $blood 'UNICODE-LICENSE.txt') (Join-Path $folder 'licences\Unicode.txt')
-Copy-Item (Join-Path $root 'vision\native\LICENSE-onnxruntime') (Join-Path $folder 'licences\ONNX-Runtime.txt')
 Copy-Item (Join-Path $root '.toolchain\sdk\c\Include\10.0.26100.0\cppwinrt\LICENSE.txt') (Join-Path $folder 'licences\CppWinRT.txt')
 
-$allowed = '^(Traylit\.exe|LICENSE\.txt|READ ME\.txt|assets\\[\w.-]+|models\\u2netp\.onnx|licences\\[\w.-]+)$'
+# Windows has an ONNX Runtime of its own, but an older Windows has one that is too old.
+$runtime = Join-Path $root '.toolchain\onnxruntime'
+$signature = Get-AuthenticodeSignature (Join-Path $runtime 'onnxruntime.dll')
+if ($signature.Status -ne 'Valid' -or $signature.SignerCertificate.Subject -notmatch 'O=Microsoft Corporation') {
+    throw 'onnxruntime.dll in .toolchain\onnxruntime is missing or not signed by Microsoft. See the README.'
+}
+New-Item -ItemType Directory -Force (Join-Path $folder 'tools') | Out-Null
+Copy-Item (Join-Path $runtime 'onnxruntime.dll') (Join-Path $folder 'tools')
+Copy-Item (Join-Path $runtime 'LICENSE') (Join-Path $folder 'licences\ONNX-Runtime.txt')
+Copy-Item (Join-Path $runtime 'ThirdPartyNotices.txt') (Join-Path $folder 'licences\ONNX-Runtime-third-party.txt')
+
+$allowed = '^(Traylit\.exe|LICENSE\.txt|READ ME\.txt|assets\\[\w.-]+|models\\u2netp\.onnx|tools\\onnxruntime\.dll|licences\\[\w.-]+)$'
 Copy-Item (Join-Path $root 'tools\licences\READ ME.txt') $folder
 Remove-Item (Join-Path $folder 'licences\READ ME.txt')
 $files = Get-ChildItem $folder -Recurse -File | ForEach-Object { $_.FullName.Substring($folder.Length + 1) }

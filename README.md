@@ -118,4 +118,7 @@ see `vision/native/LICENSE-onnxruntime`.
 
 The website is in [`site/`](site), a Next.js page that takes its tool list and pictures from the app:
 `npm run sync-app`, `npm run dev`, `npm run check`, `npm run e2e`.
-`tools\package.ps1 <version>` makes the zip of a release.
+`tools\package.ps1 <version>` makes the zip of a release. It puts Microsoft's own `onnxruntime.dll` in it,
+as the one in an older Windows is too old for Remove background and Voice Split. Put that file with its
+`LICENSE` and `ThirdPartyNotices.txt` into `.toolchain\onnxruntime` first; they are in the `onnxruntime`
+package of Python, 1.23.2.

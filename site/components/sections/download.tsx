@@ -15,8 +15,8 @@ const QUESTIONS = [
     "The app is not signed yet, and Windows says so about every new unsigned program. The download shows its SHA-256, so you can check that the file is the one published here.",
   ],
   [
-    "What needs ffmpeg?",
-    "The video and audio tools and the Mega Converter. Install it once with “winget install Gyan.FFmpeg”. Everything else works without it.",
+    "Does it need anything else?",
+    "The video and audio tools and the Mega Converter need ffmpeg. Install it once with “winget install Gyan.FFmpeg”. Word and Excel files need LibreOffice to become PDFs, and making a PDF smaller needs Ghostscript. Everything else works as it is.",
   ],
   [
     "Which tools are missing?",

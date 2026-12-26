@@ -75,6 +75,7 @@ export async function halftoneShow(canvas: HTMLCanvasElement, room: HTMLElement,
     lost: gpu.lost,
     dispose() {
       run.pause();
+      output.dispose();
       room.removeEventListener("pointermove", move);
       room.removeEventListener("pointerleave", away);
       picture.destroy();

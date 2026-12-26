@@ -1,8 +1,8 @@
 "use client";
 
 import Image from "next/image";
-import { type ReactNode, useEffect, useRef } from "react";
-import { wantsStill } from "@/lib/motion";
+import { type ReactNode, useEffect, useRef, useSyncExternalStore } from "react";
+import { showsScenes, watchScenes } from "@/lib/motion";
 import { onceNear } from "@/lib/near";
 import { followScroll } from "@/lib/scroll";
 import { revealAt } from "./reveal-timeline";
@@ -13,12 +13,13 @@ export function MaskReveal({ photo, cutout, alt, children }: { photo: string; cu
   const scene = useRef<HTMLDivElement>(null);
   const words = useRef<HTMLDivElement>(null);
   const opening = useRef<HTMLDivElement>(null);
+  const moves = useSyncExternalStore(watchScenes, showsScenes, () => false);
 
   useEffect(() => {
     const box = opening.current;
     const text = words.current;
     const place = scene.current;
-    if (wantsStill() || !place || !box || !text) return;
+    if (!moves || !place || !box || !text) return;
     let gone = false;
     let stop = () => {};
     const show = (part: number) => {
@@ -38,8 +39,10 @@ export function MaskReveal({ photo, cutout, alt, children }: { photo: string; cu
       gone = true;
       callOff();
       stop();
+      box.style.visibility = "";
+      text.style.opacity = "";
     };
-  }, []);
+  }, [moves]);
 
   return (
     <div id="cutout-scene" ref={scene} className="scroll-scene">

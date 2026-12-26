@@ -8,7 +8,7 @@
     "start": "next start",
     "lint": "eslint",
     "check": "tsc --noEmit && eslint . && vitest run",
-    "e2e": "playwright test",
+    "e2e": "next build && playwright test",
     "sync-app": "node scripts/sync-app.mjs"
   },
   "dependencies": {

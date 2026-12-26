@@ -19,6 +19,7 @@ export function ToolList({ working, planned }: { working: Tool[]; planned: Tool[
   const [near, setNear] = useState<Tool | null>(null);
   const [open, setOpen] = useState<string | null>(null);
   const list = useRef<HTMLUListElement>(null);
+  const pressed = useRef("");
   const wanted = useDeferredValue(query);
   const found = byGroup(findTools(all ? [...working, ...planned] : working, wanted, group));
 
@@ -74,7 +75,14 @@ export function ToolList({ working, planned }: { working: Tool[]; planned: Tool[
               className="flex min-h-15 w-full items-center gap-4 py-2.5 text-left enabled:cursor-pointer disabled:text-muted-foreground"
               onPointerEnter={(event) => event.pointerType !== "touch" && point(tool, i)}
               onFocus={(event) => event.currentTarget.matches(":focus-visible") && matchMedia("(hover: hover)").matches && point(tool, i)}
-              onClick={() => matchMedia("(hover: none)").matches && setOpen(open === tool.id ? null : tool.id)}
+              onPointerDown={(event) => {
+                pressed.current = event.pointerType;
+              }}
+              // A mouse has the picture beside it already. A finger and the keyboard, whose clicks have no
+              // count, get it under the row.
+              onClick={(event) => {
+                if (event.detail === 0 || pressed.current !== "mouse") setOpen(open === tool.id ? null : tool.id);
+              }}
             >
               <ToolIcon tool={tool} className="size-5 shrink-0" />
               <span className="shrink-0 font-medium transition-transform duration-250 ease-out group-hover:translate-x-1.5">{tool.title}</span>

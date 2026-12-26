@@ -171,9 +171,11 @@ export async function openingScene(canvas: HTMLCanvasElement, box: HTMLElement, 
   // The window too, which is hidden at first and would else be prepared in the middle of the scene.
   await renderer.compileAsync(scene, camera);
 
+  const lost = new Promise((gone) => canvas.addEventListener("webglcontextlost", gone, { once: true }));
   const run = loop(draw);
   return {
     ...run,
+    lost,
     dispose() {
       run.pause();
       resize.disconnect();

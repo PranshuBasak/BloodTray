@@ -75,6 +75,8 @@
   html {
     @apply bg-background font-sans;
     scroll-behavior: smooth;
+    /* What gets the focus comes to rest above the taskbar. */
+    scroll-padding-bottom: calc(var(--bar) + 8px);
   }
   body {
     @apply bg-background text-foreground antialiased;
@@ -150,20 +152,22 @@
   .reveal-box {
     position: relative;
     aspect-ratio: 1600 / 1060;
-    width: 190vw;
-    margin-left: -20vw;
+    /* As wide as leaves room for the words, with the bird, which is at 37 %, in the middle. */
+    --wide: min(190vw, max(110vw, (100svh - var(--bar) - 15.5rem) * 1600 / 1060));
+    width: var(--wide);
+    margin-left: calc(50vw - 0.37 * var(--wide));
   }
   .reveal-words {
     position: relative;
-    padding: 0 var(--gutter) 3rem;
-    margin-top: -8vw;
+    padding: 0 var(--gutter) 1.5rem;
+    margin-top: calc(-0.05 * min(190vw, 100svh));
   }
   .reveal-photo {
     mask: var(--outline) 35% 53% / var(--size, 100%) no-repeat;
   }
   @media (width >= 48rem) {
     .reveal-pin {
-      min-height: calc(100svh - var(--bar));
+      min-height: max(100svh - var(--bar), 34rem);
     }
     .reveal-box {
       position: absolute;
@@ -181,32 +185,33 @@
       padding-bottom: 0;
     }
   }
-  /* A scene that stays in the window while the page scrolls past it. Without motion or without
-     JavaScript it is an ordinary section. */
-  @media (scripting: enabled) and (prefers-reduced-motion: no-preference) {
-    .scroll-scene {
+  /* A scene that stays in the window while the page scrolls past it. It is an ordinary section without
+     motion, in a window too low for it (see SCENES in lib/motion.ts), and while the page's scripts do
+     not run (see app/layout.tsx). */
+  @media (prefers-reduced-motion: no-preference) and (height >= 37.5rem) {
+    .live .scroll-scene:not([data-flat]) {
       height: 350svh;
     }
-    .scene-pin {
+    .live .scroll-scene:not([data-flat]) .scene-pin {
       position: sticky;
       top: 0;
       height: calc(100svh - var(--bar));
       padding-block: 2rem;
     }
-    .scene-box {
+    .live .scroll-scene:not([data-flat]) .scene-box {
       display: grid;
       align-items: center;
       height: 100%;
       min-height: 0;
     }
     @media (width < 64rem) {
-      .scene-pin {
+      .live .scroll-scene:not([data-flat]) .scene-pin {
         grid-template-rows: auto minmax(0, 1fr);
         padding-block: 3.5rem 1rem;
       }
     }
   }
-  .scene-pin.reveal-pin {
+  .live .scroll-scene:not([data-flat]) .scene-pin.reveal-pin {
     padding-block: 0;
   }
   /* After the accordion of transitions.dev: the height opens, and the arrow turns over through flat. */
@@ -302,7 +307,7 @@
     .flood {
       animation: flood linear both;
       animation-timeline: view();
-      animation-range: entry 5% entry 95%;
+      animation-range: entry 0% entry 62%;
     }
   }
 }
@@ -310,8 +315,12 @@
   from {
     clip-path: circle(0 at calc(100% - 110px) 40svh);
   }
-  to {
+  99% {
     clip-path: circle(180vmax at calc(100% - 110px) 40svh);
+  }
+  /* The section can be taller than any circle. */
+  to {
+    clip-path: none;
   }
 }
 

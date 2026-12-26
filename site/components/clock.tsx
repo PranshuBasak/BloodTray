@@ -3,6 +3,9 @@
 import { useSyncExternalStore } from "react";
 
 function subscribe(changed: () => void) {
+  // The page's scripts have come. See LIVE in app/layout.tsx.
+  Object.assign(window, { traylit: true });
+  document.documentElement.classList.add("live");
   const timer = setInterval(changed, 5_000);
   return () => clearInterval(timer);
 }

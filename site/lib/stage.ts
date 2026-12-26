@@ -73,10 +73,11 @@ export function useStage(
   id: string,
   kind: "webgpu" | "webgl",
   create: (canvas: HTMLCanvasElement, frame: HTMLElement) => Promise<Show>,
-): { frame: RefObject<HTMLDivElement | null>; canvas: RefObject<HTMLCanvasElement | null>; state: StageState } {
+): { frame: RefObject<HTMLDivElement | null>; canvas: RefObject<HTMLCanvasElement | null>; state: StageState; unable: boolean } {
   const frame = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   const [state, setState] = useState<StageState>("still");
+  const [unable, setUnable] = useState(false);
   const make = useRef(create);
 
   useEffect(() => {
@@ -109,7 +110,9 @@ export function useStage(
     seen.observe(box);
     const callOff = onceNear(box, async () => {
       try {
-        if (gone || !(await canRun(kind)) || gone) return;
+        if (gone) return;
+        if (!(await canRun(kind))) return setUnable(true);
+        if (gone) return;
         const made = await make.current(surface, box);
         if (gone) return made.dispose();
         show = made;
@@ -123,6 +126,7 @@ export function useStage(
       } catch (error) {
         // The still picture stays.
         console.warn(`The ${id} effect cannot run here.`, error);
+        setUnable(true);
       }
     });
 
@@ -135,7 +139,7 @@ export function useStage(
     };
   }, [id, kind]);
 
-  return { frame, canvas, state };
+  return { frame, canvas, state, unable };
 }
 
 /** Calls `draw` before each paint while it plays, with the seconds since the last call. */
