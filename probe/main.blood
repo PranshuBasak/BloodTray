@@ -1,8 +1,9 @@
 /// Runs the shim for real and prints what worked. Build it, put the app's icon beside it and run it:
 /// `blood build traylit.probe.main -o out\probe.exe`, `assets\icon.ico` copied to `out\assets\`.
 /// It opens the pickers, which close by themselves, and copies to the clipboard, putting its text
-/// back. With `--hold` it waits, hidden, for a second copy to ask it to show itself. With
-/// `--reveal`, `--reveal-long` or `--open-folder` it opens one Explorer window, checks it and closes it.
+/// back; it fails if that could not be tested. With `--hold` it waits, hidden, for a second copy to
+/// ask it to show itself. With `--reveal`, `--reveal-long` or `--open-folder` it has one window
+/// opened on a folder of its own, checks it and closes it.
 /// Close Traylit before running it: the probe uses the app's single-instance name, so beside a
 /// running Traylit it would only print `already running`.
 namespace traylit.probe
@@ -40,7 +41,11 @@ extern service ProbeSys {
     fn clipboard_read(mut text: [u8]) -> u64 = "traylit_probe_clipboard_read"
     fn clipboard_hold(ms: u32) -> u32 = "traylit_probe_clipboard_hold"
     fn clipboard_wait() = "traylit_probe_clipboard_wait"
-    fn explorers(folder: [u8]) -> u32 = "traylit_probe_explorers"
+    fn mark() = "traylit_probe_mark"
+    fn shown(name: [u8]) -> u32 = "traylit_probe_shown"
+    fn shown_by(name: [u8], mut program: [u8]) -> u64 = "traylit_probe_shown_by"
+    fn close_shown(name: [u8]) = "traylit_probe_close_shown"
+    fn front() -> u32 = "traylit_probe_front"
     fn selected(folder: [u8], mut names: [u8]) -> u64 = "traylit_probe_selected"
     fn close_explorers(folder: [u8]) = "traylit_probe_close_explorers"
 }
@@ -322,8 +327,8 @@ priv fn passed(s: State) -> bool {
     if s.hold {
         return s.failures == 0 && s.shows == 1
     }
-    // Every scene answered. A clipboard test that was skipped is not a failure.
-    let ran = s.script.answered == s.script.scenes.len() && (s.clipboard == "ok" || s.clipboard == "skipped")
+    // Every scene answered, and the clipboard was tested: a run that skipped it has not passed.
+    let ran = s.script.answered == s.script.scenes.len() && s.clipboard == "ok"
     s.failures == 0 && ran && summary(s).starts_with("tray=true hotkey=true drop=1 right=1\n")
 }
 

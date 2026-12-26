@@ -129,7 +129,8 @@ pub fn hotkey(id: u32, mods: u32, vk: u32) -> bool needs { HostSys } {
     HostSys.hotkey(id, mods, vk) != 0
 }
 
-/// Shows the window taken by `adopt` and brings it to the front, or hides it.
+/// Shows the window taken by `adopt` and brings it, or a dialog open over it, to the front; or
+/// hides it.
 pub fn show_window(on: bool) needs { HostSys } {
     HostSys.show_window(if on { 1 } else { 0 })
 }
@@ -147,20 +148,26 @@ pub fn pick_files(title: str, extensions: Vec<str>, many: bool, all_files: str) 
 }
 
 /// Opens a dialog for choosing a folder, in `start` if that is a full path of a folder that is
-/// there and else where the dialog likes. Otherwise as `pick_files`; the answer is `FolderPicked`.
+/// there, and says so within a second, and else where the dialog likes. Otherwise as `pick_files`;
+/// the answer is `FolderPicked`.
 pub fn pick_folder(title: str, start: str) -> bool needs { HostSys } {
     HostSys.pick_folder(std.bytes.of_str(title), std.bytes.of_str(start)) != 0
 }
 
-/// Has Explorer open the folder of `path`, a full path, with the file or folder selected. The file
-/// is never run or opened. False if there is nothing at `path`, or no answer about it within a
-/// second. Explorer appears a moment after this returns.
+/// Shows `path`, a full path of a file or folder, selected in Explorer, which never runs or opens
+/// it. Explorer is used even where another program opens folders. There, for a path of 260 characters
+/// or more, which Explorer cannot take, the nearest folder around it that it can take is selected.
+///
+/// True if the shell took the request; the window appears a moment later, and nothing more is heard
+/// of it. False if there is nothing at `path`, if that cannot be learned in a second, or if the
+/// shell has not taken the request two seconds after that, when its window may still appear.
 pub fn reveal(path: str) -> bool needs { HostSys } {
     HostSys.reveal(std.bytes.of_str(path)) != 0
 }
 
-/// Opens the folder `path`, a full path, in Explorer. False for anything that is not a folder, such
-/// as a file, a program's name or a web address. Otherwise as `reveal`.
+/// Opens the folder `path`, a full path, with the program the user opens folders with, Explorer
+/// unless another was put in its place. False for anything that is not a folder, such as a file, a
+/// program's name or a web address. Otherwise as `reveal`.
 pub fn open_folder(path: str) -> bool needs { HostSys } {
     HostSys.open_folder(std.bytes.of_str(path)) != 0
 }

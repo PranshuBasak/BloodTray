@@ -5,6 +5,7 @@
 #include <windows.h>
 #include <shellapi.h>
 #include <shlobj_core.h>
+#include <shlwapi.h>
 #include <shobjidl_core.h>
 
 #include <atomic>
@@ -24,7 +25,8 @@ namespace {
 
 constexpr UINT kCancelPollMs = 50;     // How often an open dialog looks for a request to close.
 constexpr DWORD kCloseWaitMs = 5000;   // How long stop() waits for a dialog to go.
-constexpr DWORD kCheckWaitMs = 1000;   // How long to wait to learn whether a path is there.
+constexpr DWORD kLookMs = 1000;        // How long to wait to learn what is at a path.
+constexpr DWORD kShellMs = 2000;       // How long to wait for the shell to take a request.
 constexpr ULONGLONG kClipboardMs = 80;  // How long to wait for another program's clipboard.
 constexpr DWORD kClipboardPauseMs = 5;
 
@@ -57,6 +59,69 @@ struct Dialog {
 std::shared_ptr<Dialog> g_dialog;
 // The dialog that this thread shows, for its timer.
 thread_local Dialog* t_dialog = nullptr;
+
+// `path` with backslashes if it names a drive or a share in full, else empty. So a relative name, a
+// web address, a device and a name with a zero in it all come out empty. The `\\?\` in front of a
+// long path, as the pickers give it, is taken off: the shell's parser does not know it.
+std::wstring full_path(const uint8_t* text, size_t len) {
+    std::wstring path = to_utf16(text, len);
+    if (path.find(L'\0') != std::wstring::npos) return std::wstring();
+    for (wchar_t& c : path) {
+        if (c == L'/') c = L'\\';
+    }
+    if (path.starts_with(L"\\\\?\\UNC\\")) {
+        path.erase(2, 6);
+    } else if (path.starts_with(L"\\\\?\\")) {
+        path.erase(0, 4);
+    }
+    if (path.size() < 3) return std::wstring();
+    bool drive = IsCharAlphaW(path[0]) && path[1] == L':' && path[2] == L'\\';
+    bool share = path[0] == L'\\' && path[1] == L'\\' && !wcschr(L"?.\\", path[2]);
+    if (!drive && !share) return std::wstring();
+    // Takes out "." and "..", and the dots and spaces that Windows ignores at the end of a name.
+    DWORD size = GetFullPathNameW(path.c_str(), 0, nullptr, nullptr);
+    std::wstring full(size, L'\0');
+    full.resize(GetFullPathNameW(path.c_str(), size, full.data(), nullptr));
+    return full;
+}
+
+// The form in which the file functions take a path longer than MAX_PATH.
+std::wstring extended(const std::wstring& path) {
+    if (path.size() < MAX_PATH) return path;
+    if (path[0] == L'\\') return L"\\\\?\\UNC\\" + path.substr(2);
+    return L"\\\\?\\" + path;
+}
+
+// Runs `work` on a thread of its own and gives its result, or `otherwise` if there is none after
+// `ms`; the thread then ends in its own time. Messages sent to this thread are served meanwhile.
+template <class T, class Work>
+T within(DWORD ms, T otherwise, Work work) {
+    struct Pending {
+        HANDLE done = CreateEventW(nullptr, TRUE, FALSE, nullptr);
+        T result{};
+        ~Pending() {
+            if (done) CloseHandle(done);
+        }
+    };
+    auto pending = std::make_shared<Pending>();
+    if (!pending->done) return otherwise;
+    std::thread([pending, otherwise, work] {
+        try {
+            pending->result = work();
+        } catch (...) {
+            pending->result = otherwise;
+        }
+        SetEvent(pending->done);
+    }).detach();
+    return wait_serving_sent(pending->done, ms) ? pending->result : otherwise;
+}
+
+// The attributes of what is at `path`, a full one. INVALID_FILE_ATTRIBUTES if nothing is there, or
+// if a share has not said after kLookMs.
+DWORD attributes_of(const std::wstring& path) {
+    return within(kLookMs, DWORD{INVALID_FILE_ATTRIBUTES},
+                  [path] { return GetFileAttributesW(extended(path).c_str()); });
+}
 
 // Sends the one answer of `dialog`, unless it has had it.
 void answer(Dialog& dialog, const std::string& text) {
@@ -112,15 +177,15 @@ void set_types(IFileOpenDialog* open, const Dialog& dialog) {
     }
 }
 
-// Opens the folder picker in `start`, if that is a folder that can be found.
+// Opens the folder picker in `start`, if that is a folder. It is looked for first with a limit: the
+// shell would wait out the network's for a share that does not answer, and show no dialog meanwhile.
 void start_in(IFileOpenDialog* open, const std::wstring& start) {
+    DWORD attributes = attributes_of(start);
+    if (attributes == INVALID_FILE_ATTRIBUTES || !(attributes & FILE_ATTRIBUTE_DIRECTORY)) return;
     IShellItem* raw = nullptr;
     if (FAILED(SHCreateItemFromParsingName(start.c_str(), nullptr, IID_PPV_ARGS(&raw)))) return;
     Com<IShellItem> item(raw);
-    SFGAOF attributes = 0;
-    if (SUCCEEDED(item->GetAttributes(SFGAO_FOLDER, &attributes)) && (attributes & SFGAO_FOLDER)) {
-        open->SetFolder(item.get());
-    }
+    open->SetFolder(item.get());
 }
 
 // The path of `item` if it is a file, or for `folder` a folder, on a disk. Else empty, as for a
@@ -170,7 +235,7 @@ std::string choose(Dialog& dialog) {
     Com<IFileOpenDialog> open(raw);
     DWORD options = 0;
     open->GetOptions(&options);
-    options |= FOS_FORCEFILESYSTEM | FOS_NOCHANGEDIR | FOS_DONTADDTORECENT;
+    options |= FOS_FORCEFILESYSTEM | FOS_NOCHANGEDIR;
     if (dialog.folder) {
         options |= FOS_PICKFOLDERS;
     } else if (dialog.many) {
@@ -209,7 +274,8 @@ void run_dialog(std::shared_ptr<Dialog> dialog) {
         t_dialog = nullptr;
         CoUninitialize();
     }
-    give_back(dialog->owner);
+    // If stop() gave up waiting and answered, the window is no longer this dialog's to touch.
+    if (!dialog->answered) give_back(dialog->owner);
     answer(*dialog, paths);
     SetEvent(dialog->done);
 }
@@ -226,105 +292,98 @@ bool open_dialog(std::shared_ptr<Dialog> dialog) {
     return true;
 }
 
-// `path` with backslashes if it names a drive or a share in full, else empty. So a relative name, a
-// web address, a device and a name with a zero in it all come out empty. The `\\?\` in front of a
-// long path, as the pickers give it, is taken off: the shell's parser does not know it.
-std::wstring full_path(const uint8_t* text, size_t len) {
-    std::wstring path = to_utf16(text, len);
-    if (path.find(L'\0') != std::wstring::npos) return std::wstring();
-    for (wchar_t& c : path) {
-        if (c == L'/') c = L'\\';
-    }
-    if (path.starts_with(L"\\\\?\\UNC\\")) {
-        path.erase(2, 6);
-    } else if (path.starts_with(L"\\\\?\\")) {
-        path.erase(0, 4);
-    }
-    if (path.size() < 3) return std::wstring();
-    bool drive = IsCharAlphaW(path[0]) && path[1] == L':' && path[2] == L'\\';
-    bool share = path[0] == L'\\' && path[1] == L'\\' && !wcschr(L"?.\\", path[2]);
-    if (!drive && !share) return std::wstring();
-    // Takes out "." and "..", and the dots and spaces that Windows ignores at the end of a name.
-    DWORD size = GetFullPathNameW(path.c_str(), 0, nullptr, nullptr);
-    std::wstring full(size, L'\0');
-    full.resize(GetFullPathNameW(path.c_str(), size, full.data(), nullptr));
-    return full;
-}
-
-// The form in which the file functions take a path longer than MAX_PATH.
-std::wstring extended(const std::wstring& path) {
-    if (path.size() < MAX_PATH) return path;
-    if (path[0] == L'\\') return L"\\\\?\\UNC\\" + path.substr(2);
-    return L"\\\\?\\" + path;
-}
-
-enum Verdict : int { kAsking, kThere, kNotThere, kGivenUp };
-
-// One request to show something in Explorer.
-struct Showing {
-    std::wstring path;
-    bool open = false;  // Open this folder, rather than select this item in its folder.
-    HANDLE checked = nullptr;
-    std::atomic<int> verdict{kAsking};
-
-    ~Showing() {
-        if (checked) CloseHandle(checked);
-    }
-};
-
-void show_in_explorer(const Showing& showing) {
+// The shell's own name for `path`, to be freed with ILFree, or nullptr.
+PIDLIST_ABSOLUTE item_of(const std::wstring& path) {
     PIDLIST_ABSOLUTE item = nullptr;
-    if (FAILED(SHParseDisplayName(showing.path.c_str(), nullptr, &item, 0, nullptr))) return;
-    if (showing.open) {
-        // By its item ID and not by its name: for a name without an extension, ShellExecute would
-        // also look for a program such as name.exe or name.cmd.
-        SHELLEXECUTEINFOW run{};
-        run.cbSize = sizeof run;
-        run.fMask = SEE_MASK_IDLIST | SEE_MASK_NOASYNC | SEE_MASK_FLAG_NO_UI;
-        run.lpIDList = item;
-        run.nShow = SW_SHOWNORMAL;
-        ShellExecuteExW(&run);
-    } else {
-        SHOpenFolderAndSelectItems(item, 0, nullptr, 0);
-    }
+    return SUCCEEDED(SHParseDisplayName(path.c_str(), nullptr, &item, 0, nullptr)) ? item : nullptr;
+}
+
+// Opens the folder `path` with the program the user opens folders with. By its item ID and not by
+// its name: for a name without an extension, ShellExecute would also look for name.exe or name.cmd.
+bool open_by_id(const std::wstring& path) {
+    PIDLIST_ABSOLUTE item = item_of(path);
+    if (!item) return false;
+    SHELLEXECUTEINFOW run{};
+    run.cbSize = sizeof run;
+    run.fMask = SEE_MASK_IDLIST | SEE_MASK_NOASYNC | SEE_MASK_FLAG_NO_UI;
+    run.lpIDList = item;
+    run.nShow = SW_SHOWNORMAL;
+    bool taken = ShellExecuteExW(&run);
     ILFree(item);
+    return taken;
 }
 
-// Looks for the path and then has Explorer show it, both away from the caller's thread: a share
-// that does not answer and a cold Explorer each take long.
-void run_showing(std::shared_ptr<Showing> showing) {
-    try {
-        DWORD attributes = GetFileAttributesW(extended(showing->path).c_str());
-        bool there = attributes != INVALID_FILE_ATTRIBUTES &&
-                     (!showing->open || (attributes & FILE_ATTRIBUTE_DIRECTORY));
-        int asking = kAsking;
-        bool heard = showing->verdict.compare_exchange_strong(asking, there ? kThere : kNotThere);
-        SetEvent(showing->checked);
-        // Not after the caller was told that it failed.
-        if (!heard || !there) return;
-        if (SUCCEEDED(CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE))) {
-            show_in_explorer(*showing);
-            CoUninitialize();
-        }
-    } catch (...) {
+// Whether Explorer is what opens a `kind` of folder, as it is unless another program was put in its
+// place.
+bool explorer_opens(const wchar_t* kind) {
+    wchar_t program[1024];
+    DWORD size = ARRAYSIZE(program);
+    // No answer means no program of its own, as for Directory on a Windows left as it was.
+    if (FAILED(AssocQueryStringW(ASSOCF_NONE, ASSOCSTR_EXECUTABLE, kind, L"open", program, &size))) {
+        return true;
     }
+    return _wcsicmp(PathFindFileNameW(program), L"explorer.exe") == 0;
 }
 
+// Selects `path` in a window of its folder, one already open if there is one.
+bool select_in_window(const std::wstring& path) {
+    PIDLIST_ABSOLUTE item = item_of(path);
+    if (!item) return false;
+    bool taken = SUCCEEDED(SHOpenFolderAndSelectItems(item, 0, nullptr, 0));
+    ILFree(item);
+    return taken;
+}
+
+// Starts Explorer itself with `path` to select, which it does whatever program opens folders. It
+// reports nothing back, so that it started is all there is to know.
+bool start_explorer(const std::wstring& path) {
+    wchar_t windows[MAX_PATH];
+    UINT length = GetWindowsDirectoryW(windows, MAX_PATH);
+    std::wstring program = std::wstring(windows, length) + L"\\explorer.exe";
+    // A path holds no quote mark, so all of it is read as the one name.
+    std::wstring line = L"explorer.exe /select,\"" + path + L"\"";
+    STARTUPINFOW startup{};
+    startup.cb = sizeof startup;
+    PROCESS_INFORMATION process{};
+    if (!CreateProcessW(program.c_str(), line.data(), nullptr, nullptr, FALSE, 0, nullptr, nullptr,
+                        &startup, &process)) {
+        return false;
+    }
+    CloseHandle(process.hThread);
+    CloseHandle(process.hProcess);
+    return true;
+}
+
+// True if the shell took the request to open the folder `path`, or to show `path` in its folder.
+bool ask_shell(const std::wstring& path, bool open) {
+    if (open) return open_by_id(path);
+    if (explorer_opens(L"Directory") && explorer_opens(L"Folder")) return select_in_window(path);
+    // With another program for folders, SHOpenFolderAndSelectItems starts that one, waits 20 s for
+    // it to answer as Explorer would, fails and selects nothing. Explorer started by hand does
+    // select, but given a path of MAX_PATH or more it opens some other folder, so the nearest folder
+    // around the item that it can take is selected instead.
+    std::wstring target = path;
+    while (target.size() >= MAX_PATH) target.erase(target.find_last_of(L'\\'));
+    return start_explorer(target);
+}
+
+// Looks for the path and has the shell show it, each away from this thread with a limit: a share
+// that does not answer and a slow start of Explorer must not hold the caller for long.
 uint32_t show(const uint8_t* text, size_t len, bool open) {
     try {
-        auto showing = std::make_shared<Showing>();
-        showing->path = full_path(text, len);
-        if (showing->path.empty()) return 0;
-        showing->open = open;
-        showing->checked = CreateEventW(nullptr, TRUE, FALSE, nullptr);
-        if (!showing->checked) return 0;
-        std::thread(run_showing, showing).detach();
-        int asking = kAsking;
-        if (WaitForSingleObject(showing->checked, kCheckWaitMs) != WAIT_OBJECT_0 &&
-            showing->verdict.compare_exchange_strong(asking, kGivenUp)) {
-            return 0;
-        }
-        return showing->verdict == kThere;
+        std::wstring path = full_path(text, len);
+        if (path.empty()) return 0;
+        DWORD attributes = attributes_of(path);
+        if (attributes == INVALID_FILE_ATTRIBUTES) return 0;
+        if (open && !(attributes & FILE_ATTRIBUTE_DIRECTORY)) return 0;
+        return within(kShellMs, false, [path, open] {
+            if (FAILED(CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE))) {
+                return false;
+            }
+            bool taken = ask_shell(path, open);
+            CoUninitialize();
+            return taken;
+        });
     } catch (...) {
         return 0;
     }

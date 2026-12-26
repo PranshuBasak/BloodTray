@@ -49,6 +49,8 @@ priv struct Script {
 priv const MANY: u64 = 300
 /// A scene that has not answered after this many ticks, 3 s, has failed.
 priv const SCENE_TICKS: u64 = 60
+/// A dialog is up within this many ticks, 2 s, of being asked for.
+priv const APPEAR_TICKS: u64 = 40
 
 /// The files the scenes choose among, made under `root`.
 priv fn make_scenes(root: str) -> Vec<Scene> needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
@@ -89,6 +91,8 @@ priv fn make_scenes(root: str) -> Vec<Scene> needs { std.sys.Fs, std.sys.Stdio }
         Scene { name: "a folder", folder: true, start: many.clone(), wanted: [many.clone()] },
         Scene { name: "a start in the long form", folder: true, start: "\\\\?\\$deep", wanted: ["\\\\?\\${deep[..deep.len() - 1]}"] },
         Scene { name: "a start that is not there", folder: true, start: "$root\\no such", close: .Cancel, wanted: [""] },
+        // An address set aside for documentation, where no share will answer.
+        Scene { name: "a start on a share that does not answer", folder: true, start: "\\\\192.0.2.1\\share", close: .Cancel, wanted: [""] },
         Scene { name: "a full queue", close: .CancelThenFlood, types: [all.clone()] },
         Scene { name: "closed by stop", close: .Stop, types: [all.clone()] },
         Scene { name: "a folder closed by stop at once", folder: true, close: .StopAtOnce, wanted: [""] },
@@ -130,6 +134,10 @@ priv fn check_dialog(mut s: State, scene: Scene) needs { traylit.host.HostSys, P
     expect(mut s, ProbeSys.window_enabled() == 0, "${scene.name}: the window takes input beside its dialog")
     expect(mut s, !traylit.host.pick_files("second", [], false, "All"), "a second file dialog")
     expect(mut s, !traylit.host.pick_folder("second", ""), "a folder dialog beside a file dialog")
+    expect(mut s, s.script.seen <= APPEAR_TICKS, "${scene.name}: the dialog took ${s.script.seen} ticks to appear")
+    if scene.name == "cancelled" {
+        check_show_window(mut s)
+    }
     if !scene.folder {
         let types = read_text({ mut out => ProbeSys.dialog_types(mut out) }).split("\n")
         let same = types.len() == scene.types.len()
@@ -139,6 +147,20 @@ priv fn check_dialog(mut s: State, scene: Scene) needs { traylit.host.HostSys, P
                 expect(mut s, types[i].starts_with(scene.types[i]), "${scene.name}: a file type called ${types[i]}")
             }
         }
+    }
+}
+
+/// Asking for the window while a dialog is open must put the dialog in front, not the window it
+/// has disabled. Windows lets this be seen only while the probe has the foreground.
+priv fn check_show_window(mut s: State) needs { traylit.host.HostSys, ProbeSys, std.sys.Stdio } {
+    let before = ProbeSys.front()
+    traylit.host.show_window(true)
+    let after = ProbeSys.front()
+    expect(mut s, ProbeSys.window_enabled() == 0, "showing the window enabled it beside its dialog")
+    if before == 0 {
+        std.sys.Stdio.eprintln("note: showing the window with a dialog open not checked: the probe has not the foreground")
+    } else {
+        expect(mut s, after == 2, "showing the window left the dialog behind: $before, then $after")
     }
 }
 

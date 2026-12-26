@@ -579,7 +579,8 @@ extern "C" void traylit_host_show_window(uint32_t on) {
         return;
     }
     ShowWindow(g_main, IsIconic(g_main) ? SW_RESTORE : SW_SHOW);
-    SetForegroundWindow(g_main);
+    // While a dialog is open the window is disabled, and what the user can use is the dialog.
+    SetForegroundWindow(GetLastActivePopup(g_main));
 }
 
 // Writes the path of the folder `kind` (0 Downloads, 1 roaming AppData) if it fits, and returns its

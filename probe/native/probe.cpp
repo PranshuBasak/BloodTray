@@ -9,8 +9,10 @@
 #include <shldisp.h>
 #include <shlobj_core.h>
 
+#include <set>
 #include <string>
 #include <thread>
+#include <vector>
 #include <stdint.h>
 #include <string.h>
 
@@ -218,7 +220,76 @@ void for_folder_windows(const std::wstring& path, Use use) {
     CoUninitialize();
 }
 
+// The windows that could be seen at traylit_probe_mark().
+std::set<HWND> g_before;
+
+std::vector<HWND> visible_windows() {
+    std::vector<HWND> found;
+    EnumWindows(
+        [](HWND window, LPARAM l) -> BOOL {
+            if (IsWindowVisible(window)) reinterpret_cast<std::vector<HWND>*>(l)->push_back(window);
+            return TRUE;
+        },
+        reinterpret_cast<LPARAM>(&found));
+    return found;
+}
+
+// The windows that have appeared since the mark and have `name` in their title: the ones that show
+// the probe's folder of that name, whichever program they belong to.
+std::vector<HWND> windows_showing(const std::wstring& name) {
+    std::vector<HWND> found;
+    for (HWND window : visible_windows()) {
+        wchar_t title[1024] = {};
+        InternalGetWindowText(window, title, 1024);
+        if (!g_before.count(window) && std::wstring(title).find(name) != std::wstring::npos) found.push_back(window);
+    }
+    return found;
+}
+
 }  // namespace
+
+extern "C" void traylit_probe_mark(void) {
+    std::vector<HWND> now = visible_windows();
+    g_before = std::set<HWND>(now.begin(), now.end());
+}
+
+extern "C" uint32_t traylit_probe_shown(const uint8_t* name, size_t len) {
+    return static_cast<uint32_t>(windows_showing(wide(name, len)).size());
+}
+
+// The file name of the program whose window shows `name`.
+extern "C" uint64_t traylit_probe_shown_by(const uint8_t* name, size_t len, uint8_t* out, size_t cap) {
+    std::vector<HWND> windows = windows_showing(wide(name, len));
+    if (windows.empty()) return 0;
+    DWORD process = 0;
+    GetWindowThreadProcessId(windows.front(), &process);
+    HANDLE handle = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, process);
+    wchar_t path[1024] = {};
+    DWORD size = 1024;
+    if (handle) {
+        QueryFullProcessImageNameW(handle, 0, path, &size);
+        CloseHandle(handle);
+    }
+    const wchar_t* slash = wcsrchr(path, L'\\');
+    return utf8_out(slash ? slash + 1 : path, out, cap);
+}
+
+// Closes what is left showing `name` among the new windows. Explorer's go by close_explorers, which
+// takes only the tab.
+extern "C" void traylit_probe_close_shown(const uint8_t* name, size_t len) {
+    for (HWND window : windows_showing(wide(name, len))) {
+        wchar_t kind[64] = {};
+        GetClassNameW(window, kind, 64);
+        if (wcscmp(kind, L"CabinetWClass") != 0) PostMessageW(window, WM_CLOSE, 0, 0);
+    }
+}
+
+// Which window the user's typing goes to: 2 the picker, 1 the probe's window, 0 another program's.
+extern "C" uint32_t traylit_probe_front(void) {
+    HWND front = GetForegroundWindow();
+    if (front && front == dialog_window()) return 2;
+    return front == main_window() ? 1 : 0;
+}
 
 extern "C" uint32_t traylit_probe_dialog_up(void) {
     HWND dialog = dialog_window();
@@ -359,13 +430,6 @@ extern "C" uint32_t traylit_probe_clipboard_hold(uint32_t ms) {
 
 extern "C" void traylit_probe_clipboard_wait(void) {
     if (g_holder.joinable()) g_holder.join();
-}
-
-// How many Explorer windows or tabs show the folder `path`.
-extern "C" uint32_t traylit_probe_explorers(const uint8_t* path, size_t len) {
-    uint32_t count = 0;
-    for_folder_windows(wide(path, len), [&](IWebBrowser2*, IShellFolderViewDual*) { ++count; });
-    return count;
 }
 
 // The names selected in the windows that show the folder `path`, one to a line.

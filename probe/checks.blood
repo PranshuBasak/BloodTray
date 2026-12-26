@@ -88,14 +88,14 @@ priv fn pause(ms: u64) {
     std.sync.WaitFlag.close(move flag)
 }
 
-priv fn explorers(folder: str) -> u32 needs { ProbeSys } {
-    ProbeSys.explorers(std.bytes.of_str(folder))
+priv fn shown(name: str) -> u32 needs { ProbeSys } {
+    ProbeSys.shown(std.bytes.of_str(name))
 }
 
-/// Waits up to 10 s until `wanted` Explorer windows show `folder`.
-priv fn wait_for_explorers(folder: str, wanted: u32) -> bool needs { ProbeSys } {
+/// Waits up to 10 s until `wanted` new windows show the folder called `name`.
+priv fn wait_for_shown(name: str, wanted: u32) -> bool needs { ProbeSys } {
     for _ in 0..100 {
-        if explorers(folder) == wanted {
+        if shown(name) == wanted {
             return true
         }
         pause(100)
@@ -103,29 +103,43 @@ priv fn wait_for_explorers(folder: str, wanted: u32) -> bool needs { ProbeSys } 
     false
 }
 
-/// Opens one Explorer window, by `reveal` or by `open_folder`, checks it and closes it. With `long`,
-/// the file revealed has a path over 260 characters. True if all was as it should be.
-priv fn check_explorer(root: str, open: bool, long: bool) -> bool needs { traylit.host.HostSys, ProbeSys, std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
-    let folder = if long { "$root\\${"dlouhá složka číslo jedna\\".repeat(10)}konec" } else { "$root\\příliš & mezery" }
-    std.sys.Fs.make_dir_all(folder)?
+/// Has one window opened, by `reveal` or by `open_folder`, checks it and closes it. With `long`, the
+/// file revealed has a path over 260 characters. True if all was as it should be.
+///
+/// `reveal` must give an Explorer window with the file selected; for a long path, the folder holding
+/// it may be what is selected instead. `open_folder` may use whatever program the user opens folders
+/// with.
+priv fn check_explorer(root: str, open: bool, long: bool) -> bool needs { traylit.host.HostSys, ProbeSys, std.sys.Clock, std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
+    // A name no other window has, to know the one that shows it.
+    let name = "${if long { "konec" } else { "příliš & mezery" }} ${std.sys.Clock.now()}"
+    let folder = "$root\\$name"
+    // For a long path, a folder of 254 characters inside, so that the file in it is over the limit.
+    let inner = if long { "d".repeat(253 - folder.len()) } else { "" }
+    let holder = if long { "$folder\\$inner" } else { folder.clone() }
+    std.sys.Fs.make_dir_all(holder)?
     // Run, this would leave ran.txt behind.
-    let script = "$folder\\run me.cmd"
+    let script = "$holder\\run me.cmd"
     std.sys.write_text(script, "@echo ran> \"%~dp0ran.txt\"\r\n")?
-    std.sys.write_text("$folder\\other.txt", "")?
+    std.sys.write_text("$holder\\other.txt", "")?
 
+    ProbeSys.mark()
     let taken = if open {
         traylit.host.open_folder(folder)
     } else {
         traylit.host.reveal(if long { "\\\\?\\$script" } else { script })
     }
-    let came = taken && wait_for_explorers(folder, 1)
+    let came = taken && wait_for_shown(name, 1)
     pause(1500)
-    let once = explorers(folder) == 1
+    let once = shown(name) == 1
+    let by = read_text({ mut out => ProbeSys.shown_by(std.bytes.of_str(name), mut out) })
     let selected = read_text({ mut out => ProbeSys.selected(std.bytes.of_str(folder), mut out) })
-    let right = open || selected == "run me.cmd"
-    let not_run = !std.sys.Fs.exists("$folder\\ran.txt")?
+    let chosen = selected == "run me.cmd" || (long && selected == inner)
+    let right = open || (by == "explorer.exe" && chosen)
+    let not_run = !std.sys.Fs.exists("$holder\\ran.txt")?
     ProbeSys.close_explorers(std.bytes.of_str(folder))
-    let closed = wait_for_explorers(folder, 0)
-    std.sys.Stdio.eprintln("explorer: taken=$taken came=$came once=$once selected=$selected not_run=$not_run closed=$closed")
+    pause(300)
+    ProbeSys.close_shown(std.bytes.of_str(name))
+    let closed = wait_for_shown(name, 0)
+    std.sys.Stdio.eprintln("window: taken=$taken came=$came once=$once by=$by selected=$selected not_run=$not_run closed=$closed")
     came && once && right && not_run && closed
 }
