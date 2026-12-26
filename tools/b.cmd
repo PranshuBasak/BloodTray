@@ -35,5 +35,5 @@ ver >nul
 exit /b %ERRORLEVEL%
 
 :nosetup
-echo b.cmd: build tools are missing. Run: powershell -File tools\setup.ps1 1>&2
+echo b.cmd: build tools are missing. Run: powershell -ExecutionPolicy Bypass -File tools\setup.ps1 1>&2
 exit /b 1

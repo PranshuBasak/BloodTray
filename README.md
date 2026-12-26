@@ -25,12 +25,14 @@ The video and audio tools need [ffmpeg](https://ffmpeg.org): a `tools\` folder b
 Windows 10 or 11 (x64). From the project folder:
 
 ```bat
-powershell -File tools\setup.ps1
+powershell -ExecutionPolicy Bypass -File tools\setup.ps1
 ```
 
-It checks for Blood, LLVM and the MSVC build tools, and prints the install command for anything
+It checks for Blood, LLVM, the MSVC build tools and git, and prints the install command for anything
 missing. Then it downloads the Windows SDK into `.toolchain` and the QUANT source, which serves as
-the specification, into `.reference`. No administrator rights are needed. It is safe to run again.
+the specification, into `.reference`. The script itself needs no administrator rights; installing
+LLVM and the Build Tools does. It is safe to run again. `-ExecutionPolicy Bypass` is there because a
+Windows PC does not run scripts by default.
 
 ## Build and run
 
@@ -54,6 +56,9 @@ settings name another folder, and never replace a file.
 
 - A crash during a job ends the app at once, and can leave a `.traylit-<number>` folder with an
   unfinished file in the output folder. A start removes such folders once they are a day old.
+- Controls scrolled out of view cannot be reached with the Tab key (Blood 0.0.23).
+- ffmpeg installed while Traylit runs, with `winget install Gyan.FFmpeg`, is found only after
+  Traylit is quit from the tray and started again.
 
 ## Test
 

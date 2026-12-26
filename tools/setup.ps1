@@ -43,7 +43,7 @@ function Assert-Blood {
         Stop-Setup @'
 Blood 0.0.23 is required. Install it with:
   Invoke-WebRequest -UseBasicParsing https://raw.githubusercontent.com/anomalyco/blood/HEAD/tools/install/install.ps1 -OutFile "$env:TEMP\install-blood.ps1"
-  powershell -File "$env:TEMP\install-blood.ps1" -Version 0.0.23 -InstallRoot "$env:USERPROFILE\.blood"
+  powershell -ExecutionPolicy Bypass -File "$env:TEMP\install-blood.ps1" -Version 0.0.23 -InstallRoot "$env:USERPROFILE\.blood"
 '@
     }
 }
@@ -70,6 +70,12 @@ function Assert-MsvcTools {
 The MSVC C++ build tools are required. Install them with:
   winget install Microsoft.VisualStudio.2022.BuildTools --override "--quiet --wait --add Microsoft.VisualStudio.Workload.VCTools --includeRecommended"
 '@
+    }
+}
+
+function Assert-Git {
+    if (-not (Get-Command git -ErrorAction SilentlyContinue)) {
+        Stop-Setup "git is required. Install it with:`n  winget install Git.Git"
     }
 }
 
@@ -144,6 +150,7 @@ function Install-Reference {
 Assert-Blood
 Assert-Clang
 Assert-MsvcTools
+Assert-Git
 foreach ($package in $sdkPackages) { Install-SdkPackage $package }
 Install-Reference
 Write-Host 'setup: ready. Try: tools\b.cmd blood test'
