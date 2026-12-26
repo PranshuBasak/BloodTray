@@ -1,6 +1,7 @@
 {
   "version": "0.1.0-preview",
-  "url": "https://github.com/PranshuBasak/Traylit/releases/download/v0.1.0-preview/Traylit-0.1.0-preview-x64.zip",
+  "url": "https://zbxkfdcxkpnbdcgstdtp.supabase.co/storage/v1/object/public/releases/v0.1.0-preview/Traylit-0.1.0-preview-x64.zip",
+  "mirror": "https://github.com/PranshuBasak/Traylit/releases/download/v0.1.0-preview/Traylit-0.1.0-preview-x64.zip",
   "bytes": 12649668,
   "sha256": "27dc2fea9a3ec422fea3c13b570d3bf335c63956f02362ad533536905dd7af95"
 }
