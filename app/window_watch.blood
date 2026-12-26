@@ -1,0 +1,69 @@
+namespace traylit.app
+
+// What the window does by itself: its size, being maximized or minimized, and the screen's scale.
+
+/// How long a size has to stay before it counts.
+priv const SETTLE_NS: u64 = 300_000_000
+
+/// What was last seen of the window.
+@derive(Copy)
+priv struct Watched {
+    priv placement: traylit.host.Placement = .Unknown,
+    priv width: f32 = 0.0,
+    priv height: f32 = 0.0,
+    /// When the size last changed, while it has not been reported.
+    priv since_ns: Option<u64> = .None,
+}
+
+/// Takes in the window as it is seen now. What follows: `Msg.Resized` once a new size has stayed
+/// for a while, and `Msg.Hover(.None)` when the window is maximized, minimized or restored.
+priv fn watch_window(mut w: Watched, mut s: State, seen: traylit.host.Shape, now_ns: u64) -> Vec<Msg> {
+    let told: Vec<Msg> = []
+    if seen.placement == .Unknown {
+        return told
+    }
+    let before = w.placement
+    w.placement = seen.placement
+    s.minimized = seen.placement == .Minimized
+    let changed = seen.placement != before && before != .Unknown && seen.placement != .FullScreen
+    // The cards are no longer where the pointer found them. The message also has the frame built
+    // again, without what moves by itself while the window is minimized.
+    if changed || (before == .Unknown && seen.placement == .Maximized) {
+        told.push(.Hover(.None))
+    }
+    if seen.placement != .Normal {
+        w.since_ns = .None
+        return told
+    }
+    let new_size = seen.width != w.width || seen.height != w.height
+    if before == .Unknown {
+        // The window opens at the size that is kept already.
+        w.width = seen.width
+        w.height = seen.height
+    } else if new_size {
+        w.width = seen.width
+        w.height = seen.height
+        w.since_ns = .Some(now_ns)
+    } else if w.since_ns is .Some(since) && now_ns >= std.u64.saturating_add(since, SETTLE_NS) {
+        w.since_ns = .None
+        told.push(.Resized(w.width, w.height))
+    }
+    told
+}
+
+/// Whether the window can be seen: it is neither hidden nor minimized. Nothing moves by itself in
+/// a window that cannot, so that it is not drawn over and over.
+priv fn in_sight(s: State) -> bool {
+    s.visible && !s.minimized
+}
+
+/// Whether the ticks of `needs_ticks` have to come on a timer. A window out of sight gets the time
+/// with its next message.
+priv fn wants_timer(s: State) -> bool {
+    needs_ticks(s) && in_sight(s)
+}
+
+/// The side of the brand mark's bitmap on a screen with this scale.
+priv fn mark_side(scale: f32) -> u32 {
+    std.f32.round(27.0 * scale).to_f64().to_u64().to_u32()
+}

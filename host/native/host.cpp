@@ -47,6 +47,9 @@ constexpr UINT kRetryMs = 3000;
 // How long a second copy looks for the first one's window: 40 tries of 50 ms.
 constexpr int kFindTries = 40;
 constexpr DWORD kFindPauseMs = 50;
+// How long the end of the Windows session is held back for the app to finish. Windows calls a
+// program that takes five seconds hung.
+constexpr DWORD kSessionEndMs = 4500;
 
 struct MenuItem {
     std::string action;
@@ -84,6 +87,7 @@ std::atomic<bool> g_has_tray{false};  // Set by the host thread.
 std::thread* g_thread = nullptr;  // Never destroyed while running, even if the app skips stop().
 HWND g_host = nullptr;            // The hidden window.
 HANDLE g_instance = nullptr;      // Held until the process exits.
+HANDLE g_stopping = nullptr;      // Signalled by stop(); made by start() and kept.
 
 // Only the host thread touches these.
 Icon g_tray_icon;
@@ -242,6 +246,15 @@ LRESULT CALLBACK host_proc(HWND window, UINT message, WPARAM w, LPARAM l) {
                 if (!g_has_tray) add_tray_icon(window);
                 return 0;
             case WM_CLOSE:  // Only stop() ends this window.
+                return 0;
+            case WM_ENDSESSION:
+                // The UI library says nothing of this, and Windows ends the process once its
+                // windows have answered. So this answer waits until the app has finished, which
+                // it shows by calling stop().
+                if (w) {
+                    push_event("end");
+                    WaitForSingleObject(g_stopping, kSessionEndMs);
+                }
                 return 0;
         }
     } catch (...) {
@@ -465,6 +478,8 @@ extern "C" uint32_t traylit_host_start(const uint8_t* tip, size_t tip_len) {
         g_tip = to_utf16(tip, tip_len);
         g_taskbar_created = RegisterWindowMessageW(L"TaskbarCreated");
         g_show_message = RegisterWindowMessageW(kShowMessage);
+        if (!g_stopping) g_stopping = CreateEventW(nullptr, TRUE, FALSE, nullptr);
+        if (g_stopping) ResetEvent(g_stopping);
         HANDLE ready = CreateEventW(nullptr, TRUE, FALSE, nullptr);
         if (!ready) return 0;
         try {
@@ -487,6 +502,7 @@ extern "C" uint32_t traylit_host_has_tray(void) { return g_has_tray; }
 
 extern "C" void traylit_host_stop(void) {
     try {
+        if (g_stopping) SetEvent(g_stopping);  // The host thread may be waiting for it.
         close_dialog();
         release_main();
         if (g_thread) {
@@ -581,6 +597,69 @@ extern "C" void traylit_host_show_window(uint32_t on) {
     ShowWindow(g_main, IsIconic(g_main) ? SW_RESTORE : SW_SHOW);
     // While a dialog is open the window is disabled, and what the user can use is the dialog.
     SetForegroundWindow(GetLastActivePopup(g_main));
+}
+
+// The main window's placement (1 normal, 2 maximized, 3 minimized, 4 full screen) above bit 48,
+// and the width and height of its inside in logical points in 24 bits each. 0 before adopt().
+extern "C" uint64_t traylit_host_window(void) {
+    if (!g_main) return 0;
+    uint64_t placement = 1;
+    if (IsIconic(g_main)) {
+        placement = 3;
+    } else if (!(GetWindowLongPtrW(g_main, GWL_STYLE) & WS_CAPTION)) {
+        placement = 4;
+    } else if (IsZoomed(g_main)) {
+        placement = 2;
+    }
+    RECT client{};
+    GetClientRect(g_main, &client);
+    int dpi = static_cast<int>(GetDpiForWindow(g_main));
+    if (dpi == 0) dpi = USER_DEFAULT_SCREEN_DPI;
+    uint64_t width = static_cast<uint64_t>(MulDiv(client.right, USER_DEFAULT_SCREEN_DPI, dpi));
+    uint64_t height = static_cast<uint64_t>(MulDiv(client.bottom, USER_DEFAULT_SCREEN_DPI, dpi));
+    return placement << 48 | (width & 0xFFFFFF) << 24 | (height & 0xFFFFFF);
+}
+
+// Sizes the inside of the main window, in logical points, within the work area of its screen. This
+// is not the UI library's own call, so the library hears of the new size from Windows, which it
+// does not after a resize of its own.
+extern "C" void traylit_host_resize(uint32_t width, uint32_t height) {
+    if (!g_main) return;
+    if (IsZoomed(g_main) || IsIconic(g_main)) ShowWindow(g_main, SW_RESTORE);
+    UINT dpi = GetDpiForWindow(g_main);
+    if (dpi == 0) dpi = USER_DEFAULT_SCREEN_DPI;
+    RECT frame{0, 0, MulDiv(static_cast<int>(width), dpi, USER_DEFAULT_SCREEN_DPI),
+               MulDiv(static_cast<int>(height), dpi, USER_DEFAULT_SCREEN_DPI)};
+    AdjustWindowRectExForDpi(&frame, static_cast<DWORD>(GetWindowLongPtrW(g_main, GWL_STYLE)), FALSE,
+                             static_cast<DWORD>(GetWindowLongPtrW(g_main, GWL_EXSTYLE)), dpi);
+    RECT at{};
+    MONITORINFO screen{};
+    screen.cbSize = sizeof screen;
+    if (!GetWindowRect(g_main, &at) ||
+        !GetMonitorInfoW(MonitorFromWindow(g_main, MONITOR_DEFAULTTONEAREST), &screen)) {
+        return;
+    }
+    const RECT& work = screen.rcWork;
+    LONG w = frame.right - frame.left;
+    LONG h = frame.bottom - frame.top;
+    if (w > work.right - work.left) w = work.right - work.left;
+    if (h > work.bottom - work.top) h = work.bottom - work.top;
+    LONG x = at.left;
+    LONG y = at.top;
+    if (x > work.right - w) x = work.right - w;
+    if (y > work.bottom - h) y = work.bottom - h;
+    if (x < work.left) x = work.left;
+    if (y < work.top) y = work.top;
+    SetWindowPos(g_main, nullptr, x, y, w, h, SWP_NOZORDER | SWP_NOACTIVATE);
+}
+
+// Shows `text` in a message box of its own and waits for it to be closed.
+extern "C" void traylit_host_alert(const uint8_t* text, size_t len) {
+    try {
+        MessageBoxW(nullptr, to_utf16(text, len).c_str(), L"Traylit",
+                    MB_OK | MB_ICONERROR | MB_SETFOREGROUND);
+    } catch (...) {
+    }
 }
 
 // Writes the path of the folder `kind` (0 Downloads, 1 roaming AppData) if it fits, and returns its

@@ -31,6 +31,22 @@ test "a picked folder keeps its path, and a cancelled one is empty" {
     assert decode("folder\t0\t0\t0\tC:\\a\nC:\\b") == .None
 }
 
+test "the end of the Windows session is an event" {
+    assert decode("end\t0\t0\t0\t") == .Some(.SessionEnding)
+}
+
+test "the shape of the window comes out of the number the shim packs" {
+    // The placement above 48 bits, then 24 bits each of width and height.
+    let normal: u64 = (1 << 48) | (980 << 24) | 660
+    assert shape_of(normal) == Shape { placement: .Normal, width: 980.0, height: 660.0 }
+    assert shape_of((2 << 48) | (1920 << 24) | 1017).placement == .Maximized
+    assert shape_of(3 << 48) == Shape { placement: .Minimized, width: 0.0, height: 0.0 }
+    assert shape_of((4 << 48) | (2560 << 24) | 1440).placement == .FullScreen
+    let none = Shape { placement: .Unknown, width: 0.0, height: 0.0 }
+    assert shape_of(0) == none
+    assert shape_of(9 << 48) == none
+}
+
 test "an unknown kind and a missing field give nothing" {
     let refused: [str; 10] = [
         "",
@@ -102,8 +118,8 @@ priv fn random_line(mut rng: std.rand.Rng) -> str {
     if pick(mut rng, 4) == 0 {
         return junk(mut rng)
     }
-    let kinds: [str; 7] = ["drop", "right", "tray", "hotkey", "show", "picked", "folder"]
-    let line = kinds[pick(mut rng, 7)].clone()
+    let kinds: [str; 8] = ["drop", "right", "tray", "hotkey", "show", "picked", "folder", "end"]
+    let line = kinds[pick(mut rng, 8)].clone()
     for _ in 0..3 {
         line.push("\t")
         let number = if pick(mut rng, 8) == 0 { junk(mut rng) } else { "${pick(mut rng, 100)}" }
@@ -158,10 +174,14 @@ test "whatever the line, what decode gives is well formed" (seed: u64) {
                 assert !path.contains("\n") && !path.contains("\t")
                 let _ = reached.insert("folder")
             },
+            .Some(.SessionEnding) => {
+                assert line.starts_with("end\t")
+                let _ = reached.insert("end")
+            },
         }
     }
     // Every outcome came up, so every check above ran.
-    assert reached.len() == 8
+    assert reached.len() == 9
 }
 
 test "any list of paths comes back as it went in" (seed: u64) {

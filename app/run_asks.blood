@@ -1,0 +1,196 @@
+namespace traylit.app
+
+// Carrying out what `update` asks for. Every choice is made here, so that `main` only does what
+// it is told.
+
+/// The least time between two writes of the settings.
+priv const WRITE_EVERY_NS: u64 = 50_000_000
+
+/// Something `main` has to do outside the state.
+@derive(Eq)
+priv enum Act {
+    Copy(str),
+    /// Answer with `Answer.Text`, which is empty if the clipboard holds no text.
+    ReadClipboard,
+    ShowWindow(bool),
+    /// Set the tray menu to these actions and labels.
+    TrayMenu(Vec<(str, str)>),
+    OpenFolder(str),
+    Reveal(str),
+    /// Open the file dialog; its filter for every file is called this.
+    PickFiles(str),
+    /// Open the folder dialog in this folder.
+    PickFolder(str),
+    StartJob(Order),
+    CancelJob,
+}
+
+/// How an `Act` went.
+@derive(Eq)
+priv enum Answer {
+    Done,
+    Refused,
+    Text(str),
+}
+
+/// What `main` keeps beside the state.
+@derive(Copy)
+priv struct Driver {
+    /// `SavePrefs` was asked for since the last write.
+    priv unsaved: bool = false,
+    /// The last write failed.
+    priv failed: bool = false,
+    /// When the settings were last written.
+    priv wrote_ns: u64 = 0,
+    priv quit: bool = false,
+    priv focus_search: bool = false,
+    /// The size just asked for, and the one asked for a turn of the loop ago.
+    priv resize: Option<(f32, f32)> = .None,
+    priv resize_due: Option<(f32, f32)> = .None,
+    /// Whether the window is to stay on top, if that is to change.
+    priv pin: Option<bool> = .None,
+    /// The language the tray menu is in.
+    priv menu_en: bool = false,
+}
+
+priv fn new_driver(prefs: traylit.core.Prefs) -> Driver {
+    let pin: Option<bool> = if prefs.pinned { .Some(true) } else { .None }
+    Driver { pin, menu_en: prefs.en }
+}
+
+/// The size to give the window after this turn of the loop, if one is due: the one asked for the
+/// turn before. The Runner declares a window only at the start of a turn, and Windows would not go
+/// below the least size of the layout that is being left.
+priv fn due_resize(mut d: Driver) -> Option<(f32, f32)> {
+    let asked = std.mem.replace(mut d.resize, .None)
+    std.mem.replace(mut d.resize_due, asked)
+}
+
+/// Gives `msg` to `update`, after the time, and carries out what it asks for, answers and all.
+priv fn serve(mut d: Driver, mut s: State, move msg: Msg, outside: |Act| -> Answer) needs { std.sys.Clock, std.sys.Fs, std.sys.Random } {
+    // A tick asks for nothing.
+    let _ = update(mut s, .Tick { now_ns: std.sys.Clock.now(), unix_s: std.sys.Clock.wall().ns / 1000000000 })
+    // The timer's message stands for the time, which has been given.
+    if msg is .Tick { .. } {
+        return
+    }
+    for ask in update(mut s, move msg) {
+        // An answer is dealt with at once, before whatever comes next.
+        if carry_out(mut d, s, ask, outside) is .Some(reply) {
+            serve(mut d, mut s, reply.clone(), outside)
+        }
+    }
+    if s.prefs.en != d.menu_en {
+        d.menu_en = s.prefs.en
+        let _ = outside(.TrayMenu(tray_items(s.prefs.en)))
+    }
+}
+
+/// Where results go.
+priv fn results_folder(s: State) -> str {
+    if s.prefs.folder.is_empty() { s.default_folder.clone() } else { s.prefs.folder.clone() }
+}
+
+/// Does one ask, and returns the message that answers it, if it is answered at once.
+priv fn carry_out(mut d: Driver, s: State, ask: Ask, outside: |Act| -> Answer) -> Option<Msg> needs { std.sys.Clock, std.sys.Fs, std.sys.Random } {
+    match ask {
+        .StartJob(job) => {
+            let output = results_folder(s)
+            // The engine would take an empty folder to mean the current one.
+            if output.is_empty() {
+                .Some(.JobFailed(.Io { detail: "" }))
+            } else if outside(.StartJob(Order { job: job.clone(), output })) == .Refused {
+                .Some(.JobFailed(.Cancelled))
+            } else {
+                .None
+            }
+        }
+        .CancelJob => {
+            let _ = outside(.CancelJob)
+            .None
+        }
+        .Copy(text) => {
+            let _ = outside(.Copy(text.clone()))
+            .None
+        }
+        .PickFiles => {
+            let all_files = tr(s.prefs.en, "Všechny soubory", "All files")
+            if outside(.PickFiles(all_files)) == .Refused { .Some(.Picked([])) } else { .None }
+        }
+        .PickFolder => if outside(.PickFolder(results_folder(s))) == .Refused {
+            .Some(.FolderPicked(""))
+        } else {
+            .None
+        },
+        .Reveal(path) => if revealed(s, path, outside) { .None } else { .Some(.RevealFailed) },
+        .Pin(on) => {
+            d.pin = .Some(on)
+            .None
+        }
+        .SavePrefs => {
+            d.unsaved = true
+            .None
+        }
+        .ShowWindow(on) => {
+            let _ = outside(.ShowWindow(on))
+            .None
+        }
+        .Quit => {
+            d.quit = true
+            .None
+        }
+        .Resize(width, height) => {
+            d.resize = .Some((width, height))
+            .None
+        }
+        .FocusSearch => {
+            d.focus_search = true
+            .None
+        }
+        .Paste(area) => match outside(.ReadClipboard) {
+            // Nothing to put in must not delete the selection.
+            .Text(text) => if text.is_empty() { .None } else { .Some(.Pasted(area, text.clone())) },
+            .Done | .Refused => .None,
+        },
+        .RunText { id, tool, input, mode, n, en } => {
+            .Some(.TextDone(id, traylit.core.transform_live(tool, input, mode, n, en)))
+        }
+    }
+}
+
+/// Shows what `Ask.Reveal` names. `""` and the folder of the settings are folders, which are made
+/// if they are missing, as in the original; anything else is a result.
+priv fn revealed(s: State, path: str, outside: |Act| -> Answer) -> bool needs { std.sys.Fs } {
+    if !path.is_empty() && path != s.prefs.folder {
+        return outside(.Reveal(path.clone())) == .Done
+    }
+    let folder = results_folder(s)
+    !folder.is_empty() && (try std.sys.Fs.make_dir_all(folder)).is_ok() && outside(.OpenFolder(folder.clone())) == .Done
+}
+
+/// Writes the settings in `dir` if that has been asked for and the last write is long enough ago.
+/// The first failure after a success gives `Msg.SaveFailed`.
+priv fn write_prefs(mut d: Driver, prefs: traylit.core.Prefs, dir: str, now_ns: u64) -> Option<Msg> needs { std.sys.Fs } {
+    if !d.unsaved || now_ns < std.u64.saturating_add(d.wrote_ns, WRITE_EVERY_NS) {
+        return .None
+    }
+    d.unsaved = false
+    d.wrote_ns = now_ns
+    let failed = !saved(prefs, dir)
+    let news = failed && !d.failed
+    d.failed = failed
+    if news { .Some(.SaveFailed) } else { .None }
+}
+
+/// Whether the settings are now in `dir`. `""` is a data folder that is not known.
+priv fn saved(prefs: traylit.core.Prefs, dir: str) -> bool needs { std.sys.Fs } {
+    !dir.is_empty() && (try traylit.core.save_prefs(dir, prefs)).is_ok()
+}
+
+/// The write at exit, of whatever is not in the file yet.
+priv fn write_last(d: Driver, prefs: traylit.core.Prefs, dir: str) needs { std.sys.Fs } {
+    if d.unsaved || d.failed {
+        // The window is gone, so there is nobody left to tell.
+        let _ = saved(prefs, dir)
+    }
+}

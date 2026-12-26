@@ -1,0 +1,54 @@
+namespace traylit.app
+
+// The one task that runs jobs, and how the window talks to it.
+
+/// One job and the folder its result goes to.
+@derive(Eq)
+priv struct Order {
+    priv job: traylit.engine.Job,
+    priv output: str,
+}
+
+/// Hands `order` to the worker with the cancel flag cleared for it. False once the worker takes no
+/// more orders.
+priv fn hand_over(orders: std.sync.Channel<Order>, cancel: std.sync.Shared<std.sync.Atomic<u64>>, move order: Order) -> bool {
+    // Cleared here and not by the worker: a cancel for this job can only be set after this, and so
+    // is never lost. The job before has ended, as `update` starts one at a time.
+    cancel.with { a => a.store(0, .Release) }
+    orders.try_send(move order) is .Ok(_)
+}
+
+/// Stops a running job and lets the worker end. It is joined after this.
+priv fn stop_worker(orders: std.sync.Channel<Order>, cancel: std.sync.Shared<std.sync.Atomic<u64>>) {
+    ask_to_stop(cancel)
+    std.sync.Channel.close(orders)
+}
+
+/// The worker: runs one order at a time and answers each with one outcome, until `orders` is
+/// closed and empty. It never touches the flag.
+priv fn work(orders: std.sync.Channel<Order>, ended: std.sync.Channel<Outcome>, cancel: std.sync.Shared<std.sync.Atomic<u64>>, tools_dir: str) needs { std.sys.Fs, std.sys.Process } {
+    loop {
+        let next = try orders.recv()
+        let .Ok(order) = next else { return }
+        let outcome: Outcome = try {
+            .Done(traylit.engine.process(order.job, order.output, tools_dir, cancel)?)
+        } catch {
+            error => .Failed(error.clone()),
+        }
+        // The queue of outcomes has no limit, so this fails only once the window is gone.
+        let _ = ended.try_send(move outcome)
+    }
+}
+
+/// Asks the running job to stop. It still ends with an outcome.
+priv fn ask_to_stop(cancel: std.sync.Shared<std.sync.Atomic<u64>>) {
+    cancel.with { a => a.store(1, .Release) }
+}
+
+/// The message that tells `update` how the job ended.
+priv fn told_by(outcome: Outcome) -> Msg {
+    match outcome {
+        .Done(path) => .JobDone(path.clone()),
+        .Failed(error) => .JobFailed(error.clone()),
+    }
+}

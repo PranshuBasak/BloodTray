@@ -1,0 +1,119 @@
+namespace traylit.app
+
+// What has to be known before the window opens.
+
+/// Where the app keeps and reads its files. An empty one is not known.
+priv struct Folders {
+    /// The settings, `%APPDATA%\Traylit`.
+    priv data: str,
+    /// The original app's settings, only read.
+    priv old: str,
+    /// Results, unless the settings name another folder.
+    priv results: str,
+}
+
+/// The folders, from what Windows knows of the user's and, for results, from the profile.
+priv fn folders(app_data: Option<str>, downloads: Option<str>, profile: Option<str>) -> Folders {
+    let roaming = app_data ?? ""
+    let results = if downloads is .Some(found) {
+        inside(found, "Traylit")
+    } else {
+        // As the original: the usual place in the profile.
+        inside(inside(profile ?? "", "Downloads"), "Traylit")
+    }
+    Folders { data: inside(roaming, "Traylit"), old: inside(roaming, "QUANT"), results }
+}
+
+/// `name` in the folder `dir`, or `""` if the folder is not known.
+priv fn inside(dir: str, name: str) -> str {
+    if dir.is_empty() { "" } else { std.path.join_in(std.path.host_flavor(), dir, name) }
+}
+
+/// The settings at start.
+priv fn load_settings(f: Folders) -> traylit.core.Prefs needs { std.sys.Fs } {
+    // With no data folder, the file in the current folder would be read.
+    if f.data.is_empty() { traylit.core.default_prefs() } else { traylit.core.load_prefs(f.data, f.old) }
+}
+
+/// The files beside the program that it cannot do without.
+priv struct Assets {
+    priv english: Vec<traylit.core.Tool>,
+    priv czech: Vec<traylit.core.Tool>,
+    /// The drawings of the icons, as `load_icons` takes them.
+    priv icons: str,
+    /// The brand mark, a PNG.
+    priv mark: Vec<u8>,
+}
+
+/// The file at `path` is missing or cannot be read.
+priv struct Unreadable {
+    priv path: str,
+}
+
+priv fn load_assets(dir: str) -> Assets needs { std.sys.Fs } fails { Unreadable } {
+    let english = catalogue(dir, "en.json")?
+    let czech = catalogue(dir, "cs.json")?
+    let icons = asset_text(dir, "icons.json")?
+    let mark = asset(dir, "mark.png")?
+    Assets { english, czech, icons, mark }
+}
+
+priv fn asset(dir: str, name: str) -> Vec<u8> needs { std.sys.Fs } fails { Unreadable } {
+    let path = inside(dir, name)
+    try {
+        std.sys.Fs.read(path)?
+    } catch {
+        std.sys.IoError { .. } => fail Unreadable { path: path.clone() },
+    }
+}
+
+priv fn asset_text(dir: str, name: str) -> str needs { std.sys.Fs } fails { Unreadable } {
+    let bytes = asset(dir, name)?
+    try {
+        std.text.from_utf8(bytes)?
+    } catch {
+        std.Malformed { .. } => fail Unreadable { path: inside(dir, name) },
+    }
+}
+
+priv fn catalogue(dir: str, name: str) -> Vec<traylit.core.Tool> needs { std.sys.Fs } fails { Unreadable } {
+    let text = asset_text(dir, name)?
+    try {
+        traylit.core.load_catalog(text)?
+    } catch {
+        std.json.Bad { .. } => fail Unreadable { path: inside(dir, name) },
+    }
+}
+
+priv fn unreadable_message(path: str, en: bool) -> str {
+    let words = tr(en, "Traylit se nemůže spustit. Tento soubor chybí nebo je poškozený:", "Traylit can't start. This file is missing or damaged:")
+    "$words\n$path"
+}
+
+/// The items of the tray menu, as `traylit.host.tray_menu` takes them.
+priv fn tray_items(en: bool) -> Vec<(str, str)> {
+    [
+        ("show", tr(en, "Otevřít", "Open")),
+        ("mode", tr(en, "Přepnout velikost", "Switch size")),
+        ("folder", tr(en, "Výsledky", "Output")),
+        ("quit", tr(en, "Ukončit", "Quit")),
+    ]
+}
+
+/// The size the window opens at: the one kept for the layout, within what the layout allows.
+priv fn first_size(prefs: traylit.core.Prefs) -> (f32, f32) {
+    let (least, most) = limits(prefs.compact, prefs.free_size)
+    let kept = if prefs.compact { prefs.compact_size } else { prefs.size }
+    (std.f32.clamp(kept.0, least.0, most.0), std.f32.clamp(kept.1, least.1, most.1))
+}
+
+/// The least size the window may be given.
+priv fn least_size(prefs: traylit.core.Prefs) -> (f32, f32) {
+    let (least, _) = limits(prefs.compact, prefs.free_size)
+    least
+}
+
+/// Whether the program is only asked for a picture of its window.
+priv fn render_only(args: Vec<str>) -> bool {
+    args.contains("--headless-render")
+}

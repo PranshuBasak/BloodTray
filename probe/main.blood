@@ -141,6 +141,7 @@ priv fn take_events(mut s: State) needs { traylit.host.HostSys, std.sys.Stdio } 
             .ShowRequested => s.shows += 1,
             .Picked { paths: _ } => expect(mut s, false, "an answer of a dialog that was not opened"),
             .FolderPicked { path: _ } => expect(mut s, false, "an answer of a dialog that was not opened"),
+            .SessionEnding => expect(mut s, false, "the Windows session did not end"),
         }
     }
 }

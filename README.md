@@ -1,10 +1,24 @@
 # Traylit
 
 A Windows tray app with many small tools. Traylit is a rewrite of `noqter/QUANT` in
-[Blood](https://github.com/anomalyco/blood). It is at an early stage: the toolchain and workspace
-are in place, the app is not.
+[Blood](https://github.com/anomalyco/blood). It opens like the original and lists all 103 of its
+tools; 39 of them work so far.
 
 Blood is pre-alpha and changes often, so the version is pinned in `workspace.blood`.
+
+## Working tools
+
+| Group | Tools |
+|---|---|
+| Text | Word count, Letter case, Clean lines, JSON formatter, Base64, URL encoding |
+| Utilities | Password maker, UUID generator, Color picker, Unix time, Data size, Percentages, Symbol library |
+| Time | Random picker, Stopwatch, Countdown |
+| Color | Color contrast, Color shades, Gradient maker |
+| Video | Video speed, Frame rate, Video size, Rotate video, Video crop, Loop video, Convert to MP4, Video frame, Video to GIF, Mute video, Compress video |
+| Audio | Normalize audio, Reduce noise, Mono audio, Audio speed, Bass boost, Fade in, Shorten pauses, Audio volume, Extract audio |
+
+The video and audio tools need [ffmpeg](https://ffmpeg.org): a `tools\` folder beside
+`Traylit.exe` holding `ffmpeg.exe` is used if there is one, else ffmpeg is looked for on `PATH`.
 
 ## Set up
 
@@ -18,14 +32,34 @@ It checks for Blood, LLVM and the MSVC build tools, and prints the install comma
 missing. Then it downloads the Windows SDK into `.toolchain` and the QUANT source, which serves as
 the specification, into `.reference`. No administrator rights are needed. It is safe to run again.
 
+## Build and run
+
+```bat
+tools\build.cmd
+out\Traylit.exe
+```
+
+This makes a release build, `out\Traylit.exe`, with its `assets\` folder beside it. The two
+belong together.
+
+Closing the window hides it to the tray. The tray icon, a second start and Ctrl+Alt+F11 bring it
+back; Quit is in the tray menu.
+
+Settings are kept in `%APPDATA%\Traylit`. On the first start they are taken over from QUANT's
+`%APPDATA%\QUANT`, which is only read. Results go to `Downloads\Traylit` unless the settings name
+another folder, and never replace a file.
+
 ## Test
 
 ```bat
-tools\b.cmd blood test
+tools\b.cmd blood test core
+tools\b.cmd blood test engine
+tools\b.cmd blood test host
+tools\b.cmd blood test app
 ```
 
 `tools\b.cmd` runs a command with the compiler and SDK paths set, so run every `blood` command
-through it.
+through it. The `engine` and `app` tests run the ffmpeg on `PATH`.
 
 ## License
 

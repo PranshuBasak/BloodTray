@@ -168,6 +168,8 @@ pub struct State {
     pub default_folder: str,
     pub notice: Option<Notice>,
     pub visible: bool,
+    /// Whether the window is minimized. `main`'s watch sets it.
+    pub minimized: bool,
     pub menu: Option<Menu>,
     /// The monotonic time in nanoseconds and the Unix time in seconds, from the last `Msg.Tick`.
     pub now_ns: u64,
@@ -219,6 +221,7 @@ pub fn State.new(move prefs: traylit.core.Prefs, move english: Vec<traylit.core.
         default_folder: "",
         notice: .None,
         visible: true,
+        minimized: false,
         menu: .None,
         now_ns: 0,
         unix_s: 0,

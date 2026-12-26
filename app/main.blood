@@ -1,0 +1,233 @@
+namespace traylit.app
+
+// The program: it wires the window, the Windows shim and the worker to `update` and `draw`. What
+// there is to choose is chosen in the files beside this one, where it is tested.
+
+/// The window's title, and the tray icon's tooltip.
+priv const TITLE: str = "Traylit"
+
+/// Ctrl and Alt, and F11: the hotkey that shows the window.
+priv const HOTKEY_MODS: u32 = 3
+priv const VK_F11: u32 = 0x7A
+
+/// How often the loop looks for what has happened outside the window.
+priv const POLL_MS: u64 = 50
+
+/// The pace of the timer while something on screen counts.
+priv const TICK_MS: i64 = 32
+
+/// The side of the icons' bitmaps, at every scale.
+priv const ICON_SIDE: u32 = 48
+
+/// What the loop keeps from turn to turn.
+priv struct Program {
+    priv state: State,
+    priv driver: Driver,
+    priv watched: Watched = Watched {},
+    /// The window's handle in the UI library, 0 until it is open.
+    priv window: u64 = 0,
+}
+
+pub fn main() -> u8 {
+    provide { ui.WindowHost, traylit.host.HostSys, std.sys.Host, std.tasks.PoolTasks } {
+        launch(render_only(std.os.args()))
+    }
+}
+
+/// Starts the app and runs it to its end. `render` is a run that only saves a picture: it is not
+/// an instance of the app, so it takes no tray icon and writes no settings.
+priv fn launch(render: bool) -> u8 needs { ui.WindowHost, traylit.host.HostSys, std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Random, std.sys.Stdio, std.tasks.Tasks } {
+    // Before anything that touches the settings.
+    if !render && !traylit.host.first_instance() {
+        return 0
+    }
+    // At once, so that a second copy finds this one.
+    let tray = !render && traylit.host.start(TITLE)
+    let places = folders(
+        traylit.host.known_folder(.AppData),
+        traylit.host.known_folder(.Downloads),
+        std.sys.Env.var("USERPROFILE"),
+    )
+    let prefs = load_settings(places)
+    let program_path = (try std.sys.Process.self_path()).ok() ?? ""
+    let beside = (try std.path.parent_in(std.path.host_flavor(), program_path)).ok() ?? ""
+    let assets = try {
+        load_assets(inside(beside, "assets"))?
+    } catch {
+        Unreadable { path } => {
+            let words = unreadable_message(path, prefs.en)
+            traylit.host.stop()
+            std.sys.Stdio.eprintln(words)
+            if !render {
+                traylit.host.alert(words)
+            }
+            return 1
+        },
+    }
+    if !render {
+        traylit.host.tray_menu(tray_items(prefs.en))
+        // Another program may have the keys; the tray icon and a second start still show the window.
+        let _ = traylit.host.hotkey(SHOW_HOTKEY, HOTKEY_MODS, VK_F11)
+    }
+    let bitmaps = load_icons(assets.icons, ICON_SIDE, icon_wishes(assets.english))
+    let state = State.new(move prefs, assets.english.clone(), assets.czech.clone(), tray)
+    state.default_folder = places.results.clone()
+    let program = Program { driver: new_driver(state.prefs), state: move state }
+
+    let orders = std.sync.Channel.new<Order>(0)
+    let ended = std.sync.Channel.new<Outcome>(0)
+    let cancel: std.sync.Shared<std.sync.Atomic<u64>> = std.sync.Shared.new_atomic<u64>(0)
+    let tools = inside(beside, "tools")
+    let status = scope {
+        let worker = fork { work(orders, ended, cancel, tools) }
+        let status = show(mut program, render, places.data, bitmaps, assets.mark, orders, ended, cancel)
+        stop_worker(orders, cancel)
+        worker.join_ok()
+        status
+    }
+    // Before `stop`, which lets an ending Windows session go on.
+    if !render {
+        write_last(program.driver, program.state.prefs, places.data)
+    }
+    traylit.host.stop()
+    std.sync.Channel.release(move orders)
+    std.sync.Channel.release(move ended)
+    std.sync.Shared.release_atomic(move cancel)
+    status
+}
+
+/// The window, from its opening until the app is to quit.
+priv fn show(mut p: Program, render: bool, data: str, bitmaps: Vec<IconBitmap>, mark: Vec<u8>, orders: std.sync.Channel<Order>, ended: std.sync.Channel<Outcome>, cancel: std.sync.Shared<std.sync.Atomic<u64>>) -> u8 needs { ui.WindowHost, traylit.host.HostSys, std.sys.Clock, std.sys.Fs, std.sys.Random, std.sys.Stdio } {
+    let runner = ui.app.Runner.open<ui.app.Main, Msg>()
+    defer runner.close()
+    runner.set_quit_policy(.Explicit)
+    // The loop wakes this often by itself. A timer that sent a message for it would have the
+    // frame built and shown anew each time.
+    runner.set_idle_wait_ms(POLL_MS)
+    let adopted = false
+    let dressed = false
+    while runner.next(mut p, declare, { _, p, mut v => draw(p.state, mut v) }, { mut p, move msg, mut commands =>
+        hear(mut p, move msg, mut commands, orders, cancel)
+    }) {
+        if due_resize(mut p.driver) is .Some(size) {
+            traylit.host.resize_window(size.0, size.1)
+        }
+        let .Some(info) = runner.window(ui.app.MAIN) else {
+            std.sys.Stdio.eprintln("Traylit could not open its window.")
+            return 2
+        }
+        p.window = runner.window_handle(ui.app.MAIN)
+        if !adopted {
+            adopted = traylit.host.adopt(TITLE)
+        }
+        if !dressed {
+            dressed = true
+            dress(mut p, mut runner, bitmaps, mark, info.scale)
+        }
+        if std.mem.replace(mut p.driver.pin, .None) is .Some(on) {
+            let _ = runner.with_window(ui.app.MAIN, { mut sh =>
+                let _ = sh.set_window_level(if on { .Floating } else { .Normal })
+            })
+        }
+        let news: Vec<Msg> = []
+        loop {
+            let event = traylit.host.next_event()
+            let .Some(event) = event else { break }
+            news.push(.Host(event.clone()))
+        }
+        loop {
+            let outcome = ended.try_recv()
+            let .Ok(outcome) = outcome else { break }
+            news.push(told_by(outcome))
+        }
+        news.append_move(watch_window(mut p.watched, mut p.state, traylit.host.window_shape(), std.sys.Clock.now()))
+        if !render {
+            // The icon can come after the start.
+            p.state.tray = traylit.host.has_tray()
+            if write_prefs(mut p.driver, p.state.prefs, data, std.sys.Clock.now()) is .Some(failure) {
+                news.push(failure.clone())
+            }
+        }
+        for msg in news {
+            let _ = runner.send(mut p, ui.app.MAIN, msg.clone(), { mut p, move msg, mut commands =>
+                hear(mut p, move msg, mut commands, orders, cancel)
+            })
+        }
+    }
+    0
+}
+
+/// Declares the window and the timer for this turn.
+priv fn declare(p: Program, mut sh: ui.app.Shell<ui.app.Main, Msg>) {
+    let (width, height) = first_size(p.state.prefs)
+    let (least_width, least_height) = least_size(p.state.prefs)
+    let kind: ui.app.WindowKind = .Standard {
+        initial_size: ui.app.Size { w: width, h: height },
+        min: .Some(ui.app.Size { w: least_width, h: least_height }),
+        // Never `.Hide`, nor `visible: false`: a window the library hid comes back unpainted.
+        close: .Ask,
+    }
+    sh.window_with(ui.app.MAIN, TITLE, ui.app.WindowSpec { kind })
+    sh.on_close(.CloseWindow)
+    if wants_timer(p.state) {
+        sh.every("tick", std.time.millis(TICK_MS), .Tick { now_ns: 0, unix_s: 0 })
+    }
+}
+
+/// Handles one message, and what it leaves for the window's commands.
+priv fn hear(mut p: Program, move msg: Msg, mut commands: ui.Cmds<Msg>, orders: std.sync.Channel<Order>, cancel: std.sync.Shared<std.sync.Atomic<u64>>) needs { ui.WindowHost, traylit.host.HostSys, std.sys.Clock, std.sys.Fs, std.sys.Random } {
+    let window = p.window
+    serve(mut p.driver, mut p.state, move msg, { act => outside(act, window, orders, cancel) })
+    if p.driver.quit {
+        commands.quit()
+    }
+    if p.driver.focus_search {
+        p.driver.focus_search = false
+        commands.focus(search_id())
+    }
+}
+
+/// Does what `serve` asks of the outside.
+priv fn outside(act: Act, window: u64, orders: std.sync.Channel<Order>, cancel: std.sync.Shared<std.sync.Atomic<u64>>) -> Answer needs { ui.WindowHost, traylit.host.HostSys } {
+    match act {
+        .Copy(text) => answered(traylit.host.copy_text(text)),
+        // What `ui.Window.clipboard_read` calls; a message handler has no `ui.Window`.
+        .ReadClipboard => .Text(ui.engine.host_clipboard_read(window) ?? ""),
+        .ShowWindow(on) => {
+            traylit.host.show_window(on)
+            .Done
+        }
+        .TrayMenu(items) => {
+            traylit.host.tray_menu(items)
+            .Done
+        }
+        .OpenFolder(path) => answered(traylit.host.open_folder(path)),
+        .Reveal(path) => answered(traylit.host.reveal(path)),
+        .PickFiles(all_files) => answered(traylit.host.pick_files("", [], false, all_files)),
+        .PickFolder(start) => answered(traylit.host.pick_folder("", start)),
+        .StartJob(order) => answered(hand_over(orders, cancel, order.clone())),
+        .CancelJob => {
+            ask_to_stop(cancel)
+            .Done
+        }
+    }
+}
+
+priv fn answered(ok: bool) -> Answer {
+    if ok { .Done } else { .Refused }
+}
+
+/// Uploads the icons and the brand mark to the window, for `draw` to find.
+priv fn dress(mut p: Program, mut runner: ui.app.Runner<ui.app.Main, Msg>, bitmaps: Vec<IconBitmap>, mark: Vec<u8>, scale: f32) needs { ui.WindowHost } {
+    let _ = runner.with_window(ui.app.MAIN, { mut sh =>
+        for bitmap in bitmaps {
+            let side = bitmap.side.to_u64()
+            p.state.icons.insert(bitmap.key.clone(), sh.upload_image(bitmap.rgba.view_of(), side, side))
+        }
+        if load_mark(mark.view_of(), mark_side(scale)) is .Some(brand) {
+            let side = brand.side.to_u64()
+            p.state.icons.insert(brand.key.clone(), sh.upload_image(brand.rgba.view_of(), side, side))
+        }
+    })
+    runner.invalidate(ui.app.MAIN)
+}

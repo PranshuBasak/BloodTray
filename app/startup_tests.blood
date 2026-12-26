@@ -1,0 +1,110 @@
+namespace traylit.app
+
+test "the settings are in Traylit's folder, the old ones in QUANT's, the results in Downloads" {
+    let f = folders(.Some(r"C:\u\AppData\Roaming"), .Some(r"D:\Stažené"), .Some(r"C:\u"))
+    assert f.data == r"C:\u\AppData\Roaming\Traylit"
+    assert f.old == r"C:\u\AppData\Roaming\QUANT"
+    assert f.results == r"D:\Stažené\Traylit"
+}
+
+test "a folder Windows cannot name does not stop the start" {
+    let f = folders(.None, .None, .Some(r"C:\u"))
+    assert f.data == "" && f.old == "" && f.results == r"C:\u\Downloads\Traylit"
+    assert folders(.None, .None, .None).results == ""
+}
+
+test "the settings come from the data folder, and from the original's when there are none" {
+    provide { std.sys.SystemFs, std.sys.SystemEnv } {
+        let temp = std.r#test.TempDir.with_prefix("traylit-start")?
+        defer std.r#test.TempDir.close_quiet(move temp)
+        let root = std.r#test.TempDir.path(temp)
+        let f = folders(.Some(root.clone()), .None, .None)
+        assert !load_settings(f).en
+        std.sys.Fs.make_dir_all(f.old)?
+        std.sys.write_text("${f.old}\\preferences.json", "{\"en\":true}")?
+        assert load_settings(f).en
+        std.sys.Fs.make_dir_all(f.data)?
+        std.sys.write_text("${f.data}\\preferences.json", "{\"pinned\":true}")?
+        assert load_settings(f).pinned && !load_settings(f).en
+        // Without a data folder nothing is read, so the defaults.
+        assert !load_settings(Folders { data: "", old: f.old.clone(), results: "" }).en
+    }
+}
+
+test "the shipped assets load" {
+    provide { std.sys.SystemFs } {
+        let found = load_assets("assets")?
+        assert found.english.len() == 103 && found.czech.len() == 103
+        assert found.icons.contains("<path") && found.mark.len() > 0
+    }
+}
+
+/// Copies the assets to `dir`.
+priv fn copy_assets(dir: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.Fs.make_dir_all(dir)?
+    for name in ["en.json", "cs.json", "icons.json", "mark.png"] {
+        std.sys.Fs.write("$dir\\$name", std.sys.Fs.read("assets/$name")?)?
+    }
+}
+
+/// The file that `dir` is refused for, or "" if it loads.
+priv fn unreadable_in(dir: str) -> str needs { std.sys.Fs } {
+    try {
+        let _ = load_assets(dir)?
+        ""
+    } catch {
+        Unreadable { path } => path.clone(),
+    }
+}
+
+test "an asset that is missing or damaged is named" {
+    provide { std.sys.SystemFs, std.sys.SystemEnv } {
+        let temp = std.r#test.TempDir.with_prefix("traylit-assets")?
+        defer std.r#test.TempDir.close_quiet(move temp)
+        let root = std.r#test.TempDir.path(temp)
+        assert unreadable_in("$root\\none") == "$root\\none\\en.json"
+        for name in ["en.json", "cs.json", "icons.json", "mark.png"] {
+            let dir = "$root\\$name.gone"
+            copy_assets(dir)?
+            assert unreadable_in(dir) == ""
+            std.sys.Fs.remove("$dir\\$name")?
+            assert unreadable_in(dir) == "$dir\\$name"
+        }
+        let dir = "$root\\damaged"
+        copy_assets(dir)?
+        std.sys.write_text("$dir\\cs.json", "[{")?
+        assert unreadable_in(dir) == "$dir\\cs.json"
+    }
+}
+
+test "the message about such a file names it, in the language of the settings" {
+    assert unreadable_message(r"C:\a\cs.json", true) == "Traylit can't start. This file is missing or damaged:\nC:\\a\\cs.json"
+    assert unreadable_message(r"C:\a\cs.json", false) == "Traylit se nemůže spustit. Tento soubor chybí nebo je poškozený:\nC:\\a\\cs.json"
+}
+
+test "the tray menu has the original's words" {
+    assert tray_items(true) == [("show", "Open"), ("mode", "Switch size"), ("folder", "Output"), ("quit", "Quit")]
+    assert tray_items(false) == [("show", "Otevřít"), ("mode", "Přepnout velikost"), ("folder", "Výsledky"), ("quit", "Ukončit")]
+}
+
+test "the window opens at the size kept for its layout, within the layout's limits" {
+    let prefs = traylit.core.default_prefs()
+    prefs.size = (1000.0, 700.0)
+    prefs.compact_size = (500.0, 320.0)
+    assert first_size(prefs) == (500.0, 320.0) && least_size(prefs) == (476.0, 300.0)
+    prefs.compact = false
+    assert first_size(prefs) == (1000.0, 700.0) && least_size(prefs) == (476.0, 300.0)
+    // Without free sizing each layout has limits of its own.
+    prefs.free_size = false
+    assert least_size(prefs) == (820.0, 480.0)
+    prefs.size = (476.0, 300.0)
+    assert first_size(prefs) == (820.0, 480.0)
+    prefs.compact = true
+    prefs.compact_size = (900.0, 900.0)
+    assert first_size(prefs) == (560.0, 760.0) && least_size(prefs) == (476.0, 300.0)
+}
+
+test "only the render flag asks for a picture" {
+    assert render_only([r"C:\Traylit.exe", "--headless-render", "out.png"])
+    assert !render_only([r"C:\Traylit.exe"]) && !render_only([r"C:\--headless-render.exe"])
+}

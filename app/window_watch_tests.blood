@@ -1,0 +1,88 @@
+namespace traylit.app
+
+priv fn shape(placement: traylit.host.Placement, width: f32, height: f32) -> traylit.host.Shape {
+    traylit.host.Shape { placement, width, height }
+}
+
+/// What the watch reports at `ms` milliseconds, in words.
+priv fn watched_at(mut w: Watched, mut s: State, seen: traylit.host.Shape, ms: u64) -> Vec<str> {
+    let told: Vec<str> = []
+    for msg in watch_window(mut w, mut s, seen, ms * 1_000_000) {
+        match msg {
+            .Resized(width, height) => told.push("resized $width $height"),
+            .Hover(card) => if card.is_none() { told.push("no hover") },
+            _ => told.push("other"),
+        }
+    }
+    told
+}
+
+test "a size counts once it has stayed for 300 ms, and only once" {
+    provide { std.sys.SystemFs } {
+        let s = state_in(true, true)?
+        let w = Watched {}
+        let normal = shape(.Normal, 980.0, 660.0)
+        // The size the window opens with is the one that was kept.
+        assert watched_at(mut w, mut s, normal, 0).is_empty()
+        assert watched_at(mut w, mut s, normal, 1000).is_empty()
+        assert watched_at(mut w, mut s, shape(.Normal, 1000.0, 660.0), 1100).is_empty()
+        assert watched_at(mut w, mut s, shape(.Normal, 1000.0, 660.0), 1399).is_empty()
+        // Another change starts the wait again.
+        assert watched_at(mut w, mut s, shape(.Normal, 1010.0, 670.0), 1400).is_empty()
+        assert watched_at(mut w, mut s, shape(.Normal, 1010.0, 670.0), 1699).is_empty()
+        assert watched_at(mut w, mut s, shape(.Normal, 1010.0, 670.0), 1700) == ["resized ${1010.0f32} ${670.0f32}"]
+        assert watched_at(mut w, mut s, shape(.Normal, 1010.0, 670.0), 5000).is_empty()
+    }
+}
+
+test "no size counts while maximized, minimized or full screen" {
+    provide { std.sys.SystemFs } {
+        let s = state_in(true, true)?
+        let w = Watched {}
+        let _ = watched_at(mut w, mut s, shape(.Normal, 980.0, 660.0), 0)
+        assert watched_at(mut w, mut s, shape(.Maximized, 1920.0, 1000.0), 100) == ["no hover"]
+        assert watched_at(mut w, mut s, shape(.Maximized, 1920.0, 1000.0), 900).is_empty()
+        assert watched_at(mut w, mut s, shape(.Normal, 980.0, 660.0), 1000) == ["no hover"]
+        assert watched_at(mut w, mut s, shape(.Normal, 980.0, 660.0), 2000).is_empty()
+        assert watched_at(mut w, mut s, shape(.Minimized, 0.0, 0.0), 2100) == ["no hover"]
+        assert s.minimized
+        assert watched_at(mut w, mut s, shape(.Minimized, 0.0, 0.0), 2900).is_empty()
+        assert watched_at(mut w, mut s, shape(.Normal, 980.0, 660.0), 3000) == ["no hover"]
+        assert !s.minimized
+        assert watched_at(mut w, mut s, shape(.FullScreen, 1920.0, 1080.0), 3100).is_empty()
+        assert watched_at(mut w, mut s, shape(.FullScreen, 1920.0, 1080.0), 4000).is_empty()
+        assert watched_at(mut w, mut s, shape(.Unknown, 0.0, 0.0), 4100).is_empty()
+    }
+}
+
+test "a size that was still settling when the window was maximized is dropped" {
+    provide { std.sys.SystemFs } {
+        let s = state_in(true, true)?
+        let w = Watched {}
+        let _ = watched_at(mut w, mut s, shape(.Normal, 980.0, 660.0), 0)
+        let _ = watched_at(mut w, mut s, shape(.Normal, 1000.0, 660.0), 100)
+        let _ = watched_at(mut w, mut s, shape(.Maximized, 1920.0, 1000.0), 200)
+        assert watched_at(mut w, mut s, shape(.Maximized, 1920.0, 1000.0), 900).is_empty()
+    }
+}
+
+test "the timer runs for a clock in a window that can be seen" {
+    provide { std.sys.SystemFs, std.sys.Clock.Fixed, std.sys.Random.Fixed } {
+        let t = trial()?
+        assert !wants_timer(t.state)
+        visit(mut t, "watch")
+        served(mut t, .ClockStart)
+        assert wants_timer(t.state)
+        t.state.minimized = true
+        assert !wants_timer(t.state)
+        t.state.minimized = false
+        served(mut t, .CloseWindow)
+        assert !wants_timer(t.state)
+        served(mut t, .Host(.ShowRequested))
+        assert wants_timer(t.state)
+    }
+}
+
+test "the brand mark is as large as 27 points are on the screen" {
+    assert mark_side(1.0) == 27 && mark_side(1.25) == 34 && mark_side(1.5) == 41 && mark_side(2.0) == 54
+}

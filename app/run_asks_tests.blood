@@ -1,0 +1,296 @@
+namespace traylit.app
+
+// What `main` carries out, with a stand-in for the outside that writes down what it is told.
+
+/// The app without a window.
+priv struct Trial {
+    priv driver: Driver,
+    priv state: State,
+    priv acts: Vec<Act> = [],
+    /// Whether the outside refuses whatever it is asked.
+    priv refuse: bool = false,
+    priv clipboard: str = "",
+}
+
+priv fn trial() -> Trial needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed, std.json.Bad } {
+    let state = state_in(true, true)?
+    state.default_folder = r"C:\out"
+    Trial { driver: new_driver(state.prefs), state }
+}
+
+priv fn served(mut t: Trial, move msg: Msg) needs { std.sys.Clock, std.sys.Fs, std.sys.Random } {
+    let refuse = t.refuse
+    let clipboard = t.clipboard.clone()
+    let acts: Vec<Act> = []
+    serve(mut t.driver, mut t.state, msg, { act =>
+        acts.push(act.clone())
+        if refuse {
+            .Refused
+        } else if act is .ReadClipboard {
+            .Text(clipboard.clone())
+        } else {
+            .Done
+        }
+    })
+    t.acts.append_move(acts)
+}
+
+/// Opens the tool `id` and forgets what that did.
+priv fn visit(mut t: Trial, id: str) needs { std.sys.Clock, std.sys.Fs, std.sys.Random } {
+    for i in 0..t.state.tools.len() {
+        if t.state.tools[i].id == id {
+            served(mut t, .Open(i))
+        }
+    }
+    t.acts = []
+}
+
+/// The acts since the last call.
+priv fn done_so_far(mut t: Trial) -> Vec<Act> {
+    std.mem.replace(mut t.acts, [])
+}
+
+test "every message gets the time before it" {
+    provide { std.sys.SystemFs, std.sys.Clock.Test, std.sys.Random.Fixed } {
+        let t = trial()?
+        visit(mut t, "watch")
+        std.sys.Clock.Test.advance(std.time.seconds(7))
+        served(mut t, .ClockStart)
+        assert t.state.watch.since_ns == .Some(7_000_000_000)
+        // The timer's tick carries no time of its own.
+        std.sys.Clock.Test.advance(std.time.seconds(1))
+        served(mut t, .Tick { now_ns: 0, unix_s: 0 })
+        assert t.state.now_ns == 8_000_000_000
+    }
+}
+
+test "a paste is answered before the next message, and so is the text it gives to compute" {
+    provide { std.sys.SystemFs, std.sys.Clock.Fixed, std.sys.Random.Fixed } {
+        let t = trial()?
+        visit(mut t, "json")
+        t.clipboard = "{\"a\":1}"
+        served(mut t, .Area(.Input, .Paste))
+        assert done_so_far(mut t) == [.ReadClipboard]
+        assert t.state.form.input.text() == "{\"a\":1}"
+        assert t.state.form.output.text() == "{\n  \"a\": 1\n}"
+    }
+}
+
+test "an empty clipboard leaves the text and its selection alone" {
+    provide { std.sys.SystemFs, std.sys.Clock.Fixed, std.sys.Random.Fixed } {
+        let t = trial()?
+        visit(mut t, "case")
+        served(mut t, .Input("abc"))
+        served(mut t, .Area(.Input, .SelectAll))
+        served(mut t, .Area(.Input, .Paste))
+        assert t.state.form.input.text() == "abc" && t.state.form.output.text() == "ABC"
+    }
+}
+
+test "a copy goes to the clipboard" {
+    provide { std.sys.SystemFs, std.sys.Clock.Fixed, std.sys.Random.Fixed } {
+        let t = trial()?
+        visit(mut t, "case")
+        served(mut t, .Input("abc"))
+        served(mut t, .CopyOutput)
+        assert done_so_far(mut t) == [.Copy("ABC")]
+    }
+}
+
+test "a start hands the job over with the folder its result goes to" {
+    provide { std.sys.SystemFs, std.sys.Clock.Fixed, std.sys.Random.Fixed } {
+        let t = trial()?
+        visit(mut t, "volume")
+        served(mut t, .Host(.Drop { paths: [r"C:\in\a.mp4"] }))
+        served(mut t, .Start)
+        let job = traylit.engine.Job { kind: "volume", source: r"C:\in\a.mp4", option: "150" }
+        assert done_so_far(mut t) == [.StartJob(Order { job: job.clone(), output: r"C:\out" })]
+        served(mut t, .Cancel)
+        assert done_so_far(mut t) == [.CancelJob]
+        served(mut t, .JobFailed(.Cancelled))
+        t.state.prefs.folder = r"D:\mine"
+        served(mut t, .Start)
+        assert done_so_far(mut t) == [.StartJob(Order { job: job.clone(), output: r"D:\mine" })]
+    }
+}
+
+test "a job that cannot be handed over ends at once" {
+    provide { std.sys.SystemFs, std.sys.Clock.Fixed, std.sys.Random.Fixed } {
+        let t = trial()?
+        visit(mut t, "volume")
+        served(mut t, .Host(.Drop { paths: [r"C:\in\a.mp4"] }))
+        t.refuse = true
+        served(mut t, .Start)
+        assert t.state.running.is_none()
+        assert t.state.form.outcome == .Some(Outcome.Failed(.Cancelled))
+    }
+}
+
+test "without a folder for results a job ends at once, with nothing written anywhere" {
+    provide { std.sys.SystemFs, std.sys.Clock.Fixed, std.sys.Random.Fixed } {
+        let t = trial()?
+        t.state.default_folder = ""
+        visit(mut t, "volume")
+        served(mut t, .Host(.Drop { paths: [r"C:\in\a.mp4"] }))
+        served(mut t, .Start)
+        assert done_so_far(mut t).is_empty()
+        assert t.state.running.is_none()
+        assert t.state.form.outcome == .Some(Outcome.Failed(.Io { detail: "" }))
+    }
+}
+
+test "a picker that does not open is answered at once, and one that does is waited for" {
+    provide { std.sys.SystemFs, std.sys.Clock.Fixed, std.sys.Random.Fixed } {
+        let t = trial()?
+        visit(mut t, "volume")
+        served(mut t, .Pick)
+        assert done_so_far(mut t) == [.PickFiles("All files")]
+        assert t.state.dialog.is_some()
+        served(mut t, .Host(.Picked { paths: [] }))
+        t.refuse = true
+        served(mut t, .Pick)
+        assert t.state.dialog.is_none()
+        served(mut t, .PickFolder)
+        assert done_so_far(mut t) == [.PickFiles("All files"), .PickFolder(r"C:\out")]
+        assert t.state.dialog.is_none()
+        // In Czech, and from the folder of the settings.
+        t.refuse = false
+        t.state.prefs.folder = r"D:\mine"
+        served(mut t, .PickFolder)
+        assert done_so_far(mut t) == [.PickFolder(r"D:\mine")]
+        served(mut t, .Host(.FolderPicked { path: "" }))
+        served(mut t, .SetLanguage(false))
+        let _ = done_so_far(mut t)
+        visit(mut t, "volume")
+        served(mut t, .Pick)
+        assert done_so_far(mut t) == [.PickFiles("Všechny soubory")]
+    }
+}
+
+test "the output folder is made before it is opened, and a result is shown in its folder" {
+    provide { std.sys.SystemFs, std.sys.SystemEnv, std.sys.Clock.Fixed, std.sys.Random.Fixed } {
+        let temp = std.r#test.TempDir.with_prefix("traylit-reveal")?
+        defer std.r#test.TempDir.close_quiet(move temp)
+        let root = std.r#test.TempDir.path(temp)
+        let t = trial()?
+        t.state.default_folder = "$root\\Traylit"
+        served(mut t, .OpenOutput)
+        assert done_so_far(mut t) == [.OpenFolder("$root\\Traylit")]
+        assert std.sys.Fs.exists("$root\\Traylit")?
+        t.state.prefs.folder = "$root\\mine"
+        served(mut t, .OpenOutput)
+        assert done_so_far(mut t) == [.OpenFolder("$root\\mine")]
+        assert std.sys.Fs.exists("$root\\mine")?
+        // A result is a file: nothing of its name is made.
+        visit(mut t, "volume")
+        served(mut t, .Host(.Drop { paths: [r"C:\in\a.mp4"] }))
+        served(mut t, .Start)
+        served(mut t, .JobDone("$root\\gone.mp3"))
+        let _ = done_so_far(mut t)
+        served(mut t, .Reveal)
+        assert done_so_far(mut t) == [.Reveal("$root\\gone.mp3")]
+        assert !std.sys.Fs.exists("$root\\gone.mp3")?
+        assert !(t.state.notice is .Some(shown) && shown.tone == .Bad)
+        t.refuse = true
+        served(mut t, .Reveal)
+        assert t.state.notice is .Some(n) && n.tone is .Bad
+    }
+}
+
+test "quitting, the search field, a new size and staying on top are left for main" {
+    provide { std.sys.SystemFs, std.sys.Clock.Fixed, std.sys.Random.Fixed } {
+        let t = trial()?
+        assert t.driver.pin == .None
+        served(mut t, .SetPinned(true))
+        assert t.driver.pin == .Some(true)
+        served(mut t, .ToggleSize)
+        assert t.driver.resize == .Some(t.state.prefs.size)
+        served(mut t, .FocusSearch)
+        assert t.driver.focus_search && !t.driver.quit
+        served(mut t, .Host(.SessionEnding))
+        assert t.driver.quit
+        assert done_so_far(mut t).is_empty()
+        served(mut t, .CloseWindow)
+        assert done_so_far(mut t) == [.ShowWindow(false)]
+        // Kept on top from the start if the settings say so.
+        assert new_driver(t.state.prefs).pin == .Some(true)
+    }
+}
+
+test "a new size is given a turn of the loop after it is asked for" {
+    provide { std.sys.SystemFs, std.sys.Clock.Fixed, std.sys.Random.Fixed } {
+        let t = trial()?
+        assert due_resize(mut t.driver) == .None
+        served(mut t, .ToggleSize)
+        // This turn the window still has the other layout's least size, which Windows holds to.
+        assert due_resize(mut t.driver) == .None
+        assert due_resize(mut t.driver) == .Some(t.state.prefs.size)
+        assert due_resize(mut t.driver) == .None
+    }
+}
+
+test "the tray menu follows the language, and only when it changes" {
+    provide { std.sys.SystemFs, std.sys.Clock.Fixed, std.sys.Random.Fixed } {
+        let t = trial()?
+        served(mut t, .FocusSearch)
+        assert done_so_far(mut t).is_empty()
+        served(mut t, .ToggleLanguage)
+        assert done_so_far(mut t) == [.TrayMenu(tray_items(false))]
+        served(mut t, .FocusSearch)
+        assert done_so_far(mut t).is_empty()
+        served(mut t, .SetLanguage(true))
+        assert done_so_far(mut t) == [.TrayMenu(tray_items(true))]
+    }
+}
+
+test "settings are written when asked for, not more often than the poll, and what is left at exit" {
+    provide { std.sys.SystemFs, std.sys.SystemEnv, std.sys.Clock.Fixed, std.sys.Random.Fixed } {
+        let temp = std.r#test.TempDir.with_prefix("traylit-save")?
+        defer std.r#test.TempDir.close_quiet(move temp)
+        let dir = "${std.r#test.TempDir.path(temp)}\\Traylit"
+        let file = "$dir\\preferences.json"
+        let t = trial()?
+        assert write_prefs(mut t.driver, t.state.prefs, dir, 1_000_000_000).is_none()
+        assert !std.sys.Fs.exists(file)?
+        served(mut t, .Star(0))
+        assert write_prefs(mut t.driver, t.state.prefs, dir, 1_000_000_000).is_none()
+        assert std.sys.Fs.read_text(file)?.contains("favs")
+        std.sys.Fs.remove(file)?
+        // Nothing new has been asked for.
+        assert write_prefs(mut t.driver, t.state.prefs, dir, 2_000_000_000).is_none()
+        write_last(t.driver, t.state.prefs, dir)
+        assert !std.sys.Fs.exists(file)?
+        // Asked again within 50 ms: it waits for the next poll.
+        served(mut t, .Star(0))
+        assert write_prefs(mut t.driver, t.state.prefs, dir, 1_020_000_000).is_none()
+        assert !std.sys.Fs.exists(file)?
+        write_last(t.driver, t.state.prefs, dir)
+        assert std.sys.Fs.exists(file)?
+    }
+}
+
+test "a save that fails is told once, until one has worked again" {
+    provide { std.sys.SystemFs, std.sys.SystemEnv, std.sys.Clock.Fixed, std.sys.Random.Fixed } {
+        let temp = std.r#test.TempDir.with_prefix("traylit-nosave")?
+        defer std.r#test.TempDir.close_quiet(move temp)
+        let root = std.r#test.TempDir.path(temp)
+        // A file where the folder should be.
+        let dir = "$root\\taken"
+        std.sys.write_text(dir, "")?
+        let t = trial()?
+        served(mut t, .Star(0))
+        assert write_prefs(mut t.driver, t.state.prefs, dir, 1_000_000_000) is .Some(.SaveFailed)
+        assert write_prefs(mut t.driver, t.state.prefs, dir, 2_000_000_000).is_none()
+        served(mut t, .Star(0))
+        assert write_prefs(mut t.driver, t.state.prefs, dir, 3_000_000_000).is_none()
+        served(mut t, .Star(0))
+        assert write_prefs(mut t.driver, t.state.prefs, "$root\\fine", 4_000_000_000).is_none()
+        served(mut t, .Star(0))
+        assert write_prefs(mut t.driver, t.state.prefs, dir, 5_000_000_000) is .Some(.SaveFailed)
+        // Without a data folder there is nothing to write to.
+        served(mut t, .Star(0))
+        assert write_prefs(mut t.driver, t.state.prefs, "$root\\fine", 6_000_000_000).is_none()
+        served(mut t, .Star(0))
+        assert write_prefs(mut t.driver, t.state.prefs, "", 7_000_000_000) is .Some(.SaveFailed)
+    }
+}

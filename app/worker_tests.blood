@@ -1,0 +1,93 @@
+namespace traylit.app
+
+// The worker runs the real engine, and the last test the real ffmpeg from `PATH`.
+
+priv fn order_for(source: str, output: str) -> Order {
+    let job = traylit.engine.Job { kind: "compress", source: source.clone(), option: "28" }
+    Order { job, output: output.clone() }
+}
+
+/// The outcomes that are waiting.
+priv fn outcomes(ended: std.sync.Channel<Outcome>) -> Vec<Outcome> {
+    let found: Vec<Outcome> = []
+    while ended.try_recv() is .Ok(outcome) {
+        found.push(outcome.clone())
+    }
+    found
+}
+
+test "each order gets one outcome, and a cancel meant for an earlier job is forgotten" {
+    provide { std.sys.Host } {
+        let orders = std.sync.Channel.new<Order>(0)
+        let ended = std.sync.Channel.new<Outcome>(0)
+        let cancel: std.sync.Shared<std.sync.Atomic<u64>> = std.sync.Shared.new_atomic<u64>(1)
+        assert hand_over(orders, cancel, order_for(r"C:\no\such\file.mp4", r"C:\out"))
+        assert cancel.with { a => a.load(.Acquire) } == 0
+        assert hand_over(orders, cancel, order_for("not a whole path.mp4", r"C:\out"))
+        std.sync.Channel.close(orders)
+        work(orders, ended, cancel, "")
+        assert outcomes(ended) == [.Failed(.MissingFile), .Failed(.MissingFile)]
+        assert !hand_over(orders, cancel, order_for(r"C:\no\such\file.mp4", r"C:\out"))
+        std.sync.Channel.release(move orders)
+        std.sync.Channel.release(move ended)
+        std.sync.Shared.release_atomic(move cancel)
+    }
+}
+
+/// Whether a job's work folder is in `folder`.
+priv fn has_work_folder(folder: str) -> bool needs { std.sys.Fs } {
+    for entry in (try std.sys.Fs.list(folder)).ok() ?? [] {
+        if entry.name.starts_with(".traylit-") {
+            return true
+        }
+    }
+    false
+}
+
+/// Waits for the job to have begun, then stops the worker.
+priv fn stop_when_running(orders: std.sync.Channel<Order>, move cancel: std.sync.Shared<std.sync.Atomic<u64>>, output: str) -> bool needs { std.sys.Clock, std.sys.Fs, std.tasks.Tasks } {
+    let limit = std.sys.Clock.now() + 20_000_000_000
+    while !has_work_folder(output) && std.sys.Clock.now() < limit {
+        // A nap cut short only looks again sooner.
+        let _ = try std.tasks.sleep(std.time.millis(20))
+    }
+    let began = has_work_folder(output)
+    stop_worker(orders, cancel)
+    std.sync.Shared.release_atomic(move cancel)
+    began
+}
+
+test "stopping the worker ends a running job, and its work folder goes" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let temp = std.r#test.TempDir.with_prefix("traylit-quit")?
+        defer std.r#test.TempDir.close_quiet(move temp)
+        let root = std.r#test.TempDir.path(temp)
+        let source = "$root\\clip.mp4"
+        let output = "$root\\out"
+        // Half a minute to compress keeps ffmpeg busy far longer than this test.
+        let make = std.sys.command("ffmpeg.exe")
+        make.args = [
+            "-hide_banner", "-nostdin", "-v", "error",
+            "-f", "lavfi", "-i", "testsrc2=size=1920x1080:rate=30:duration=60",
+            "-c:v", "libx264", "-preset", "ultrafast", source.clone(),
+        ]
+        let _ = std.sys.Process.run(make)?
+        let orders = std.sync.Channel.new<Order>(0)
+        let ended = std.sync.Channel.new<Outcome>(0)
+        let cancel: std.sync.Shared<std.sync.Atomic<u64>> = std.sync.Shared.new_atomic<u64>(0)
+        assert hand_over(orders, cancel, order_for(source, output))
+        let began = scope {
+            let worker = fork { work(orders, ended, cancel, "") }
+            let stopper = fork { stop_when_running(orders, cancel.share(), output) }
+            let began = stopper.join_ok()
+            worker.join_ok()
+            began
+        }
+        assert began
+        assert outcomes(ended) == [.Failed(.Cancelled)]
+        assert !has_work_folder(output)
+        std.sync.Channel.release(move orders)
+        std.sync.Channel.release(move ended)
+        std.sync.Shared.release_atomic(move cancel)
+    }
+}

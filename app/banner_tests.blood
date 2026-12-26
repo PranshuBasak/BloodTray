@@ -65,6 +65,24 @@ priv fn banner_tone(rig: Rig) -> Option<Tone> {
 
 priv const WORKING: str = "Working… · Audio volume"
 
+test "a window out of sight asks for no frames while a job runs" {
+    provide { std.sys.SystemFs } {
+        let rig = working_on("volume")?
+        // The spinner turns.
+        assert rig.scene.wants_frame_now()
+        deliver(mut rig, .CloseWindow)
+        assert !rig.scene.wants_frame_now() && shows(rig, WORKING)
+        deliver(mut rig, .Host(.ShowRequested))
+        assert rig.scene.wants_frame_now()
+        rig.app.state.minimized = true
+        frame(mut rig)
+        assert !rig.scene.wants_frame_now()
+        rig.app.state.minimized = false
+        frame(mut rig)
+        assert rig.scene.wants_frame_now()
+    }
+}
+
 test "a running job shows on every page, with its tool's title and Cancel" {
     provide { std.sys.SystemFs } {
         let rig = working_on("volume")?
