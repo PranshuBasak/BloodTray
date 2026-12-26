@@ -2,7 +2,7 @@
 
 Traylit is QUANT rewritten in Blood.
 
-QUANT 1.24.1 is about 40,000 lines of Windows Rust and C++ covering several independent subsystems, so the rewrite is split into seven plans. Each one ends with an app that runs and has more tools than the last. [Plan 1](2026-12-25-traylit-1-foundation.md) is done and [plan 2](2026-12-26-traylit-2-images-documents.md) is written. Each later plan is written when the one before it lands, because it depends on interfaces that will exist by then.
+QUANT 1.24.1 is about 40,000 lines of Windows Rust and C++ covering several independent subsystems, so the rewrite is split into seven plans. Each one ends with an app that runs and has more tools than the last. [Plan 1](2026-12-25-traylit-1-foundation.md) and [plan 2](2026-12-26-traylit-2-images-documents.md) are done. Each later plan is written when the one before it lands, because it depends on interfaces that will exist by then.
 
 **Reference source (the spec):** `https://github.com/PranshuBasak/QUANT` at commit `4d9a823c13bc51b5db1326f2fc35e24f56b58af8`. Where a plan is silent, the reference behaviour wins.
 
