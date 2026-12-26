@@ -1,11 +1,13 @@
+import { Fluid } from "@/components/effects/fluid";
 import { Button } from "@/components/ui/button";
 import { working } from "@/lib/tools";
 
 export function Hero() {
   return (
     <section id="top" className="relative isolate flex min-h-[calc(100svh-var(--bar))] flex-col justify-center overflow-hidden">
-      <div className="glow absolute inset-0 -z-10" />
+      <Fluid />
       <div className="wide w-full pt-16 pb-24">
+        <div data-words className="w-fit">
         <h1 className="max-w-[11ch] text-[clamp(3rem,8.6vw,8.5rem)] leading-[0.92]">
           Sixty small tools, one click from the clock.
         </h1>
@@ -20,6 +22,7 @@ export function Hero() {
           <Button asChild variant="outline" className="h-12 border-foreground/25 bg-background/40 px-6 text-base">
             <a href="#tools">See all {working.length} tools</a>
           </Button>
+        </div>
         </div>
       </div>
     </section>

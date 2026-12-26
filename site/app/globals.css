@@ -121,6 +121,19 @@
   .light {
     filter: drop-shadow(0 0 5px color-mix(in srgb, var(--primary) 75%, transparent));
   }
+  /* A canvas lies over the still picture it replaces, and shows once it has drawn. */
+  .stage-canvas {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    opacity: 0;
+    transition: opacity 0.9s;
+  }
+  [data-stage="running"] > .stage-canvas,
+  [data-stage="paused"] > .stage-canvas {
+    opacity: 1;
+  }
   /* The light with no canvas to draw it. It rises from the mark in the taskbar. */
   .glow {
     background:
