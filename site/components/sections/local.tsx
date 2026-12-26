@@ -1,23 +1,18 @@
-import Image from "next/image";
+import { HalftonePicture } from "@/components/effects/halftone-picture";
 import { facts } from "@/lib/facts";
 
 export function Local() {
   return (
     <section id="local" className="relative isolate overflow-hidden">
-      <Image
-        src="/photos/lighthouse-night.webp"
-        alt="A lighthouse at night, its lamp and two windows lit."
-        width={1600}
-        height={1067}
-        sizes="100vw"
-        className="w-full max-md:mt-24 md:h-[110svh] md:object-cover"
-      />
-      <div className="wide inset-x-0 bottom-0 py-12 md:absolute md:pb-24">
-        <h2 className="max-w-[9ch]">It stays on your PC.</h2>
-        <p className="lead mt-6">
-          Your files are worked on where they are. The one download is the voice model for Voice Split,{" "}
-          {facts.voiceModelMb} MB, the first time you use it.
-        </p>
+      <HalftonePicture src="/photos/lighthouse-night.webp" alt="A lighthouse at night, its lamp and two windows lit." />
+      <div className="wide pointer-events-none inset-x-0 bottom-0 py-12 md:absolute md:pb-[calc(18svh+2rem)]">
+        <div data-words className="w-fit">
+          <h2 className="max-w-[9ch]">It stays on your PC.</h2>
+          <p className="lead mt-6 text-foreground/85">
+            Your files are worked on where they are. The one download is the voice model for Voice Split,{" "}
+            {facts.voiceModelMb}{"\u00a0"}MB, the first time you use it.
+          </p>
+        </div>
       </div>
     </section>
   );

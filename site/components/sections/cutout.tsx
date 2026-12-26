@@ -3,7 +3,7 @@ import { MaskReveal } from "@/components/effects/mask-reveal";
 import { ImageCompare } from "@/components/ui/image-compare";
 import { facts } from "@/lib/facts";
 
-const kb = (bytes: number) => `${Math.round(bytes / 1000)} KB`;
+const kb = (bytes: number) => `${Math.round(bytes / 1000)}\u00a0KB`;
 
 export function Cutout() {
   const { before, after, quality } = facts.jpeg;

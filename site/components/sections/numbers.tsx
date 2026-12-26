@@ -11,8 +11,9 @@ const NUMBERS = [
 export function Numbers() {
   const done = byGroup(working);
   const later = byGroup(planned);
+  const most = Math.max(...GROUPS.map((group) => done[group].length + later[group].length));
   return (
-    <section id="numbers" className="bg-primary text-primary-foreground">
+    <section id="numbers" className="flood bg-primary text-primary-foreground">
       <div className="wide py-24 md:py-36">
         <h2>Small on purpose.</h2>
         <dl className="mt-16 grid gap-x-10 gap-y-12 sm:grid-cols-2">
@@ -32,22 +33,44 @@ export function Numbers() {
             <h3>
               {working.length} of {working.length + planned.length} planned tools work today
             </h3>
-            <table className="mt-6 w-full tabular-nums">
-              <thead>
-                <tr className="text-left">
-                  <th scope="col" className="py-2 font-medium">Kind</th>
-                  <th scope="col" className="py-2 text-right font-medium">Working</th>
-                  <th scope="col" className="py-2 text-right font-medium">Planned</th>
+            <p className="mt-4 flex gap-6 text-sm" aria-hidden="true">
+              <span className="flex items-center gap-2">
+                <span className="size-3 rounded-[3px] bg-(--chart-1)" /> Working
+              </span>
+              <span className="flex items-center gap-2">
+                <span className="size-3 rounded-[3px] bg-(--chart-2)" /> Still to come
+              </span>
+            </p>
+            <table className="mt-4 w-full tabular-nums">
+              <thead className="sr-only">
+                <tr>
+                  <th scope="col">Kind</th>
+                  <th scope="col">Working</th>
+                  <th scope="col">Planned</th>
                 </tr>
               </thead>
               <tbody>
-                {GROUPS.map((group) => (
-                  <tr key={group} className="border-t border-primary-foreground/30">
-                    <th scope="row" className="py-2.5 text-left font-normal">{GROUP_NAMES[group]}</th>
-                    <td className="text-right">{done[group].length}</td>
-                    <td className="text-right">{done[group].length + later[group].length}</td>
-                  </tr>
-                ))}
+                {GROUPS.map((group) => {
+                  const all = done[group].length + later[group].length;
+                  return (
+                    <tr key={group}>
+                      <th scope="row" className="w-24 py-2 text-left font-normal">
+                        {GROUP_NAMES[group]}
+                      </th>
+                      <td aria-hidden="true" className="px-3">
+                        <span className="flex h-4 gap-0.5">
+                          <span className="rounded-r-[3px] bg-(--chart-1)" style={{ width: `${(done[group].length / most) * 100}%` }} />
+                          <span className="rounded-r-[3px] bg-(--chart-2)" style={{ width: `${(later[group].length / most) * 100}%` }} />
+                        </span>
+                      </td>
+                      <td className="w-8 text-right font-semibold">{done[group].length}</td>
+                      <td className="w-14 text-right">
+                        <span aria-hidden="true">of </span>
+                        <span data-all>{all}</span>
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>
