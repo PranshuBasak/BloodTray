@@ -177,12 +177,13 @@ priv fn draw_option(s: State, mut v: ui.View<Msg>, compact: bool, width: f32) {
             }
         }
         choices(mut v, names, chosen, compact, { i => Msg.SetOption(t.options[i].value.clone()) })
-    } else if t.number is .Some(range) {
+    } else if t.number.is_some() {
+        let (least, most) = slider_ends(s)
         let row = NumberRow {
             label: t.label.clone(),
             value: traylit.core.parse_number(s.form.mode) ?? 0.0,
-            least: range.min.to_f32(),
-            most: range.max.to_f32(),
+            least,
+            most,
             typed: s.form.typed.clone(),
         }
         number_row(mut v, row, width, compact, { x => Msg.Number(x.to_f64()) })
@@ -280,6 +281,10 @@ priv fn draw_job(s: State, mut v: ui.View<Msg>, compact: bool, width: f32) {
         draw_drop_area(s, mut v, compact, width)
     } else {
         draw_file(s, mut v, compact, width)
+    }
+    if shows_frame(s) {
+        let (w, h) = frame_room(s, v.width(), v.height())
+        draw_picture(s, mut v, s.form.look, false, w, h)
     }
     draw_option(s, mut v, compact, width)
     let t = s.tools[s.tool]

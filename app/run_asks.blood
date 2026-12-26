@@ -143,6 +143,10 @@ priv fn carry_out(mut d: Driver, s: State, ask: Ask, outside: |Act| -> Answer) -
             let _ = outside(.Load(.Photo { turn, path: path.clone() }))
             .None
         }
+        .LoadFrame(turn, path, time, measure) => {
+            let _ = outside(.Load(.Frame { turn, path: path.clone(), time: time.clone(), measure }))
+            .None
+        }
         .LoadLibrary(turn) => {
             let _ = outside(.Load(.List { turn, folder: results_folder(s) }))
             .None

@@ -16,6 +16,8 @@ pub struct Photo {
 @derive(Eq)
 priv enum LoadOrder {
     Photo { turn: u64, path: str },
+    /// The frame of the video at this time, and its length if that is not known.
+    Frame { turn: u64, path: str, time: str, measure: bool },
     /// The files of the library in this folder.
     List { turn: u64, folder: str },
     /// The small picture of a file.
@@ -27,6 +29,7 @@ priv enum LoadOrder {
 priv enum Loaded {
     Photo { turn: u64, photo: Photo },
     NoPhoto { turn: u64, error: traylit.engine.Error },
+    Frame { turn: u64, photo: Option<Photo>, length: Option<f64> },
     List { turn: u64, items: Vec<ShelfItem> },
     /// For a file whose `thumb_key` this is.
     Thumb { key: str, picture: image.Image },
@@ -77,7 +80,7 @@ priv fn next_order(mut waiting: Vec<LoadOrder>) -> Option<LoadOrder> {
     waiting.reverse()
     for order in waiting {
         match order {
-            .Photo { .. } => {
+            .Photo { .. } | .Frame { .. } => {
                 photos += 1
                 if photos > 1 {
                     continue
@@ -113,6 +116,18 @@ priv fn loaded_by(order: LoadOrder, places: LoadPlaces, quit: std.sync.Shared<st
                 .Ok(photo) => .Some(.Photo { turn, photo: move photo }),
                 .Err(error) => .Some(.NoPhoto { turn, error }),
             }
+        }
+        .Frame { turn, path, time, measure } => {
+            if (try std.sys.Fs.make_dir_all(places.thumbs)).is_err() {
+                return .Some(.Frame { turn, photo: .None, length: .None })
+            }
+            let length: Option<f64> = if measure { traylit.engine.video_length(path, places.thumbs, places.programs, quit) } else { .None }
+            let shot = traylit.engine.small_frame(path, time, places.thumbs, places.programs, quit)
+            let photo: Option<Photo> = match move shot {
+                .Some(img) => .Some(Photo { small: image.Image { w: img.w, h: img.h, pixels: img.pixels.clone() }, img: move img, colors: [] }),
+                .None => .None,
+            }
+            .Some(.Frame { turn, photo: move photo, length })
         }
         .List { turn, folder } => {
             let items: Vec<ShelfItem> = []

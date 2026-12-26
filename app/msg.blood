@@ -140,6 +140,9 @@ pub enum Ask {
     Notify(str, str),
     /// Read the picture at this path and hand it to `take_loaded` with this number.
     LoadPhoto(u64, str),
+    /// Read the frame of the video at this path and time, and its length if true, for `take_loaded`
+    /// with this number.
+    LoadFrame(u64, str, str, bool),
     /// List the library, for the answer with this number.
     LoadLibrary(u64),
     RenameFile(traylit.engine.Entry, str),

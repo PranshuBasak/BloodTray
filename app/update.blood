@@ -4,6 +4,7 @@ namespace traylit.app
 pub fn update(mut s: State, move msg: Msg) -> Vec<Ask> {
     let asks = apply(mut s, move msg)
     follow_list(mut s)
+    asks.append_move(follow_frame(mut s))
     asks
 }
 

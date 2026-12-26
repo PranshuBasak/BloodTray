@@ -232,3 +232,59 @@ test "the loader reads pictures, tells what is none, and skips to the last one w
         std.sync.Shared.release_atomic(move quit)
     }
 }
+
+test "Video frame shows the frame at the time chosen, once that has stayed for a moment" {
+    provide { std.sys.SystemFs } {
+        let rig = file_page("frame")?
+        drop_on(mut rig, [r"C:\in\a.mp4"])
+        let turn = rig.app.state.form.look.turn
+        // The page opens at 1000 ms.
+        assert taken(mut rig).is_empty() && needs_ticks(rig.app.state)
+        tick(mut rig, 1100)
+        assert taken(mut rig).is_empty()
+        tick(mut rig, 1200)
+        assert taken(mut rig) == [Ask.LoadFrame(turn, r"C:\in\a.mp4", "0", true)] && !needs_ticks(rig.app.state)
+        assert take_loaded(mut rig.app.state, .Frame { turn, photo: .Some(chart(64, 36)), length: .Some(20.0) }) == .Some([])
+        frame(mut rig)
+        assert look_key(rig.app.state, 980.0, 660.0, 1.0).is_some() && lint(rig).is_empty()
+
+        // The slider now ends where the video does.
+        slide(mut rig, "Time in seconds", .End)
+        assert rig.app.state.form.mode == "19.95"
+        deliver(mut rig, .Number(3.14159))
+        deliver(mut rig, .Number(4.0))
+        assert rig.app.state.form.mode == "4" && look_key(rig.app.state, 980.0, 660.0, 1.0).is_none()
+        // What was asked for before is not wanted any more.
+        assert take_loaded(mut rig.app.state, .Frame { turn, photo: .Some(chart(9, 9)), length: .None }).is_none()
+        let _ = taken(mut rig)
+        tick(mut rig, 1500)
+        let turn = rig.app.state.form.look.turn
+        assert taken(mut rig) == [Ask.LoadFrame(turn, r"C:\in\a.mp4", "4", false)]
+        assert take_loaded(mut rig.app.state, .Frame { turn, photo: .None, length: .None }) == .Some([])
+        frame(mut rig)
+        assert shows(rig, "Preview unavailable")
+
+        // A shorter video takes the time back to its end, and that is looked at.
+        drop_on(mut rig, [r"C:\in\short.mp4"])
+        tick(mut rig, 1900)
+        let turn = rig.app.state.form.look.turn
+        assert taken(mut rig) == [Ask.LoadFrame(turn, r"C:\in\short.mp4", "4", true)]
+        let _ = take_loaded(mut rig.app.state, .Frame { turn, photo: .None, length: .Some(2.0) })
+        assert rig.app.state.form.mode == "1.95"
+        tick(mut rig, 2000)
+        tick(mut rig, 2300)
+        assert taken(mut rig) == [Ask.LoadFrame(rig.app.state.form.look.turn, r"C:\in\short.mp4", "1.95", false)]
+        // Nothing more is asked for on another page.
+        deliver(mut rig, .Number(1.0))
+        deliver(mut rig, .Go(.Tools))
+        let _ = taken(mut rig)
+        tick(mut rig, 9000)
+        assert taken(mut rig).is_empty() && !needs_ticks(rig.app.state)
+        for (width, height) in [(476.0f32, 300.0f32), (820.0, 420.0), (1900.0, 1000.0)] {
+            let sized = open_rig(state_in(true, true)?, width, height)
+            open_page(mut sized, "frame")
+            drop_on(mut sized, [r"C:\in\a.mp4"])
+            expect_clean(sized)
+        }
+    }
+}

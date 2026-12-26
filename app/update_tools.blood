@@ -66,6 +66,12 @@ priv fn number_range(t: traylit.core.Tool) -> Option<(f64, f64)> {
     }
 }
 
+/// The least and the most that the number of the open tool can be now.
+priv fn open_range(s: State) -> Option<(f64, f64)> {
+    let .Some((least, most)) = number_range(s.tools[s.tool]) else { return .None }
+    if open_id(s) == "frame" && last_time(s) is .Some(last) { .Some((least, std.f64.min(most, last))) } else { .Some((least, most)) }
+}
+
 /// Whether the tool's number can have a fraction: as the catalogue's step says, and of the others
 /// only the percentage.
 priv fn takes_fractions(t: traylit.core.Tool) -> bool {
@@ -208,8 +214,9 @@ priv fn apply_number(mut s: State, value: f64) -> Vec<Ask> {
     if s.tool >= s.tools.len() {
         return []
     }
-    let .Some((least, most)) = number_range(s.tools[s.tool]) else { return [] }
-    let whole = if takes_fractions(s.tools[s.tool]) { value } else { std.f64.round(value) }
+    let .Some((least, most)) = open_range(s) else { return [] }
+    // The slider of Video frame gives more digits than there are frames.
+    let whole = if id == "frame" { std.f64.round(value * 100.0) / 100.0 } else if takes_fractions(s.tools[s.tool]) { value } else { std.f64.round(value) }
     let n = std.f64.clamp(whole, least, most)
     if n == number_of_tool(s) {
         return []
@@ -255,7 +262,7 @@ priv fn type_number(mut s: State, text: str) -> Vec<Ask> {
     if s.tool >= s.tools.len() {
         return []
     }
-    let .Some((least, most)) = number_range(s.tools[s.tool]) else { return [] }
+    let .Some((least, most)) = open_range(s) else { return [] }
     let .Some(value) = traylit.core.parse_number(text) else { return [] }
     if value < least {
         return []

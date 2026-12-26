@@ -197,3 +197,27 @@ priv fn pan_script(frames: [u8]) -> str {
     }
     script
 }
+
+/// How many seconds the video `source` lasts, if it says. `folder` is for what is needed meanwhile.
+pub fn video_length(source: str, folder: str, programs: Programs, cancel: std.sync.Shared<std.sync.Atomic<u64>>) -> Option<f64> needs { std.sys.Fs, std.sys.Process } {
+    let found: Option<(f64, bool)> = try length_and_sound(source, folder, programs, cancel)
+    if found is .Some(known) { .Some(known.0) } else { .None }
+}
+
+/// The frame of the video `source` at `seconds`, at most 640 × 360. None if there is none there.
+pub fn small_frame(source: str, seconds: str, folder: str, programs: Programs, cancel: std.sync.Shared<std.sync.Atomic<u64>>) -> Option<image.Image> needs { std.sys.Fs, std.sys.Process } {
+    let .Some(at) = (try frame_time(seconds)).ok() else { return .None }
+    let shot = join(folder, "frame.png")
+    // One of before must not stand for a frame that is not there.
+    drop_file(shot)
+    let args: Vec<str> = ["-hide_banner", "-nostdin", "-v", "error", "-y", "-protocol_whitelist", "file,pipe", "-ss", at]
+    args.append_move(["-i", source.clone(), "-map", "0:V:0", "-frames:v", "1", "-an"])
+    args.append_move(["-vf", "scale=640:360:force_original_aspect_ratio=decrease", "-update", "1", shot.clone()])
+    let ran = try ended_well(find_tool(programs.tools_dir, "ffmpeg.exe"), move args, join(folder, LOG_NAME), "", cancel)
+    if !(ran.ok() ?? false) {
+        return .None
+    }
+    let .Some(bytes) = (try std.sys.Fs.read(shot)).ok() else { return .None }
+    drop_file(shot)
+    (try traylit.pictures.read(bytes.view_of(), traylit.pictures.MAX_PIXELS)).ok()
+}

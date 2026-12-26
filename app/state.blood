@@ -53,8 +53,13 @@ pub struct Form {
     /// The number box has just got the keyboard, and nothing has been typed or clicked there since.
     pub entering: bool,
     pub picker: Option<Picker>,
-    /// The picture of a photo tool.
+    /// The picture of a photo tool, or the frame of the video at the time chosen.
     pub look: Look,
+    /// The file and the time that frame is of, and when it is to be asked for.
+    pub frame: (str, str),
+    pub frame_due_ns: Option<u64>,
+    /// How many seconds the video lasts, once that is known.
+    pub length: Option<f64>,
 }
 
 /// An empty form.
@@ -78,6 +83,9 @@ pub fn Form.new() -> Form {
         entering: false,
         picker: .None,
         look: new_look(0),
+        frame: ("", ""),
+        frame_due_ns: .None,
+        length: .None,
     }
 }
 

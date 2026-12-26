@@ -209,7 +209,7 @@ priv fn slider(mut v: ui.View<Msg>, key: str, name: str, value: f32, least: f32,
 /// The ends of the slider of the open tool's number.
 priv fn slider_ends(s: State) -> (f32, f32) {
     // Only the pages of tools with a number ask.
-    let (least, most) = number_range(s.tools[s.tool]) ?? (0.0, 100.0)
+    let (least, most) = open_range(s) ?? (0.0, 100.0)
     (least.to_f32(), most.to_f32())
 }
 

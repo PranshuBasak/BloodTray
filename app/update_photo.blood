@@ -90,6 +90,19 @@ priv fn take_loaded(mut s: State, move loaded: Loaded) -> Option<Vec<Ask>> {
                 return .None
             }
         }
+        .Frame { turn, photo, length } => {
+            if turn != s.form.look.turn {
+                return .None
+            }
+            if length.is_some() {
+                s.form.length = length
+            }
+            match move photo {
+                .Some(photo) => show_photo(mut s.form.look, move photo),
+                .None => show_no_photo(mut s.form.look, .PastEnd),
+            }
+            keep_time(mut s)
+        }
         .List { turn, items } => {
             if turn != s.shelf.turn {
                 return .None
@@ -238,12 +251,61 @@ priv struct LookKey {
     priv aim: Option<traylit.pictures.Aim>,
 }
 
+/// How long after the last change of the time a frame is asked for.
+priv const FRAME_WAIT_NS: u64 = 200_000_000
+
+/// Whether the page of Video frame has a file whose frame it shows.
+priv fn shows_frame(s: State) -> bool {
+    s.page == .Tool && open_id(s) == "frame" && !s.form.files.is_empty()
+}
+
+/// Asks for the frame at the time chosen, once that has stayed for a moment.
+priv fn follow_frame(mut s: State) -> Vec<Ask> {
+    if !shows_frame(s) {
+        s.form.frame_due_ns = .None
+        return []
+    }
+    let wanted = (s.form.files[0].clone(), s.form.mode.clone())
+    if wanted.0 != s.form.frame.0 {
+        s.form.length = .None
+    }
+    if wanted != s.form.frame {
+        s.form.frame = (wanted.0.clone(), wanted.1.clone())
+        s.looks += 1
+        s.form.look = new_look(s.looks)
+        s.form.frame_due_ns = .Some(std.u64.saturating_add(s.now_ns, FRAME_WAIT_NS))
+        return []
+    }
+    if s.form.frame_due_ns is .Some(due) && s.now_ns >= due {
+        s.form.frame_due_ns = .None
+        return [.LoadFrame(s.form.look.turn, wanted.0, wanted.1, s.form.length.is_none())]
+    }
+    []
+}
+
+/// The last time that Video frame can be set to, once the length of the video is known.
+priv fn last_time(s: State) -> Option<f64> {
+    if s.form.length is .Some(seconds) { .Some(std.f64.max(std.f64.floor((seconds - 0.05) * 100.0) / 100.0, 0.0)) } else { .None }
+}
+
+/// Takes a time past the end of the video back to its last one.
+priv fn keep_time(mut s: State) {
+    if last_time(s) is .Some(last) && (traylit.core.parse_number(s.form.mode) ?? 0.0) > last {
+        s.form.mode = traylit.core.show_f64(last)
+    }
+}
+
 /// What there is to show in a window of this size, if a picture is open.
 priv fn look_key(s: State, width: f32, height: f32, dots: f32) -> Option<LookKey> {
     if s.page == .Library && s.shelf.look.photo.is_some() {
         let (w, h) = view_room(s)
         let room = room_of(s.shelf.look, w, h)
         return .Some(LookKey { turn: s.shelf.look.turn, lens: traylit.pictures.fitted(room), room, dots: dots.to_f64(), aim: .None })
+    }
+    if shows_frame(s) && s.form.look.photo.is_some() {
+        let (w, h) = frame_room(s, width, height)
+        let room = room_of(s.form.look, w, h)
+        return .Some(LookKey { turn: s.form.look.turn, lens: traylit.pictures.fitted(room), room, dots: dots.to_f64(), aim: .None })
     }
     if s.page != .Tool || !open_photo_tool(s) || s.form.look.photo.is_none() {
         return .None

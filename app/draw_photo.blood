@@ -32,6 +32,13 @@ priv fn photo_room(s: State, width: f32, height: f32) -> (f32, f32) {
     (page_content(compact, room) - 2.0, high - 2.0)
 }
 
+/// The size of the frame on the page of Video frame, without its frame, in a window of this size.
+priv fn frame_room(s: State, width: f32, height: f32) -> (f32, f32) {
+    let compact = is_compact(s.prefs, width)
+    let high: f32 = if compact { 109.0 } else { std.f32.clamp(height - header_height(compact, width) - 400.0, 135.0, 360.0) }
+    (page_content(compact, page_room(s.prefs, width)) - 2.0, high - 2.0)
+}
+
 /// The page of a photo tool.
 priv fn draw_photo(s: State, mut v: ui.View<Msg>, compact: bool, width: f32) {
     if s.form.files.is_empty() {
@@ -77,6 +84,11 @@ priv fn draw_picture(s: State, mut v: ui.View<Msg>, look: Look, finder: bool, w:
                 if in_sight(s) {
                     ui.kit.spinner(mut v, "arc", 18.0, ink())
                 }
+            }
+        } else if look.error.is_some() {
+            let st = text_style(mut v, regular(13.0), muted())
+            v.row("none", ui.Box { h: .Fill, align: .Center, justify: .Center }) { mut v =>
+                v.text("words", tr(s.prefs.en, "Náhled není dostupný", "Preview unavailable"), st)
             }
         } else if !s.look_image.is_none() {
             v.image("pixels", ui.Size { w, h }, s.look_image)

@@ -142,3 +142,26 @@ test "a wide video becomes a high one and keeps its sound" {
         }
     }
 }
+
+test "a frame is looked at, and one past the end is not there" {
+    provide { std.sys.Host } {
+        let temp = std.r#test.TempDir.with_prefix("traylit-frame")?
+        defer std.r#test.TempDir.close_quiet(move temp)
+        let root = std.r#test.TempDir.path(temp)
+        let source = inside(root, "ž 100%d.mp4")
+        make_clip(source, 2)?
+        let cancel = stop_flag()
+        defer std.sync.Shared.release_atomic(move cancel)
+        let length = video_length(source, root, Programs {}, cancel)
+        assert length is .Some(seconds) && about(seconds / 20.0, 0.1)
+        let first = small_frame(source, "0", root, Programs {}, cancel)
+        let later = small_frame(source, "1.5", root, Programs {}, cancel)
+        assert first is .Some(a) && later is .Some(b) && a.w == 480 && a.h == 360 && a.pixels != b.pixels
+        for time in ["9", "", "x", "-1"] {
+            assert small_frame(source, time, root, Programs {}, cancel).is_none()
+        }
+        std.sys.write_text(inside(root, "bad.mp4"), "none")?
+        assert video_length(inside(root, "bad.mp4"), root, Programs {}, cancel).is_none()
+        assert small_frame(inside(root, "bad.mp4"), "0", root, Programs {}, cancel).is_none()
+    }
+}
