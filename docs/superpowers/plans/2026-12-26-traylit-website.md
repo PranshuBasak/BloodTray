@@ -49,7 +49,8 @@ The navigation is a Windows-style taskbar fixed to the bottom of the page: the m
 - Section 6: "Your files stay on your PC. The one download is the voice model for Voice Split, 49 MB, the first time you use it."
 - Section 7: 0.3 s to open, under 0.2 % of one core when idle, 86 to 97 MB of memory, 5.5 MB program. Under them: "Measured on one Windows 11 PC, December 2026."
 - Beside the download: "Preview. 60 of 103 planned tools work today. Windows may warn you, because the app is not signed yet. Video and audio tools need ffmpeg."
-- Credits: "Traylit is a rewrite of QUANT by noqter and its contributors, in Blood. MIT licence."
+- Why it exists, between sections 7 and 8, in the maker's own voice (asked for on 26 Dec): "Blood is a brand-new language, and it was making waves. I wanted to know how it holds up in a real app, so I rebuilt one I like in it and measured the result."
+- Credits, on the page, in the README and at the top of the GitHub release (asked for on 26 Dec): "Inspired by and rewritten from [QUANT](https://github.com/noqter/QUANT) by [noqter](https://github.com/noqter) and its contributors. MIT licence."
 
 No invented reviews, user counts or company logos.
 
@@ -273,7 +274,7 @@ expect(working.every(t => t.icon && t.title && t.sub)).toBe(true);
 - Produces: `package-release.ps1`, which makes `out\release\Traylit-0.1.0-preview-x64.zip` and prints its size and SHA-256
 
 - [ ] **Step 1:** Write the failing tests for `downloadState`: Windows with a release is `ready`; a Mac, an iPhone and Android are `not-windows`; no release is `soon`; an empty user agent with a release is `ready`. On the page, `not-windows` shows "Traylit is for Windows 10 and 11" and a button that copies the link.
-- [ ] **Step 2:** Build the section. The trail uses at most 12 pictures in the page at once, and none on touch or with reduced motion. The questions are: Is it free? Does it go online? Why does Windows warn me? What needs ffmpeg? Which tools are missing?
+- [ ] **Step 2:** Build the section. The trail uses at most 12 pictures in the page at once, and none on touch or with reduced motion. The questions are: Is it free? Does it go online? Why does Windows warn me? What needs ffmpeg? Which tools are missing? What is Blood?
 - [ ] **Step 3:** Write the packaging script. The zip holds `Traylit.exe`, `assets\`, `models\`, `LICENSE` and the notices, and nothing else. Settle the open licence question of the background model first; if it may not be passed on, stop and ask.
 - [ ] **Step 4:** Unpack the zip into an empty folder and start it from there. Expected: the window opens, and Remove background works.
 - [ ] **Step 5:** Run the checks, commit.
@@ -293,7 +294,7 @@ expect(working.every(t => t.icon && t.title && t.sub)).toBe(true);
 Every step here is public, so each waits for your OK.
 
 - [ ] **Step 1:** Search the repository and its history for secrets, private names and paths, and show you what would become public. Then create the GitHub repository and push.
-- [ ] **Step 2:** Publish the zip as release `v0.1.0-preview`. Put its address, size and SHA-256 in `content/release.json`. Download it again. Expected: the same SHA-256.
+- [ ] **Step 2:** Write the release notes: the credit to noqter and QUANT first, then why Traylit exists (to try and benchmark Blood), what works, what is missing, and what it needs. Show them to you. Publish the zip as release `v0.1.0-preview`. Put its address, size and SHA-256 in `content/release.json`. Download it again. Expected: the same SHA-256.
 - [ ] **Step 3:** Create the Vercel project `traylit` in your team, with `site` as its root folder. Check the preview address with the end-to-end tests.
 - [ ] **Step 4:** Add `traylit.pranshubasak.site` to the project. You add the CNAME `traylit` in Cloudflare with the value Vercel shows, set to "DNS only".
 - [ ] **Step 5:** Check the live address: the certificate is valid, all nine sections work, and the download arrives and starts.

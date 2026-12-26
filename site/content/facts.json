@@ -1,0 +1,9 @@
+{
+  "openSeconds": 0.3,
+  "idleCorePercent": 0.2,
+  "memoryMb": [86, 97],
+  "programMb": 5.5,
+  "formats": 34,
+  "voiceModelMb": 49,
+  "measured": "Measured on one Windows 11 PC, December 2026."
+}

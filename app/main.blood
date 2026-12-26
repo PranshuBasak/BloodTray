@@ -37,6 +37,8 @@ priv struct Program {
     priv iconed: str = "",
     /// How many dots of the screen a point has.
     priv dots: f32 = 1.0,
+    /// Only a page is to be pictured: the keys that the UI library makes up for such a run do nothing.
+    priv still: bool = false,
     /// The window's handle in the UI library, 0 until it is open.
     priv window: u64 = 0,
 }
@@ -48,14 +50,14 @@ pub fn main() -> u8 {
             // A child of this app that works on one file, and has no window.
             traylit.engine.work(args)
         } else {
-            launch(render_only(args))
+            launch(render_only(args), args)
         }
     }
 }
 
 /// Starts the app and runs it to its end. `render` is a run that only saves a picture: it is not
 /// an instance of the app, so it takes no tray icon and writes no settings.
-priv fn launch(render: bool) -> u8 needs { ui.WindowHost, traylit.host.HostSys, traylit.vision.VisionSys, std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Random, std.sys.Stdio, std.tasks.Tasks } {
+priv fn launch(render: bool, args: Vec<str>) -> u8 needs { ui.WindowHost, traylit.host.HostSys, traylit.vision.VisionSys, std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Random, std.sys.Stdio, std.tasks.Tasks } {
     // Before anything that touches the settings.
     if !render && !traylit.host.first_instance() {
         return 0
@@ -85,9 +87,16 @@ priv fn launch(render: bool) -> u8 needs { ui.WindowHost, traylit.host.HostSys, 
         let _ = traylit.host.hotkey(SHOW_HOTKEY, HOTKEY_MODS, VK_F11)
     }
     let bitmaps = load_icons(assets.icons, ICON_SIDE, icon_wishes(assets.english))
-    let state = State.new(move prefs, assets.english.clone(), assets.czech.clone(), tray)
+    let pictured = pictured_page(args, assets.english)
+    let state = State.new(if pictured.is_some() { picture_prefs() } else { move prefs }, assets.english.clone(), assets.czech.clone(), tray)
     state.default_folder = places.results.clone()
-    let program = Program { driver: new_driver(state.prefs), state: move state, drawings: assets.icons.clone() }
+    match pictured {
+        // Nothing it asks for is needed for a picture.
+        .Some(.Tool(tool)) => { let _ = open_tool(mut state, tool) }
+        .Some(.Images) => { state.category = IMAGES }
+        .None => {}
+    }
+    let program = Program { driver: new_driver(state.prefs), state: move state, drawings: assets.icons.clone(), still: pictured.is_some() }
 
     let orders = std.sync.Channel.new<JobOrder>(0)
     let ended = std.sync.Channel.new<Outcome>(0)
@@ -166,7 +175,9 @@ priv fn show(mut p: Program, render: bool, data: str, bitmaps: Vec<IconBitmap>, 
     let adopted = false
     let dressed = false
     while runner.next(mut p, declare, { _, p, mut v => draw(p.state, mut v) }, { mut p, move msg, mut commands =>
-        hear(mut p, move msg, mut commands, orders, loads, cancel)
+        if !p.still || ends_run(msg) {
+            hear(mut p, move msg, mut commands, orders, loads, cancel)
+        }
     }) {
         let .Some(info) = runner.window(ui.app.MAIN) else { return NO_WINDOW }
         p.window = runner.window_handle(ui.app.MAIN)
@@ -181,6 +192,7 @@ priv fn show(mut p: Program, render: bool, data: str, bitmaps: Vec<IconBitmap>, 
         if !dressed {
             dressed = true
             dress(mut p, mut runner, bitmaps, mark, info.scale)
+            show_page_icon(mut p)
         }
         // After the turn that gave the field the keyboard, which also put the caret there.
         if std.mem.replace(mut p.driver.select, .None) is .Some((field, length)) {

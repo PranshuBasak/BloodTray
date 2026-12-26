@@ -157,6 +157,27 @@ test "only the render flag asks for a picture" {
     assert !render_only([r"C:\Traylit.exe"]) && !render_only([r"C:\--headless-render.exe"])
 }
 
+test "a picture can be asked of one tool's page, by the tool's id, and of the image tools" {
+    let tools = traylit.core.load_catalog("[{\"id\":\"qr\"},{\"id\":\"mega\"}]")?
+    assert pictured_page([r"C:\Traylit.exe", "--headless-render", "a.png", "--open", "mega"], tools) == .Some(.Tool(1))
+    assert pictured_page([r"C:\Traylit.exe", "--headless-render", "a.png", "--open", "nothing"], tools) == .None
+    assert pictured_page([r"C:\Traylit.exe", "--headless-render", "a.png", "--open"], tools) == .None
+    assert pictured_page([r"C:\Traylit.exe", "--headless-render", "a.png"], tools) == .None
+    assert pictured_page([r"C:\Traylit.exe", "--headless-render", "a.png", "--open", "images"], tools) == .Some(.Images)
+    // Without the render flag the app opens as always.
+    assert pictured_page([r"C:\Traylit.exe", "--open", "mega"], tools) == .None
+}
+
+test "a picture of a page is in English and full size, whatever the settings say" {
+    let prefs = picture_prefs()
+    assert prefs.en && first_size(prefs) == (980.0, 660.0) && prefs.folder == ""
+}
+
+test "while a page is pictured only the end of the run is heard" {
+    assert ends_run(.CloseWindow) && ends_run(.Quit)
+    assert !ends_run(.Back) && !ends_run(.Go(.Tools)) && !ends_run(.Search("a"))
+}
+
 test "the original's default folder is known, and its settings naming it give Traylit's own" {
     provide { std.sys.SystemFs, std.sys.SystemEnv } {
         assert folders(.None, .Some(r"D:\Stažené"), .Some(r"C:\u")).old_results == r"D:\Stažené\QUANT"
