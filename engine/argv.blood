@@ -41,6 +41,7 @@ pub fn output_name(kind: str, option: str, stem: str, en: bool) -> str fails { E
             "gif" => tr(en, "animace.gif", "animation.gif"),
             "mute" => tr(en, "bez zvuku.mp4", "no sound.mp4"),
             "compress" => tr(en, "mensi.mp4", "smaller.mp4"),
+            "mega" => "Traylit.${mega_choice(option)?.0}",
             "extract" => {
                 // Only for its check: there is no name for a format that cannot be written.
                 extract_codec(option)?

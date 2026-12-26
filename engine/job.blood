@@ -98,6 +98,9 @@ priv fn make_results(job: Job, work: str, programs: Programs, cancel: std.sync.S
     if job.kind == "qr" {
         return [make_code(job, work)?]
     }
+    if job.kind == "mega" {
+        return [make_mega(job, work, programs, cancel)?]
+    }
     if family(job.kind) == .Picture {
         return make_apart(job, work, programs, cancel)?
     }

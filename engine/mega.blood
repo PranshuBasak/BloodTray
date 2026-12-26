@@ -1,0 +1,233 @@
+namespace traylit.engine
+
+// Mega Converter: any of 34 formats, through ffmpeg. The option is `<format>:<quality>`.
+
+priv const VIDEOS: str = "mp4 mkv mov webm avi m4v ts flv ogv gif"
+priv const SOUNDS: str = "mp3 wav flac m4a aac opus ogg aiff wma ac3 caf"
+priv const PICTURES: str = "png jpg webp bmp tiff ico avif tga ppm pdf"
+priv const TEXTS: str = "srt vtt ass"
+
+/// The formats a file of each kind has, beside those it can become.
+priv const PICTURE_SOURCES: str = "png jpg jpeg webp bmp tiff tif ico avif tga ppm pgm pbm jfif jpe apng"
+priv const SOUND_SOURCES: str = "mp3 wav flac m4a aac opus ogg aiff aif wma ac3 caf mp2 oga amr ape alac mka"
+priv const TEXT_SOURCES: str = "srt vtt ass ssa"
+
+priv fn is_in(list: str, word: str) -> bool {
+    for one in std.text.split_whitespace(list) {
+        if one == word {
+            return true
+        }
+    }
+    false
+}
+
+/// The extension of the file at `path` in lower case, without its dot.
+priv fn extension_of(path: str) -> str {
+    let (_, extension) = split_extension(bare_name(path))
+    if extension.is_empty() { "" } else { std.text.ascii_lower_str(extension[1..].clone()).clone() }
+}
+
+priv fn formats_for(extension: str) -> Vec<str> {
+    if is_in(PICTURE_SOURCES, extension) {
+        std.text.split_whitespace(PICTURES)
+    } else if is_in(SOUND_SOURCES, extension) {
+        std.text.split_whitespace(SOUNDS)
+    } else if is_in(TEXT_SOURCES, extension) {
+        std.text.split_whitespace(TEXTS)
+    } else {
+        // A video can hold all of it.
+        std.text.split_whitespace("$VIDEOS $SOUNDS $PICTURES $TEXTS")
+    }
+}
+
+/// The formats that every one of the files `sources` can become, in the order of the first one's.
+/// Empty if they have none in common.
+pub fn mega_formats(sources: Vec<str>) -> Vec<str> {
+    let shared = formats_for(extension_of(sources.get_cloned(0) ?? ""))
+    for source in sources {
+        let these = formats_for(extension_of(source))
+        shared.retain { format => these.contains(format) }
+    }
+    shared
+}
+
+/// The format and the quality, 0 to 2, of an option.
+priv fn mega_choice(option: str) -> (str, u64) fails { Error } {
+    let parts: Vec<str> = [part.clone() for part in option.split(":")]
+    if parts.len() != 2 {
+        fail .InvalidOption
+    }
+    let quality: u64 = match parts[1].clone() {
+        "small" => 0,
+        "normal" => 1,
+        "high" => 2,
+        _ => fail .InvalidOption,
+    }
+    if !is_in("$VIDEOS $SOUNDS $PICTURES $TEXTS", parts[0]) {
+        fail .InvalidFormat
+    }
+    (parts[0].clone(), quality)
+}
+
+/// ffmpeg's arguments, without the program's name, that turn `source` into `out`.
+pub fn mega_args(source: str, format: str, quality: str, out: str) -> Vec<str> fails { Error } {
+    let (_, q) = mega_choice("$format:$quality")?
+    let args: Vec<str> = ["-hide_banner", "-nostdin", "-v", "error", "-n", "-protocol_whitelist", "file,pipe"]
+    args.append_move(["-threads", THREADS, "-i", source.clone()])
+    args.append_move(["-map_metadata", "-1", "-map_chapters", "-1", "-threads", THREADS])
+    if is_in(TEXTS, format) {
+        args.append_move(["-map", "0:s:0", "-c:s", if format == "vtt" { "webvtt" } else { format.clone() }])
+    } else if is_in(SOUNDS, format) {
+        add_sound_format(mut args, format, q)
+    } else if is_in(PICTURES, format) {
+        add_picture_format(mut args, format, q)
+    } else {
+        add_video_format(mut args, format, q)
+    }
+    args.push(out.clone())
+    args
+}
+
+/// The one of three words that the quality `q` picks.
+priv fn by_quality(q: u64, small: str, normal: str, high: str) -> str {
+    match q {
+        0 => small.clone(),
+        1 => normal.clone(),
+        _ => high.clone(),
+    }
+}
+
+priv fn add_sound_format(mut args: Vec<str>, format: str, q: u64) {
+    let codec: str = match format {
+        "mp3" => "libmp3lame",
+        "wav" | "caf" => "pcm_s16le",
+        "aiff" => "pcm_s16be",
+        "m4a" | "aac" => "aac",
+        "opus" => "libopus",
+        "ogg" => "libvorbis",
+        "wma" => "wmav2",
+        _ => format.clone(),
+    }
+    args.append_move(["-map", "0:a:0", "-vn", "-c:a", codec])
+    if format == "wav" || format == "caf" || format == "flac" || format == "aiff" {
+        return
+    }
+    args.append_move(["-ac", "2", "-ar", "48000"])
+    match format {
+        "ogg" => args.append_move(["-q:a", by_quality(q, "2", "5", "8")]),
+        "wma" => args.append_move(["-b:a", by_quality(q, "64k", "128k", "192k")]),
+        _ => args.append_move(["-b:a", by_quality(q, "96k", "192k", "256k")]),
+    }
+}
+
+priv fn add_picture_format(mut args: Vec<str>, format: str, q: u64) {
+    args.append_move(["-map", "0:v:0", "-an", "-frames:v", "1"])
+    match format {
+        "ico" => {
+            args.append_move(["-vf", "scale=256:256:force_original_aspect_ratio=decrease,format=rgba,pad=256:256:(ow-iw)/2:(oh-ih)/2:color=black@0"])
+            args.append_move(["-c:v", "png", "-f", "ico"])
+        }
+        "avif" => args.append_move(["-c:v", "libaom-av1", "-still-picture", "1", "-cpu-used", "6", "-crf", by_quality(q, "38", "26", "15")]),
+        "webp" => args.append_move(["-c:v", "libwebp", "-quality", by_quality(q, "55", "82", "95")]),
+        // JPEG has no transparency, which would turn black.
+        "jpg" | "pdf" => {
+            args.append_move(["-vf", "format=rgba,split[a][b];[a]lutrgb=r=255:g=255:b=255:a=255[white];[white][b]overlay=format=rgb"])
+            args.append_move(["-c:v", "mjpeg", "-q:v", by_quality(q, "10", "4", "2"), "-pix_fmt", "yuvj444p"])
+            args.append_move(["-f", "image2", "-update", "1"])
+        }
+        _ => args.append_move(["-f", "image2", "-update", "1"]),
+    }
+}
+
+priv fn add_video_format(mut args: Vec<str>, format: str, q: u64) {
+    if format == "gif" {
+        let (fps, width) = (by_quality(q, "10", "15", "20"), by_quality(q, "480", "720", "960"))
+        args.append_move(["-map", "0:V:0", "-an", "-vf"])
+        args.push("fps=$fps,scale='min(iw,$width)':-1:flags=lanczos,split[a][b];[a]palettegen=stats_mode=single[p];[b][p]paletteuse=new=1")
+        args.append_move(["-loop", "0"])
+        return
+    }
+    args.append_move(["-map", "0:V:0", "-map", "0:a:0?", "-vf", "pad=ceil(iw/2)*2:ceil(ih/2)*2", "-pix_fmt", "yuv420p"])
+    match format {
+        "webm" => {
+            args.append_move(["-c:v", "libvpx-vp9", "-b:v", "0", "-crf", by_quality(q, "39", "31", "23")])
+            args.append_move(["-row-mt", "1", "-cpu-used", "5", "-c:a", "libopus"])
+        }
+        "ogv" => {
+            args.append_move(["-c:v", "libtheora", "-q:v", by_quality(q, "4", "7", "9"), "-c:a", "libvorbis", "-q:a", "5"])
+            return
+        }
+        "avi" => args.append_move(["-c:v", "mpeg4", "-q:v", by_quality(q, "9", "5", "2"), "-c:a", "libmp3lame"]),
+        _ => {
+            args.append_move(["-c:v", "libx264", "-preset", "veryfast", "-crf", by_quality(q, "28", "21", "16"), "-c:a", "aac"])
+            if format == "mp4" || format == "mov" || format == "m4v" {
+                args.append_move(["-movflags", "+faststart"])
+            }
+            if format == "m4v" {
+                args.append_move(["-f", "mp4"])
+            }
+        }
+    }
+    args.append_move(["-b:a", by_quality(q, "96k", "192k", "256k"), "-ac", "2", "-ar", "48000"])
+}
+
+/// Turns the source of `job` into its format in the folder `work`, and returns where it is.
+priv fn make_mega(job: Job, work: str, programs: Programs, cancel: std.sync.Shared<std.sync.Atomic<u64>>) -> str needs { std.sys.Fs, std.sys.Process } fails { std.sys.IoError, Error } {
+    let (format, q) = mega_choice(job.option)?
+    let made = join(work, output_name(job.kind, job.option, result_stem(job.source), job.en)?)
+    let page = join(work, "page.jpg")
+    let to = if format == "pdf" { page.clone() } else { made.clone() }
+    let args = mega_args(job.source, format, by_quality(q, "small", "normal", "high"), to)?
+    run_program(find_tool(programs.tools_dir, "ffmpeg.exe"), move args, join(work, LOG_NAME), cancel)?
+    if format == "pdf" {
+        let jpeg = std.sys.Fs.read(page)?
+        let head = try {
+            image.inspect(jpeg.view_of(), image.Caps { max_pixels: std.u32.MAX.to_u64() })?
+        } catch {
+            _ => fail .EmptyResult,
+        }
+        std.sys.Fs.write(made, picture_page(jpeg.view_of(), head.w.to_u64(), head.h.to_u64()))?
+    }
+    made
+}
+
+/// A PDF of one A4 page with the JPEG picture `jpeg` in its middle, as large as it goes. The page
+/// lies on its side for a wide picture.
+priv fn picture_page(jpeg: [u8], w: u64, h: u64) -> Vec<u8> {
+    let (across, up): (u64, u64) = if w > h { (842, 595) } else { (595, 842) }
+    let scale = std.f64.min(across.to_f64() / w.to_f64(), up.to_f64() / h.to_f64())
+    let (x, y) = (w.to_f64() * scale, h.to_f64() * scale)
+    let draw = "q ${four(x)} 0 0 ${four(y)} ${four((across.to_f64() - x) / 2.0)} ${four((up.to_f64() - y) / 2.0)} cm /Photo Do Q\n"
+    let parts: Vec<str> = [
+        "<< /Type /Catalog /Pages 2 0 R >>",
+        "<< /Type /Pages /Count 1 /Kids [3 0 R] >>",
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 $across $up] /Resources << /XObject << /Photo 5 0 R >> >> /Contents 4 0 R >>",
+        "<< /Length ${draw.len()} >>\nstream\n${draw}endstream",
+        "<< /Type /XObject /Subtype /Image /Width $w /Height $h /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${jpeg.len()} >>\nstream",
+    ]
+    let out = Vec.with_capacity<u8>(jpeg.len() + 2048)
+    // Bytes over 127 in the second line tell programs that this is no text file.
+    out.push_bytes(std.bytes.of_str("%PDF-1.4\n%"))
+    out.append_move([0xE2, 0xE3, 0xCF, 0xD3, '\n'])
+    let table = "xref\n0 6\n0000000000 65535 f \n"
+    for i in 0..parts.len() {
+        table.push_u64_pad_start(out.len(), 10, std.text.Char('0'))
+        table.push(" 00000 n \n")
+        out.push_bytes(std.bytes.of_str("${i + 1} 0 obj\n${parts[i]}\n"))
+        if i == 4 {
+            out.push_bytes(jpeg)
+            out.push_bytes(std.bytes.of_str("\nendstream\n"))
+        }
+        out.push_bytes(std.bytes.of_str("endobj\n"))
+    }
+    let start = out.len()
+    out.push_bytes(std.bytes.of_str("${table}trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n$start\n%%EOF\n"))
+    out
+}
+
+/// `value` with four decimals.
+priv fn four(value: f64) -> str {
+    let out = ""
+    out.push_f64(value, 4)
+    out
+}
