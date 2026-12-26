@@ -14,7 +14,8 @@ import {
 /*
  * From affectUI (https://www.affectui.com/components/cover-flow), MIT. Changed here: the covers may be
  * wider for their container, the perspective goes by their width, a picture shows whole and has an edge,
- * and an owner that keeps the index it is told does not stop the row on its way.
+ * and its owner sends it to a cover with `go` instead of controlling the index, as the echo of a cover it
+ * passes could stop it on its way.
  *
  * Cover Flow – browse covers in 3D, in a single self-contained file.
  * The cover in front faces you; the others turn away and stack up on both sides, with a soft reflection
@@ -37,8 +38,8 @@ export type CoverFlowItem = {
 
 export type CoverFlowProps = {
   items: CoverFlowItem[];
-  /** Controlled front cover */
-  index?: number;
+  /** Brings this cover to the front, once for each new object */
+  go?: { index: number };
   /** Starting cover when uncontrolled – defaults to the middle one */
   defaultIndex?: number;
   onIndexChange?: (index: number) => void;
@@ -70,7 +71,7 @@ const DRAG_PX = 110; // drag distance per cover, before scaling
 
 export function CoverFlow({
   items,
-  index,
+  go,
   defaultIndex,
   onIndexChange,
   onSelect,
@@ -89,7 +90,7 @@ export function CoverFlow({
   const count = items.length;
   const last = Math.max(count - 1, 0);
   const clamp = (v: number) => Math.min(Math.max(v, 0), last);
-  const start = clamp(index ?? defaultIndex ?? Math.floor(last / 2));
+  const start = clamp(defaultIndex ?? Math.floor(last / 2));
 
   const [active, setActive] = useState(start);
   const [dir, setDir] = useState(1); // direction of travel, for the caption
@@ -213,10 +214,9 @@ export function CoverFlow({
 
   useEffect(() => () => cancelAnimationFrame(m.current.raf), []);
 
-  // Controlled index
   useEffect(() => {
-    if (index !== undefined && index !== m.current.active && index !== Math.round(m.current.target)) goTo(index);
-  }, [index, goTo]);
+    if (go) goTo(go.index);
+  }, [go, goTo]);
 
   // Keep the position valid when items are added or removed
   useEffect(() => {

@@ -10,6 +10,9 @@ export const metadata: Metadata = {
   title: "Traylit: sixty small tools in the Windows tray",
   description:
     "Convert a photo, cut a clip, tidy a text. Traylit sits beside the clock in Windows, works on your PC and needs no account.",
+  alternates: { canonical: "/" },
+  openGraph: { type: "website", url: "/", siteName: "Traylit", locale: "en" },
+  twitter: { card: "summary_large_image" },
 };
 
 export const viewport: Viewport = { themeColor: "#0b0b0e", colorScheme: "dark" };

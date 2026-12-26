@@ -7,7 +7,7 @@ export function Hero() {
     <section id="top" className="relative isolate flex min-h-[calc(100svh-var(--bar))] flex-col justify-center overflow-hidden">
       <Fluid />
       <div className="wide w-full pt-16 pb-24">
-        <div data-words className="w-fit">
+        <div data-words className="hero-words w-fit">
         <h1 className="max-w-[11ch] text-[clamp(3rem,8.6vw,8.5rem)] leading-[0.92]">
           Sixty small tools, one click from the clock.
         </h1>

@@ -50,3 +50,17 @@ test("a drag turns the covers", async ({ page }, info) => {
   await page.mouse.up();
   await expect(page.locator("#kinds [data-active]")).not.toHaveAttribute("aria-label", before!);
 });
+
+test("a slow computer still brings the named cover to the front", async ({ page }, info) => {
+  test.skip(info.project.name !== "desktop", "the throttle is Chrome's own");
+  await page.goto("/");
+  await page.waitForTimeout(800);
+  const session = await page.context().newCDPSession(page);
+  await session.send("Emulation.setCPUThrottlingRate", { rate: 12 });
+  const front = page.locator("#kinds [data-active]");
+  for (const [i, name] of [[5, /Time/], [0, /Images/], [4, /Text/]] as const) {
+    await page.locator("#kinds [data-kind]").nth(i).click();
+    await page.waitForTimeout(2500);
+    await expect(front).toHaveAttribute("aria-label", name);
+  }
+});

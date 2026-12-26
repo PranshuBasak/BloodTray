@@ -6,9 +6,12 @@ import type { Group } from "@/lib/tools";
 
 export type Kind = { group: Group; name: string; count: number; words: string };
 
+const FIRST = 1;
+
 /** The six kinds of tools as covers in 3D, and their names under them. */
 export function KindCovers({ kinds }: { kinds: Kind[] }) {
-  const [front, setFront] = useState(1);
+  const [front, setFront] = useState(FIRST);
+  const [go, setGo] = useState<{ index: number }>();
   return (
     <>
       <CoverFlow
@@ -19,7 +22,8 @@ export function KindCovers({ kinds }: { kinds: Kind[] }) {
           image: `/shots/kind-${group}.webp`,
           alt: `A page of Traylit for ${name.toLowerCase()}`,
         }))}
-        index={front}
+        defaultIndex={FIRST}
+        go={go}
         onIndexChange={setFront}
         itemWidth={680}
         itemHeight={534}
@@ -35,7 +39,7 @@ export function KindCovers({ kinds }: { kinds: Kind[] }) {
               type="button"
               data-kind={group}
               aria-pressed={i === front}
-              onClick={() => setFront(i)}
+              onClick={() => setGo({ index: i })}
               className="group h-full w-full cursor-pointer border-t-2 border-border py-4 text-left align-top transition-colors duration-250 hover:border-foreground/40 aria-pressed:border-(--kind)"
               style={{ "--kind": `var(--group-${group})` } as React.CSSProperties}
             >
