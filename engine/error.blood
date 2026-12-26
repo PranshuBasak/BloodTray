@@ -27,6 +27,10 @@ pub enum Error {
     PdfNotSmaller,
     /// The tool cannot do this with a file of this kind.
     WrongAction,
+    /// A video cannot be made as small as asked and still be worth looking at.
+    FitLimit,
+    /// The file does not say how long it lasts.
+    NoLength,
     /// The child process ended without a word, as one does that finds no memory.
     OutOfMemory,
     CantStart { name: str },
@@ -63,6 +67,8 @@ pub fn message(e: Error, en: bool) -> str {
         .PdfUnreadable => tr(en, "PDF nejde otevřít. Může být poškozené nebo zamčené heslem.", "This PDF can't be opened. It may be damaged or have a password."),
         .PdfNotSmaller => tr(en, "Tohle PDF už menší nebude.", "This PDF can't get any smaller."),
         .WrongAction => tr(en, "Tahle akce pro tenhle soubor nejde.", "This action doesn't work with this file."),
+        .FitLimit => tr(en, "Na tak dlouhé video je limit příliš nízký. Zvyš počet MB.", "This video needs a higher size limit. Increase the MB value."),
+        .NoLength => tr(en, "U tohohle souboru nejde zjistit délka. Nejdřív video převeď do MP4.", "This file doesn't say how long it is. Convert the video to MP4 first."),
         .OutOfMemory => tr(en, "Soubor je na tento počítač příliš velký, nebo je poškozený.", "The file is too large for this PC, or it is damaged."),
         .CantStart { name } => "${tr(en, "Nelze spustit", "Can't start")} $name",
         .Cancelled => tr(en, "Zrušeno", "Cancelled"),
@@ -100,6 +106,8 @@ priv fn plain_errors() -> Vec<(str, Error)> {
         ("pdf-unreadable", .PdfUnreadable),
         ("pdf-not-smaller", .PdfNotSmaller),
         ("wrong-action", .WrongAction),
+        ("fit-limit", .FitLimit),
+        ("no-length", .NoLength),
         ("out-of-memory", .OutOfMemory),
         ("cancelled", .Cancelled),
         ("empty-result", .EmptyResult),

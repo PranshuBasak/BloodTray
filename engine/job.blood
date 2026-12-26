@@ -107,6 +107,9 @@ priv fn make_results(job: Job, work: str, programs: Programs, cancel: std.sync.S
     if job.kind == "mega" {
         return [make_mega(job, work, programs, cancel)?]
     }
+    if job.kind == "fit" || job.kind == "reframe" {
+        return [make_video(job, work, programs, cancel)?]
+    }
     if job.kind == "paper" {
         return make_paper(job, work, programs, cancel)?
     }

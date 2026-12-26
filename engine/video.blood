@@ -1,0 +1,199 @@
+namespace traylit.engine
+
+// Fit, which makes a video smaller than a limit, and Reframe, which makes it upright.
+
+/// The pictures that Reframe looks at: gray, this large, two for each second.
+priv const LOOK_W: u64 = 96
+priv const LOOK_H: u64 = 54
+
+/// How many times the crop moves between two of those pictures.
+priv const PAN_STEPS: u64 = 12
+
+/// Under this many bits a second a picture is not worth looking at.
+priv const LEAST_RATE: f64 = 45_000.0
+
+/// How often Fit tries again with a lower bit rate.
+priv const FIT_TRIES: u64 = 3
+
+/// Makes the result of the job `job` for Fit or Reframe in the folder `work`, and returns where it is.
+priv fn make_video(job: Job, work: str, programs: Programs, cancel: std.sync.Shared<std.sync.Atomic<u64>>) -> str needs { std.sys.Fs, std.sys.Process } fails { std.sys.IoError, Error } {
+    let made = join(work, output_name(job.kind, job.option, result_stem(job.source), job.en)?)
+    if job.kind == "fit" {
+        fit(job, made, work, programs, cancel)?
+    } else {
+        reframe(job, made, work, programs, cancel)?
+    }
+    made
+}
+
+/// Runs `program` as `run_program` does, with `work` as its current folder.
+priv fn run_in(work: str, program: str, move args: Vec<str>, cancel: std.sync.Shared<std.sync.Atomic<u64>>) needs { std.sys.Fs, std.sys.Process } fails { Error } {
+    let log = join(work, LOG_NAME)
+    if !ended_well(program, move args, log, work, cancel)? {
+        fail tool_error(read_log(log))
+    }
+}
+
+/// How ffmpeg starts to read `source`. It may write over what it made before.
+priv fn reading(source: str) -> Vec<str> {
+    ["-hide_banner", "-nostdin", "-v", "error", "-y", "-protocol_whitelist", "file,pipe", "-i", source.clone()]
+}
+
+/// How many seconds `source` lasts, and whether it has sound.
+priv fn length_and_sound(source: str, work: str, programs: Programs, cancel: std.sync.Shared<std.sync.Atomic<u64>>) -> (f64, bool) needs { std.sys.Fs, std.sys.Process } fails { std.sys.IoError, Error } {
+    let answer = join(work, "probe.txt")
+    let args: Vec<str> = ["-v", "error", "-protocol_whitelist", "file,pipe", "-show_entries", "format=duration:stream=codec_type"]
+    args.append_move(["-of", "default=noprint_wrappers=1", "-o", answer.clone(), source.clone()])
+    if !ended_well(find_tool(programs.tools_dir, "ffprobe.exe"), move args, join(work, LOG_NAME), "", cancel)? {
+        fail .Unreadable
+    }
+    let (seconds, sound) = (0.0f64, false)
+    let said = std.text.from_utf8_lossy(std.sys.Fs.read(answer)?.view_of())
+    for line in said.lines() {
+        if line == "codec_type=audio" {
+            sound = true
+        } else if line.starts_with("duration=") {
+            seconds = (try std.num.parse_f64(line[9..])).ok() ?? 0.0
+        }
+    }
+    if !(seconds > 0.0) {
+        fail .NoLength
+    }
+    (seconds, sound)
+}
+
+/// The bits a second for the picture and for the sound, so that a video of `seconds` stays a little
+/// under `limit_mb` million bytes.
+priv fn fit_plan(limit_mb: u64, seconds: f64, has_sound: bool) -> (f64, f64) {
+    let total = limit_mb.to_f64() * 1_000_000.0 * 7.72 / seconds
+    let sound = if has_sound { std.f64.min(std.f64.max(total * 0.15, 32_000.0), 160_000.0) } else { 0.0 }
+    (std.f64.min(total - sound, 80_000_000.0), sound)
+}
+
+/// The longest edge that still looks well at `rate` bits a second.
+priv fn fit_edge(rate: f64) -> u32 {
+    if rate < 250_000.0 {
+        426
+    } else if rate < 650_000.0 {
+        854
+    } else if rate < 1_600_000.0 {
+        1280
+    } else if rate < 4_500_000.0 {
+        1920
+    } else {
+        3840
+    }
+}
+
+priv fn fit(job: Job, made: str, work: str, programs: Programs, cancel: std.sync.Shared<std.sync.Atomic<u64>>) needs { std.sys.Fs, std.sys.Process } fails { std.sys.IoError, Error } {
+    let megabytes = (try std.num.parse_u64(job.option)).ok() ?? 0
+    if megabytes < 1 || megabytes > 4096 {
+        fail .InvalidOption
+    }
+    let limit = megabytes * 1_000_000
+    let (seconds, has_sound) = length_and_sound(job.source, work, programs, cancel)?
+    let (rate, sound) = fit_plan(megabytes, seconds, has_sound)
+    let ffmpeg = find_tool(programs.tools_dir, "ffmpeg.exe")
+    for _ in 0..FIT_TRIES {
+        if rate < LEAST_RATE {
+            break
+        }
+        let edge = fit_edge(rate)
+        for pass in ["1", "2"] {
+            let args = reading(job.source)
+            args.append_move(["-map", "0:V:0", "-vf"])
+            args.push("scale=w='min(iw,$edge)':h='min(ih,$edge)':force_original_aspect_ratio=decrease:force_divisible_by=2")
+            args.append_move(["-c:v", "libx264", "-preset", "veryfast", "-threads", THREADS, "-pix_fmt", "yuv420p"])
+            args.append_move(["-b:v", "${rate.to_u64()}", "-pass", pass.clone(), "-passlogfile", "fit"])
+            if pass == "1" {
+                args.append_move(["-an", "-f", "null", "-"])
+            } else {
+                if has_sound {
+                    args.append_move(["-map", "0:a:0", "-c:a", "aac", "-ac", "2", "-b:a", "${sound.to_u64()}"])
+                }
+                args.append_move(["-movflags", "+faststart", made.clone()])
+            }
+            run_in(work, ffmpeg, move args, cancel)?
+        }
+        let actual = std.sys.Fs.stat(made)?.len
+        if actual <= limit {
+            return
+        }
+        rate = rate * 0.95 * limit.to_f64() / actual.to_f64()
+    }
+    fail .FitLimit
+}
+
+priv fn reframe(job: Job, made: str, work: str, programs: Programs, cancel: std.sync.Shared<std.sync.Atomic<u64>>) needs { std.sys.Fs, std.sys.Process } fails { std.sys.IoError, Error } {
+    check_listed(job.option, ["auto", "center"])?
+    let ffmpeg = find_tool(programs.tools_dir, "ffmpeg.exe")
+    let follow = ""
+    if job.option == "auto" {
+        let looks = join(work, "looks.gray")
+        let args = reading(job.source)
+        args.append_move(["-map", "0:V:0", "-an", "-vf", "fps=2,scale=$LOOK_W:$LOOK_H,format=gray", "-f", "rawvideo", looks.clone()])
+        run_in(work, ffmpeg, move args, cancel)?
+        let script = pan_script(std.sys.Fs.read(looks)?.view_of())
+        if !script.is_empty() {
+            // Named without its folder, which could have characters that mean something in a filter.
+            std.sys.write_text(join(work, "pan.txt"), script)?
+            follow = "sendcmd=f=pan.txt,"
+        }
+    }
+    let args = reading(job.source)
+    args.append_move(["-map", "0:V:0", "-map", "0:a:0?", "-vf"])
+    args.push("${follow}crop@follow=w='trunc(min(iw,ih*9/16)/2)*2':h='trunc(min(ih,iw*16/9)/2)*2',scale=1080:1920:flags=bicubic,setsar=1")
+    args.append_move(["-c:v", "libx264", "-preset", "veryfast", "-threads", THREADS, "-crf", "19", "-pix_fmt", "yuv420p"])
+    args.append_move(["-c:a", "aac", "-b:a", "160k", "-movflags", "+faststart", made.clone()])
+    run_in(work, ffmpeg, move args, cancel)?
+}
+
+/// Where the middle of the crop goes next, from 0 at the left to 1 at the right. What moves counts
+/// most, then what has edges. It stays at `last` for a small change and moves by 0.15 at most, so
+/// that something that flickers does not make the picture shake.
+priv fn focal(frame: [u8], before: [u8], last: f64) -> f64 {
+    let (total, sum) = (0.0f64, 0.0f64)
+    for y in 4..LOOK_H - 4 {
+        for x in 3..LOOK_W - 3 {
+            let i = y * LOOK_W + x
+            let moved = apart_by(frame[i], before[i])
+            let motion = if moved > 100.0 + 12.0 { 100.0 } else if moved > 12.0 { moved - 12.0 } else { 0.0 }
+            let weight = motion * motion + apart_by(frame[i], frame[i - 1]) * 2.0
+            sum += weight * x.to_f64() / 95.0
+            total += weight
+        }
+    }
+    let target = if total > 1.0 { sum / total } else { 0.5 }
+    let off = target - last
+    if std.f64.abs(off) < 0.04 {
+        last
+    } else {
+        last + std.f64.min(std.f64.max(off * 0.55, -0.15), 0.15)
+    }
+}
+
+/// How far two shades are apart.
+priv fn apart_by(a: u8, b: u8) -> f64 {
+    if a > b { (a - b).to_f64() } else { (b - a).to_f64() }
+}
+
+/// What ffmpeg's `sendcmd` tells the crop to do, for the gray pictures `frames`, one after another.
+/// Empty if there are not two of them.
+priv fn pan_script(frames: [u8]) -> str {
+    let size = LOOK_W * LOOK_H
+    let script = ""
+    let last = 0.5
+    let step: u64 = 0
+    for i in 1..frames.len() / size {
+        let next = focal(frames[i * size..(i + 1) * size], frames[(i - 1) * size..i * size], last)
+        for part in 1..=PAN_STEPS {
+            script.push_f64(step.to_f64() / 24.0, 6)
+            script.push(" crop@follow x 'clip(iw*")
+            script.push_f64(last + (next - last) * part.to_f64() / PAN_STEPS.to_f64(), 5)
+            script.push("-ow/2,0,iw-ow)';\n")
+            step += 1
+        }
+        last = next
+    }
+    script
+}
