@@ -1,0 +1,57 @@
+"use client";
+
+import { BorderBeam } from "border-beam";
+import { ArrowDown, Check, Link as LinkIcon } from "lucide-react";
+import { useEffect, useState, useSyncExternalStore } from "react";
+import { Button } from "@/components/ui/button";
+import { wantsStill } from "@/lib/motion";
+import { downloadState, megabytes, release } from "@/lib/release";
+
+const never = () => () => {};
+
+/** The button that gives the zip, or what there is to say in its place. */
+export function DownloadBox() {
+  // The page is the same file for everyone, so it learns only in the browser where it is.
+  const agent = useSyncExternalStore(never, () => navigator.userAgent, () => "");
+  const still = useSyncExternalStore(never, wantsStill, () => true);
+  const [copied, setCopied] = useState(false);
+  const state = downloadState(release, agent);
+
+  useEffect(() => {
+    if (!copied) return;
+    const timer = setTimeout(() => setCopied(false), 2400);
+    return () => clearTimeout(timer);
+  }, [copied]);
+
+  if (state === "soon" || !release) return <p className="text-lg font-medium">The first preview comes out soon.</p>;
+  if (state === "not-windows") {
+    return (
+      <div className="flex flex-col items-center gap-5">
+        <p className="text-lg font-medium">Traylit is for Windows 10 and 11.</p>
+        <Button
+          className="h-12 px-6 text-base font-semibold"
+          onClick={() => void navigator.clipboard.writeText(`${location.origin}/`).then(() => setCopied(true))}
+        >
+          {copied ? <Check aria-hidden="true" /> : <LinkIcon aria-hidden="true" />}
+          {copied ? "Copied" : "Copy the link for later"}
+        </Button>
+      </div>
+    );
+  }
+  return (
+    <div className="flex flex-col items-center gap-5">
+      <BorderBeam size="pulse-outside" colorVariant="forest" staticColors active={!still} borderRadius={10}>
+        <Button asChild className="h-14 rounded-[10px] px-8 text-lg font-semibold">
+          <a href={release.url}>
+            <ArrowDown aria-hidden="true" className="size-5" />
+            Download Traylit
+          </a>
+        </Button>
+      </BorderBeam>
+      <p className="text-sm text-muted-foreground">
+        Version {release.version}, {megabytes(release.bytes)} zip, 64-bit
+      </p>
+      <p className="max-w-full font-mono text-[0.6875rem] break-all text-muted-foreground">SHA-256 {release.sha256}</p>
+    </div>
+  );
+}

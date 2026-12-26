@@ -1,0 +1,42 @@
+# Makes out\release\Traylit-<version>-x64.zip from a fresh build, and prints its size and SHA-256.
+# Run: powershell -ExecutionPolicy Bypass -File tools\package.ps1 0.1.0-preview
+param([Parameter(Mandatory)][ValidatePattern('^\d+\.\d+\.\d+(-[a-z0-9.]+)?$')][string]$Version)
+$ErrorActionPreference = 'Stop'
+$root = Split-Path $PSScriptRoot -Parent
+$out = Join-Path $root 'out'
+$name = "Traylit-$Version-x64"
+$release = Join-Path $out 'release'
+$folder = Join-Path $release $name
+$zip = "$folder.zip"
+
+& cmd /c "`"$root\tools\build.cmd`""
+if ($LASTEXITCODE -ne 0) { throw 'The build failed.' }
+
+foreach ($old in $folder, $zip) { if (Test-Path $old) { Remove-Item $old -Recurse -Force } }
+New-Item -ItemType Directory -Force (Join-Path $folder 'licences') | Out-Null
+Copy-Item (Join-Path $out 'Traylit.exe') $folder
+foreach ($part in 'assets', 'models') { Copy-Item (Join-Path $out $part) $folder -Recurse }
+Copy-Item (Join-Path $root 'LICENSE') (Join-Path $folder 'LICENSE.txt')
+Copy-Item (Join-Path $root 'tools\licences\*') (Join-Path $folder 'licences')
+
+# What Blood asks to be passed on with programs that are made with it.
+$blood = Join-Path $env:USERPROFILE '.blood'
+Copy-Item (Join-Path $blood 'LICENSE') (Join-Path $folder 'licences\Blood.txt')
+Copy-Item (Join-Path $blood 'THIRD-PARTY-NOTICES.md') (Join-Path $folder 'licences\Blood-third-party.md')
+Copy-Item (Join-Path $blood 'UNICODE-LICENSE.txt') (Join-Path $folder 'licences\Unicode.txt')
+Copy-Item (Join-Path $root 'vision\native\LICENSE-onnxruntime') (Join-Path $folder 'licences\ONNX-Runtime.txt')
+Copy-Item (Join-Path $root '.toolchain\sdk\c\Include\10.0.26100.0\cppwinrt\LICENSE.txt') (Join-Path $folder 'licences\CppWinRT.txt')
+
+$allowed = '^(Traylit\.exe|LICENSE\.txt|READ ME\.txt|assets\\[\w.-]+|models\\u2netp\.onnx|licences\\[\w.-]+)$'
+Copy-Item (Join-Path $root 'tools\licences\READ ME.txt') $folder
+Remove-Item (Join-Path $folder 'licences\READ ME.txt')
+$files = Get-ChildItem $folder -Recurse -File | ForEach-Object { $_.FullName.Substring($folder.Length + 1) }
+$strange = $files | Where-Object { $_ -notmatch $allowed }
+if ($strange) { throw "Not meant for the release: $($strange -join ', ')" }
+
+# The tar of Windows, as Compress-Archive writes backslashes into the names, which some programs take
+# for a part of them.
+& "$env:SystemRoot\System32\tar.exe" -a -c -f $zip -C $release $name
+if ($LASTEXITCODE -ne 0) { throw 'The zip could not be made.' }
+$files
+[pscustomobject]@{ zip = $zip; bytes = (Get-Item $zip).Length; sha256 = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLower() } | ConvertTo-Json

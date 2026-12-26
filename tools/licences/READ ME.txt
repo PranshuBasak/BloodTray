@@ -1,0 +1,21 @@
+Traylit 0.1.0 preview, for Windows 10 and 11 (64-bit)
+
+Start Traylit.exe. It opens its window and puts an icon beside the clock.
+Keep the folders "assets" and "models" beside it.
+
+Windows may warn you the first time, because the program is not signed yet:
+choose "More info", then "Run anyway".
+
+The video and audio tools and the Mega Converter need ffmpeg:
+    winget install Gyan.FFmpeg
+
+This is a preview: 60 of 103 planned tools work. The others are marked "Soon".
+
+Traylit is inspired by and rewritten from QUANT by noqter and its contributors:
+    https://github.com/noqter/QUANT
+It is written in Blood, a very young programming language, to find out how that
+does in a real app.
+
+MIT licence, see LICENSE.txt. The folder "licences" has the ones of the parts
+that Traylit is made with. The model that removes backgrounds is U-2-Net (u2netp),
+Apache License 2.0, unchanged, as converted by the rembg project.

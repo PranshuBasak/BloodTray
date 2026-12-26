@@ -1,8 +1,24 @@
 # Traylit
 
-A Windows tray app with many small tools. Traylit is a rewrite of `noqter/QUANT` in
-[Blood](https://github.com/anomalyco/blood). It opens like the original and lists all 103 of its
-tools; 60 of them work so far.
+A Windows tray app with many small tools, 60 of 103 so far.
+[traylit.pranshubasak.site](https://traylit.pranshubasak.site)
+
+**Inspired by and rewritten from [QUANT](https://github.com/noqter/QUANT) by
+[noqter](https://github.com/noqter) and its contributors.** The idea, the tools and the look are theirs.
+
+## Why it exists
+
+[Blood](https://github.com/anomalyco/blood) is a brand-new language, and it was making waves. I wanted
+to know how it holds up in a real app, so I rebuilt one I like in it and measured the result:
+
+| | Traylit 0.1.0 preview |
+|---|---|
+| From the click to the window | 0.3 s |
+| Processor while it waits | under 0.2 % of one core |
+| Memory | 86 to 97 MB |
+| The program | 5.5 MB |
+
+Measured on one Windows 11 PC in December 2026.
 
 Blood is pre-alpha and changes often, so the version is pinned in `workspace.blood`.
 
@@ -97,3 +113,9 @@ through it. The `engine` and `app` tests run the ffmpeg on `PATH`.
 
 MIT, see `LICENSE`. `vision/native/onnxruntime_c_api.h` is from Microsoft's ONNX Runtime, also MIT,
 see `vision/native/LICENSE-onnxruntime`.
+
+## Website and release
+
+The website is in [`site/`](site), a Next.js page that takes its tool list and pictures from the app:
+`npm run sync-app`, `npm run dev`, `npm run check`, `npm run e2e`.
+`tools\package.ps1 <version>` makes the zip of a release.

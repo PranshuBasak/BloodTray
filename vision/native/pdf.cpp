@@ -5,6 +5,8 @@
 
 #include "text.h"
 
+// Without it the program holds the paths of the computer that built it.
+#define WINRT_NO_SOURCE_LOCATION
 #include <winrt/Windows.Data.Pdf.h>
 #include <winrt/Windows.Foundation.h>
 #include <winrt/Windows.Foundation.Collections.h>
