@@ -5,6 +5,10 @@ namespace traylit.app
 /// How many small pictures stay uploaded, beside those in view.
 priv const THUMBS_KEPT: u64 = 60
 
+/// How many are asked for at once. The others in view wait until some have come, so that none is made
+/// that has long left the view.
+priv const THUMBS_AT_ONCE: u64 = 8
+
 /// A file of the library, with when it was changed and its size in words.
 pub struct ShelfItem {
     pub entry: traylit.engine.Entry,
@@ -19,6 +23,8 @@ pub struct Thumb {
     pub h: f32,
     /// When it was last on screen, counted in looks at the list.
     pub seen: u64,
+    /// It is asked for, and the loader has not answered yet.
+    pub waiting: bool,
 }
 
 /// What is asked before a file is renamed or files are recycled.
@@ -526,36 +532,53 @@ priv fn thumb_key(entry: traylit.engine.Entry) -> str {
     "${entry.modified_ns}|${entry.path}"
 }
 
-/// The files in view whose small pictures are not there and not asked for yet. They count as asked
-/// for from now on. `main` calls this on each turn of its loop.
+/// The files in view whose small pictures are to be asked for now. They count as asked for from now
+/// on, and the loader answers each with `put_thumb` or `put_no_thumb`. `main` calls this on each turn
+/// of its loop.
 priv fn wanted_thumbs(mut s: State) -> Vec<traylit.engine.Entry> {
     let wanted: Vec<traylit.engine.Entry> = []
     if s.page != .Library || s.shelf.view.is_some() || s.shelf.question.is_some() || !in_sight(s) {
         return wanted
     }
     s.shelf.looks += 1
+    let seen = s.shelf.looks
+    let on_their_way: u64 = 0
+    for key in s.shelf.thumbs.keys_view() {
+        if s.shelf.thumbs.get_view(key) is .Some(thumb) && thumb.waiting {
+            on_their_way += 1
+        }
+    }
     let (first, end) = rows_in_view(s)
     for place in first..end {
         let entry = s.shelf.items[s.shelf.shown[place]].entry.clone()
         let key = thumb_key(entry)
-        let seen = s.shelf.looks
         if s.shelf.thumbs.remove(key) is .Some(thumb) {
-            s.shelf.thumbs.insert(key, Thumb { image: thumb.image, w: thumb.w, h: thumb.h, seen })
-        } else {
-            s.shelf.thumbs.insert(key, Thumb { image: ui.ImageId.none(), w: 0.0, h: 0.0, seen })
-            if entry.kind != .Document {
-                wanted.push(entry)
-            }
+            s.shelf.thumbs.insert(key, Thumb { seen, ..thumb })
+        } else if entry.kind != .Document && on_their_way < THUMBS_AT_ONCE {
+            s.shelf.thumbs.insert(key, Thumb { image: ui.ImageId.none(), w: 0.0, h: 0.0, seen, waiting: true })
+            on_their_way += 1
+            wanted.push(entry)
         }
     }
     wanted
 }
 
-/// Puts the uploaded picture under its key. False if it is not wanted any more.
+/// Puts the uploaded picture under its key. False if none was awaited there.
 priv fn put_thumb(mut s: State, key: str, image: ui.ImageId, w: u32, h: u32) -> bool {
-    let .Some(thumb) = s.shelf.thumbs.remove(key) else { return false }
-    s.shelf.thumbs.insert(key.clone(), Thumb { image, w: w.to_f32(), h: h.to_f32(), seen: thumb.seen })
+    if !awaits_thumb(s, key) {
+        return false
+    }
+    s.shelf.thumbs.insert(key.clone(), Thumb { image, w: w.to_f32(), h: h.to_f32(), seen: s.shelf.looks, waiting: false })
     true
+}
+
+/// The file under this key shows nothing. It is not asked for again while that is remembered.
+priv fn put_no_thumb(mut s: State, key: str) {
+    let _ = put_thumb(mut s, key, ui.ImageId.none(), 0, 0)
+}
+
+priv fn awaits_thumb(s: State, key: str) -> bool {
+    s.shelf.thumbs.get_view(key) is .Some(thumb) && thumb.waiting
 }
 
 /// Forgets the small pictures that were off screen for the longest time, if there are too many, and
@@ -567,9 +590,13 @@ priv fn spare_thumbs(mut s: State) -> Vec<ui.ImageId> {
     }
     let ages: Vec<(u64, str)> = []
     for key in s.shelf.thumbs.keys_view() {
-        if s.shelf.thumbs.get_view(key) is .Some(thumb) {
+        // One on its way would be asked for twice, and one of the two never released.
+        if s.shelf.thumbs.get_view(key) is .Some(thumb) && !thumb.waiting {
             ages.push((thumb.seen, key.clone()))
         }
+    }
+    if ages.len() <= THUMBS_KEPT {
+        return spare
     }
     ages.sort_by({ a, b => a.0.cmp(b.0) })
     // Some more than there have to be, so that this is not done again at once.

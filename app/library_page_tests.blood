@@ -378,3 +378,70 @@ test "the size of a file in words" {
         assert size_in_words(size) == words
     }
 }
+
+/// Gives the keyboard to the button called `name` and presses Enter on it.
+priv fn enter_on(mut rig: Rig, name: str) {
+    let found = button_named(rig, name)
+    assert found.is_some()
+    if found is .Some(id) {
+        input(mut rig, .Focus { id })
+        press(mut rig, .Enter, ui.Mods {})
+    }
+}
+
+test "Enter does what the button with the keyboard says, and accepts only in the name's field" {
+    provide { std.sys.SystemFs } {
+        let rig = library_page(980.0, 660.0)?
+        // Asked with the keyboard on a button that is gone now, as when Enter is held on it.
+        enter_on(mut rig, "Move to recycle bin")
+        assert rig.app.state.shelf.question.is_some()
+        press(mut rig, .Enter, ui.Mods {})
+        assert taken(mut rig).is_empty() && rig.app.state.shelf.question is .Some(q) && !q.working
+        enter_on(mut rig, "Cancel")
+        assert taken(mut rig).is_empty() && rig.app.state.shelf.question.is_none()
+        activate(mut rig, "Rename")
+        let _ = taken(mut rig)
+        enter_on(mut rig, "Cancel")
+        assert taken(mut rig).is_empty() && rig.app.state.shelf.question.is_none()
+        deliver(mut rig, .Library(.Recycle(0)))
+        enter_on(mut rig, "Move to bin")
+        assert taken(mut rig) == [Ask.RecycleFiles([one_of_each()[0].entry.clone()])]
+    }
+}
+
+test "however late the small pictures come, none is made twice and none is lost" {
+    provide { std.sys.SystemFs } {
+        let items: Vec<ShelfItem> = [item("Images", "p$i.png", .Image, i, i.to_i64()) for i in 0u64..1000]
+        let rig = open_rig(state_in(true, true)?, 980.0, 660.0)
+        show_library(mut rig, items)
+        let asked: Vec<str> = []
+        for by in [500.0f32, -500.0] {
+            for _ in 0..60 {
+                deliver(mut rig, .Library(.Wheel(by)))
+                for entry in wanted_thumbs(mut rig.app.state) {
+                    asked.push(thumb_key(entry))
+                }
+                assert spare_thumbs(mut rig.app.state).is_empty()
+            }
+        }
+        // The rest waits until some of these have come, so that what has left the view is not made.
+        assert !asked.is_empty() && asked.len() <= THUMBS_AT_ONCE
+        let next: u32 = 1
+        for key in asked {
+            assert put_thumb(mut rig.app.state, key, ui.ImageId { raw: next }, 480, 270)
+            next += 1
+        }
+        let uploaded: u32 = 0
+        for key in rig.app.state.shelf.thumbs.keys_view() {
+            if rig.app.state.shelf.thumbs.get_view(key) is .Some(thumb) && !thumb.image.is_none() {
+                uploaded += 1
+            }
+        }
+        assert uploaded == next - 1
+        // Now those in view are asked for. One that shows nothing makes room for the next too.
+        let more = wanted_thumbs(mut rig.app.state)
+        assert !more.is_empty()
+        put_no_thumb(mut rig.app.state, thumb_key(more[0]))
+        assert !wanted_thumbs(mut rig.app.state).contains(more[0])
+    }
+}

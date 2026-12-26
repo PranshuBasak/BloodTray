@@ -303,14 +303,18 @@ priv fn show_page_icon(mut p: Program) needs { ui.WindowHost } {
     }
 }
 
-/// Uploads the small picture of a file of the library. False if it is not wanted any more.
-priv fn show_thumb(mut p: Program, mut runner: ui.app.Runner<ui.app.Main, Msg>, key: str, picture: image.Image) -> bool needs { ui.WindowHost } {
-    if !p.state.shelf.thumbs.contains(key) {
+/// Uploads the small picture of a file of the library. False if there is nothing new to show.
+priv fn show_thumb(mut p: Program, mut runner: ui.app.Runner<ui.app.Main, Msg>, key: str, picture: Option<image.Image>) -> bool needs { ui.WindowHost } {
+    let .Some(img) = picture else {
+        put_no_thumb(mut p.state, key)
+        return false
+    }
+    if !awaits_thumb(p.state, key) {
         return false
     }
     let _ = runner.with_window(ui.app.MAIN, { mut sh =>
-        let id = sh.upload_image(picture.pixels.view_of(), picture.w.to_u64(), picture.h.to_u64())
-        let _ = put_thumb(mut p.state, key, id, picture.w, picture.h)
+        let id = sh.upload_image(img.pixels.view_of(), img.w.to_u64(), img.h.to_u64())
+        let _ = put_thumb(mut p.state, key, id, img.w, img.h)
     })
     true
 }

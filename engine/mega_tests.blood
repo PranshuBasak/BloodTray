@@ -165,3 +165,33 @@ test "subtitles become each other" {
         assert names_in(inside(root, "out"))? == ["Documents"]
     }
 }
+
+/// A JPEG, 64 × 48, that a camera held on its side has marked to be turned to the right.
+priv fn sideways() -> Vec<u8> fails { traylit.pictures.Error } {
+    let plain = traylit.pictures.save(plain(64, 48, [200, 90, 30, 255]), "jpg", 90)?
+    let out: Vec<u8> = [0xFF, 0xD8, 0xFF, 0xE1, 0, 34]
+    out.push_bytes(std.bytes.of_str("Exif"))
+    // One entry: the orientation, a short number, 6.
+    out.append_move([0, 0, 'I', 'I', 42, 0, 8, 0, 0, 0, 1, 0, 0x12, 1, 3, 0, 1, 0, 0, 0, 6, 0, 0, 0, 0, 0, 0, 0])
+    out.push_bytes(plain.view_of()[2..])
+    out
+}
+
+test "a photo taken sideways is upright in every format and in a PDF" {
+    provide { std.sys.Host, traylit.vision.VisionSys } {
+        let temp = std.r#test.TempDir.with_prefix("traylit-sideways")?
+        defer std.r#test.TempDir.close_quiet(move temp)
+        let root = std.r#test.TempDir.path(temp)
+        let source = inside(root, "phone.jpg")
+        std.sys.Fs.write(source, sideways()?)?
+        for format in ["jpg", "png", "webp"] {
+            let made = run_job(job_for("mega", "$format:normal", source, true), inside(root, "out"))?
+            let img = open_picture(made[0])?
+            assert img.w == 48 && img.h == 64
+        }
+        for made in [run_job(job_for("mega", "pdf:high", source, true), inside(root, "out"))?, run_job(job_for("paper", "to-pdf", source, true), inside(root, "out"))?] {
+            let text = std.text.from_utf8_lossy(std.sys.Fs.read(made[0])?.view_of())
+            assert text.contains("/Width 48 /Height 64") && text.contains("/MediaBox [0 0 595 842]")
+        }
+    }
+}

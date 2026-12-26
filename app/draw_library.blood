@@ -464,6 +464,8 @@ priv fn draw_question(s: State, mut v: ui.View<Msg>, q: Question, compact: bool,
             v.row("name", ui.Box { align: .Center, gap: 8.0 }) { mut v =>
                 v.col("typed", ui.Box { w: .Fixed(inner - end - 8.0) }) { mut v =>
                     line_field(mut v, "field", tr(en, "Nový název", "New name"), typed, compact, q.error.is_some(), .Left, { move text => Msg.Library(.Typed(move text)) })
+                    // Only here: on a button, Enter does what that button says.
+                    v.on_key(.Enter, ui.Mods {}, .Library(.Accept))
                 }
                 v.text("extension", extension, quiet)
             }
@@ -485,7 +487,6 @@ priv fn draw_question(s: State, mut v: ui.View<Msg>, q: Question, compact: bool,
             action(mut v, "accept", if q.name.is_some() { tr(en, "Uložit", "Save") } else { tr(en, "Do koše", "Move to bin") }, .Primary, !q.working, height, compact, .Library(.Accept))
         }
     }
-    v.key(.Enter, ui.Mods {}, .Library(.Accept))
 }
 
 /// An open picture, with the ones before and after it.

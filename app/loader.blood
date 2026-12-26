@@ -32,7 +32,7 @@ priv enum Loaded {
     Frame { turn: u64, photo: Option<Photo>, length: Option<f64> },
     List { turn: u64, items: Vec<ShelfItem> },
     /// For a file whose `thumb_key` this is.
-    Thumb { key: str, picture: image.Image },
+    Thumb { key: str, picture: Option<image.Image> },
     Renamed(Option<traylit.engine.Error>),
     /// How many files were to go, how many did not, and why the last of them.
     Recycled { all: u64, failed: u64, why: Option<traylit.engine.Error> },
@@ -138,10 +138,8 @@ priv fn loaded_by(order: LoadOrder, places: LoadPlaces, quit: std.sync.Shared<st
         }
         .Thumb(entry) => {
             let picture = traylit.engine.small_picture(entry, places.thumbs, places.programs, quit)
-            match move picture {
-                .Some(picture) => .Some(.Thumb { key: thumb_key(entry), picture: move picture }),
-                .None => .None,
-            }
+            // Also without one, so that the page asks for the next.
+            .Some(.Thumb { key: thumb_key(entry), picture: move picture })
         }
         .Rename { folder, entry, name } => {
             let failed = (try traylit.engine.rename_entry(folder, entry, name)).err()

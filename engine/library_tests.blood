@@ -69,7 +69,7 @@ test "names that Windows takes, with the extension kept" {
         assert check_name(typed, ".mp4") == .Some(name.clone())
     }
     let bad: Vec<str> = [
-        "", "   ", ".mp4", "a.", "a/b", "a\\b", "..\\a", "a:b", "a*", "a?", "a\"b", "<a", "a>", "a|b", "a\nb", "a\u{7f}",
+        "", "   ", ".mp4", ".hidden", "..x", "a.", "a/b", "a\\b", "..\\a", "a:b", "a*", "a?", "a\"b", "<a", "a>", "a|b", "a\nb", "a\u{7f}",
         "CON", "con", "nul.x", "Com1", "com1.txt", "LPT¹", "lpt9", "CONOUT$", "COM0", " aux ",
     ]
     for typed in bad {

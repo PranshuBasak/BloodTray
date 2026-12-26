@@ -123,7 +123,8 @@ pub fn check_name(typed: str, extension: str) -> Option<str> {
     if std.text.ascii_lower_str(name).ends_with(std.text.ascii_lower_str(extension)) {
         stem = name[..name.len() - extension.len()].clone()
     }
-    if stem.is_empty() || stem.ends_with(".") || stem.ends_with(" ") || is_reserved(stem) {
+    // The library leaves out names that start with a dot.
+    if stem.is_empty() || stem.starts_with(".") || stem.ends_with(".") || stem.ends_with(" ") || is_reserved(stem) {
         return .None
     }
     let units: u64 = 0

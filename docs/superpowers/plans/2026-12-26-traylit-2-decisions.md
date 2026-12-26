@@ -30,6 +30,9 @@ Decisions made while building plan 2. Any of them can be changed.
 - A click with Ctrl or Shift opened the file: the keys were read after they had been let go.
 - The UI library has room for 256 pictures on Windows, and our icons took 208. The icon at the head of a page is now loaded when its tool opens, and the library keeps 60 small pictures. A test guards the total.
 - TGA and ICO files had no small picture.
+- Enter on "Cancel" accepted the question before a file is recycled or renamed. (Found by the review.)
+- Fast scrolling asked for small pictures twice and used up the room for them. Eight are on their way at once now. (Review.)
+- A new name that starts with a dot is refused, as the library leaves such files out. (Review.)
 - The list was empty after a change to the compact layout at its end.
 
 ## Measured on this PC
@@ -46,3 +49,13 @@ Decisions made while building plan 2. Any of them can be changed.
 
 - Dropping files from Explorer, choosing several files at once, and choosing a folder for an export. The tests cover what follows them.
 - Word, Excel and PowerPoint files, and smaller PDFs: LibreOffice and Ghostscript are not on this PC.
+
+## Small issues left open
+
+- Leaving the page while files are being recycled or a file is renamed, and opening another question at once: the late answer closes the new question.
+- A cancelled job with several files says "Cancelled" in the colour of an error.
+- Quitting while many files are being recycled lets that finish first, without a window.
+- On a drive without a Recycle Bin, Windows asks before it deletes for good; if you agree, the banner still says "Moved to Recycle Bin".
+- With thousands of files selected, the list does more work than it needs to.
+- The small picture of a see-through PNG has a dark ground the first time and a white one later.
+- `%APPDATA%\Traylit\thumbs` is never cleaned up, and a crash during an export can leave a `.part` file.

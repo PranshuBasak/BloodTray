@@ -77,8 +77,8 @@ test "every tool and every shell button gets a 48 pixel icon in its wished colou
         assert wishes.len() == 103 + 8 + 6 + 4 + 26
         // The UI library has room for 256 images. Beside these there are the brand mark, the icon of
         // the open page, an open picture, and the small pictures of the library: the most that are
-        // kept, and as many as a very high window shows on top.
-        assert wishes.len() + 3 + THUMBS_KEPT + 25 <= 256
+        // kept, those on their way, and as many as a very high window shows on top.
+        assert wishes.len() + 3 + THUMBS_KEPT + THUMBS_AT_ONCE + 25 <= 256
         let shell: Vec<str> = [
             "tools", "favorites", "library", "folder", "settings", "language",
             "tools-on", "favorites-on", "library-on", "settings-on",
