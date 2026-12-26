@@ -73,7 +73,7 @@ priv fn launch(render: bool) -> u8 needs { ui.WindowHost, traylit.host.HostSys, 
     state.default_folder = places.results.clone()
     let program = Program { driver: new_driver(state.prefs), state: move state }
 
-    let orders = std.sync.Channel.new<Order>(0)
+    let orders = std.sync.Channel.new<JobOrder>(0)
     let ended = std.sync.Channel.new<Outcome>(0)
     let cancel: std.sync.Shared<std.sync.Atomic<u64>> = std.sync.Shared.new_atomic<u64>(0)
     let tools = inside(beside, "tools")
@@ -114,7 +114,7 @@ priv fn complain(words: str, render: bool) needs { traylit.host.HostSys, std.sys
 }
 
 /// The window, from its opening until the app is to quit.
-priv fn show(mut p: Program, render: bool, data: str, bitmaps: Vec<IconBitmap>, mark: Vec<u8>, orders: std.sync.Channel<Order>, ended: std.sync.Channel<Outcome>, cancel: std.sync.Shared<std.sync.Atomic<u64>>) -> u8 needs { ui.WindowHost, traylit.host.HostSys, std.sys.Clock, std.sys.Fs, std.sys.Random } {
+priv fn show(mut p: Program, render: bool, data: str, bitmaps: Vec<IconBitmap>, mark: Vec<u8>, orders: std.sync.Channel<JobOrder>, ended: std.sync.Channel<Outcome>, cancel: std.sync.Shared<std.sync.Atomic<u64>>) -> u8 needs { ui.WindowHost, traylit.host.HostSys, std.sys.Clock, std.sys.Fs, std.sys.Random } {
     let runner = ui.app.Runner.open<ui.app.Main, Msg>()
     defer runner.close()
     runner.set_quit_policy(.Explicit)
@@ -191,7 +191,7 @@ priv fn declare(p: Program, mut sh: ui.app.Shell<ui.app.Main, Msg>) {
 }
 
 /// Handles one message, and what it leaves for the window's commands.
-priv fn hear(mut p: Program, move msg: Msg, mut commands: ui.Cmds<Msg>, orders: std.sync.Channel<Order>, cancel: std.sync.Shared<std.sync.Atomic<u64>>) needs { ui.WindowHost, traylit.host.HostSys, std.sys.Clock, std.sys.Fs, std.sys.Random } {
+priv fn hear(mut p: Program, move msg: Msg, mut commands: ui.Cmds<Msg>, orders: std.sync.Channel<JobOrder>, cancel: std.sync.Shared<std.sync.Atomic<u64>>) needs { ui.WindowHost, traylit.host.HostSys, std.sys.Clock, std.sys.Fs, std.sys.Random } {
     let window = p.window
     serve(mut p.driver, mut p.state, move msg, { act => outside(act, window, orders, cancel) })
     if p.driver.quit {
@@ -207,7 +207,7 @@ priv fn hear(mut p: Program, move msg: Msg, mut commands: ui.Cmds<Msg>, orders: 
 }
 
 /// Does what `serve` asks of the outside.
-priv fn outside(act: Act, window: u64, orders: std.sync.Channel<Order>, cancel: std.sync.Shared<std.sync.Atomic<u64>>) -> Answer needs { ui.WindowHost, traylit.host.HostSys } {
+priv fn outside(act: Act, window: u64, orders: std.sync.Channel<JobOrder>, cancel: std.sync.Shared<std.sync.Atomic<u64>>) -> Answer needs { ui.WindowHost, traylit.host.HostSys } {
     match act {
         .Copy(text) => answered(traylit.host.copy_text(text)),
         // What `ui.Window.clipboard_read` calls; a message handler has no `ui.Window`.

@@ -1159,3 +1159,38 @@ test "without icons the glyphs and letters stand in" {
         }
     }
 }
+
+test "the window opens on Favorites when the settings say so, and on Tools for a page it has none of" {
+    provide { std.sys.SystemFs } {
+        let starts: Vec<str> = ["favorites", "tools", "library", "clipping", "capture", "Favorites", ""]
+        for start in starts {
+            let prefs = traylit.core.default_prefs()
+            prefs.look.start = start.clone()
+            let s = State.new(move prefs, shipped("en")?, shipped("cs")?, true)
+            let wanted: Page = if start == "favorites" { .Favorites } else { .Tools }
+            assert s.page == wanted
+            // Kept for a version that has the page, and for the original.
+            assert s.prefs.look.start == start
+        }
+    }
+}
+
+/// The head above the Volume tool, its icon and description.
+priv fn volume_head() -> ui.Id {
+    ui.key("shell").child("frame").child("main").child("tool volume").child("card").child("head")
+}
+
+test "a window lower than 440 points has no head above a tool, as in the original" {
+    provide { std.sys.SystemFs } {
+        for height in [440.0f32, 660.0] {
+            let rig = open_rig(state_in(true, true)?, 980.0, height)
+            deliver(mut rig, .Open(index_of(rig, "volume")))
+            assert rig.scene.rect_of(volume_head()).is_some()
+        }
+        let low = open_rig(state_in(true, true)?, 980.0, 439.0)
+        deliver(mut low, .Open(index_of(low, "volume")))
+        assert low.scene.rect_of(volume_head()).is_none()
+        // The tool itself is there.
+        assert shows(low, "Select or drop a file")
+    }
+}

@@ -54,11 +54,14 @@ pub fn saved_language(dir: str, old_dir: str) -> Option<bool> needs { std.sys.Fs
 }
 
 /// The settings in `dir`, or else the ones QUANT left in `old_dir`, or else the defaults.
+/// `old_default` is the folder QUANT puts results in unless another is chosen, `""` if it is not
+/// known. QUANT saves even that one as a full path, so among its settings it counts as `""`, our
+/// own default.
 /// A damaged file in `dir` is copied to `preferences.damaged.json`. A file that cannot be read
 /// gives defaults that `save_prefs` refuses, so that they never replace it.
-pub fn load_prefs(dir: str, old_dir: str) -> Prefs needs { std.sys.Fs } {
+pub fn load_prefs(dir: str, old_dir: str, old_default: str) -> Prefs needs { std.sys.Fs } {
     try {
-        read_prefs(dir, old_dir)?
+        read_prefs(dir, old_dir, old_default)?
     } catch {
         std.sys.IoError { .. } => unread_prefs()
     }
@@ -71,12 +74,17 @@ priv fn settings_file(dir: str, old_dir: str) -> str needs { std.sys.Fs } fails 
 }
 
 /// Fails when it cannot tell whether a settings file is there, or what it holds.
-priv fn read_prefs(dir: str, old_dir: str) -> Prefs needs { std.sys.Fs } fails { std.sys.IoError } {
+priv fn read_prefs(dir: str, old_dir: str, old_default: str) -> Prefs needs { std.sys.Fs } fails { std.sys.IoError } {
     let path = settings_file(dir, old_dir)?
     if !std.sys.Fs.exists(path)? {
         default_prefs()
     } else if parse_object(std.sys.Fs.read(path)?) is .Some(raw) {
-        prefs_from(move raw)
+        let p = prefs_from(move raw)
+        let imported = path != std.path.join(dir, PREFS_FILE)
+        if imported && !old_default.is_empty() && folder_form(p.folder) == folder_form(old_default) {
+            p.folder = ""
+        }
+        p
     } else {
         // Damaged. A copy that cannot be made must not stop the start: `save_prefs` makes it
         // or does not overwrite the file.
@@ -87,6 +95,16 @@ priv fn read_prefs(dir: str, old_dir: str) -> Prefs needs { std.sys.Fs } fails {
             std.sys.IoError { .. } => default_prefs()
         }
     }
+}
+
+/// `path` as Windows would compare it: case, the direction of the slashes and a slash at the end
+/// do not tell two folders apart.
+priv fn folder_form(path: str) -> str {
+    let form = lower(path.replace("/", "\\"))
+    while form.ends_with("\\") {
+        form = form[..form.len() - 1].clone()
+    }
+    form
 }
 
 priv fn unread_prefs() -> Prefs {

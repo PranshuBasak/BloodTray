@@ -197,17 +197,19 @@ pub struct State {
     pub list_rev: u64,
 }
 
-/// The state at start: the home page, in the language of `prefs`.
+/// The state at start, in the language of `prefs`: the home page, or Favorites if the settings
+/// open on it. The original can also open on pages that are not here yet.
 pub fn State.new(move prefs: traylit.core.Prefs, move english: Vec<traylit.core.Tool>, move czech: Vec<traylit.core.Tool>, tray: bool) -> State {
     let tools = move english
     let other_tools = move czech
     if !prefs.en {
         std.mem.swap(mut tools, mut other_tools)
     }
+    let page: Page = if prefs.look.start == "favorites" { .Favorites } else { .Tools }
     let state = State {
         prefs: move prefs,
         tools: move tools,
-        page: .Tools,
+        page,
         tool: 0,
         search: "",
         searching: false,

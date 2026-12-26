@@ -27,7 +27,7 @@ test "the settings come from the data folder, and from the original's when there
         std.sys.write_text("${f.data}\\preferences.json", "{\"pinned\":true}")?
         assert load_settings(f, false).pinned && !load_settings(f, false).en
         // Without a data folder nothing is read, so the defaults.
-        assert !load_settings(Folders { data: "", old: f.old.clone(), results: "" }, false).en
+        assert !load_settings(Folders { data: "", old: f.old.clone(), results: "", old_results: "" }, false).en
     }
 }
 
@@ -46,7 +46,7 @@ test "without a saved language the settings start in the one of Windows, and a s
         let f = folders(.Some(root.clone()), .None, .None)
         // A first start, and one without any data folder.
         assert load_settings(f, true).en && !load_settings(f, false).en
-        let none = Folders { data: "", old: "", results: "" }
+        let none = Folders { data: "", old: "", results: "", old_results: "" }
         assert load_settings(none, true).en && !load_settings(none, false).en
         // Imported from the original.
         std.sys.Fs.make_dir_all(f.old)?
@@ -155,4 +155,21 @@ test "the window opens at the size kept for its layout, within the layout's limi
 test "only the render flag asks for a picture" {
     assert render_only([r"C:\Traylit.exe", "--headless-render", "out.png"])
     assert !render_only([r"C:\Traylit.exe"]) && !render_only([r"C:\--headless-render.exe"])
+}
+
+test "the original's default folder is known, and its settings naming it give Traylit's own" {
+    provide { std.sys.SystemFs, std.sys.SystemEnv } {
+        assert folders(.None, .Some(r"D:\Stažené"), .Some(r"C:\u")).old_results == r"D:\Stažené\QUANT"
+        assert folders(.None, .None, .Some(r"C:\u")).old_results == r"C:\u\Downloads\QUANT"
+        assert folders(.None, .None, .None).old_results == ""
+        let temp = std.r#test.TempDir.with_prefix("traylit-folder")?
+        defer std.r#test.TempDir.close_quiet(move temp)
+        let root = std.r#test.TempDir.path(temp)
+        let f = folders(.Some(root.clone()), .Some(r"D:\Stažené"), .None)
+        std.sys.Fs.make_dir_all(f.old)?
+        std.sys.write_text("${f.old}\\preferences.json", "{\"folder\":\"D:/stažené/quant/\"}")?
+        assert load_settings(f, true).folder == ""
+        std.sys.write_text("${f.old}\\preferences.json", "{\"folder\":\"E:\\\\mine\"}")?
+        assert load_settings(f, true).folder == r"E:\mine"
+    }
 }

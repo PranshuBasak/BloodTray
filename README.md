@@ -50,7 +50,8 @@ back; Quit is in the tray menu.
 Settings are kept in `%APPDATA%\Traylit`. On the first start they are taken over from QUANT's
 `%APPDATA%\QUANT`, which is only read. With no saved language, Traylit is in Czech on a Windows
 shown in Czech or Slovak, and in English on any other. Results go to `Downloads\Traylit` unless the
-settings name another folder, and never replace a file.
+settings name another folder, and never replace a file. A folder chosen in QUANT is kept; QUANT's
+usual `Downloads\QUANT` is not.
 
 ## Known limits
 

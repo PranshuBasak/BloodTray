@@ -77,6 +77,7 @@ priv fn draw_tool(s: State, mut v: ui.View<Msg>, compact: bool, room: f32) {
     let about = text_style(mut v, regular(body_size(compact)), muted())
     let later = text_style(mut v, bold(body_size(compact)), ink())
     let gap: f32 = if compact { 7.0 } else { 11.0 }
+    let low = v.height() < 440.0
     draw_page(mut v, tool_page_key(s), compact, room, gap, { mut v =>
         if !paged {
             v.text("sub", s.tools[s.tool].sub, about)
@@ -84,8 +85,8 @@ priv fn draw_tool(s: State, mut v: ui.View<Msg>, compact: bool, room: f32) {
                 v.text("later", tr(s.prefs.en, "Přijde v některé z dalších verzí", "Coming in a later version"), later)
             }
         } else {
-            // The compact layout has no room for the head, as in the original.
-            if !compact {
+            // The compact layout and a low window have no room for the head, as in the original.
+            if !compact && !low {
                 draw_tool_head(s, mut v, width)
             }
             match id {

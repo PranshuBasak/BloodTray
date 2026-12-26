@@ -10,18 +10,21 @@ priv struct Folders {
     priv old: str,
     /// Results, unless the settings name another folder.
     priv results: str,
+    /// Where the original put results unless another folder was chosen.
+    priv old_results: str,
 }
 
 /// The folders, from what Windows knows of the user's and, for results, from the profile.
 priv fn folders(app_data: Option<str>, downloads: Option<str>, profile: Option<str>) -> Folders {
     let roaming = app_data ?? ""
-    let results = if downloads is .Some(found) {
-        inside(found, "Traylit")
-    } else {
-        // As the original: the usual place in the profile.
-        inside(inside(profile ?? "", "Downloads"), "Traylit")
+    // As the original, the usual place in the profile if Windows cannot say.
+    let found = downloads ?? inside(profile ?? "", "Downloads")
+    Folders {
+        data: inside(roaming, "Traylit"),
+        old: inside(roaming, "QUANT"),
+        results: inside(found, "Traylit"),
+        old_results: inside(found, "QUANT"),
     }
-    Folders { data: inside(roaming, "Traylit"), old: inside(roaming, "QUANT"), results }
 }
 
 /// `name` in the folder `dir`, or `""` if the folder is not known.
@@ -53,7 +56,7 @@ priv fn load_settings(f: Folders, english: bool) -> traylit.core.Prefs needs { s
         prefs.en = english
         return prefs
     }
-    let prefs = traylit.core.load_prefs(f.data, f.old)
+    let prefs = traylit.core.load_prefs(f.data, f.old, f.old_results)
     prefs.en = traylit.core.saved_language(f.data, f.old) ?? english
     prefs
 }

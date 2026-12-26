@@ -28,7 +28,7 @@ priv fn check_defaults(p: Prefs) -> bool {
 test "a first start has the defaults" {
     assert check_defaults(default_prefs())
     provide { std.sys.MemFs } {
-        assert check_defaults(load_prefs("/data", "/old"))
+        assert check_defaults(load_prefs("/data", "/old", ""))
         assert !std.sys.Fs.exists("/data/preferences.json")?
     }
 }
@@ -60,7 +60,7 @@ test "saved settings come back" {
         save_prefs("/data", changed)?
         assert !std.sys.Fs.exists("/data/preferences.new")?
 
-        let q = load_prefs("/data", "/old")
+        let q = load_prefs("/data", "/old", "")
         assert q.en && !q.compact && !q.free_size && q.pinned && q.reveal_result
         assert std.text.join(q.favs, " ") == "uuid count"
         assert q.options.len() == 2
@@ -86,7 +86,7 @@ test "each order is saved under QUANT's name" {
             p.look.order = orders[i]
             save_prefs("/data", p)?
             assert member(saved_value("/data")?.get("look")?, "order") == names[i]
-            assert load_prefs("/data", "/old").look.order == orders[i]
+            assert load_prefs("/data", "/old", "").look.order == orders[i]
         }
     }
 }
@@ -98,7 +98,7 @@ test "unknown fields survive a save" {
             r#"{"display":{"gamma":1.2},"en":false,"record":{"fps":60,"name":"Žluť"},"positions":[null,[1.50,2]],
                 "look":{"accent":[120,180,255],"order":"used","glass":true,"motion":50},"sorter":{}}"#,
         )?
-        let p = load_prefs("/data", "/old")
+        let p = load_prefs("/data", "/old", "")
         p.en = true
         p.look.motion = 200
         save_prefs("/data", p)?
@@ -124,7 +124,7 @@ test "a wrongly typed field falls back alone" {
             r#"{"en":"yes","compact":false,"pinned":1,"favs":"a","options":{"case":"abc"},"folder":null,
                 "size":[900],"look":{"order":"newest","start":"favorites","motion":-1,"hidden":"qr","uses":{"a":2}}}"#,
         )?
-        let p = load_prefs("/data", "/old")
+        let p = load_prefs("/data", "/old", "")
         assert !p.en && !p.compact && !p.pinned
         assert p.favs.is_empty()
         assert (p.options.lookup("case") ?? "") == "abc"
@@ -138,7 +138,7 @@ test "a wrongly typed field falls back alone" {
         assert !std.sys.Fs.exists("/data/preferences.damaged.json")?
 
         put_file("/data", r#"{"look":7,"en":true}"#)?
-        let q = load_prefs("/data", "/old")
+        let q = load_prefs("/data", "/old", "")
         assert q.en && q.look.motion == 100 && q.look.start == "tools"
         save_prefs("/data", q)?
         assert member(saved_value("/data")?.get("look")?, "start") == "\"tools\""
@@ -152,7 +152,7 @@ test "one bad item drops only that item" {
             r#"{"favs":["a",2,"b",null,{"x":1}],"options":{"case":"abc","resize":1080,"json":"Minify"},
                 "look":{"hidden":[false,"qr",["x"],"mega"],"uses":{"a":2,"b":-1,"c":"x","d":3,"e":1.5}}}"#,
         )?
-        let p = load_prefs("/data", "/old")
+        let p = load_prefs("/data", "/old", "")
         assert std.text.join(p.favs, " ") == "a b"
         assert p.options.len() == 2
         assert (p.options.lookup("case") ?? "") == "abc"
@@ -167,7 +167,7 @@ test "one bad item drops only that item" {
 test "a list or map of the wrong type is empty" {
     provide { std.sys.MemFs } {
         put_file("/data", r#"{"favs":{"a":1},"options":["x"],"look":{"hidden":"qr","uses":[1]}}"#)?
-        let p = load_prefs("/data", "/old")
+        let p = load_prefs("/data", "/old", "")
         assert check_defaults(p)
     }
 }
@@ -175,16 +175,16 @@ test "a list or map of the wrong type is empty" {
 test "window sizes are kept sane" {
     provide { std.sys.MemFs } {
         put_file("/data", r#"{"size":[-5,0],"compact_size":[1e300,299]}"#)?
-        let p = load_prefs("/data", "/old")
+        let p = load_prefs("/data", "/old", "")
         assert p.size.0 == 476.0 && p.size.1 == 300.0
         assert p.compact_size.0 == 16384.0 && p.compact_size.1 == 300.0
         put_file("/data", r#"{"size":[475,301],"compact_size":[16385,16384]}"#)?
-        let q = load_prefs("/data", "/old")
+        let q = load_prefs("/data", "/old", "")
         assert q.size.0 == 476.0 && q.size.1 == 301.0
         assert q.compact_size.0 == 16384.0 && q.compact_size.1 == 16384.0
         // A number too large to read is no number at all.
         put_file("/data", r#"{"size":[1e999,700],"compact_size":[500,400,300]}"#)?
-        let r = load_prefs("/data", "/old")
+        let r = load_prefs("/data", "/old", "")
         assert r.size.0 == 980.0 && r.size.1 == 660.0
         assert r.compact_size.0 == 476.0 && r.compact_size.1 == 300.0
     }
@@ -194,7 +194,7 @@ test "a damaged file is kept" {
     provide { std.sys.MemFs } {
         put_file("/data", r#"{"en":tr"#)?
         put_file("/old", OLD_FILE)?
-        let p = load_prefs("/data", "/old")
+        let p = load_prefs("/data", "/old", "")
         // The old folder is not read when the data folder has a file, even a damaged one.
         assert check_defaults(p)
         assert std.sys.Fs.read_text("/data/preferences.damaged.json")? == r#"{"en":tr"#
@@ -208,12 +208,12 @@ test "text that is not a JSON object is damaged" {
     provide { std.sys.MemFs } {
         for text in ["[1,2]", "", "{} {}", "null"] {
             put_file("/data", text)?
-            assert check_defaults(load_prefs("/data", "/old"))
+            assert check_defaults(load_prefs("/data", "/old", ""))
             assert std.sys.Fs.read_text("/data/preferences.damaged.json")? == text
         }
         let bytes: Vec<u8> = ['{', '"', 0xff, '"', ':', '1', '}']
         std.sys.Fs.write("/data/preferences.json", bytes)?
-        assert check_defaults(load_prefs("/data", "/old"))
+        assert check_defaults(load_prefs("/data", "/old", ""))
         assert std.sys.Fs.read("/data/preferences.damaged.json")? == bytes
     }
 }
@@ -223,7 +223,7 @@ test "a file that cannot be copied is not overwritten" {
         put_file("/data", "broken")?
         // A folder in the copy's place makes the copy fail.
         std.sys.Fs.make_dir_all("/data/preferences.damaged.json")?
-        let p = load_prefs("/data", "/old")
+        let p = load_prefs("/data", "/old", "")
         assert check_defaults(p)
         assert (try save_prefs("/data", p)).is_err()
         assert std.sys.Fs.read_text("/data/preferences.json")? == "broken"
@@ -233,7 +233,7 @@ test "a file that cannot be copied is not overwritten" {
 test "the old app's settings are read and never written" {
     provide { std.sys.MemFs } {
         put_file("/old", OLD_FILE)?
-        let p = load_prefs("/data", "/old")
+        let p = load_prefs("/data", "/old", "")
         assert p.en
         assert std.text.join(p.favs, " ") == "uuid"
         assert p.folder == "D:\\Výstup"
@@ -243,17 +243,17 @@ test "the old app's settings are read and never written" {
         assert std.sys.Fs.list("/old")?.len() == 1
         assert member(saved_value("/data")?, "record") == "{\"fps\":60}"
         // From now on the data folder's own file counts.
-        let q = load_prefs("/data", "/old")
+        let q = load_prefs("/data", "/old", "")
         q.en = false
         save_prefs("/data", q)?
-        assert !load_prefs("/data", "/old").en
+        assert !load_prefs("/data", "/old", "").en
     }
 }
 
 test "a damaged old file only means defaults" {
     provide { std.sys.MemFs } {
         put_file("/old", "{")?
-        assert check_defaults(load_prefs("/data", "/old"))
+        assert check_defaults(load_prefs("/data", "/old", ""))
         assert std.sys.Fs.read_text("/old/preferences.json")? == "{"
         assert std.sys.Fs.list("/old")?.len() == 1
         assert !std.sys.Fs.exists("/data/preferences.damaged.json")?
@@ -265,7 +265,7 @@ test "settings that could not be read are not saved over" {
         // A folder in the file's place cannot be read, like a file another program holds.
         std.sys.Fs.make_dir_all("/data/preferences.json")?
         put_file("/old", OLD_FILE)?
-        let p = load_prefs("/data", "/old")
+        let p = load_prefs("/data", "/old", "")
         assert check_defaults(p)
         assert (try save_prefs("/data", p)).is_err()
         // The file is readable again. What the failed load left must still not replace it.
@@ -277,7 +277,7 @@ test "settings that could not be read are not saved over" {
         assert std.sys.Fs.read_text("/data/preferences.json")? == r#"{"en":true,"record":{"fps":60}}"#
         assert std.sys.Fs.list("/data")?.len() == 1
         // The next start reads it, and saving works again.
-        let q = load_prefs("/data", "/old")
+        let q = load_prefs("/data", "/old", "")
         assert q.en
         save_prefs("/data", q)?
     }
@@ -286,7 +286,7 @@ test "settings that could not be read are not saved over" {
 test "an old file that could not be read is imported later" {
     provide { std.sys.MemFs } {
         std.sys.Fs.make_dir_all("/old/preferences.json")?
-        let p = load_prefs("/data", "/old")
+        let p = load_prefs("/data", "/old", "")
         assert check_defaults(p)
         assert (try save_prefs("/data", p)).is_err()
         assert !std.sys.Fs.exists("/data")?
@@ -294,14 +294,14 @@ test "an old file that could not be read is imported later" {
         put_file("/old", OLD_FILE)?
         assert (try save_prefs("/data", p)).is_err()
         assert !std.sys.Fs.exists("/data")?
-        assert load_prefs("/data", "/old").en
+        assert load_prefs("/data", "/old", "").en
     }
 }
 
 test "a folder that cannot be looked into is not saved over" {
     provide { std.sys.MemFs } {
         // `exists` itself fails on a path with a NUL, first for the own file, then the old one.
-        for p in [load_prefs("/a\u{0}b", "/old"), load_prefs("/data", "/a\u{0}b")] {
+        for p in [load_prefs("/a\u{0}b", "/old", ""), load_prefs("/data", "/a\u{0}b", "")] {
             assert check_defaults(p)
             assert (try save_prefs("/data", p)).is_err()
         }
@@ -324,5 +324,57 @@ test "only a settings file that holds the language has saved one" {
         // A file that cannot be read.
         std.sys.Fs.make_dir_all("/odd/preferences.json")?
         assert saved_language("/odd", "/old") == .None
+    }
+}
+
+/// Gives the original's settings this folder.
+priv fn old_with_folder(folder: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    put_file("/old", "{\"en\":true,\"folder\":${std.json.encode(folder)}}")?
+}
+
+test "the original's default folder is not taken over, however it is spelled" {
+    provide { std.sys.MemFs } {
+        let usual = r"C:\Users\Jiří\Downloads\QUANT"
+        let spellings: Vec<str> = [
+            usual.clone(),
+            r"c:\users\JIŘÍ\downloads\quant",
+            "C:/Users/Jiří/Downloads/QUANT",
+            "C:\\Users\\Jiří\\Downloads\\QUANT\\",
+            "C:/Users/Jiří/Downloads/QUANT/",
+        ]
+        for written in spellings {
+            old_with_folder(written)?
+            let p = load_prefs("/data", "/old", usual)
+            // The rest of the file is taken over.
+            assert p.folder == "" && p.en
+            save_prefs("/data", p)?
+            assert member(saved_value("/data")?, "folder") == "\"\""
+            std.sys.Fs.remove("/data/preferences.json")?
+        }
+    }
+}
+
+test "a folder the user chose is taken over, and our own file is read as it is" {
+    provide { std.sys.MemFs } {
+        let usual = r"C:\Users\Jiří\Downloads\QUANT"
+        let chosen: Vec<str> = [
+            "",
+            r"D:\Výstup",
+            r"C:\Users\Jiří\Downloads",
+            r"C:\Users\Jiří\Downloads\QUANT\Audio",
+            r"C:\Users\Jiří\Downloads\QUANT 2",
+            r"D:\Users\Jiří\Downloads\QUANT",
+        ]
+        for written in chosen {
+            old_with_folder(written)?
+            assert load_prefs("/data", "/old", usual).folder == written
+        }
+        // Without a known Downloads folder nothing is the default.
+        for written in ["\\", "QUANT"] {
+            old_with_folder(written)?
+            assert load_prefs("/data", "/old", "").folder == written
+        }
+        put_file("/data", "{\"folder\":${std.json.encode(usual)}}")?
+        assert load_prefs("/data", "/old", usual).folder == usual
     }
 }

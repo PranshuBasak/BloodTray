@@ -21,7 +21,7 @@ priv enum Act {
     PickFiles(str),
     /// Open the folder dialog in this folder.
     PickFolder(str),
-    StartJob(Order),
+    StartJob(JobOrder),
     CancelJob,
 }
 
@@ -99,7 +99,7 @@ priv fn carry_out(mut d: Driver, s: State, ask: Ask, outside: |Act| -> Answer) -
             // The engine would take an empty folder to mean the current one.
             if output.is_empty() {
                 .Some(.JobFailed(.Io { detail: "" }))
-            } else if outside(.StartJob(Order { job: job.clone(), output })) == .Refused {
+            } else if outside(.StartJob(JobOrder { job: job.clone(), output })) == .Refused {
                 .Some(.JobFailed(.Cancelled))
             } else {
                 .None

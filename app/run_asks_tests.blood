@@ -104,13 +104,13 @@ test "a start hands the job over with the folder its result goes to" {
         served(mut t, .Host(.Drop { paths: [r"C:\in\a.mp4"] }))
         served(mut t, .Start)
         let job = traylit.engine.Job { kind: "volume", source: r"C:\in\a.mp4", option: "150" }
-        assert done_so_far(mut t) == [.StartJob(Order { job: job.clone(), output: r"C:\out" })]
+        assert done_so_far(mut t) == [.StartJob(JobOrder { job: job.clone(), output: r"C:\out" })]
         served(mut t, .Cancel)
         assert done_so_far(mut t) == [.CancelJob]
         served(mut t, .JobFailed(.Cancelled))
         t.state.prefs.folder = r"D:\mine"
         served(mut t, .Start)
-        assert done_so_far(mut t) == [.StartJob(Order { job: job.clone(), output: r"D:\mine" })]
+        assert done_so_far(mut t) == [.StartJob(JobOrder { job: job.clone(), output: r"D:\mine" })]
     }
 }
 

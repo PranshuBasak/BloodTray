@@ -4,14 +4,14 @@ namespace traylit.app
 
 /// One job and the folder its result goes to.
 @derive(Eq)
-priv struct Order {
+priv struct JobOrder {
     priv job: traylit.engine.Job,
     priv output: str,
 }
 
 /// Hands `order` to the worker with the cancel flag cleared for it. False once the worker takes no
 /// more orders.
-priv fn hand_over(orders: std.sync.Channel<Order>, cancel: std.sync.Shared<std.sync.Atomic<u64>>, move order: Order) -> bool {
+priv fn hand_over(orders: std.sync.Channel<JobOrder>, cancel: std.sync.Shared<std.sync.Atomic<u64>>, move order: JobOrder) -> bool {
     // Cleared here and not by the worker: a cancel for this job can only be set after this, and so
     // is never lost. The job before has ended, as `update` starts one at a time.
     cancel.with { a => a.store(0, .Release) }
@@ -19,14 +19,14 @@ priv fn hand_over(orders: std.sync.Channel<Order>, cancel: std.sync.Shared<std.s
 }
 
 /// Stops a running job and lets the worker end. It is joined after this.
-priv fn stop_worker(orders: std.sync.Channel<Order>, cancel: std.sync.Shared<std.sync.Atomic<u64>>) {
+priv fn stop_worker(orders: std.sync.Channel<JobOrder>, cancel: std.sync.Shared<std.sync.Atomic<u64>>) {
     ask_to_stop(cancel)
     std.sync.Channel.close(orders)
 }
 
 /// The worker: runs one order at a time and answers each with one outcome, until `orders` is
 /// closed and empty. It never touches the flag.
-priv fn work(orders: std.sync.Channel<Order>, ended: std.sync.Channel<Outcome>, cancel: std.sync.Shared<std.sync.Atomic<u64>>, tools_dir: str) needs { std.sys.Fs, std.sys.Process } {
+priv fn work(orders: std.sync.Channel<JobOrder>, ended: std.sync.Channel<Outcome>, cancel: std.sync.Shared<std.sync.Atomic<u64>>, tools_dir: str) needs { std.sys.Fs, std.sys.Process } {
     loop {
         let next = try orders.recv()
         let .Ok(order) = next else { return }
