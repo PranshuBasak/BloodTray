@@ -6,7 +6,7 @@ priv const LINE_BYTES: u64 = 4096
 /// Room for the longest path Windows has, 32767 UTF-16 units, as UTF-8.
 priv const PATH_BYTES: u64 = 98304
 
-/// The C++ shim in `native/host.cpp`, which `main` provides. Call everything that needs it from the
+/// The C++ shim in `native/`, which `main` provides. Call everything that needs it from the
 /// one thread that owns the main window.
 pub extern service HostSys {
     fn first_instance() -> u32 = "traylit_host_first_instance"
@@ -19,6 +19,11 @@ pub extern service HostSys {
     fn hotkey(id: u32, mods: u32, vk: u32) -> u32 = "traylit_host_hotkey"
     fn show_window(on: u32) = "traylit_host_show_window"
     fn folder(kind: u32, mut path: [u8]) -> u64 = "traylit_host_folder"
+    fn pick_files(title: [u8], extensions: [u8], all_files: [u8], many: u32) -> u32 = "traylit_host_pick_files"
+    fn pick_folder(title: [u8], start: [u8]) -> u32 = "traylit_host_pick_folder"
+    fn reveal(path: [u8]) -> u32 = "traylit_host_reveal"
+    fn open_folder(path: [u8]) -> u32 = "traylit_host_open_folder"
+    fn copy(text: [u8]) -> u32 = "traylit_host_copy"
 }
 
 /// Something that happened outside the window the UI library draws.
@@ -34,6 +39,10 @@ pub enum Event {
     RightClick { x: f32, y: f32 },
     /// The user asked for the window: a click on the tray icon, or a second start of the app.
     ShowRequested,
+    /// The answer of `pick_files`: the files chosen, none if the dialog was cancelled or failed.
+    Picked { paths: Vec<str> },
+    /// The answer of `pick_folder`: the folder chosen, empty if the dialog was cancelled or failed.
+    FolderPicked { path: str },
 }
 
 /// A folder of the user's that Windows knows.
@@ -64,8 +73,9 @@ pub fn has_tray() -> bool needs { HostSys } {
     HostSys.has_tray() != 0
 }
 
-/// Takes the tray icon away, frees the hotkeys and lets go of the main window. Call it before the
-/// app exits. A second call, or one without `start`, does nothing.
+/// Closes an open dialog, takes the tray icon away, frees the hotkeys and lets go of the main
+/// window. Call it before the app exits. A second call, or one without `start`, does nothing. Of the
+/// events not yet taken only the answers of dialogs stay, among them that of the one it closed.
 pub fn stop() needs { HostSys } {
     HostSys.stop()
 }
@@ -124,6 +134,43 @@ pub fn show_window(on: bool) needs { HostSys } {
     HostSys.show_window(if on { 1 } else { 0 })
 }
 
+/// Opens a dialog titled `title` for choosing files, several if `many`, and returns at once; the
+/// main window takes no input until it closes. `extensions`, without dots, make up one filter, and a
+/// second one named `all_files` (such as "All files") takes every file; with no extensions that is
+/// the only one. One that is not bare is left out. The answer is a `Picked` event.
+///
+/// False if a dialog is already open or before `adopt`. Every true is followed by exactly one
+/// answer, also when the dialog is cancelled, fails or is closed by `stop`.
+pub fn pick_files(title: str, extensions: Vec<str>, many: bool, all_files: str) -> bool needs { HostSys } {
+    let packed = pack_extensions(extensions)
+    HostSys.pick_files(std.bytes.of_str(title), packed, std.bytes.of_str(all_files), if many { 1 } else { 0 }) != 0
+}
+
+/// Opens a dialog for choosing a folder, in `start` if that is a full path of a folder that is
+/// there and else where the dialog likes. Otherwise as `pick_files`; the answer is `FolderPicked`.
+pub fn pick_folder(title: str, start: str) -> bool needs { HostSys } {
+    HostSys.pick_folder(std.bytes.of_str(title), std.bytes.of_str(start)) != 0
+}
+
+/// Has Explorer open the folder of `path`, a full path, with the file or folder selected. The file
+/// is never run or opened. False if there is nothing at `path`, or no answer about it within a
+/// second. Explorer appears a moment after this returns.
+pub fn reveal(path: str) -> bool needs { HostSys } {
+    HostSys.reveal(std.bytes.of_str(path)) != 0
+}
+
+/// Opens the folder `path`, a full path, in Explorer. False for anything that is not a folder, such
+/// as a file, a program's name or a web address. Otherwise as `reveal`.
+pub fn open_folder(path: str) -> bool needs { HostSys } {
+    HostSys.open_folder(std.bytes.of_str(path)) != 0
+}
+
+/// Puts `text` on the clipboard. False if that failed, as when another program held the clipboard
+/// for a tenth of a second.
+pub fn copy_text(text: str) -> bool needs { HostSys } {
+    HostSys.copy(std.bytes.of_str(text)) != 0
+}
+
 /// Where Windows keeps the folder `kind`, or `.None` if it cannot say.
 pub fn known_folder(kind: Folder) -> Option<str> needs { HostSys } {
     let code: u32 = match kind {
@@ -165,6 +212,29 @@ priv fn is_action(action: str) -> bool {
     !action.is_empty() && !action.contains("\t") && !action.contains("\n") && !action.contains("\u{0}")
 }
 
+/// The extensions as the shim reads them: each followed by a zero byte.
+priv fn pack_extensions(extensions: Vec<str>) -> Vec<u8> {
+    let packed = std.bytes.Bytes.new()
+    for extension in extensions {
+        if is_extension(extension) {
+            packed.push_str(extension)
+            packed.push_byte(0)
+        }
+    }
+    std.bytes.Bytes.into_vec(move packed)
+}
+
+/// Whether `extension` is a bare one such as `mp4`, which can stand in a dialog's filter.
+priv fn is_extension(extension: str) -> bool {
+    for i in 0..extension.len() {
+        let byte = extension.byte(i)
+        if byte < ' ' || byte == ';' || byte == '*' || byte == '?' || byte == '\\' || byte == '/' || byte == '|' || byte == ':' {
+            return false
+        }
+    }
+    !extension.is_empty() && !extension.starts_with(".")
+}
+
 /// The event that one line from the shim stands for, or `.None` if it stands for none. A line is
 /// `kind`, `id`, `x`, `y` and `text` with a tab between them, and the three numbers are plain decimals.
 pub fn decode(line: str) -> Option<Event> {
@@ -180,16 +250,24 @@ pub fn decode(line: str) -> Option<Event> {
         "tray" => if text.is_empty() || text.contains("\n") { .None } else { .Some(.Tray { action: text }) },
         "hotkey" => .Some(.Hotkey { id }),
         "drop" => dropped(text),
+        "picked" => .Some(.Picked { paths: lines(text) }),
+        "folder" => if text.contains("\n") { .None } else { .Some(.FolderPicked { path: text }) },
         "right" => .Some(.RightClick { x, y }),
         "show" => .Some(.ShowRequested),
         _ => .None,
     }
 }
 
-/// The drop of the paths in `text`, one to a line. A drop of nothing is no event.
-priv fn dropped(text: str) -> Option<Event> {
+/// The lines of `text` that are not empty.
+priv fn lines(text: str) -> Vec<str> {
     let paths = text.split("\n")
     paths.retain { path => !path.is_empty() }
+    paths
+}
+
+/// The drop of the paths in `text`, one to a line. A drop of nothing is no event.
+priv fn dropped(text: str) -> Option<Event> {
+    let paths = lines(text)
     if paths.is_empty() { .None } else { .Some(.Drop { paths }) }
 }
 

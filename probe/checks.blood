@@ -1,0 +1,131 @@
+/// The clipboard, the paths that must be refused, and Explorer.
+namespace traylit.probe
+
+/// The text the shim or the probe wrote into a buffer given to `read`, empty if it wrote none.
+priv fn read_text(read: (mut [u8]) -> u64) -> str {
+    let buffer = Vec.filled<u8>(4096, 0)
+    let length = read(mut buffer)
+    if length > buffer.len() {
+        return ""
+    }
+    (try std.text.from_utf8_slice(buffer.view_of()[..length])).ok() ?? ""
+}
+
+priv fn on_clipboard(text: str) -> bool needs { ProbeSys } {
+    let buffer = Vec.filled<u8>(4096, 0)
+    let length = ProbeSys.clipboard_read(mut buffer)
+    length <= buffer.len() && buffer.view_of()[..length] == std.bytes.of_str(text).view_of()
+}
+
+/// Copies and reads back, against a clipboard that is free, briefly held and held too long. The
+/// user's text goes back afterwards; anything else on the clipboard is left alone.
+priv fn check_clipboard(mut s: State) needs { traylit.host.HostSys, ProbeSys, std.sys.Clock, std.sys.Stdio } {
+    let held = ProbeSys.clipboard_save()
+    if held != 0 {
+        s.clipboard = "skipped"
+        let why = if held == 1 { "it holds more than plain text, which the probe could not put back" } else { "it cannot be opened, as on a locked PC" }
+        std.sys.Stdio.eprintln("clipboard test skipped: $why")
+        return
+    }
+    let failures = s.failures
+    let text = "Traylit – žluťoučký kůň & spol\r\nřádek 2 🙂"
+    expect(mut s, traylit.host.copy_text(text) && on_clipboard(text), "copying text")
+    expect(mut s, traylit.host.copy_text("") && on_clipboard(""), "copying empty text")
+
+    expect(mut s, ProbeSys.clipboard_hold(30) != 0, "holding the clipboard")
+    expect(mut s, traylit.host.copy_text("after a short wait"), "copying after a short hold")
+    ProbeSys.clipboard_wait()
+    expect(mut s, on_clipboard("after a short wait"), "the text after a short hold")
+
+    expect(mut s, ProbeSys.clipboard_hold(400) != 0, "holding the clipboard again")
+    let before = std.sys.Clock.now()
+    let copied = traylit.host.copy_text("refused")
+    let took = (std.sys.Clock.now() - before) / 1_000_000
+    ProbeSys.clipboard_wait()
+    expect(mut s, !copied && on_clipboard("after a short wait"), "copying while another holds the clipboard")
+    expect(mut s, took >= 50 && took < 150, "giving up on the clipboard took $took ms")
+
+    expect(mut s, ProbeSys.clipboard_restore() != 0, "putting the clipboard's text back")
+    s.clipboard = if s.failures == failures { "ok" } else { "failed" }
+}
+
+/// What `reveal` and `open_folder` must turn down. A wrong yes would open a window or a program.
+priv fn check_refusals(mut s: State, root: str) needs { traylit.host.HostSys, std.sys.Clock, std.sys.Stdio } {
+    let file = "$root\\one.mp4"
+    let neither: Vec<str> = [
+        "",
+        "one.mp4",
+        "C:one.mp4",
+        "\\Windows",
+        "\\\\.\\C:",
+        "\\\\?\\Volume{0}\\x",
+        "https://example.com",
+        "shell:Downloads",
+        "::{20D04FE0-3AEA-1069-A2D8-08002B30309D}",
+        "$root\\no such thing",
+        "$root\u{0}x",
+    ]
+    for path in neither {
+        expect(mut s, !traylit.host.reveal(path), "reveal took $path")
+        expect(mut s, !traylit.host.open_folder(path), "open_folder took $path")
+    }
+    // The last three could run a program or a browser if taken by name.
+    let not_folders: Vec<str> = [file, "C:\\Windows\\System32\\cmd.exe", "C:\\Windows\\System32\\cmd", "cmd", "www.example.com"]
+    for path in not_folders {
+        expect(mut s, !traylit.host.open_folder(path), "open_folder took $path")
+    }
+    // An address set aside for documentation, where no share will answer.
+    let before = std.sys.Clock.now()
+    let found = traylit.host.reveal("\\\\192.0.2.1\\share\\a.txt")
+    let took = (std.sys.Clock.now() - before) / 1_000_000
+    expect(mut s, !found && took < 1500, "a share that does not answer took $took ms")
+}
+
+/// Waits `ms` milliseconds, on a flag that nothing sets.
+priv fn pause(ms: u64) {
+    let flag = std.sync.WaitFlag.new()
+    let _ = flag.wait_timeout(ms * 1_000_000)
+    std.sync.WaitFlag.close(move flag)
+}
+
+priv fn explorers(folder: str) -> u32 needs { ProbeSys } {
+    ProbeSys.explorers(std.bytes.of_str(folder))
+}
+
+/// Waits up to 10 s until `wanted` Explorer windows show `folder`.
+priv fn wait_for_explorers(folder: str, wanted: u32) -> bool needs { ProbeSys } {
+    for _ in 0..100 {
+        if explorers(folder) == wanted {
+            return true
+        }
+        pause(100)
+    }
+    false
+}
+
+/// Opens one Explorer window, by `reveal` or by `open_folder`, checks it and closes it. With `long`,
+/// the file revealed has a path over 260 characters. True if all was as it should be.
+priv fn check_explorer(root: str, open: bool, long: bool) -> bool needs { traylit.host.HostSys, ProbeSys, std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
+    let folder = if long { "$root\\${"dlouhá složka číslo jedna\\".repeat(10)}konec" } else { "$root\\příliš & mezery" }
+    std.sys.Fs.make_dir_all(folder)?
+    // Run, this would leave ran.txt behind.
+    let script = "$folder\\run me.cmd"
+    std.sys.write_text(script, "@echo ran> \"%~dp0ran.txt\"\r\n")?
+    std.sys.write_text("$folder\\other.txt", "")?
+
+    let taken = if open {
+        traylit.host.open_folder(folder)
+    } else {
+        traylit.host.reveal(if long { "\\\\?\\$script" } else { script })
+    }
+    let came = taken && wait_for_explorers(folder, 1)
+    pause(1500)
+    let once = explorers(folder) == 1
+    let selected = read_text({ mut out => ProbeSys.selected(std.bytes.of_str(folder), mut out) })
+    let right = open || selected == "run me.cmd"
+    let not_run = !std.sys.Fs.exists("$folder\\ran.txt")?
+    ProbeSys.close_explorers(std.bytes.of_str(folder))
+    let closed = wait_for_explorers(folder, 0)
+    std.sys.Stdio.eprintln("explorer: taken=$taken came=$came once=$once selected=$selected not_run=$not_run closed=$closed")
+    came && once && right && not_run && closed
+}

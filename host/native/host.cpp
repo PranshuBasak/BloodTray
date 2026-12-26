@@ -1,5 +1,6 @@
 // The Windows features Blood's UI library lacks: a tray icon, hotkeys, right clicks and file drops
-// on the main window, and a single running copy.
+// on the main window, and a single running copy. The pickers, Explorer and the clipboard are in
+// shell.cpp.
 //
 // One thread owns a hidden window, which has the tray icon, its menu and the hotkeys. The exported
 // functions are called from the thread that owns the main window. Events wait in one queue as
@@ -25,6 +26,10 @@
 #include <stdint.h>
 #include <string.h>
 
+#include "host.h"
+
+using namespace traylit_host;
+
 namespace {
 
 constexpr wchar_t kHostClass[] = L"TraylitHost";
@@ -34,7 +39,8 @@ constexpr UINT kTrayMessage = WM_APP + 1;
 constexpr UINT kHotkeyMessage = WM_APP + 2;
 constexpr UINT kStopMessage = WM_APP + 3;
 constexpr UINT kTrayId = 1;
-constexpr size_t kQueueCap = 256;  // Events not yet taken; beyond it the oldest is dropped.
+// Events not yet taken; beyond it the oldest is dropped, but never the answer of a dialog.
+constexpr size_t kQueueCap = 256;
 // One more try for the tray icon: at sign-in, Explorer may not be ready for the first.
 constexpr UINT_PTR kRetryTimer = 1;
 constexpr UINT kRetryMs = 3000;
@@ -59,8 +65,13 @@ struct Icon {
     bool owned = false;
 };
 
+struct Queued {
+    std::string line;
+    bool answer;  // Of a dialog, which must reach the app.
+};
+
 std::mutex g_mutex;  // Guards the two below.
-std::deque<std::string> g_events;
+std::deque<Queued> g_events;
 std::vector<MenuItem> g_menu;
 
 // Set by the calling thread before the host thread starts.
@@ -85,25 +96,6 @@ Icon g_main_small;
 HICON g_old_big = nullptr;
 HICON g_old_small = nullptr;
 
-std::wstring to_utf16(const uint8_t* text, size_t len) {
-    if (len == 0) return std::wstring();
-    const char* chars = reinterpret_cast<const char*>(text);
-    int n = MultiByteToWideChar(CP_UTF8, 0, chars, static_cast<int>(len), nullptr, 0);
-    std::wstring wide(static_cast<size_t>(n), L'\0');
-    MultiByteToWideChar(CP_UTF8, 0, chars, static_cast<int>(len), wide.data(), n);
-    return wide;
-}
-
-// An unpaired surrogate, which a file name may hold, becomes U+FFFD.
-std::string to_utf8(const std::wstring& text) {
-    if (text.empty()) return std::string();
-    int len = static_cast<int>(text.size());
-    int n = WideCharToMultiByte(CP_UTF8, 0, text.data(), len, nullptr, 0, nullptr, nullptr);
-    std::string narrow(static_cast<size_t>(n), '\0');
-    WideCharToMultiByte(CP_UTF8, 0, text.data(), len, narrow.data(), n, nullptr, nullptr);
-    return narrow;
-}
-
 // Copies `text` out if it fits, and returns its length either way.
 size_t copy_out(const std::string& text, uint8_t* out, size_t cap) {
     if (!text.empty() && text.size() <= cap) memcpy(out, text.data(), text.size());
@@ -111,11 +103,17 @@ size_t copy_out(const std::string& text, uint8_t* out, size_t cap) {
 }
 
 void push_event(const char* kind, uint32_t id = 0, const std::string& x = "0",
-                const std::string& y = "0", const std::string& text = std::string()) {
+                const std::string& y = "0", const std::string& text = std::string(), bool answer = false) {
     std::string line = std::string(kind) + '\t' + std::to_string(id) + '\t' + x + '\t' + y + '\t' + text;
     std::lock_guard<std::mutex> lock(g_mutex);
-    g_events.push_back(std::move(line));
-    if (g_events.size() > kQueueCap) g_events.pop_front();
+    g_events.push_back(Queued{std::move(line), answer});
+    if (g_events.size() <= kQueueCap) return;
+    for (auto at = g_events.begin(); at != g_events.end(); ++at) {
+        if (!at->answer) {
+            g_events.erase(at);
+            return;
+        }
+    }
 }
 
 // The app's icon from assets\icon.ico beside the program, or else Windows' icon for applications.
@@ -293,14 +291,6 @@ void run_host(HANDLE ready) {
     release_icon(g_tray_icon);
 }
 
-// Waits for `handle`, meanwhile letting other threads' SendMessage calls to this one through.
-void wait_serving_sent(HANDLE handle) {
-    while (MsgWaitForMultipleObjects(1, &handle, FALSE, INFINITE, QS_SENDMESSAGE) == WAIT_OBJECT_0 + 1) {
-        MSG message;
-        PeekMessageW(&message, nullptr, 0, 0, PM_NOREMOVE | PM_QS_SENDMESSAGE);
-    }
-}
-
 void push_drop(HDROP drop) {
     std::string paths;
     UINT count = DragQueryFileW(drop, 0xFFFFFFFF, nullptr, 0);
@@ -322,11 +312,14 @@ std::string points(int pixels, UINT dpi) {
     return std::to_string(hundredths / 100) + '.' + fraction;
 }
 
-void push_right_click(HWND window, LPARAM l) {
+void push_right_click(HWND window, WPARAM w, LPARAM l) {
     POINT at{GET_X_LPARAM(l), GET_Y_LPARAM(l)};
     RECT client;
     // A button held from inside the window can be let go outside it.
     if (!GetClientRect(window, &client) || !PtInRect(&client, at)) return;
+    // After a turn of the wheel the UI library's hover is out of date until the pointer moves. Past
+    // this hook, straight to the window's own procedure.
+    DefSubclassProc(window, WM_MOUSEMOVE, w, l);
     UINT dpi = GetDpiForWindow(window);
     if (dpi == 0) dpi = USER_DEFAULT_SCREEN_DPI;
     push_event("right", 0, points(at.x, dpi), points(at.y, dpi));
@@ -337,6 +330,7 @@ LRESULT CALLBACK main_proc(HWND window, UINT message, WPARAM w, LPARAM l, UINT_P
 // Undoes what adopt() did to the main window.
 void release_main() {
     if (!g_main || GetWindowThreadProcessId(g_main, nullptr) != GetCurrentThreadId()) return;
+    cancel_dialog();  // Its owner is going.
     RemoveWindowSubclass(g_main, main_proc, 1);
     DragAcceptFiles(g_main, FALSE);
     SendMessageW(g_main, WM_SETICON, ICON_BIG, reinterpret_cast<LPARAM>(g_old_big));
@@ -359,7 +353,7 @@ LRESULT CALLBACK main_proc(HWND window, UINT message, WPARAM w, LPARAM l, UINT_P
                 return 0;
             }
             case WM_RBUTTONUP:
-                push_right_click(window, l);
+                push_right_click(window, w, l);
                 break;  // The UI library has to see it too.
             case WM_NCDESTROY:
                 release_main();
@@ -389,6 +383,50 @@ BOOL CALLBACK match_title(HWND window, LPARAM l) {
 }
 
 }  // namespace
+
+namespace traylit_host {
+
+std::wstring to_utf16(const uint8_t* text, size_t len) {
+    if (len == 0) return std::wstring();
+    const char* chars = reinterpret_cast<const char*>(text);
+    int n = MultiByteToWideChar(CP_UTF8, 0, chars, static_cast<int>(len), nullptr, 0);
+    std::wstring wide(static_cast<size_t>(n), L'\0');
+    MultiByteToWideChar(CP_UTF8, 0, chars, static_cast<int>(len), wide.data(), n);
+    return wide;
+}
+
+// An unpaired surrogate, which a file name may hold, becomes U+FFFD.
+std::string to_utf8(const std::wstring& text) {
+    if (text.empty()) return std::string();
+    int len = static_cast<int>(text.size());
+    int n = WideCharToMultiByte(CP_UTF8, 0, text.data(), len, nullptr, 0, nullptr, nullptr);
+    std::string narrow(static_cast<size_t>(n), '\0');
+    WideCharToMultiByte(CP_UTF8, 0, text.data(), len, narrow.data(), n, nullptr, nullptr);
+    return narrow;
+}
+
+void push_answer(const char* kind, const std::string& text) {
+    push_event(kind, 0, "0", "0", text, true);
+}
+
+bool wait_serving_sent(HANDLE handle, DWORD ms) {
+    ULONGLONG end = GetTickCount64() + ms;
+    for (;;) {
+        DWORD left = INFINITE;
+        if (ms != INFINITE) {
+            ULONGLONG now = GetTickCount64();
+            left = now < end ? static_cast<DWORD>(end - now) : 0;
+        }
+        DWORD got = MsgWaitForMultipleObjects(1, &handle, FALSE, left, QS_SENDMESSAGE);
+        if (got != WAIT_OBJECT_0 + 1) return got == WAIT_OBJECT_0;
+        MSG message;
+        PeekMessageW(&message, nullptr, 0, 0, PM_NOREMOVE | PM_QS_SENDMESSAGE);
+    }
+}
+
+HWND main_window() { return g_main; }
+
+}  // namespace traylit_host
 
 // 1 if this is the first copy. Else the first one is asked to show itself, and the answer is 0.
 extern "C" uint32_t traylit_host_first_instance(void) {
@@ -431,7 +469,7 @@ extern "C" uint32_t traylit_host_start(const uint8_t* tip, size_t tip_len) {
         if (!ready) return 0;
         try {
             g_thread = new std::thread(run_host, ready);
-            wait_serving_sent(ready);
+            wait_serving_sent(ready, INFINITE);
         } catch (...) {
         }
         CloseHandle(ready);
@@ -449,18 +487,20 @@ extern "C" uint32_t traylit_host_has_tray(void) { return g_has_tray; }
 
 extern "C" void traylit_host_stop(void) {
     try {
+        close_dialog();
         release_main();
         if (g_thread) {
             PostMessageW(g_host, kStopMessage, 0, 0);
-            wait_serving_sent(g_thread->native_handle());
+            wait_serving_sent(g_thread->native_handle(), INFINITE);
             g_thread->join();
             delete g_thread;
             g_thread = nullptr;
             g_host = nullptr;
         }
-        // Nothing adds to the queue now, and a later start() must not find what was left in it.
+        // Nothing adds to the queue now, and a later start() must not find what was left in it,
+        // except the answers of dialogs.
         std::lock_guard<std::mutex> lock(g_mutex);
-        g_events.clear();
+        std::erase_if(g_events, [](const Queued& event) { return !event.answer; });
     } catch (...) {
     }
 }
@@ -491,7 +531,7 @@ extern "C" uint64_t traylit_host_next(uint8_t* out, size_t cap) {
     try {
         std::lock_guard<std::mutex> lock(g_mutex);
         if (g_events.empty()) return 0;
-        size_t length = copy_out(g_events.front(), out, cap);
+        size_t length = copy_out(g_events.front().line, out, cap);
         if (length <= cap) g_events.pop_front();
         return length;
     } catch (...) {

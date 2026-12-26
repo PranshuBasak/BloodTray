@@ -16,6 +16,21 @@ test "the other kinds give their events" {
     assert decode("show\t0\t0\t0\t") == .Some(.ShowRequested)
 }
 
+test "picked files come apart at the newlines" {
+    let got = decode("picked\t0\t0\t0\tC:\\a b.mp4\n\\\\server\\share\\č & ž.mov")
+    assert got == .Some(.Picked { paths: ["C:\\a b.mp4", "\\\\server\\share\\č & ž.mov"] })
+}
+
+test "a cancelled file dialog still answers, with no paths" {
+    assert decode("picked\t0\t0\t0\t") == .Some(.Picked { paths: [] })
+}
+
+test "a picked folder keeps its path, and a cancelled one is empty" {
+    assert decode("folder\t0\t0\t0\tD:\\Výstup & spol") == .Some(.FolderPicked { path: "D:\\Výstup & spol" })
+    assert decode("folder\t0\t0\t0\t") == .Some(.FolderPicked { path: "" })
+    assert decode("folder\t0\t0\t0\tC:\\a\nC:\\b") == .None
+}
+
 test "an unknown kind and a missing field give nothing" {
     let refused: [str; 10] = [
         "",
@@ -64,8 +79,8 @@ test "a number that is not plain decimal gives nothing" {
 }
 
 /// Pieces that lines are put together from, most of them part of a good line.
-priv const PIECES: [str; 20] = [
-    "drop", "right", "tray", "hotkey", "show", "\t", "\t", "\t", "\n", "0",
+priv const PIECES: [str; 22] = [
+    "picked", "folder", "drop", "right", "tray", "hotkey", "show", "\t", "\t", "\t", "\n", "0",
     "7", "9999999999", ".", "-", "e", " ", "a", "č", "🙂", "\\",
 ]
 
@@ -77,7 +92,7 @@ priv fn pick(mut rng: std.rand.Rng, n: u64) -> u64 {
 priv fn junk(mut rng: std.rand.Rng) -> str {
     let text = ""
     for _ in 0..pick(mut rng, 12) {
-        text.push(PIECES[pick(mut rng, 20)])
+        text.push(PIECES[pick(mut rng, 22)])
     }
     text
 }
@@ -87,8 +102,8 @@ priv fn random_line(mut rng: std.rand.Rng) -> str {
     if pick(mut rng, 4) == 0 {
         return junk(mut rng)
     }
-    let kinds: [str; 5] = ["drop", "right", "tray", "hotkey", "show"]
-    let line = kinds[pick(mut rng, 5)].clone()
+    let kinds: [str; 7] = ["drop", "right", "tray", "hotkey", "show", "picked", "folder"]
+    let line = kinds[pick(mut rng, 7)].clone()
     for _ in 0..3 {
         line.push("\t")
         let number = if pick(mut rng, 8) == 0 { junk(mut rng) } else { "${pick(mut rng, 100)}" }
@@ -131,10 +146,22 @@ test "whatever the line, what decode gives is well formed" (seed: u64) {
                 assert line.starts_with("show\t")
                 let _ = reached.insert("show")
             },
+            .Some(.Picked { paths }) => {
+                assert line.starts_with("picked\t")
+                for path in paths {
+                    assert !path.is_empty() && !path.contains("\n") && !path.contains("\t")
+                }
+                let _ = reached.insert("picked")
+            },
+            .Some(.FolderPicked { path }) => {
+                assert line.starts_with("folder\t")
+                assert !path.contains("\n") && !path.contains("\t")
+                let _ = reached.insert("folder")
+            },
         }
     }
     // Every outcome came up, so every check above ran.
-    assert reached.len() == 6
+    assert reached.len() == 8
 }
 
 test "any list of paths comes back as it went in" (seed: u64) {
@@ -149,8 +176,9 @@ test "any list of paths comes back as it went in" (seed: u64) {
             }
             paths.push(path)
         }
-        let line = "drop\t0\t0\t0\t${std.text.join(paths, "\n")}"
-        assert decode(line) == .Some(.Drop { paths: paths.clone() })
+        let joined = std.text.join(paths, "\n")
+        assert decode("drop\t0\t0\t0\t$joined") == .Some(.Drop { paths: paths.clone() })
+        assert decode("picked\t0\t0\t0\t$joined") == .Some(.Picked { paths: paths.clone() })
     }
 }
 
@@ -162,6 +190,20 @@ test "the tray menu goes to the shim as texts that each end in a zero byte" {
 test "an action that could not come back is left out of the menu" {
     let packed = pack_menu([("a\tb", "Tab"), ("c\nd", "Newline"), ("e\u{0}f", "Zero"), ("", "Empty"), ("g", "Zero\u{0}label"), ("ok", "Kept")])
     assert std.text.from_utf8(packed)? == "ok\u{0}Kept\u{0}"
+}
+
+test "extensions go to the shim as texts that each end in a zero byte" {
+    let packed = pack_extensions(["mp4", "MOV", "tar.gz", "č"])
+    assert std.text.from_utf8(packed)? == "mp4\u{0}MOV\u{0}tar.gz\u{0}č\u{0}"
+    assert pack_extensions([]).is_empty()
+}
+
+test "an extension that is not a bare one is left out of the filter" {
+    let refused: Vec<str> = ["", ".mp4", "*.mp4", "mp4;exe", "a*", "a?", "a\\b", "a/b", "a|b", "a:b", "a\u{0}b", "a\tb", "a\nb"]
+    for extension in refused {
+        assert pack_extensions([extension.clone()]).is_empty()
+    }
+    assert std.text.from_utf8(pack_extensions(["*", "png"]))? == "png\u{0}"
 }
 
 /// The shim's `next` for a queue whose front line is `first` when it is asked how long that is, and

@@ -1,0 +1,265 @@
+/// The pickers, driven through the real dialogs. Each closes by itself in about a second.
+namespace traylit.probe
+
+/// How a scene's dialog comes to close.
+@derive(Copy, Eq)
+priv enum Close {
+    /// Text is put in the box for a name and the main button pressed.
+    Enter,
+    Cancel,
+    /// Cancelled, and then more events are sent than the queue holds before the answer is taken.
+    CancelThenFlood,
+    /// `stop` closes it, once it is up.
+    Stop,
+    /// `stop` closes it straight after it was opened.
+    StopAtOnce,
+}
+
+/// One dialog: how to open it, what to do in it and what it must answer.
+priv struct Scene {
+    name: str,
+    folder: bool = false,
+    many: bool = false,
+    extensions: Vec<str> = [],
+    start: str = "",
+    /// A folder to go to first, empty to stay.
+    go: str = "",
+    typed: str = "",
+    close: Close = .Enter,
+    /// The paths of the answer. A folder's answer is one, empty if cancelled.
+    wanted: Vec<str> = [],
+    /// How the names in the list of file types begin.
+    types: Vec<str> = [],
+}
+
+/// Where the run through the scenes is.
+priv struct Script {
+    scenes: Vec<Scene> = [],
+    at: u64 = 0,
+    /// Ticks since this scene began, and the one at which its dialog was first seen.
+    age: u64 = 0,
+    seen: u64 = 0,
+    gone: u64 = 0,
+    /// Whether the window was in front when the dialog was asked for.
+    front: bool = false,
+    answered: u64 = 0,
+}
+
+/// How many selected files the first scene sends back.
+priv const MANY: u64 = 300
+/// A scene that has not answered after this many ticks, 3 s, has failed.
+priv const SCENE_TICKS: u64 = 60
+
+/// The files the scenes choose among, made under `root`.
+priv fn make_scenes(root: str) -> Vec<Scene> needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
+    let many = "$root\\many files & čísla"
+    std.sys.Fs.make_dir_all(many)?
+    let names: Vec<str> = ["příliš dlouhý název & mezery.MOV"]
+    for i in 0..MANY {
+        names.push("s $i.mp4")
+    }
+    let paths: Vec<str> = []
+    let typed = ""
+    for name in names {
+        std.sys.write_text("$many\\$name", "")?
+        paths.push("$many\\$name")
+        typed.push("\"$name\" ")
+    }
+    let deep = "$root\\${"dlouhá složka číslo jedna\\".repeat(10)}"
+    std.sys.Fs.make_dir_all(deep)?
+    let long = "${deep}soubor & spol.mp4"
+    std.sys.write_text(long, "")?
+    let one = "$root\\one.mp4"
+    std.sys.write_text(one, "")?
+
+    let all = "Všechny soubory"
+    let scenes: Vec<Scene> = [
+        Scene {
+            name: "many files",
+            many: true,
+            extensions: ["mp4", "mov"],
+            go: many.clone(),
+            typed,
+            wanted: paths,
+            types: ["MP4, MOV", all.clone()],
+        },
+        // Windows hands out a path over 260 characters with this in front.
+        Scene { name: "a long path", typed: long.clone(), wanted: ["\\\\?\\$long"], types: [all.clone()] },
+        Scene { name: "cancelled", close: .Cancel, wanted: [], types: [all.clone()] },
+        Scene { name: "a folder", folder: true, start: many.clone(), wanted: [many.clone()] },
+        Scene { name: "a start in the long form", folder: true, start: "\\\\?\\$deep", wanted: ["\\\\?\\${deep[..deep.len() - 1]}"] },
+        Scene { name: "a start that is not there", folder: true, start: "$root\\no such", close: .Cancel, wanted: [""] },
+        Scene { name: "a full queue", close: .CancelThenFlood, types: [all.clone()] },
+        Scene { name: "closed by stop", close: .Stop, types: [all.clone()] },
+        Scene { name: "a folder closed by stop at once", folder: true, close: .StopAtOnce, wanted: [""] },
+    ]
+    // The same file by way of the network, where this account can reach its own drive's share.
+    let share = "\\\\localhost\\${one[0..1]}"
+    share.push(r"$")
+    share.push(one[2..])
+    if std.sys.Fs.exists(share)? {
+        scenes.push(Scene { name: "a network path", typed: share.clone(), wanted: [share], types: [all.clone()] })
+        // A share's folder, given in the long form.
+        let folder = "\\\\localhost\\${many[0..1]}"
+        folder.push(r"$")
+        folder.push(many[2..])
+        let start = "\\\\?\\UNC\\${folder[2..]}"
+        scenes.push(Scene { name: "a folder on a share", folder: true, start, wanted: [folder] })
+    } else {
+        std.sys.Stdio.eprintln("network path scene skipped: $share cannot be reached")
+    }
+    scenes
+}
+
+priv fn open_scene(scene: Scene) -> bool needs { traylit.host.HostSys } {
+    if scene.folder {
+        traylit.host.pick_folder("Zkouška – ${scene.name}", scene.start)
+    } else {
+        traylit.host.pick_files("Zkouška – ${scene.name}", scene.extensions, scene.many, "Všechny soubory")
+    }
+}
+
+priv fn enter(text: str) needs { ProbeSys } {
+    ProbeSys.dialog_enter(std.bytes.of_str(text))
+}
+
+/// Looks at a dialog that has just appeared.
+priv fn check_dialog(mut s: State, scene: Scene) needs { traylit.host.HostSys, ProbeSys, std.sys.Stdio } {
+    let title = read_text({ mut out => ProbeSys.dialog_title(mut out) })
+    expect(mut s, title == "Zkouška – ${scene.name}", "${scene.name}: the title was $title")
+    expect(mut s, ProbeSys.window_enabled() == 0, "${scene.name}: the window takes input beside its dialog")
+    expect(mut s, !traylit.host.pick_files("second", [], false, "All"), "a second file dialog")
+    expect(mut s, !traylit.host.pick_folder("second", ""), "a folder dialog beside a file dialog")
+    if !scene.folder {
+        let types = read_text({ mut out => ProbeSys.dialog_types(mut out) }).split("\n")
+        let same = types.len() == scene.types.len()
+        expect(mut s, same, "${scene.name}: ${types.len()} file types")
+        if same {
+            for i in 0..types.len() {
+                expect(mut s, types[i].starts_with(scene.types[i]), "${scene.name}: a file type called ${types[i]}")
+            }
+        }
+    }
+}
+
+priv fn check_answer(mut s: State, scene: Scene, event: traylit.host.Event) needs { ProbeSys, std.sys.Stdio } {
+    match event {
+        .Picked { paths } => {
+            let got = paths.clone()
+            got.sort()
+            let wanted = scene.wanted.clone()
+            wanted.sort()
+            let first = got.get_cloned(0) ?? "nothing"
+            expect(mut s, !scene.folder && got == wanted, "${scene.name}: ${got.len()} paths, the first $first")
+        },
+        .FolderPicked { path } => {
+            expect(mut s, scene.folder && scene.wanted.contains(path.clone()), "${scene.name}: the folder was $path")
+        },
+        _ => expect(mut s, false, "${scene.name}: another event than the answer"),
+    }
+    expect(mut s, ProbeSys.window_enabled() == 1, "${scene.name}: the window was left disabled")
+    if s.script.front && ProbeSys.window_front() == 0 {
+        // Windows may refuse while the user works in another program, so this is only told.
+        std.sys.Stdio.eprintln("note: ${scene.name}: the window was not in front afterwards")
+    }
+}
+
+priv fn next_scene(mut s: State) {
+    s.script.at += 1
+    s.script.age = 0
+    s.script.seen = 0
+    s.script.gone = 0
+}
+
+/// Takes the answer if it is there, and goes on to the next scene.
+priv fn take_answer(mut s: State, scene: Scene) needs { traylit.host.HostSys, ProbeSys, std.sys.Stdio } {
+    let event = traylit.host.next_event()
+    let .Some(event) = event else { return }
+    check_answer(mut s, scene, event)
+    s.script.answered += 1
+    next_scene(mut s)
+}
+
+/// Stops the shim with a dialog open, takes the answer, and starts again for the next scene.
+priv fn stop_scene(mut s: State, scene: Scene) needs { traylit.host.HostSys, ProbeSys, std.sys.Clock, std.sys.Stdio } {
+    let before = std.sys.Clock.now()
+    traylit.host.stop()
+    let took = (std.sys.Clock.now() - before) / 1_000_000
+    expect(mut s, took < 2000, "${scene.name}: stop took $took ms")
+    expect(mut s, ProbeSys.dialog_up() == 0, "${scene.name}: the dialog outlived stop")
+    // The answer is there when stop returns.
+    take_answer(mut s, scene)
+    expect(mut s, traylit.host.next_event() == .None, "${scene.name}: more than the answer after stop")
+    expect(mut s, traylit.host.start("Traylit – znovu"), "starting after a dialog")
+    expect(mut s, traylit.host.adopt(TITLE), "adopting after a dialog")
+}
+
+/// The answer must outlive more events than the queue holds, which then has room for one fewer.
+priv fn check_full_queue(mut s: State, scene: Scene) needs { traylit.host.HostSys, ProbeSys, std.sys.Stdio } {
+    take_answer(mut s, scene)
+    let kept: u64 = 0
+    let wanted: u32 = FLOOD_ID + QUEUE_EXTRA.to_u32() + 1
+    loop {
+        let event = traylit.host.next_event()
+        let .Some(event) = event else { break }
+        expect(mut s, event == .Hotkey { id: wanted }, "the queue dropped the wrong events beside an answer")
+        wanted += 1
+        kept += 1
+    }
+    expect(mut s, kept == QUEUE_CAP - 1, "the queue kept $kept events beside an answer")
+}
+
+/// One tick of the scenes. True when they are over.
+priv fn pickers_step(mut s: State) -> bool needs { traylit.host.HostSys, ProbeSys, std.sys.Clock, std.sys.Stdio } {
+    if s.script.at >= s.script.scenes.len() {
+        return true
+    }
+    let scene = s.script.scenes[s.script.at].clone()
+    s.script.age += 1
+    if s.script.age == 1 {
+        // Each dialog answers once: nothing of the last one is left.
+        expect(mut s, traylit.host.next_event() == .None, "${scene.name}: an event before its dialog")
+        s.script.front = ProbeSys.window_front() != 0
+        expect(mut s, open_scene(scene), "${scene.name}: no dialog")
+        if scene.close == .StopAtOnce {
+            stop_scene(mut s, scene)
+        }
+        return false
+    }
+    if s.script.age > SCENE_TICKS {
+        expect(mut s, false, "${scene.name}: no answer in time")
+        stop_scene(mut s, scene)
+        return false
+    }
+    if ProbeSys.dialog_up() != 0 {
+        if s.script.seen == 0 {
+            s.script.seen = s.script.age
+            check_dialog(mut s, scene)
+        }
+        // Time for the dialog to settle, and again after it has gone to another folder.
+        let since = s.script.age - s.script.seen
+        if since == 6 {
+            match scene.close {
+                .Enter => enter(if scene.go.is_empty() { scene.typed } else { scene.go }),
+                .Cancel => ProbeSys.dialog_cancel(),
+                .CancelThenFlood => ProbeSys.dialog_cancel(),
+                .Stop => stop_scene(mut s, scene),
+                .StopAtOnce => {},
+            }
+            return false
+        }
+        if since == 14 && !scene.go.is_empty() {
+            enter(scene.typed)
+        }
+    } else if s.script.seen != 0 {
+        s.script.gone += 1
+    }
+    if scene.close != .CancelThenFlood {
+        take_answer(mut s, scene)
+    } else if s.script.gone == 10 {
+        flood()
+    } else if s.script.gone == 14 {
+        check_full_queue(mut s, scene)
+    }
+    false
+}

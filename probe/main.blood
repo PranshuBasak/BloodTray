@@ -1,6 +1,8 @@
 /// Runs the shim for real and prints what worked. Build it, put the app's icon beside it and run it:
 /// `blood build traylit.probe.main -o out\probe.exe`, `assets\icon.ico` copied to `out\assets\`.
-/// With `--hold` it waits, hidden, for a second copy to ask it to show itself.
+/// It opens the pickers, which close by themselves, and copies to the clipboard, putting its text
+/// back. With `--hold` it waits, hidden, for a second copy to ask it to show itself. With
+/// `--reveal`, `--reveal-long` or `--open-folder` it opens one Explorer window, checks it and closes it.
 /// Close Traylit before running it: the probe uses the app's single-instance name, so beside a
 /// running Traylit it would only print `already running`.
 namespace traylit.probe
@@ -23,6 +25,24 @@ extern service ProbeSys {
     fn drop(paths: [u8]) = "traylit_probe_drop"
     fn window_visible() -> u32 = "traylit_probe_window_visible"
     fn icon_right() -> u32 = "traylit_probe_icon_right"
+    fn dialog_up() -> u32 = "traylit_probe_dialog_up"
+    fn dialog_title(mut title: [u8]) -> u64 = "traylit_probe_dialog_title"
+    fn dialog_types(mut names: [u8]) -> u64 = "traylit_probe_dialog_types"
+    fn dialog_enter(text: [u8]) = "traylit_probe_dialog_enter"
+    fn dialog_cancel() = "traylit_probe_dialog_cancel"
+    fn window_enabled() -> u32 = "traylit_probe_window_enabled"
+    fn window_front() -> u32 = "traylit_probe_window_front"
+    fn spy() -> u32 = "traylit_probe_spy"
+    fn rises() -> u32 = "traylit_probe_rises"
+    fn rises_moved() -> u32 = "traylit_probe_rises_moved"
+    fn clipboard_save() -> u32 = "traylit_probe_clipboard_save"
+    fn clipboard_restore() -> u32 = "traylit_probe_clipboard_restore"
+    fn clipboard_read(mut text: [u8]) -> u64 = "traylit_probe_clipboard_read"
+    fn clipboard_hold(ms: u32) -> u32 = "traylit_probe_clipboard_hold"
+    fn clipboard_wait() = "traylit_probe_clipboard_wait"
+    fn explorers(folder: [u8]) -> u32 = "traylit_probe_explorers"
+    fn selected(folder: [u8], mut names: [u8]) -> u64 = "traylit_probe_selected"
+    fn close_explorers(folder: [u8]) = "traylit_probe_close_explorers"
 }
 
 priv const TITLE: str = "Traylit probe"
@@ -62,6 +82,14 @@ priv struct State {
     shows: u64 = 0,
     shown_at: u64 = 0,
     failures: u64 = 0,
+    /// Whether the probe's hook is on the window, below the shim's.
+    spied: bool = false,
+    /// Where the files made for this run are.
+    root: str = "",
+    script: Script = Script {},
+    /// Whether the pickers have begun, after all else.
+    picking: bool = false,
+    clipboard: str = "not run",
 }
 
 /// Paths of every awkward kind: accents, `&`, longer than 260 characters, and hundreds of them.
@@ -106,6 +134,8 @@ priv fn take_events(mut s: State) needs { traylit.host.HostSys, std.sys.Stdio } 
                 expect(mut s, x == 40.0 && y == 80.0, "the right click was at $x, $y")
             },
             .ShowRequested => s.shows += 1,
+            .Picked { paths: _ } => expect(mut s, false, "an answer of a dialog that was not opened"),
+            .FolderPicked { path: _ } => expect(mut s, false, "an answer of a dialog that was not opened"),
         }
     }
 }
@@ -171,9 +201,16 @@ priv fn check_folders(mut s: State) needs { traylit.host.HostSys, std.sys.Env, s
 }
 
 /// One tick of the whole run. True when the probe is over.
-priv fn step(mut s: State) -> bool needs { traylit.host.HostSys, ProbeSys, std.sys.Env, std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
+priv fn step(mut s: State) -> bool needs { traylit.host.HostSys, ProbeSys, std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
+    if s.picking {
+        return pickers_step(mut s)
+    }
     s.ticks += 1
     if s.adopted == 0 {
+        // Before the shim's hook, which then passes messages on to this one.
+        if !s.spied {
+            s.spied = ProbeSys.spy() != 0
+        }
         if traylit.host.adopt(TITLE) {
             s.adopted = s.ticks
         }
@@ -198,6 +235,10 @@ priv fn step(mut s: State) -> bool needs { traylit.host.HostSys, ProbeSys, std.s
             ProbeSys.restart_explorer()
         },
         5 => {
+            // The release inside was preceded by a move there, the one outside by none.
+            let rises = ProbeSys.rises()
+            let moved = ProbeSys.rises_moved()
+            expect(mut s, s.spied && rises == 2 && moved == 1, "$moved of $rises right releases after a move")
             s.tray_again = ProbeSys.tray_present() == 1 && traylit.host.has_tray()
             traylit.host.tray_menu([("show", "Otevřít"), ("quit", "Konec & úklid")])
             ProbeSys.open_menu()
@@ -231,7 +272,13 @@ priv fn step(mut s: State) -> bool needs { traylit.host.HostSys, ProbeSys, std.s
         },
         28 => {
             expect(mut s, traylit.host.next_event() == .None, "an event came after stop")
-            return true
+            expect(mut s, !traylit.host.pick_files("Zkouška", [], false, "All"), "a dialog without a window")
+            expect(mut s, traylit.host.start("Traylit – zkouška"), "starting for the pickers")
+            expect(mut s, traylit.host.adopt(TITLE), "adopting for the pickers")
+            check_clipboard(mut s)
+            check_refusals(mut s, s.root)
+            s.script = Script { scenes: make_scenes(s.root)? }
+            s.picking = true
         },
         _ => {},
     }
@@ -267,13 +314,32 @@ priv fn summary(s: State) -> str {
     } else {
         let tray = s.tray_first && s.tray_again && s.shows == 1 && s.menu_read && s.chosen == 1
         let hotkey = s.hotkey_taken && s.hotkeys == 1
-        "tray=$tray hotkey=$hotkey drop=${s.drops} right=${s.rights}\n"
+        "tray=$tray hotkey=$hotkey drop=${s.drops} right=${s.rights}\npickers=${s.script.answered} clipboard=${s.clipboard}\n"
     }
 }
 
 priv fn passed(s: State) -> bool {
-    let wanted = if s.hold { "show=1\n" } else { "tray=true hotkey=true drop=1 right=1\n" }
-    s.failures == 0 && summary(s) == wanted
+    if s.hold {
+        return s.failures == 0 && s.shows == 1
+    }
+    // Every scene answered. A clipboard test that was skipped is not a failure.
+    let ran = s.script.answered == s.script.scenes.len() && (s.clipboard == "ok" || s.clipboard == "skipped")
+    s.failures == 0 && ran && summary(s).starts_with("tray=true hotkey=true drop=1 right=1\n")
+}
+
+/// The folder this run keeps its files in, under the user's temporary folder, by its long name.
+priv fn run_folder() -> str needs { std.sys.Clock, std.sys.Env } {
+    "${std.sys.Env.var("LOCALAPPDATA") ?? ""}\\Temp\\traylit-probe-${std.sys.Clock.now()}"
+}
+
+/// One of the Explorer checks, without a window of the probe's own.
+priv fn explorer_run(open: bool, long: bool) -> u8 needs { traylit.host.HostSys, ProbeSys, std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
+    let root = run_folder()
+    std.sys.Fs.make_dir_all(root)?
+    let good = check_explorer(root, open, long)?
+    std.sys.Fs.remove_tree(root)?
+    std.sys.Stdio.write_out(std.bytes.of_str("explorer=$good\n"))?
+    if good { 0 } else { 1 }
 }
 
 priv fn draw(_id: Win, s: State, mut v: ui.View<Msg>) {
@@ -285,11 +351,15 @@ priv fn draw(_id: Win, s: State, mut v: ui.View<Msg>) {
 
 pub fn main() -> u8 fails { std.sys.IoError } {
     provide { ui.WindowHost, traylit.host.HostSys, ProbeSys, std.sys.Host } {
+        let args = std.os.args()
+        if args.contains("--reveal") || args.contains("--reveal-long") || args.contains("--open-folder") {
+            return explorer_run(args.contains("--open-folder"), args.contains("--reveal-long"))?
+        }
         if !traylit.host.first_instance() {
             std.sys.Stdio.write_out(std.bytes.of_str("already running\n"))?
             return 0
         }
-        let hold = std.os.args().contains("--hold")
+        let hold = args.contains("--hold")
         // Stopping what was never started does nothing.
         traylit.host.stop()
         let up = traylit.host.start("Traylit – zkouška")
@@ -297,7 +367,8 @@ pub fn main() -> u8 fails { std.sys.IoError } {
         defer traylit.host.stop()
         let runner = ui.app.Runner.open<Win, Msg>()
         defer runner.close()
-        let state = State { hold }
+        let state = State { hold, root: run_folder() }
+        std.sys.Fs.make_dir_all(state.root)?
         expect(mut state, up && still_up && traylit.host.has_tray(), "start gave no tray icon")
         while runner.next(mut state, { _s, mut shell =>
             shell.window(.Main, TITLE, 360.0, 160.0)
@@ -319,6 +390,7 @@ pub fn main() -> u8 fails { std.sys.IoError } {
                 },
             }
         }) {}
+        std.sys.Fs.remove_tree(state.root)?
         std.sys.Stdio.write_out(std.bytes.of_str(summary(state)))?
         if passed(state) { 0 } else { 1 }
     }

@@ -373,6 +373,9 @@ priv fn handle_host(mut s: State, event: traylit.host.Event) -> Vec<Ask> {
         .ShowRequested => show_window(mut s),
         // The file job page takes drops; the home page has no use for them.
         .Drop { paths: _ } => [],
+        // Answers of the pickers, which only the file job and settings pages open.
+        .Picked { paths: _ } => [],
+        .FolderPicked { path: _ } => [],
         .RightClick { x, y } => {
             open_menu(mut s, x, y)
             []
