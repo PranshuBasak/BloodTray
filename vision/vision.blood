@@ -1,0 +1,66 @@
+namespace traylit.vision
+
+// What Windows can do with files without a window: draw PDF pages and read their text.
+
+/// The C++ side, in `native/`, which `main` provides.
+pub extern service VisionSys {
+    fn pdf_open(path: [u8]) -> u64 = "traylit_vision_pdf_open"
+    fn pdf_pages(pdf: u64) -> u32 = "traylit_vision_pdf_pages"
+    fn pdf_draw(pdf: u64, page: u32, path: [u8]) -> u32 = "traylit_vision_pdf_draw"
+    fn pdf_read(pdf: u64, page: u32) -> u32 = "traylit_vision_pdf_read"
+    fn pdf_text(pdf: u64, mut out: [u8]) -> u64 = "traylit_vision_pdf_text"
+    fn pdf_close(pdf: u64) = "traylit_vision_pdf_close"
+}
+
+@derive(Copy, Eq)
+pub enum PdfError {
+    /// It is damaged, or it has a password.
+    CannotOpen,
+    /// Windows has no language whose text it can read.
+    NoLanguage,
+    Failed,
+}
+
+/// An open PDF. Close it with `Pdf.close`.
+pub linear struct Pdf {
+    priv handle: u64,
+}
+
+/// Opens the PDF at the whole path `path`.
+pub fn open_pdf(path: str) -> Pdf needs { VisionSys } fails { PdfError } {
+    let handle = VisionSys.pdf_open(std.bytes.of_str(path))
+    if handle == 0 {
+        fail .CannotOpen
+    }
+    Pdf { handle }
+}
+
+pub fn Pdf.close(move pdf: Pdf) needs { VisionSys } {
+    let Pdf { handle } = move pdf
+    VisionSys.pdf_close(handle)
+}
+
+pub fn Pdf.pages(pdf: Pdf) -> u32 needs { VisionSys } {
+    VisionSys.pdf_pages(pdf.handle)
+}
+
+/// Writes the page `page`, counted from 0, as a PNG 2400 pixels long to the new file `out`.
+pub fn Pdf.draw(pdf: Pdf, page: u32, out: str) needs { VisionSys } fails { PdfError } {
+    let ended = VisionSys.pdf_draw(pdf.handle, page, std.bytes.of_str(out))
+    if ended != 0 {
+        fail .Failed
+    }
+}
+
+/// The text on the page `page`, line by line, also where it is only a picture of text.
+pub fn Pdf.text(pdf: Pdf, page: u32) -> str needs { VisionSys } fails { PdfError } {
+    match VisionSys.pdf_read(pdf.handle, page) {
+        0 => {}
+        2 => fail .NoLanguage,
+        _ => fail .Failed,
+    }
+    let none: Vec<u8> = []
+    let out = Vec.filled<u8>(VisionSys.pdf_text(pdf.handle, mut none), 0)
+    let _ = VisionSys.pdf_text(pdf.handle, mut out)
+    std.text.from_utf8_lossy(out.view_of())
+}
