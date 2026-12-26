@@ -229,6 +229,55 @@ test "a source that is relative, gone or a folder is missing" {
     }
 }
 
+// The file dialog gives a path longer than 260 characters with `\\?\` before it.
+test "a source whose path is over 260 characters is read, and the result is named after it" {
+    provide { std.sys.Host } {
+        let temp = std.r#test.TempDir.with_prefix("traylit-deep")?
+        defer std.r#test.TempDir.close_quiet(move temp)
+        let root = std.r#test.TempDir.path(temp)
+        let short = inside(root, "clip.mp4")
+        make_clip(short, 1)?
+        let folder: str = r"\\?\"
+        folder.push(std.sys.Fs.resolve(root)?.replace("/", r"\"))
+        for _ in 0..3 {
+            folder.push(r"\")
+            folder.push("hluboká složka ".repeat(7))
+            folder.push("x")
+        }
+        std.sys.Fs.make_dir_all(folder)?
+        let source = "$folder\\$ACCENTED.mp4"
+        assert source.len() > 260
+        std.sys.Fs.write(source, std.sys.Fs.read(short)?)?
+        let out = inside(root, "out")
+        let result = run_tool("volume", source, "150", out)?
+        assert result == inside(inside(out, "Audio"), "$ACCENTED - hlasitost.mp3")
+        assert std.sys.Fs.stat(result)?.len > 0
+    }
+}
+
+// A drive that is not there, and a file where a folder would have to be: neither can be written to.
+test "an output folder that cannot be made is an Io error that says where to look" {
+    provide { std.sys.Host } {
+        let temp = std.r#test.TempDir.with_prefix("traylit-nowhere")?
+        defer std.r#test.TempDir.close_quiet(move temp)
+        let root = std.r#test.TempDir.path(temp)
+        let source = inside(root, "clip.mp4")
+        make_clip(source, 1)?
+        let blocked = inside(root, "a file")
+        std.sys.write_text(blocked, "in the way")?
+        for out in [inside(blocked, "out"), r"?:\out"] {
+            let failed = (try run_tool("volume", source, "150", out)).err()
+            assert failed is .Some(.Io { .. })
+            if failed is .Some(e) {
+                let words = message(e, true)
+                assert words.starts_with("Check the output path in Settings. ")
+                assert words.len() > "Check the output path in Settings. ".len()
+                assert message(e, false).starts_with("Zkontroluj cestu v nastavení. ")
+            }
+        }
+    }
+}
+
 test "an option that is refused leaves no work folder" {
     provide { std.sys.Host } {
         let temp = std.r#test.TempDir.with_prefix("traylit-refused")?

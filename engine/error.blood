@@ -17,7 +17,8 @@ pub enum Error {
     UnknownTool,
     /// What the program itself said went wrong. `line` is empty when it failed and said nothing.
     Tool { line: str },
-    /// What the system said when a file or a folder failed.
+    /// What the system said when a file or a folder failed. A job works only in the output
+    /// folder, so this is about that folder.
     Io { detail: str },
 }
 
@@ -41,7 +42,7 @@ pub fn message(e: Error, en: bool) -> str {
         } else {
             line.clone()
         },
-        .Io { detail } => detail.clone(),
+        .Io { detail } => "${tr(en, "Zkontroluj cestu v nastavení.", "Check the output path in Settings.")} $detail",
     }
 }
 

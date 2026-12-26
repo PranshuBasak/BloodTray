@@ -257,7 +257,8 @@ test "messages in both languages" {
     expect_texts(.TooManyNames, "Too many files with the same name.", "Příliš mnoho souborů se stejným názvem.")
     expect_texts(.UnknownTool, "Unknown tool.", "Neznámý nástroj.")
     expect_texts(.Tool { line: "x.mp4: Invalid data found" }, "x.mp4: Invalid data found", "x.mp4: Invalid data found")
-    expect_texts(.Io { detail: "disk full" }, "disk full", "disk full")
+    // What the system said, after where to look, in the original's words.
+    expect_texts(.Io { detail: "disk full" }, "Check the output path in Settings. disk full", "Zkontroluj cestu v nastavení. disk full")
 }
 
 test "a tool that failed without saying why still gets a message" {
