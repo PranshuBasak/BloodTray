@@ -108,16 +108,10 @@ priv fn handle_host(mut s: State, event: traylit.host.Event) -> Vec<Ask> {
         },
         .Hotkey { id } => if id == SHOW_HOTKEY { show_window(mut s) } else { [] },
         .ShowRequested => show_window(mut s),
-        // Only the page of a file tool takes drops, as in the original.
-        .Drop { paths } => {
-            drop_files(mut s, paths.clone())
-            []
-        }
+        // Only the page of a tool for files takes drops, as in the original.
+        .Drop { paths } => drop_files(mut s, paths.clone()),
         // The answers of the dialogs.
-        .Picked { paths } => {
-            picked(mut s, paths.clone())
-            []
-        }
+        .Picked { paths } => picked(mut s, paths.clone()),
         .FolderPicked { path } => folder_picked(mut s, path.clone()),
         .SessionEnding => [.Quit],
         .RightClick { x, y } => {

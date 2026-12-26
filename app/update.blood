@@ -131,11 +131,16 @@ priv fn apply(mut s: State, move msg: Msg) -> Vec<Ask> {
             search_symbols(mut s)
             []
         }
-        .Pick => pick(mut s),
-        .Picked(paths) => {
-            picked(mut s, move paths)
+        .Look(edit, w, h) => {
+            edit_look(mut s, edit, w, h)
             []
         }
+        .LookSpot(down, text, w, h) => {
+            type_spot(mut s, down, text, w, h)
+            []
+        }
+        .Pick => pick(mut s),
+        .Picked(paths) => picked(mut s, move paths),
         .RemoveFile => {
             remove_file(mut s)
             []

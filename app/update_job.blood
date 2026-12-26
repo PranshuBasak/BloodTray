@@ -163,23 +163,23 @@ priv fn keep_choice(mut s: State) {
 
 /// Takes `paths` as the open tool's files, or the first of them if it takes only one. None at all
 /// changes nothing.
-priv fn take_files(mut s: State, move paths: Vec<str>) {
-    let .Some(first) = paths.get_cloned(0) else { return }
+priv fn take_files(mut s: State, move paths: Vec<str>) -> Vec<Ask> {
+    let .Some(first) = paths.get_cloned(0) else { return [] }
     let too_many = paths.len() > 1 && !takes_many(open_id(s))
+    let asks = if open_photo_tool(s) { open_photo(mut s, first) } else { [] }
     s.form.files = if too_many { [move first] } else { move paths }
     s.form.outcome = .None
     s.notice = if too_many { .Some(one_file_notice(s.prefs.en)) } else { .None }
     keep_choice(mut s)
+    asks
 }
 
-priv fn drop_files(mut s: State, move paths: Vec<str>) {
-    if s.page == .Tool && open_file_tool(s) {
-        take_files(mut s, move paths)
-    }
+priv fn drop_files(mut s: State, move paths: Vec<str>) -> Vec<Ask> {
+    if takes_file(s) { take_files(mut s, move paths) } else { [] }
 }
 
 priv fn pick(mut s: State) -> Vec<Ask> {
-    if s.page != .Tool || !open_file_tool(s) || s.dialog.is_some() {
+    if !takes_file(s) || s.dialog.is_some() {
         return []
     }
     s.dialog = .Some(.File(open_id(s)))
@@ -187,19 +187,18 @@ priv fn pick(mut s: State) -> Vec<Ask> {
 }
 
 /// The answer of the file dialog. It counts only if the tool that asked is still on screen.
-priv fn picked(mut s: State, move paths: Vec<str>) {
+priv fn picked(mut s: State, move paths: Vec<str>) -> Vec<Ask> {
     if !(s.dialog is .Some(.File(_))) {
-        return
+        return []
     }
     let wanted = s.dialog == .Some(Dialog.File(open_id(s))) && s.page == .Tool
     s.dialog = .None
-    if wanted {
-        take_files(mut s, move paths)
-    }
+    if wanted { take_files(mut s, move paths) } else { [] }
 }
 
 priv fn remove_file(mut s: State) {
     s.form.files = []
+    s.form.look = new_look(0)
     s.form.outcome = .None
     s.notice = .None
     keep_choice(mut s)

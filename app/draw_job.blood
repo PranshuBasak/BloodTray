@@ -20,7 +20,9 @@ priv fn draw_drop_area(s: State, mut v: ui.View<Msg>, compact: bool, width: f32)
     let height: f32 = if small { if bare { 127.0 } else { 74.0 } } else if bare { 240.0 } else { 166.0 }
     // A low one has its icon beside the words.
     let stacked = height > 99.0
-    let title = if takes_many(t.id) {
+    let title = if is_photo_tool(t) {
+        tr(s.prefs.en, "Vybrat nebo přetáhnout obrázek", "Select or drop an image")
+    } else if takes_many(t.id) {
         tr(s.prefs.en, "Vybrat nebo přetáhnout soubory", "Select or drop files")
     } else {
         tr(s.prefs.en, "Vybrat nebo přetáhnout soubor", "Select or drop a file")
@@ -31,8 +33,14 @@ priv fn draw_drop_area(s: State, mut v: ui.View<Msg>, compact: bool, width: f32)
     let about_style = text_style(mut v, about_font, muted())
     let room = width - (if stacked { 20.0 } else { 54.0 })
     let words = fit(mut v, title, title_font, room)
-    // The catalogue leaves out what Mega Converter takes.
-    let kinds = if t.formats.is_empty() { tr(s.prefs.en, "Video, zvuk, obrázky, titulky", "Video, audio, images, subtitles") } else { t.formats.clone() }
+    // The catalogue leaves out what Mega Converter and the photo tools take.
+    let kinds: str = if !t.formats.is_empty() {
+        t.formats.clone()
+    } else if is_photo_tool(t) {
+        "PNG, JPG, WebP, BMP, GIF"
+    } else {
+        tr(s.prefs.en, "Video, zvuk, obrázky, titulky", "Video, audio, images, subtitles")
+    }
     let formats = fit(mut v, kinds, about_font, room)
     let edge = rgb(62, 63, 72)
     let look = ui.Style {

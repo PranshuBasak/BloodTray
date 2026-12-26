@@ -52,6 +52,8 @@ pub struct Form {
     /// The number box has just got the keyboard, and nothing has been typed or clicked there since.
     pub entering: bool,
     pub picker: Option<Picker>,
+    /// The picture of a photo tool.
+    pub look: Look,
 }
 
 /// An empty form.
@@ -74,6 +76,7 @@ pub fn Form.new() -> Form {
         typed: .None,
         entering: false,
         picker: .None,
+        look: new_look(0),
     }
 }
 
@@ -189,6 +192,10 @@ pub struct State {
     pub symbol_search: (str, u64),
     /// How many `Ask.RunText` there have been.
     pub runs: u64,
+    /// How many `Ask.LoadPhoto` there have been.
+    pub looks: u64,
+    /// The uploaded picture of the open photo tool. `main` keeps it in step with `look_key`.
+    pub look_image: ui.ImageId,
     /// The catalogue in the other language.
     pub other_tools: Vec<traylit.core.Tool>,
     /// The uploaded icons, by the keys of `icon_wishes`, and the brand mark as "brand". One that is
@@ -239,6 +246,8 @@ pub fn State.new(move prefs: traylit.core.Prefs, move english: Vec<traylit.core.
         copied: .None,
         symbol_search: ("", 0),
         runs: 0,
+        looks: 0,
+        look_image: ui.ImageId.none(),
         other_tools: move other_tools,
         icons: Map.new(),
         hover: .None,

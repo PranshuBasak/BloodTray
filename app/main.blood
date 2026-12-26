@@ -27,6 +27,8 @@ priv struct Program {
     priv state: State,
     priv driver: Driver,
     priv watched: Watched = Watched {},
+    /// What the uploaded picture of a photo tool was made from.
+    priv looked: Option<LookKey> = .None,
     /// The window's handle in the UI library, 0 until it is open.
     priv window: u64 = 0,
 }
@@ -81,6 +83,8 @@ priv fn launch(render: bool) -> u8 needs { ui.WindowHost, traylit.host.HostSys, 
 
     let orders = std.sync.Channel.new<JobOrder>(0)
     let ended = std.sync.Channel.new<Outcome>(0)
+    let loads = std.sync.Channel.new<LoadOrder>(0)
+    let loaded = std.sync.Channel.new<Loaded>(0)
     let cancel: std.sync.Shared<std.sync.Atomic<u64>> = std.sync.Shared.new_atomic<u64>(0)
     let programs = traylit.engine.Programs {
         tools_dir: inside(beside, "tools"),
@@ -102,14 +106,17 @@ priv fn launch(render: bool) -> u8 needs { ui.WindowHost, traylit.host.HostSys, 
             let _ = remove_leftovers(if render { "" } else { programs.downloads_dir.clone() }, now, cancel)
             work(orders, ended, cancel, programs)
         }
-        let status = show(mut program, render, places.data, bitmaps, assets.mark, orders, ended, cancel)
+        let loader = fork { load(loads, loaded) }
+        let status = show(mut program, render, places.data, bitmaps, assets.mark, orders, ended, loads, loaded, cancel)
         stop_worker(orders, cancel)
+        std.sync.Channel.close(loads)
         // Before the worker is waited for: a drive that does not answer can hold it longer than an
         // ending Windows session waits.
         if !render {
             write_last(program.driver, program.state.prefs, places.data)
         }
         worker.join_ok()
+        loader.join_ok()
         status
     }
     // After the save, as this lets an ending session go on.
@@ -119,6 +126,8 @@ priv fn launch(render: bool) -> u8 needs { ui.WindowHost, traylit.host.HostSys, 
     }
     std.sync.Channel.release(move orders)
     std.sync.Channel.release(move ended)
+    std.sync.Channel.release(move loads)
+    std.sync.Channel.release(move loaded)
     std.sync.Shared.release_atomic(move cancel)
     status
 }
@@ -132,7 +141,7 @@ priv fn complain(words: str, render: bool) needs { traylit.host.HostSys, std.sys
 }
 
 /// The window, from its opening until the app is to quit.
-priv fn show(mut p: Program, render: bool, data: str, bitmaps: Vec<IconBitmap>, mark: Vec<u8>, orders: std.sync.Channel<JobOrder>, ended: std.sync.Channel<Outcome>, cancel: std.sync.Shared<std.sync.Atomic<u64>>) -> u8 needs { ui.WindowHost, traylit.host.HostSys, std.sys.Clock, std.sys.Fs, std.sys.Random } {
+priv fn show(mut p: Program, render: bool, data: str, bitmaps: Vec<IconBitmap>, mark: Vec<u8>, orders: std.sync.Channel<JobOrder>, ended: std.sync.Channel<Outcome>, loads: std.sync.Channel<LoadOrder>, loaded: std.sync.Channel<Loaded>, cancel: std.sync.Shared<std.sync.Atomic<u64>>) -> u8 needs { ui.WindowHost, traylit.host.HostSys, std.sys.Clock, std.sys.Fs, std.sys.Random } {
     let runner = ui.app.Runner.open<ui.app.Main, Msg>()
     defer runner.close()
     runner.set_quit_policy(.Explicit)
@@ -142,7 +151,7 @@ priv fn show(mut p: Program, render: bool, data: str, bitmaps: Vec<IconBitmap>, 
     let adopted = false
     let dressed = false
     while runner.next(mut p, declare, { _, p, mut v => draw(p.state, mut v) }, { mut p, move msg, mut commands =>
-        hear(mut p, move msg, mut commands, orders, cancel)
+        hear(mut p, move msg, mut commands, orders, loads, cancel)
     }) {
         let .Some(info) = runner.window(ui.app.MAIN) else { return NO_WINDOW }
         p.window = runner.window_handle(ui.app.MAIN)
@@ -167,6 +176,14 @@ priv fn show(mut p: Program, render: bool, data: str, bitmaps: Vec<IconBitmap>, 
                 let _ = sh.set_window_level(if on { .Floating } else { .Normal })
             })
         }
+        loop {
+            let came = loaded.try_recv()
+            let .Ok(came) = move came else { break }
+            if take_loaded(mut p.state, move came) {
+                runner.invalidate(ui.app.MAIN)
+            }
+        }
+        show_look(mut p, mut runner, info)
         let news: Vec<Msg> = []
         loop {
             let event = traylit.host.next_event()
@@ -188,12 +205,12 @@ priv fn show(mut p: Program, render: bool, data: str, bitmaps: Vec<IconBitmap>, 
         }
         for msg in news {
             let _ = runner.send(mut p, ui.app.MAIN, msg.clone(), { mut p, move msg, mut commands =>
-                hear(mut p, move msg, mut commands, orders, cancel)
+                hear(mut p, move msg, mut commands, orders, loads, cancel)
             })
         }
         if !p.driver.quit {
             let window = p.window
-            let ran_out = watch_countdown(mut p.driver, mut p.state, { act => outside(act, window, orders, cancel) })
+            let ran_out = watch_countdown(mut p.driver, mut p.state, { act => outside(act, window, orders, loads, cancel) })
             // A window out of sight shows how things stand when it comes back.
             if ran_out && in_sight(p.state) {
                 runner.invalidate(ui.app.MAIN)
@@ -201,6 +218,25 @@ priv fn show(mut p: Program, render: bool, data: str, bitmaps: Vec<IconBitmap>, 
         }
     }
     0
+}
+
+/// Makes the uploaded picture of a photo tool anew if something else is to show.
+priv fn show_look(mut p: Program, mut runner: ui.app.Runner<ui.app.Main, Msg>, info: ui.WindowInfo) needs { ui.WindowHost } {
+    let key = look_key(p.state, info.w, info.h, info.scale)
+    if key == p.looked {
+        return
+    }
+    let picture: Option<image.Image> = if key is .Some(wanted) { look_picture(p.state, wanted) } else { .None }
+    p.looked = key
+    let _ = runner.with_window(ui.app.MAIN, { mut sh =>
+        if picture is .Some(img) {
+            p.state.look_image = sh.replace_image(p.state.look_image, img.pixels.view_of(), img.w.to_u64(), img.h.to_u64())
+        } else {
+            sh.release_image(p.state.look_image)
+            p.state.look_image = ui.ImageId.none()
+        }
+    })
+    runner.invalidate(ui.app.MAIN)
 }
 
 /// Selects the first `length` bytes of `field` in the window.
@@ -232,9 +268,9 @@ priv fn declare(p: Program, mut sh: ui.app.Shell<ui.app.Main, Msg>) {
 }
 
 /// Handles one message, and what it leaves for the window's commands.
-priv fn hear(mut p: Program, move msg: Msg, mut commands: ui.Cmds<Msg>, orders: std.sync.Channel<JobOrder>, cancel: std.sync.Shared<std.sync.Atomic<u64>>) needs { ui.WindowHost, traylit.host.HostSys, std.sys.Clock, std.sys.Fs, std.sys.Random } {
+priv fn hear(mut p: Program, move msg: Msg, mut commands: ui.Cmds<Msg>, orders: std.sync.Channel<JobOrder>, loads: std.sync.Channel<LoadOrder>, cancel: std.sync.Shared<std.sync.Atomic<u64>>) needs { ui.WindowHost, traylit.host.HostSys, std.sys.Clock, std.sys.Fs, std.sys.Random } {
     let window = p.window
-    serve(mut p.driver, mut p.state, move msg, { act => outside(act, window, orders, cancel) })
+    serve(mut p.driver, mut p.state, move msg, { act => outside(act, window, orders, loads, cancel) })
     if p.driver.quit {
         // At once: the window and the worker take a while to go, and a second start must not be
         // told to show a copy that will not.
@@ -248,7 +284,7 @@ priv fn hear(mut p: Program, move msg: Msg, mut commands: ui.Cmds<Msg>, orders: 
 }
 
 /// Does what `serve` asks of the outside.
-priv fn outside(act: Act, window: u64, orders: std.sync.Channel<JobOrder>, cancel: std.sync.Shared<std.sync.Atomic<u64>>) -> Answer needs { ui.WindowHost, traylit.host.HostSys } {
+priv fn outside(act: Act, window: u64, orders: std.sync.Channel<JobOrder>, loads: std.sync.Channel<LoadOrder>, cancel: std.sync.Shared<std.sync.Atomic<u64>>) -> Answer needs { ui.WindowHost, traylit.host.HostSys } {
     match act {
         .Copy(text) => answered(traylit.host.copy_text(text)),
         // What `ui.Window.clipboard_read` calls; a message handler has no `ui.Window`.
@@ -266,6 +302,7 @@ priv fn outside(act: Act, window: u64, orders: std.sync.Channel<JobOrder>, cance
         .PickFiles(all_files, many) => answered(traylit.host.pick_files("", [], many, all_files)),
         .PickFolder(start) => answered(traylit.host.pick_folder("", start)),
         .StartJob(order) => answered(hand_over(orders, cancel, order.clone())),
+        .Load(order) => answered(loads.try_send(order.clone()) is .Ok(_)),
         .CancelJob => {
             ask_to_stop(cancel)
             .Done

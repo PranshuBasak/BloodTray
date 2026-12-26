@@ -1,0 +1,180 @@
+namespace traylit.app
+
+// The pages that look at a picture. Color Finder picks a pixel of it, Photo palette has its main
+// colours, and Image info its size.
+
+/// How high the rows under the picture of Color Finder are: the controls, and the colour.
+priv fn finder_rows(compact: bool) -> (f32, f32) {
+    if compact { (30.0, 49.0) } else { (36.0, 68.0) }
+}
+
+/// The size of the picture on the page of the open photo tool, without its frame, in a window of this
+/// size. The page then fits the window, unless that is very low.
+priv fn photo_room(s: State, width: f32, height: f32) -> (f32, f32) {
+    let compact = is_compact(s.prefs, width)
+    let room = page_room(s.prefs, width)
+    let gap: f32 = if compact { 7.0 } else { 11.0 }
+    let taken = header_height(compact, width) + (if compact { 31.0 } else { 42.0 }) + gap
+    if page_framed(compact, room) {
+        taken += 2.0 * CARD_PAD
+    }
+    if !compact && height >= SHORT {
+        taken += 32.0 + gap
+    }
+    let high = if open_id(s) == "finder" {
+        let (controls, color) = finder_rows(compact)
+        std.f32.max(height - taken - controls - color - 3.0 * gap, 95.0)
+    } else if compact {
+        126.0
+    } else {
+        std.f32.clamp(height - taken - 132.0, 156.0, 540.0)
+    }
+    (page_content(compact, room) - 2.0, high - 2.0)
+}
+
+/// The page of a photo tool.
+priv fn draw_photo(s: State, mut v: ui.View<Msg>, compact: bool, width: f32) {
+    if s.form.files.is_empty() {
+        draw_drop_area(s, mut v, compact, width)
+        return
+    }
+    draw_file(s, mut v, compact, width)
+    if s.form.look.error is .Some(error) {
+        let st = text_style(mut v, regular(body_size(compact)), red())
+        v.text("error", traylit.engine.message(error, s.prefs.en), st)
+        return
+    }
+    let (w, h) = photo_room(s, v.width(), v.height())
+    draw_picture(s, mut v, w, h)
+    let .Some(photo) = s.form.look.photo else { return }
+    if open_id(s) == "finder" {
+        draw_finder_controls(s, mut v, photo, compact, w, h)
+        draw_found(s, mut v, photo, compact)
+        return
+    }
+    let st = text_style(mut v, regular(body_size(compact)), ink())
+    let size = "${photo.img.w} × ${photo.img.h} px  ·  "
+    size.push_f64_ties_even(photo.img.w.to_f64() * photo.img.h.to_f64() / 1_000_000.0, 2)
+    size.push(" MP")
+    v.text("size", size, st)
+    if open_id(s) == "palette" {
+        color_buttons(mut v, "colors", photo.colors, compact, width)
+    } else {
+        let words = tr(s.prefs.en, "Kopírovat rozměry a poměr", "Copy size and aspect ratio")
+        action(mut v, "copy", words, .Primary, true, button_height(compact), compact, .CopyValue(size_and_ratio(photo.img.w, photo.img.h)))
+    }
+    draw_copied(s, mut v, compact)
+}
+
+/// The picture in its frame, or a sign that it is being opened.
+priv fn draw_picture(s: State, mut v: ui.View<Msg>, w: f32, h: f32) {
+    let frame = v.style(ui.Style { bg: .Some(field_fill()), border_w: 1.0, border: .Some(line()) })
+    let finder = open_id(s) == "finder"
+    let held = s.form.look.grip.is_some()
+    v.stack("picture", ui.Box { h: .Fixed(h + 2.0), pad: ui.Insets.all(1.0), style: frame }) { mut v =>
+        if s.form.look.waiting {
+            v.row("wait", ui.Box { h: .Fill, align: .Center, justify: .Center }) { mut v =>
+                if in_sight(s) {
+                    ui.kit.spinner(mut v, "arc", 18.0, ink())
+                }
+            }
+        } else if !s.look_image.is_none() {
+            v.image("pixels", ui.Size { w, h }, s.look_image)
+        }
+    }
+    // For the box as a whole, so that it comes after what lies on it.
+    if finder && s.form.look.photo.is_some() {
+        v.on_input({ move event => look_input(event, held, w, h) })
+    }
+}
+
+/// What the pointer does on the picture.
+priv fn look_input(e: ui.InputEvent, held: bool, w: f32, h: f32) -> ui.Reply<Msg> {
+    // The frame takes one point.
+    let (x, y) = (e.x - 1.0, e.y - 1.0)
+    match e.kind {
+        .Down { button, clicks } => if !(button is .Left) {
+            .Pass
+        } else if clicks >= 2 {
+            .Send(.Look(.Fit, w, h))
+        } else {
+            .Send(.Look(.Press { x, y }, w, h))
+        },
+        .Move => if held { .Send(.Look(.Drag { x, y }, w, h)) } else { .Pass },
+        .Up { button: _ } => if held { .Send(.Look(.Release { x, y }, w, h)) } else { .Pass },
+        .Cancel => if held { .Send(.Look(.Lost, w, h)) } else { .Pass },
+        .Wheel { dx: _, dy, precise: _ } => if dy == 0.0 { .Pass } else { .Send(.Look(.Wheel { x, y, by: dy }, w, h)) },
+        _ => .Pass,
+    }
+}
+
+/// The place of the chosen pixel, the size of the picture and how close it is.
+priv fn draw_finder_controls(s: State, mut v: ui.View<Msg>, photo: Photo, compact: bool, w: f32, h: f32) {
+    let en = s.prefs.en
+    let (height, _) = finder_rows(compact)
+    let field: f32 = if compact { 54.0 } else { 74.0 }
+    let level: f32 = if compact { 62.0 } else { 90.0 }
+    let st = text_style(mut v, regular(12.0), muted())
+    let look = s.form.look
+    let scale = lens_in(look, room_of(look, w, h)).scale
+    v.row("controls", ui.Box { h: .Fixed(height), align: .Center, gap: 5.0 }) { mut v =>
+        v.text("x", "X", st)
+        v.col("column", ui.Box { w: .Fixed(field) }) { mut v =>
+            line_field(mut v, "field", "X", look.typed.0, compact, whole_number(look.typed.0).is_none(), .Left, { move text => Msg.LookSpot(false, move text, w, h) })
+        }
+        v.text("y", "Y", st)
+        v.col("row", ui.Box { w: .Fixed(field) }) { mut v =>
+            line_field(mut v, "field", "Y", look.typed.1, compact, whole_number(look.typed.1).is_none(), .Left, { move text => Msg.LookSpot(true, move text, w, h) })
+        }
+        v.row("size", ui.Box { align: .Center, justify: .Center }) { mut v =>
+            if !compact {
+                v.text("words", "${photo.img.w} × ${photo.img.h} px", st)
+            }
+        }
+        look_button(mut v, "less", "−", tr(en, "Oddálit", "Zoom out"), height, height, .Look(.Closer(0.5), w, h))
+        look_button(mut v, "fit", "${std.f64.round(scale * 100.0).to_u64()}%", tr(en, "Celý obrázek", "Fit image"), level, height, .Look(.Fit, w, h))
+        look_button(mut v, "more", "+", tr(en, "Přiblížit", "Zoom in"), height, height, .Look(.Closer(2.0), w, h))
+    }
+    let arrows: [(ui.KeyIn, i64, i64); 4] = [(.Left, -1, 0), (.Right, 1, 0), (.Up, 0, -1), (.Down, 0, 1)]
+    for (key, dx, dy) in arrows {
+        v.key(key, ui.Mods {}, .Look(.Step(dx, dy), w, h))
+    }
+}
+
+/// A small button that shows `words` and is called `name`.
+priv fn look_button(mut v: ui.View<Msg>, key: str, words: str, name: str, width: f32, height: f32, move msg: Msg) {
+    let st = text_style(mut v, bold(13.0), ink())
+    v.stack(key, ui.Box { w: .Fixed(width), h: .Fixed(height) }) { mut v =>
+        hit_area(mut v, name, framed(field_fill(), hover_fill(), line()), move msg)
+        centred(mut v, words, st)
+    }
+}
+
+/// The colour of the chosen pixel. A press on it copies it as RGB, the button as hex.
+priv fn draw_found(s: State, mut v: ui.View<Msg>, photo: Photo, compact: bool) {
+    let en = s.prefs.en
+    let (_, height) = finder_rows(compact)
+    let (color, see) = spot_color(photo, s.form.look.spot)
+    let code = traylit.core.hex(color)
+    let rgb_text = "rgb(${color.r}, ${color.g}, ${color.b})"
+    let chip = v.style(ui.Style { bg: .Some(paint(color)), border_w: 1.0, border: .Some(muted()), radius: 6.0 })
+    let frame = v.style(ui.Style { bg: .Some(field_fill()), border_w: 1.0, border: .Some(line()), radius: 9.0 })
+    let strong = text_style(mut v, bold(if compact { 14.0 } else { 17.0 }), ink())
+    let quiet = text_style(mut v, regular(12.0), muted())
+    let copied = s.copied is .Some(done) && done.text == code
+    let side = height - 14.0
+    v.row("found", ui.Box { h: .Fixed(height), align: .Center, gap: 12.0, pad: ui.Insets.all(7.0), style: frame }) { mut v =>
+        v.rect("chip", ui.Box { w: .Fixed(side), h: .Fixed(side), style: chip })
+        v.stack("rgb", ui.Box { h: .Fixed(side) }) { mut v =>
+            hit_area(mut v, "${tr(en, "Kopírovat RGB", "Copy RGB")}: $rgb_text", ui.Style { hover_bg: .Some(hover_fill()), radius: 6.0 }, .CopyValue(rgb_text.clone()))
+            v.col("words", ui.Box { h: .Fill, justify: .Center, gap: 2.0 }) { mut v =>
+                v.decorative()
+                v.text("hex", code, strong)
+                v.text("rgb", "$rgb_text  ·  ${(see.to_u32() * 100 + 127) / 255}%", quiet)
+            }
+        }
+        v.col("copy", ui.Box { w: .Fixed(if compact { 68.0 } else { 98.0 }) }) { mut v =>
+            action(mut v, "hex", if copied { "OK" } else { "HEX" }, .Primary, true, side, compact, .CopyValue(code.clone()))
+        }
+    }
+}

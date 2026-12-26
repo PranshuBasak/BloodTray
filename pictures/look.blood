@@ -1,0 +1,314 @@
+namespace traylit.pictures
+
+// Looking at a picture closely: which part of it shows in a box on the screen, where its pixels are
+// there, and its main colours.
+
+/// From this many points a pixel on, lines are drawn between the pixels.
+priv const GRID_FROM: f64 = 12.0
+
+/// The most points a pixel is shown at, unless the whole picture fits at more.
+priv const MOST_SCALE: f64 = 48.0
+
+/// A picture of `across` × `down` pixels in a box of `w` × `h` points.
+@derive(Copy, Eq)
+pub struct Room {
+    pub across: f64,
+    pub down: f64,
+    pub w: f64,
+    pub h: f64,
+}
+
+/// The place of the picture in the middle of the box, and how many points a pixel takes.
+@derive(Copy, Eq)
+pub struct Lens {
+    pub x: f64,
+    pub y: f64,
+    pub scale: f64,
+}
+
+/// The scale at which the whole picture just fits.
+priv fn fit_scale(r: Room) -> f64 {
+    std.f64.min(r.w / r.across, r.h / r.down)
+}
+
+/// The whole picture.
+pub fn fitted(r: Room) -> Lens {
+    Lens { x: r.across / 2.0, y: r.down / 2.0, scale: fit_scale(r) }
+}
+
+/// What shows first: the picture over the whole box, unless that is too close.
+pub fn first_look(r: Room) -> Lens {
+    let fit = fit_scale(r)
+    let cover = std.f64.max(r.w / r.across, r.h / r.down)
+    let scale = std.f64.min(std.f64.min(cover, fit * 3.0), std.f64.max(fit, MOST_SCALE))
+    Lens { x: r.across / 2.0, y: r.down / 2.0, scale }
+}
+
+/// `l` within what there is: never smaller than the whole picture, nor beside it.
+pub fn kept(l: Lens, r: Room) -> Lens {
+    let fit = fit_scale(r)
+    let scale = std.f64.clamp(l.scale, fit, std.f64.max(fit, MOST_SCALE))
+    // Half of what the box shows, or half of the picture if that is less.
+    let across = std.f64.min(r.w / (2.0 * scale), r.across / 2.0)
+    let down = std.f64.min(r.h / (2.0 * scale), r.down / 2.0)
+    Lens {
+        x: std.f64.clamp(l.x, across, r.across - across),
+        y: std.f64.clamp(l.y, down, r.down - down),
+        scale,
+    }
+}
+
+/// `l` closer by `factor`, with what is at `x`, `y` in the box staying there.
+pub fn zoomed(l: Lens, r: Room, x: f64, y: f64, factor: f64) -> Lens {
+    let fit = fit_scale(r)
+    let scale = std.f64.clamp(l.scale * factor, fit, std.f64.max(fit, MOST_SCALE))
+    let back = 1.0 / l.scale - 1.0 / scale
+    kept(Lens { x: l.x + (x - r.w / 2.0) * back, y: l.y + (y - r.h / 2.0) * back, scale }, r)
+}
+
+/// `l` after the picture was dragged by `dx`, `dy` points.
+pub fn moved(l: Lens, r: Room, dx: f64, dy: f64) -> Lens {
+    kept(Lens { x: l.x - dx / l.scale, y: l.y - dy / l.scale, scale: l.scale }, r)
+}
+
+/// `l` moved no further than it takes to show the pixel `spot`.
+pub fn showing(l: Lens, r: Room, spot: (u32, u32)) -> Lens {
+    let x = nearest_place(spot.0, l.x, r.w / (2.0 * l.scale))
+    let y = nearest_place(spot.1, l.y, r.h / (2.0 * l.scale))
+    kept(Lens { x, y, scale: l.scale }, r)
+}
+
+/// The place nearest to `at` that has the pixel `spot` within `half` of it.
+priv fn nearest_place(spot: u32, at: f64, half: f64) -> f64 {
+    let middle = spot.to_f64() + 0.5
+    let safe = std.f64.max(half - 1.0, 0.0)
+    std.f64.clamp(at, middle - safe, middle + safe)
+}
+
+/// The pixel at `x`, `y` in the box, if the picture is there.
+pub fn pixel_at(l: Lens, r: Room, x: f64, y: f64) -> Option<(u32, u32)> {
+    let (across, down) = (l.x + (x - r.w / 2.0) / l.scale, l.y + (y - r.h / 2.0) / l.scale)
+    if across < 0.0 || down < 0.0 || across >= r.across || down >= r.down {
+        return .None
+    }
+    .Some((across.to_u64().to_u32(), down.to_u64().to_u32()))
+}
+
+/// What is drawn over the picture for finding a pixel: the lines between the pixels when they are
+/// large, and rings around `spot`.
+@derive(Copy, Eq)
+pub struct Aim {
+    pub spot: (u32, u32),
+}
+
+/// The box of `r` as a picture for a screen with `dots` dots to a point. `small` is a smaller copy of
+/// `img`, which shows it better from afar. `ground` is what lies under it.
+pub fn render_view(img: image.Image, small: image.Image, l: Lens, r: Room, dots: f64, ground: (u8, u8, u8), aim: Option<Aim>) -> image.Image {
+    let w = std.num.max(std.f64.round(r.w * dots).to_u64(), 1)
+    let h = std.num.max(std.f64.round(r.h * dots).to_u64(), 1)
+    let out = Vec.with_capacity<u8>(w * h * 4)
+    let step = l.scale * dots
+    let less = small.w.to_f64() / img.w.to_f64()
+    let columns = places(w, r.w, r.across, l.x, l.scale, dots)
+    let rows = places(h, r.h, r.down, l.y, l.scale, dots)
+    if step < 1.0 && step <= less * 1.5 {
+        add_smooth(mut out, small, columns, rows, less, small.h.to_f64() / img.h.to_f64(), ground)
+    } else {
+        add_exact(mut out, img, columns, rows, ground, aim.is_some() && l.scale >= GRID_FROM)
+    }
+    if aim is .Some(there) {
+        let x = (r.w / 2.0 + (there.spot.0.to_f64() + 0.5 - l.x) * l.scale) * dots
+        let y = (r.h / 2.0 + (there.spot.1.to_f64() + 0.5 - l.y) * l.scale) * dots
+        add_ring(mut out, w, h, x, y, 6.0 * dots, 1.5 * dots, 0)
+        add_ring(mut out, w, h, x, y, 4.5 * dots, 1.5 * dots, 255)
+    }
+    image.Image { w: w.to_u32(), h: h.to_u32(), pixels: out }
+}
+
+/// Where in the picture each of `count` dots is, along one side. -1 where there is no picture.
+priv fn places(count: u64, box: f64, side: f64, middle: f64, scale: f64, dots: f64) -> Vec<f64> {
+    let out = Vec.with_capacity<f64>(count)
+    for i in 0..count {
+        let at = middle + ((i.to_f64() + 0.5) / dots - box / 2.0) / scale
+        out.push(if at >= 0.0 && at < side { at } else { -1.0 })
+    }
+    out
+}
+
+/// A colour over `under`, as much as `see` of 255 lets it.
+priv fn over(color: u8, under: u8, see: u32) -> u8 {
+    ((color.to_u32() * see + under.to_u32() * (255 - see) + 127) / 255).to_u8()
+}
+
+priv fn add_dot(mut out: Vec<u8>, ground: (u8, u8, u8)) {
+    out.push(ground.0)
+    out.push(ground.1)
+    out.push(ground.2)
+    out.push(255)
+}
+
+/// Each dot in the colour of the pixel it is in.
+priv fn add_exact(mut out: Vec<u8>, img: image.Image, columns: Vec<f64>, rows: Vec<f64>, ground: (u8, u8, u8), grid: bool) {
+    let from = img.pixels.view_of()
+    let nowhere = std.u64.MAX
+    let across = Vec.with_capacity<u64>(columns.len())
+    for at in columns {
+        across.push(if at < 0.0 { nowhere } else { at.to_u64() * 4 })
+    }
+    let wide = columns.len() * 4
+    // The row of the picture that the last two rows of dots are in.
+    let (above, before) = (nowhere, nowhere)
+    let line = Vec.filled<u8>(wide, 0)
+    for at in rows {
+        let row = if at < 0.0 { nowhere } else { at.to_u64() }
+        // The first row of dots of a pixel is the line above it, and all after the second are alike.
+        if row != above || (grid && row != before) || out.is_empty() {
+            let dark = grid && row != above
+            let start = if row == nowhere { 0 } else { row * img.w.to_u64() * 4 }
+            draw_line(mut line, from, start, across, ground, row == nowhere, grid, dark)
+        }
+        out.push_bytes(line.view_of())
+        before = above
+        above = row
+    }
+}
+
+/// Draws one row of dots into `line`, from the row of the picture that starts at `start`. It is
+/// `empty` if there is no picture, and `dark` if it is a line of the grid.
+priv fn draw_line(mut line: Vec<u8>, from: [u8], start: u64, across: Vec<u64>, ground: (u8, u8, u8), empty: bool, grid: bool, dark: bool) {
+    let nowhere = std.u64.MAX
+    let left = nowhere
+    for x in 0..across.len() {
+        let column = across[x]
+        let to = x * 4
+        line[to + 3] = 255
+        if empty || column == nowhere {
+            line[to] = ground.0
+            line[to + 1] = ground.1
+            line[to + 2] = ground.2
+        } else {
+            let i = start + column
+            let (r, g, b, see) = (from[i], from[i + 1], from[i + 2], from[i + 3])
+            let shade: u32 = if dark || (grid && column != left) { 190 } else { 255 }
+            if see == 255 && shade == 255 {
+                line[to] = r
+                line[to + 1] = g
+                line[to + 2] = b
+            } else {
+                line[to] = over(over(r, ground.0, see.to_u32()), 0, shade)
+                line[to + 1] = over(over(g, ground.1, see.to_u32()), 0, shade)
+                line[to + 2] = over(over(b, ground.2, see.to_u32()), 0, shade)
+            }
+        }
+        left = column
+    }
+}
+
+/// The two pixels of `side` around a place, and how much of 256 the second one counts.
+priv fn around(at: f64, less: f64, side: u64) -> (u64, u64, u32) {
+    let place = std.f64.max(at * less - 0.5, 0.0)
+    let first = std.num.min(place.to_u64(), side - 1)
+    (first, std.num.min(first + 1, side - 1), ((place - first.to_f64()) * 256.0).to_u64().to_u32())
+}
+
+/// Each dot as a mixture of the four pixels of `small` around it.
+priv fn add_smooth(mut out: Vec<u8>, small: image.Image, columns: Vec<f64>, rows: Vec<f64>, less_x: f64, less_y: f64, ground: (u8, u8, u8)) {
+    let from = small.pixels.view_of()
+    let (w, h) = (small.w.to_u64(), small.h.to_u64())
+    let across: Vec<(u64, u64, u32)> = [around(at, less_x, w) for at in columns]
+    for at in rows {
+        let (top, bottom, down) = around(at, less_y, h)
+        for i in 0..columns.len() {
+            if at < 0.0 || columns[i] < 0.0 {
+                add_dot(mut out, ground)
+                continue
+            }
+            let (left, right, along) = across[i]
+            let (a, b) = ((top * w + left) * 4, (top * w + right) * 4)
+            let (c, d) = ((bottom * w + left) * 4, (bottom * w + right) * 4)
+            let mixed: [u8; 4] = [0; 4]
+            for k in 0u64..4 {
+                let upper = from[a + k].to_u32() * (256 - along) + from[b + k].to_u32() * along
+                let lower = from[c + k].to_u32() * (256 - along) + from[d + k].to_u32() * along
+                mixed[k] = ((upper * (256 - down) + lower * down + 32768) >> 16).to_u8()
+            }
+            let see = mixed[3].to_u32()
+            out.push(over(mixed[0], ground.0, see))
+            out.push(over(mixed[1], ground.1, see))
+            out.push(over(mixed[2], ground.2, see))
+            out.push(255)
+        }
+    }
+}
+
+/// A ring around `x`, `y`, in a gray of `shade`.
+priv fn add_ring(mut out: Vec<u8>, w: u64, h: u64, x: f64, y: f64, radius: f64, thick: f64, shade: u8) {
+    let reach = radius + thick
+    let (left, top) = (std.f64.max(x - reach, 0.0).to_u64(), std.f64.max(y - reach, 0.0).to_u64())
+    let right = std.num.min(std.f64.max(x + reach + 1.0, 0.0).to_u64(), w)
+    let bottom = std.num.min(std.f64.max(y + reach + 1.0, 0.0).to_u64(), h)
+    for j in top..bottom {
+        for i in left..right {
+            let (dx, dy) = (i.to_f64() + 0.5 - x, j.to_f64() + 0.5 - y)
+            let off = std.f64.abs(std.f64.sqrt(dx * dx + dy * dy) - radius)
+            let part = std.f64.clamp(thick / 2.0 + 0.5 - off, 0.0, 1.0)
+            if part > 0.0 {
+                let see = (part * 255.0).to_u64().to_u32()
+                let at = (j * w + i) * 4
+                for k in at..at + 3 {
+                    out[k] = over(shade, out[k], see)
+                }
+            }
+        }
+    }
+}
+
+/// The most colours that `main_colors` gives.
+priv const MOST_COLORS: u64 = 12
+
+/// Up to twelve main colours of `img`, the one with the most pixels first. Colours close to each
+/// other count as one, the first of them. What can hardly be seen does not count.
+pub fn main_colors(img: image.Image) -> Vec<(u8, u8, u8)> {
+    let counts = Vec.filled<u64>(512, 0)
+    let firsts = Vec.filled<(u8, u8, u8)>(512, (0, 0, 0))
+    // Which cells have pixels, in the order met.
+    let met: Vec<u64> = []
+    let from = img.pixels.view_of()
+    for i in 0..from.len() / 4 {
+        let (r, g, b) = (from[i * 4], from[i * 4 + 1], from[i * 4 + 2])
+        if from[i * 4 + 3] > 15 {
+            let cell = (r / 32).to_u64() * 64 + (g / 32).to_u64() * 8 + (b / 32).to_u64()
+            if counts[cell] == 0 {
+                firsts[cell] = (r, g, b)
+                met.push(cell)
+            }
+            counts[cell] += 1
+        }
+    }
+    // Of two with as many pixels, the one met first goes first.
+    let out: Vec<(u8, u8, u8)> = []
+    for _ in 0..std.num.min(MOST_COLORS, met.len()) {
+        let best: u64 = met[0]
+        for cell in met {
+            if counts[cell] > counts[best] {
+                best = cell
+            }
+        }
+        out.push(firsts[best])
+        counts[best] = 0
+    }
+    out
+}
+
+/// A copy of `img` that is at most 1200 × 900, or `img` itself if it is no larger.
+pub fn small_copy(img: image.Image) -> image.Image fails { Error } {
+    let part = std.f64.min(1200.0 / img.w.to_f64(), 900.0 / img.h.to_f64())
+    if part >= 1.0 {
+        return image.Image { w: img.w, h: img.h, pixels: img.pixels.clone() }
+    }
+    scaled(img, part_of(img.w, part), part_of(img.h, part), .Box)?
+}
+
+priv fn part_of(side: u32, part: f64) -> u32 {
+    std.num.max(std.f64.round(side.to_f64() * part).to_u64().to_u32(), 1)
+}

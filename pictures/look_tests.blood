@@ -1,0 +1,135 @@
+namespace traylit.pictures
+
+/// A picture whose colours tell each pixel's place, up to 25 × 25.
+priv fn chart(w: u32, h: u32) -> image.Image {
+    let pixels = Vec.with_capacity<u8>((w * h * 4).to_u64())
+    for y in 0..h {
+        for x in 0..w {
+            for part in [(x * 10).to_u8(), (y * 10).to_u8(), 200, 255] {
+                pixels.push(part)
+            }
+        }
+    }
+    image.Image { w, h, pixels }
+}
+
+priv const GROUND: (u8, u8, u8) = (1, 2, 3)
+
+test "the pixel under a point is the one that is drawn there" {
+    let img = chart(10, 10)
+    for scale in [0.5f64, 1.0, 11.0, 48.0] {
+        let r = Room { across: 10.0, down: 10.0, w: 60.0, h: 40.0 }
+        let l = Lens { x: 4.3, y: 5.6, scale }
+        let seen = render_view(img, img, l, r, 1.0, GROUND, .None)
+        assert seen.w == 60 && seen.h == 40
+        for y in 0u64..40 {
+            for x in 0u64..60 {
+                let at = (y * 60 + x) * 4
+                let shown = (seen.pixels[at], seen.pixels[at + 1], seen.pixels[at + 2])
+                let expected = match pixel_at(l, r, x.to_f64() + 0.5, y.to_f64() + 0.5) {
+                    .Some((px, py)) => ((px * 10).to_u8(), (py * 10).to_u8(), 200u8),
+                    .None => GROUND,
+                }
+                // From afar the pixels are mixed, but the picture is in the same place.
+                assert shown == expected || (scale == 0.5 && (shown == GROUND) == (expected == GROUND))
+            }
+        }
+    }
+}
+
+test "the picture has more dots on a finer screen" {
+    let img = chart(10, 10)
+    let r = Room { across: 10.0, down: 10.0, w: 30.5, h: 20.0 }
+    let seen = render_view(img, img, fitted(r), r, 1.5, GROUND, .None)
+    assert seen.w == 46 && seen.h == 30 && seen.pixels.len() == 46 * 30 * 4
+}
+
+test "the whole picture shows when it is fitted, and the box is full at first" {
+    let r = Room { across: 400.0, down: 300.0, w: 200.0, h: 100.0 }
+    let l = fitted(r)
+    assert l == Lens { x: 200.0, y: 150.0, scale: 1.0 / 3.0 }
+    assert first_look(r).scale == 0.5
+    // A long picture is not cut to less than a third, and a tiny one not blown up without end.
+    assert first_look(Room { across: 100.0, down: 10000.0, w: 100.0, h: 100.0 }).scale == 0.03
+    assert first_look(Room { across: 2.0, down: 1.0, w: 200.0, h: 200.0 }).scale == 100.0
+}
+
+test "a zoom keeps the pixel under the pointer" {
+    let r = Room { across: 1000.0, down: 800.0, w: 500.0, h: 400.0 }
+    let l = Lens { x: 500.0, y: 400.0, scale: 1.0 }
+    for factor in [1.3f64, 2.0, 7.0] {
+        let there = zoomed(l, r, 120.0, 330.0, factor)
+        assert there.scale == factor
+        assert pixel_at(there, r, 120.0, 330.0) == pixel_at(l, r, 120.0, 330.0)
+    }
+    assert zoomed(l, r, 0.0, 0.0, 1000.0).scale == 48.0 && zoomed(l, r, 0.0, 0.0, 0.001) == fitted(r)
+}
+
+test "the view never leaves the picture" {
+    let r = Room { across: 640.0, down: 97.0, w: 333.0, h: 210.0 }
+    let l = first_look(r)
+    let seed: u64 = 7
+    for _ in 0..2000 {
+        seed = (seed * 48271) % 2147483647
+        let (a, b) = ((seed % 700).to_f64() - 350.0, (seed / 700 % 700).to_f64() - 350.0)
+        l = match seed % 3 {
+            0 => moved(l, r, a, b),
+            1 => zoomed(l, r, a + 100.0, b, 1.0 + a / 400.0),
+            _ => showing(l, r, ((seed % 640).to_u32(), (seed % 97).to_u32())),
+        }
+        let half = std.f64.min(r.w / (2.0 * l.scale), r.across / 2.0)
+        let tall = std.f64.min(r.h / (2.0 * l.scale), r.down / 2.0)
+        assert l.x >= half - 0.000001 && l.x <= r.across - half + 0.000001
+        assert l.y >= tall - 0.000001 && l.y <= r.down - tall + 0.000001
+        assert l.scale >= fitted(r).scale && l.scale <= 48.0
+    }
+}
+
+test "a chosen pixel is brought into view, and only as far as that takes" {
+    let r = Room { across: 1000.0, down: 1000.0, w: 100.0, h: 100.0 }
+    let l = Lens { x: 500.0, y: 500.0, scale: 10.0 }
+    assert showing(l, r, (501, 499)) == l
+    let there = showing(l, r, (507, 500))
+    assert there.x > 500.0 && there.x < 507.0 && there.y == 500.0
+    assert pixel_at(there, r, 92.0, 50.0) == .Some((507, 500))
+    assert pixel_at(showing(l, r, (0, 999)), r, 5.0, 95.0) == .Some((0, 999))
+}
+
+/// The red, green or blue, 0 to 2, of the dot at `x`, `y`.
+priv fn part_at(img: image.Image, x: u64, y: u64, part: u64) -> u8 {
+    img.pixels[(y * img.w.to_u64() + x) * 4 + part]
+}
+
+test "large pixels have lines between them, and the chosen one has rings" {
+    let img = chart(10, 10)
+    let r = Room { across: 10.0, down: 10.0, w: 200.0, h: 200.0 }
+    let l = fitted(r)
+    let seen = render_view(img, img, l, r, 1.0, GROUND, .Some(Aim { spot: (5, 5) }))
+    // The first dot of each pixel is darker, the next is its own colour.
+    assert part_at(seen, 20, 30, 2) == 149 && part_at(seen, 21, 31, 2) == 200
+    // The rings lie around the middle of the pixel, at 110.
+    assert part_at(seen, 110, 114, 0) > 200 && part_at(seen, 110, 114, 2) > 230
+    assert part_at(seen, 110, 116, 2) < 60 && part_at(seen, 110, 110, 2) == 200
+}
+
+test "the main colours come by how much there is of them" {
+    let pixels: Vec<u8> = []
+    let add = [(200u8, 10u8, 10u8, 255u8, 5u64), (10, 200, 10, 255, 9), (12, 201, 9, 255, 2), (10, 10, 200, 255, 5), (255, 255, 255, 15, 50)]
+    for (r, g, b, see, count) in add {
+        for _ in 0..count {
+            for part in [r, g, b, see] {
+                pixels.push(part)
+            }
+        }
+    }
+    let img = image.Image { w: 71, h: 1, pixels }
+    assert main_colors(img) == [(10, 200, 10), (200, 10, 10), (10, 10, 200)]
+    assert main_colors(chart(25, 25)).len() == 12
+}
+
+test "a large picture gets a small copy, and a small one keeps its size" {
+    let small = small_copy(chart(25, 25))?
+    assert small.w == 25 && small.h == 25
+    let wide = small_copy(image.Image { w: 4000, h: 10, pixels: Vec.filled<u8>(160000, 90) })?
+    assert wide.w == 1200 && wide.h == 3 && wide.pixels[0] == 90
+}

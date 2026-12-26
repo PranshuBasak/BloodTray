@@ -1,0 +1,72 @@
+namespace traylit.app
+
+// The task that reads what the pages show, so that a large picture or a slow drive does not hold up
+// the window.
+
+/// An open picture.
+pub struct Photo {
+    pub img: image.Image,
+    /// A copy that is at most 1200 × 900, for looking at it from afar.
+    pub small: image.Image,
+    pub colors: Vec<traylit.core.Rgb>,
+}
+
+/// What to read. `turn` goes back with it, so that an answer for something else than what is shown
+/// by then can be told.
+@derive(Eq)
+priv enum LoadOrder {
+    Photo { turn: u64, path: str },
+}
+
+priv enum Loaded {
+    Photo { turn: u64, photo: Photo },
+    NoPhoto { turn: u64, error: traylit.engine.Error },
+}
+
+/// The loader: reads one thing at a time until `orders` is closed. Of the orders that wait, only the
+/// last picture is still wanted.
+priv fn load(orders: std.sync.Channel<LoadOrder>, loaded: std.sync.Channel<Loaded>) needs { std.sys.Fs } {
+    loop {
+        let next = try orders.recv()
+        let .Ok(order) = next else { return }
+        loop {
+            let later = orders.try_recv()
+            let .Ok(newer) = later else { break }
+            order = newer.clone()
+        }
+        // The queue has no limit, so this fails only once the window is gone.
+        let _ = loaded.try_send(loaded_by(order))
+    }
+}
+
+priv fn loaded_by(order: LoadOrder) -> Loaded needs { std.sys.Fs } {
+    match order {
+        .Photo { turn, path } => {
+            let read = try read_photo(path)
+            match move read {
+                .Ok(photo) => .Photo { turn, photo: move photo },
+                .Err(error) => .NoPhoto { turn, error },
+            }
+        }
+    }
+}
+
+priv fn read_photo(path: str) -> Photo needs { std.sys.Fs } fails { traylit.engine.Error } {
+    let bytes = try {
+        std.sys.Fs.read(path)?
+    } catch {
+        std.sys.IoError { .. } => fail .MissingFile,
+    }
+    try {
+        let img = traylit.pictures.read(bytes.view_of(), traylit.pictures.MAX_PIXELS)?
+        let small = traylit.pictures.small_copy(img)?
+        let colors: Vec<traylit.core.Rgb> = []
+        for (r, g, b) in traylit.pictures.main_colors(small) {
+            colors.push(traylit.core.Rgb { r, g, b })
+        }
+        Photo { img: move img, small: move small, colors }
+    } catch {
+        traylit.pictures.Error.TooLarge => fail .PictureTooLarge,
+        _ => fail .PictureUnreadable,
+    }
+}

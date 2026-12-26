@@ -9,6 +9,8 @@ priv const NARROW: f32 = 580.0
 // `icon_wishes` asks for every icon in each colour the drawing code shows it in.
 
 priv const BACKGROUND: traylit.core.Rgb = traylit.core.Rgb { r: 11, g: 11, b: 14 }
+/// What fields and pictures lie on.
+priv const FIELD_RGB: traylit.core.Rgb = traylit.core.Rgb { r: 25, g: 25, b: 29 }
 priv const INK: traylit.core.Rgb = traylit.core.Rgb { r: 247, g: 247, b: 250 }
 priv const MUTED: traylit.core.Rgb = traylit.core.Rgb { r: 182, g: 182, b: 191 }
 priv const ACCENT: traylit.core.Rgb = traylit.core.Rgb { r: 96, g: 229, b: 160 }
@@ -38,7 +40,7 @@ priv fn panel() -> ui.Color {
 }
 
 priv fn field_fill() -> ui.Color {
-    rgb(25, 25, 29)
+    paint(FIELD_RGB)
 }
 
 priv fn line() -> ui.Color {
@@ -121,6 +123,21 @@ priv fn roomy(width: f32, tight: f32, full: f32) -> f32 {
 
 priv fn sidebar_width(width: f32, compact: bool) -> f32 {
     if compact { 129.0 } else { std.f32.clamp(width * 0.193, 140.0, 189.0) }
+}
+
+/// The space beside a page, and above and under it.
+priv fn page_pad(compact: bool, width: f32) -> f32 {
+    if compact { 14.0 } else { roomy(width, 15.0, 28.0) }
+}
+
+/// How wide a page between its margins can be. The line next to the sidebar takes one point.
+priv fn page_room(prefs: traylit.core.Prefs, width: f32) -> f32 {
+    let compact = is_compact(prefs, width)
+    width - sidebar_width(width, compact) - 1.0 - 2.0 * page_pad(compact, width)
+}
+
+priv fn header_height(compact: bool, width: f32) -> f32 {
+    if compact { 45.0 } else { roomy(width, 57.0, 81.0) }
 }
 
 priv fn body_size(compact: bool) -> f32 {

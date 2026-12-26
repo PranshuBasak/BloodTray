@@ -83,6 +83,10 @@ pub enum Msg {
     HexText(str),
     Angle(u32),
     SymbolGroup(u64),
+    /// What the user does with the picture of a photo tool, which is in a box of this size.
+    Look(LookEdit, f32, f32),
+    /// What has been typed into the box for the chosen pixel's column, or for its row if true.
+    LookSpot(bool, str, f32, f32),
     /// Ask for the file of the open tool.
     Pick,
     /// The answer of `Ask.PickFiles`; none if the dialog was cancelled.
@@ -130,6 +134,8 @@ pub enum Ask {
     Cut(AreaId, str),
     /// Show a notification with this title and text from the tray icon.
     Notify(str, str),
+    /// Read the picture at this path and hand it to `take_loaded` with this number.
+    LoadPhoto(u64, str),
     /// Let the user choose one file, or several where the open tool takes them, and send `Msg.Picked`, also if no dialog opens.
     PickFiles,
     /// Let the user choose the output folder, and send `Msg.FolderPicked`, also if no dialog

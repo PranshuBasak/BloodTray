@@ -8,10 +8,8 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
     let width = v.width()
     let height = v.height()
     let compact = is_compact(s.prefs, width)
-    let side = sidebar_width(width, compact)
-    let pad = if compact { 14.0 } else { roomy(width, 15.0, 28.0) }
-    // What is left for a page between its margins. The line next to the sidebar takes one point.
-    let room = width - side - 1.0 - 2.0 * pad
+    let pad = page_pad(compact, width)
+    let room = page_room(s.prefs, width)
 
     let window = v.style(ui.Style { bg: .Some(background()) })
     // A stack, so that the menu lies over the page.
@@ -182,7 +180,7 @@ priv fn page_title(s: State) -> str {
 /// The title or the search field, with the buttons beside it.
 priv fn draw_header(s: State, mut v: ui.View<Msg>, compact: bool, width: f32, room: f32) {
     let en = s.prefs.en
-    let height = if compact { 45.0 } else { roomy(width, 57.0, 81.0) }
+    let height = header_height(compact, width)
     let button = if compact { 27.0 } else { 32.0 }
     let gap = if compact { 4.0 } else { 8.0 }
     v.row("header", ui.Box { h: .Fixed(height), align: .Center, gap }) { mut v =>
