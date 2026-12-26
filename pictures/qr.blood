@@ -1,0 +1,417 @@
+namespace traylit.pictures
+
+// QR codes: the text as bytes, with enough spare to read a code that is 15 % damaged (level M).
+
+/// The text does not fit the largest QR code.
+pub struct QrTooLong {}
+
+/// For each version from 1 to 40, how many blocks the data is cut into at level M, and how many check
+/// words each gets.
+priv const BLOCKS: [u64; 40] = [
+    1, 1, 1, 2, 2, 4, 4, 4, 5, 5, 5, 8, 9, 9, 10, 10, 11, 13, 14, 16,
+    17, 17, 18, 20, 21, 23, 25, 26, 28, 29, 31, 33, 35, 37, 38, 40, 43, 45, 47, 49,
+]
+priv const CHECKS: [u64; 40] = [
+    10, 16, 26, 18, 24, 16, 18, 22, 22, 26, 30, 22, 22, 24, 24, 28, 28, 26, 26, 26,
+    26, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28,
+]
+
+/// The QR code of `text`, row by row, true where it is black.
+pub fn qr_modules(text: str) -> Vec<Vec<bool>> fails { QrTooLong } {
+    let version = version_for(text.len())?
+    let words = with_checks(data_words(text, version), version)
+    let fixed = fixed_modules(version)
+    let plain = drawn(version, fixed, words)
+    let best: Vec<Vec<bool>> = []
+    let least = std.u64.MAX
+    for mask in 0..8 {
+        let one = plain.clone()
+        let size = one.len()
+        for y in 0..size {
+            for x in 0..size {
+                if !fixed[y][x] && masked(mask, y, x) {
+                    one[y][x] = !one[y][x]
+                }
+            }
+        }
+        draw_format(mut one, mask)
+        let cost = penalty(one)
+        if cost < least {
+            least = cost
+            best = move one
+        }
+    }
+    best
+}
+
+/// The code of `text` as a picture about a thousand pixels wide, on white.
+pub fn qr_picture(text: str) -> image.Image fails { QrTooLong } {
+    let modules = qr_modules(text)?
+    let across = modules.len() + 8
+    let scale = if 1024 / across > 4 { 1024 / across } else { 4 }
+    let side = across * scale
+    let pixels = Vec.with_capacity<u8>(side * side * 4)
+    for y in 0..side {
+        let row = y / scale
+        for x in 0..side {
+            let column = x / scale
+            let inside = row >= 4 && row < across - 4 && column >= 4 && column < across - 4
+            let level: u8 = if inside && modules[row - 4][column - 4] { 0 } else { 255 }
+            pixels.append_move([level, level, level, 255])
+        }
+    }
+    image.Image { w: side.to_u32(), h: side.to_u32(), pixels }
+}
+
+/// How many words, data and checks, a code of `version` has room for.
+priv fn room(version: u64) -> u64 {
+    let bits = (16 * version + 128) * version + 64
+    if version >= 2 {
+        let marks = version / 7 + 2
+        bits -= (25 * marks - 10) * marks - 55
+        if version >= 7 {
+            bits -= 36
+        }
+    }
+    bits / 8
+}
+
+priv fn data_room(version: u64) -> u64 {
+    room(version) - BLOCKS[version - 1] * CHECKS[version - 1]
+}
+
+/// The smallest version that `bytes` bytes fit into.
+priv fn version_for(bytes: u64) -> u64 fails { QrTooLong } {
+    for version in 1..41 {
+        let bits = 4 + (if version < 10 { 8 } else { 16 }) + bytes * 8
+        if bits <= data_room(version) * 8 {
+            return version
+        }
+    }
+    fail QrTooLong {}
+}
+
+/// The words that hold `text`: the mode for bytes, how many, the bytes, and filling.
+priv fn data_words(text: str, version: u64) -> Vec<u64> {
+    let bits: Vec<bool> = []
+    push_bits(mut bits, 4, 4)
+    push_bits(mut bits, text.len(), if version < 10 { 8 } else { 16 })
+    for i in 0..text.len() {
+        push_bits(mut bits, text.byte(i).to_u64(), 8)
+    }
+    let most = data_room(version) * 8
+    let end = if most - bits.len() < 4 { most - bits.len() } else { 4 }
+    push_bits(mut bits, 0, end)
+    while bits.len() % 8 != 0 {
+        bits.push(false)
+    }
+    let filling: u64 = 0xEC
+    while bits.len() < most {
+        push_bits(mut bits, filling, 8)
+        filling = if filling == 0xEC { 0x11 } else { 0xEC }
+    }
+    [word_at(bits, i * 8) for i in 0..most / 8]
+}
+
+priv fn push_bits(mut bits: Vec<bool>, value: u64, count: u64) {
+    for i in 0..count {
+        bits.push((value >> (count - 1 - i)) & 1 == 1)
+    }
+}
+
+priv fn word_at(bits: Vec<bool>, at: u64) -> u64 {
+    let word: u64 = 0
+    for i in 0..8 {
+        word = word * 2 + (if bits[at + i] { 1 } else { 0 })
+    }
+    word
+}
+
+/// `data` cut into blocks, each with its check words, and the blocks woven together.
+priv fn with_checks(data: Vec<u64>, version: u64) -> Vec<u64> {
+    let blocks = BLOCKS[version - 1]
+    let check = CHECKS[version - 1]
+    // The later blocks take what does not divide evenly, one word each.
+    let short = data.len() / blocks
+    let long_ones = data.len() % blocks
+    let divisor = check_divisor(check)
+    let parts: Vec<Vec<u64>> = []
+    let checks: Vec<Vec<u64>> = []
+    let at: u64 = 0
+    for b in 0..blocks {
+        let length = if b >= blocks - long_ones { short + 1 } else { short }
+        let part: Vec<u64> = [data[at + i] for i in 0..length]
+        at += length
+        checks.push(remainder(part, divisor))
+        parts.push(part)
+    }
+    let out: Vec<u64> = []
+    for i in 0..short + 1 {
+        for part in parts {
+            if i < part.len() {
+                out.push(part[i])
+            }
+        }
+    }
+    for i in 0..check {
+        for one in checks {
+            out.push(one[i])
+        }
+    }
+    out
+}
+
+/// The product of two words in the field of 256 elements that QR codes calculate in.
+priv fn product(a: u64, b: u64) -> u64 {
+    let out: u64 = 0
+    for i in 0..8 {
+        out = (out << 1) ^ ((out >> 7) * 0x11D)
+        out = out ^ (((b >> (7 - i)) & 1) * a)
+    }
+    out
+}
+
+/// The polynomial the check words are the remainder of, without its first factor, which is 1.
+priv fn check_divisor(degree: u64) -> Vec<u64> {
+    let out = Vec.filled<u64>(degree, 0)
+    out[degree - 1] = 1
+    let root: u64 = 1
+    for _ in 0..degree {
+        for i in 0..degree {
+            out[i] = product(out[i], root)
+            if i + 1 < degree {
+                out[i] = out[i] ^ out[i + 1]
+            }
+        }
+        root = product(root, 2)
+    }
+    out
+}
+
+priv fn remainder(data: Vec<u64>, divisor: Vec<u64>) -> Vec<u64> {
+    let degree = divisor.len()
+    let out = Vec.filled<u64>(degree, 0)
+    for word in data {
+        let factor = word ^ out[0]
+        for i in 0..degree {
+            let next = if i + 1 < degree { out[i + 1] } else { 0 }
+            out[i] = next ^ product(divisor[i], factor)
+        }
+    }
+    out
+}
+
+/// Where the middles of the small squares are, in both directions.
+priv fn mark_places(version: u64) -> Vec<u64> {
+    if version == 1 {
+        return []
+    }
+    let count = version / 7 + 2
+    let step = if version == 32 { 26 } else { (version * 4 + count * 2 + 1) / (count * 2 - 2) * 2 }
+    let places: Vec<u64> = [6]
+    for i in 0..count - 1 {
+        places.push(version * 4 + 10 - step * (count - 2 - i))
+    }
+    places
+}
+
+/// Whether the small square with its middle at these two places is left out for a large one.
+priv fn under_corner(i: u64, k: u64, count: u64) -> bool {
+    (i == 0 && k == 0) || (i == 0 && k == count - 1) || (i == count - 1 && k == 0)
+}
+
+/// Which modules hold no data.
+priv fn fixed_modules(version: u64) -> Vec<Vec<bool>> {
+    let size = version * 4 + 17
+    let places = mark_places(version)
+    let out: Vec<Vec<bool>> = [Vec.filled<bool>(size, false) for _ in 0..size]
+    for y in 0..size {
+        for x in 0..size {
+            let corner = (x < 9 && y < 9) || (x >= size - 8 && y < 9) || (x < 9 && y >= size - 8)
+            let number = version >= 7 && ((x < 6 && y >= size - 11 && y < size - 8) || (y < 6 && x >= size - 11 && x < size - 8))
+            out[y][x] = corner || x == 6 || y == 6 || number
+        }
+    }
+    for i in 0..places.len() {
+        for k in 0..places.len() {
+            if !under_corner(i, k, places.len()) {
+                for dy in 0..5 {
+                    for dx in 0..5 {
+                        out[places[i] + dy - 2][places[k] + dx - 2] = true
+                    }
+                }
+            }
+        }
+    }
+    out
+}
+
+/// The code before its mask and format: the marks and the data.
+priv fn drawn(version: u64, fixed: Vec<Vec<bool>>, words: Vec<u64>) -> Vec<Vec<bool>> {
+    let size = fixed.len()
+    let out: Vec<Vec<bool>> = [Vec.filled<bool>(size, false) for _ in 0..size]
+    for i in 0..size {
+        out[6][i] = i % 2 == 0
+        out[i][6] = i % 2 == 0
+    }
+    for (top, left) in [(0u64, 0u64), (0, size - 7), (size - 7, 0)] {
+        // The white line around a large square is part of it.
+        for y in 0..7 {
+            for x in 0..7 {
+                let ring = distance_from(y, 3, x, 3)
+                out[top + y][left + x] = ring != 2
+            }
+        }
+    }
+    for i in 0..8 {
+        out[7][i] = false
+        out[i][7] = false
+        out[7][size - 1 - i] = false
+        out[i][size - 8] = false
+        out[size - 8][i] = false
+        out[size - 1 - i][7] = false
+    }
+    let places = mark_places(version)
+    for i in 0..places.len() {
+        for k in 0..places.len() {
+            if !under_corner(i, k, places.len()) {
+                for dy in 0..5 {
+                    for dx in 0..5 {
+                        out[places[i] + dy - 2][places[k] + dx - 2] = distance_from(dy, 2, dx, 2) != 1
+                    }
+                }
+            }
+        }
+    }
+    if version >= 7 {
+        let rest = version
+        for _ in 0..12 {
+            rest = (rest << 1) ^ ((rest >> 11) * 0x1F25)
+        }
+        let bits = (version << 12) | rest
+        for i in 0..18 {
+            let on = (bits >> i) & 1 == 1
+            let (a, b) = (size - 11 + i % 3, i / 3)
+            out[b][a] = on
+            out[a][b] = on
+        }
+    }
+
+    // The data goes up and down in stripes two wide, from the right.
+    let at: u64 = 0
+    let right = size - 1
+    let up = true
+    loop {
+        for step in 0..size {
+            let y = if up { size - 1 - step } else { step }
+            for side in 0..2 {
+                let x = right - side
+                if !fixed[y][x] && at < words.len() * 8 {
+                    out[y][x] = (words[at / 8] >> (7 - at % 8)) & 1 == 1
+                    at += 1
+                }
+            }
+        }
+        up = !up
+        if right < 3 {
+            break
+        }
+        // The upright line of the pattern belongs to no stripe.
+        right = if right == 8 { 5 } else { right - 2 }
+    }
+    out
+}
+
+/// The larger of the two distances.
+priv fn distance_from(y: u64, middle_y: u64, x: u64, middle_x: u64) -> u64 {
+    let dy = if y > middle_y { y - middle_y } else { middle_y - y }
+    let dx = if x > middle_x { x - middle_x } else { middle_x - x }
+    if dy > dx { dy } else { dx }
+}
+
+/// Whether the mask turns this module over.
+priv fn masked(mask: u64, y: u64, x: u64) -> bool {
+    match mask {
+        0 => (x + y) % 2 == 0,
+        1 => y % 2 == 0,
+        2 => x % 3 == 0,
+        3 => (x + y) % 3 == 0,
+        4 => (x / 3 + y / 2) % 2 == 0,
+        5 => x * y % 2 + x * y % 3 == 0,
+        6 => (x * y % 2 + x * y % 3) % 2 == 0,
+        _ => ((x + y) % 2 + x * y % 3) % 2 == 0,
+    }
+}
+
+/// Writes both copies of the level, M, and the mask.
+priv fn draw_format(mut out: Vec<Vec<bool>>, mask: u64) {
+    let size = out.len()
+    let rest = mask
+    for _ in 0..10 {
+        rest = (rest << 1) ^ ((rest >> 9) * 0x537)
+    }
+    let bits = ((mask << 10) | rest) ^ 0x5412
+    for i in 0..15 {
+        let on = (bits >> i) & 1 == 1
+        // Around the corner at the top left, past the lines of the pattern.
+        if i < 6 {
+            out[i][8] = on
+        } else if i < 8 {
+            out[i + 1][8] = on
+        } else if i == 8 {
+            out[8][7] = on
+        } else {
+            out[8][14 - i] = on
+        }
+        if i < 8 {
+            out[8][size - 1 - i] = on
+        } else {
+            out[size - 15 + i][8] = on
+        }
+    }
+    out[size - 8][8] = true
+}
+
+/// How hard a code is to read: long runs, blocks, what looks like a corner, and too much of one
+/// colour.
+priv fn penalty(m: Vec<Vec<bool>>) -> u64 {
+    let size = m.len()
+    let cost: u64 = 0
+    for upright in [false, true] {
+        for a in 0..size {
+            let run: u64 = 0
+            let last = false
+            // The last eleven modules, the newest lowest.
+            let seen: u64 = 0
+            for b in 0..size {
+                let on = if upright { m[b][a] } else { m[a][b] }
+                if b > 0 && on == last {
+                    run += 1
+                    cost += if run == 5 { 3 } else if run > 5 { 1 } else { 0 }
+                } else {
+                    run = 1
+                    last = on
+                }
+                seen = ((seen << 1) | (if on { 1 } else { 0 })) & 0x7FF
+                if b >= 10 && (seen == 0b10111010000 || seen == 0b00001011101) {
+                    cost += 40
+                }
+            }
+        }
+    }
+    let dark: u64 = 0
+    for y in 0..size {
+        for x in 0..size {
+            if m[y][x] {
+                dark += 1
+            }
+            if y > 0 && x > 0 && m[y][x] == m[y - 1][x] && m[y][x] == m[y][x - 1] && m[y][x] == m[y - 1][x - 1] {
+                cost += 3
+            }
+        }
+    }
+    let all = size * size
+    let off = if dark * 2 > all { dark * 2 - all } else { all - dark * 2 }
+    // Ten for each 5 % away from half.
+    cost + off * 10 / all * 10
+}
