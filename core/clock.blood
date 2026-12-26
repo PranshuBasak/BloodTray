@@ -55,7 +55,7 @@ pub fn Clock.left(c: Clock, now_ns: u64) -> u64 {
 }
 
 /// `ns` as `hours:minutes:seconds.hundredths`, two digits each and more for many hours.
-priv fn clock_text(ns: u64) -> str {
+pub fn clock_text(ns: u64) -> str {
     let seconds = ns / 1000000000
     let out = ""
     push_padded(mut out, seconds / 3600, 2)

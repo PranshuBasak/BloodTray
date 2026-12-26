@@ -1,0 +1,110 @@
+namespace traylit.app
+
+// The symbol library: a search, the groups and a button for every symbol found.
+
+priv const SYMBOL_GAP: f32 = 4.0
+priv const TAB_GAP: f32 = 6.0
+
+/// The tabs of the groups, in as many rows as they need.
+priv fn draw_symbol_groups(s: State, mut v: ui.View<Msg>, width: f32) {
+    let en = s.prefs.en
+    let font = bold(12.0)
+    let names: Vec<str> = [tr(en, "Vše", "All")]
+    for i in 0..s.form.groups.len() {
+        names.push(tr(en, s.form.groups[i].1, s.form.groups[i].0))
+    }
+    let widths: Vec<f32> = []
+    for name in names {
+        widths.push(std.f32.ceil(v.measure_text(name, font)) + 18.0)
+    }
+    // Where each row starts.
+    let starts: Vec<u64> = [0]
+    let used: f32 = 0.0
+    for i in 0..names.len() {
+        if used > 0.0 && used + TAB_GAP + widths[i] > width {
+            starts.push(i)
+            used = 0.0
+        }
+        used += (if used > 0.0 { TAB_GAP } else { 0.0 }) + widths[i]
+    }
+    v.col("groups", ui.Box { gap: TAB_GAP }) { mut v =>
+        for row in 0..starts.len() {
+            let end = if row + 1 < starts.len() { starts[row + 1] } else { names.len() }
+            v.row_ix(row, ui.Box { gap: TAB_GAP }) { mut v =>
+                for i in starts[row]..end {
+                    let on = i == s.form.symbol_group
+                    let look = if on { framed(ink(), rgb(227, 227, 233), ink()) } else { framed(field_fill(), hover_fill(), line()) }
+                    let st = text_style(mut v, font, if on { background() } else { ink() })
+                    v.stack("$i", ui.Box { w: .Fixed(widths[i]), h: .Fixed(26.0) }) { mut v =>
+                        hit_area(mut v, names[i], look, .SymbolGroup(i))
+                        v.describe(if on { ui.SELECTABLE | ui.SELECTED } else { ui.SELECTABLE }, "")
+                        centred(mut v, names[i], st)
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// How many symbols there are.
+priv fn count_words(n: u64, en: bool) -> str {
+    if n == 1 {
+        "1 symbol"
+    } else if en {
+        "$n symbols"
+    } else {
+        "$n symbolů"
+    }
+}
+
+/// One button for each symbol found, as many in a row as fit.
+priv fn draw_symbol_grid(s: State, mut v: ui.View<Msg>, compact: bool, width: f32) {
+    let cell: f32 = if compact { 30.0 } else { 34.0 }
+    let columns = std.num.max<u64>(((width + SYMBOL_GAP) / (cell + SYMBOL_GAP)).to_u64(), 1)
+    let tracks: Vec<ui.GridTrack> = []
+    for _ in 0..columns {
+        tracks.push(.Fixed { pt: cell })
+    }
+    let look = v.style(ui.Style {
+        bg: .Some(field_fill()),
+        hover_bg: .Some(rgb(50, 50, 58)),
+        pressed_bg: .Some(rgb(50, 50, 58)),
+        border_w: 1.0,
+        border: .Some(line()),
+        hover_border: .Some(line()),
+        pressed_border: .Some(ink()),
+        radius: 6.0,
+        font: regular(17.0),
+        color: .Some(ink()),
+        text_align: .Some(.Center),
+        pad: ui.Insets.zero(),
+    })
+    v.grid("symbols", ui.Box { gap: SYMBOL_GAP }, tracks) { mut v =>
+        for i in 0..s.form.found.len() {
+            v.button_box("$i", s.form.found[i], .Fixed(cell), .Fixed(cell * 0.85), look, .CopySymbol(s.form.found[i].clone()))
+        }
+    }
+}
+
+priv fn draw_symbols(s: State, mut v: ui.View<Msg>, compact: bool, width: f32) {
+    let en = s.prefs.en
+    let search = tr(en, "Hledat symbol", "Search symbols")
+    v.col("search", ui.Box { w: .Fixed(if compact { width } else { width - 120.0 }) }) { mut v =>
+        line_field(mut v, "query", search, s.form.input.text(), compact, false, .Left, { move text => Msg.Input(move text) })
+    }
+    draw_symbol_groups(s, mut v, width)
+    let small = text_style(mut v, regular(SMALL_SIZE), muted())
+    let fresh = text_style(mut v, regular(SMALL_SIZE), accent())
+    v.row("count", ui.Box { gap: 8.0 }) { mut v =>
+        v.text("words", count_words(s.form.found.len(), en), small)
+        if s.copied is .Some(copied) && !copied.text.is_empty() {
+            v.text("copied", "${tr(en, "Zkopírováno", "Copied")} ${copied.text}", fresh)
+        }
+    }
+    if s.form.found.is_empty() {
+        let st = text_style(mut v, regular(body_size(compact)), ink())
+        v.text("none", tr(en, "Takový symbol tu není.", "No such symbol here."), st)
+    } else {
+        draw_symbol_grid(s, mut v, compact, width)
+    }
+}

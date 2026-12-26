@@ -35,8 +35,10 @@ priv fn apply(mut s: State, move msg: Msg) -> Vec<Ask> {
         .ToggleSize => toggle_size(mut s),
         .Back => back(mut s),
         .Host(event) => handle_host(mut s, event),
-        // Nothing runs on a timer yet.
-        .Tick => [],
+        .Tick { now_ns, unix_s } => {
+            take_time(mut s, now_ns, unix_s)
+            []
+        }
         .CloseWindow => close_window(mut s),
         .Quit => [.Quit],
         .DismissNotice => {
@@ -67,6 +69,58 @@ priv fn apply(mut s: State, move msg: Msg) -> Vec<Ask> {
             edit_area(mut s, id, move edit)
         }
         .Pasted(id, text) => edit_area(mut s, id, .Insert(move text)),
+        .Input(text) => set_input(mut s, text),
+        .Mode(mode) => set_mode(mut s, mode),
+        .Number(n) => set_number(mut s, n),
+        .NumberText(text) => type_number(mut s, text),
+        .NumberDone => leave_number(mut s),
+        .Run => run(mut s),
+        .Clear => clear(mut s),
+        .CopyOutput => copy_output(mut s),
+        .CopyValue(text) => copy_value(mut s, move text, COPIED_VALUE_NS),
+        .CopySymbol(symbol) => copy_value(mut s, move symbol, COPIED_SYMBOL_NS),
+        .TextDone(id, result) => {
+            text_done(mut s, id, move result)
+            []
+        }
+        .ClockStart => {
+            clock_start(mut s)
+            []
+        }
+        .ClockPause => {
+            clock_pause(mut s)
+            []
+        }
+        .ClockReset => {
+            clock_reset(mut s)
+            []
+        }
+        .ClockLap => {
+            clock_lap(mut s)
+            []
+        }
+        .ClockMinutes(minutes) => {
+            s.form.typed = .None
+            set_minutes(mut s, minutes)
+            []
+        }
+        .PickColor(slot, color) => pick_color(mut s, slot, color),
+        .Picker(slot) => {
+            toggle_picker(mut s, slot)
+            []
+        }
+        .Hsv(hue, sat, val) => move_sliders(mut s, hue, sat, val),
+        .HexText(text) => type_hex(mut s, text),
+        .Angle(angle) => {
+            s.form.typed = .None
+            set_angle(mut s, angle)
+            []
+        }
+        .SymbolGroup(group) => {
+            s.form.symbol_group = group
+            search_symbols(mut s)
+            []
+        }
     }
 }
 
@@ -84,16 +138,21 @@ priv fn edit_area(mut s: State, id: AreaId, move edit: AreaEdit) -> Vec<Ask> {
             .Output => blur(mut s.form.input),
         }
     }
+    let before = rev_of(s.form.input)
     let result = match id {
         .Input => s.form.input.apply(move edit, false),
         .Output => s.form.output.apply(move edit, true),
     }
-    match move result {
+    let asks: Vec<Ask> = match move result {
         .Copy(text) => [.Copy(move text)],
         .CutCopy(text) => [.Copy(move text)],
         .Paste => [.Paste(id)],
         .Nothing | .Moved | .Changed => [],
     }
+    if rev_of(s.form.input) != before {
+        asks.append_move(input_changed(mut s))
+    }
+    asks
 }
 
 /// The cards are about to change or to move. What was known about the one under the pointer, the
@@ -131,6 +190,9 @@ priv fn go(mut s: State, page: Page) {
     // No area of the page that goes keeps the keyboard.
     blur(mut s.form.input)
     blur(mut s.form.output)
+    // Nor is anything more awaited for it, or to be confirmed on it.
+    s.form.awaiting = 0
+    s.copied = .None
     forget_cards(mut s)
 }
 
@@ -144,7 +206,9 @@ priv fn open_tool(mut s: State, tool: u64) -> Vec<Ask> {
     s.tool = tool
     s.form = Form.new()
     go(mut s, .Tool)
-    [.SavePrefs]
+    let asks: Vec<Ask> = [.SavePrefs]
+    asks.append_move(set_up_tool(mut s))
+    asks
 }
 
 /// Brings the search field into the header of the home page, if it is not there already.
@@ -204,8 +268,17 @@ priv fn toggle_language(mut s: State) -> Vec<Ask> {
     if failed {
         s.notice = .Some(save_failed_notice(s.prefs.en))
     }
+    let done = s.notice is .Some(notice) && is_done(notice)
+    if done {
+        s.notice = .Some(done_notice(s.prefs.en))
+    }
     forget_cards(mut s)
-    [.SavePrefs]
+    let asks: Vec<Ask> = [.SavePrefs]
+    // A result can hold words of the language.
+    if s.page == .Tool {
+        asks.append_move(compute(mut s))
+    }
+    asks
 }
 
 /// Changes between the two layouts and gives the window the size the new one had last.

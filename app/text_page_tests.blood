@@ -1,0 +1,970 @@
+namespace traylit.app
+
+// The pages of the text, clock, colour and symbol tools. Like the shell tests, these drive the
+// real `draw` and `update` and find controls by their accessible names.
+
+/// The time of the clocks, in thousandths of a second, as `main` sends it.
+priv fn tick(mut rig: Rig, ms: u64) {
+    deliver(mut rig, .Tick { now_ns: ms * 1000000, unix_s: 1700000000 })
+}
+
+/// Opens the tool `id` as a card does, after the tick that `main` sends before every message.
+priv fn open_page(mut rig: Rig, id: str) {
+    tick(mut rig, 1000)
+    let tool = index_of(rig, id)
+    deliver(mut rig, .Open(tool))
+}
+
+priv fn english_page(id: str) -> Rig needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed, std.json.Bad } {
+    let rig = english()?
+    open_page(mut rig, id)
+    rig
+}
+
+/// Answers every `RunText` asked for since the last call, as `main` will. The tools that need
+/// random numbers or the clock are answered with a fixed text.
+priv fn answer_runs(mut rig: Rig) -> Vec<Ask> {
+    let asks = taken(mut rig)
+    for a in asks {
+        match a {
+            .RunText { id, tool, input, mode, n, en } => {
+                let result: Option<str> = match tool.clone() {
+                    "password" | "uuid" | "draw" | "epoch" => .Some("made by $tool"),
+                    _ => traylit.core.transform(tool, input, mode, n, en),
+                }
+                deliver(mut rig, .TextDone(id, move result))
+            }
+            _ => {}
+        }
+    }
+    asks
+}
+
+/// The ids of the runs among `asks`.
+priv fn run_ids(asks: Vec<Ask>) -> Vec<u64> {
+    let ids: Vec<u64> = []
+    for a in asks {
+        match a {
+            .RunText { id, .. } => ids.push(id),
+            _ => {}
+        }
+    }
+    ids
+}
+
+priv fn result_text(rig: Rig) -> str {
+    rig.app.state.form.output.text().clone()
+}
+
+priv fn input_text(rig: Rig) -> str {
+    rig.app.state.form.input.text().clone()
+}
+
+/// The first text field called `name`, a text area included.
+priv fn field_named(rig: Rig, name: str) -> Option<ui.Id> {
+    for node in heard(rig) {
+        if node.name == name && node.role == ui.engine.Role.raw(.TextField) {
+            return .Some(node.id)
+        }
+    }
+    .None
+}
+
+/// Puts the keyboard on the field called `name` and types `words` there.
+priv fn type_into(mut rig: Rig, name: str, words: str) {
+    let found = field_named(rig, name)
+    assert found.is_some()
+    if found is .Some(id) {
+        input(mut rig, .Focus { id })
+        input(mut rig, .Commit { text: words.clone() })
+    }
+}
+
+/// The first button called `name`.
+priv fn button_named(rig: Rig, name: str) -> Option<ui.Id> {
+    for node in heard(rig) {
+        if node.name == name && node.role == ui.engine.Role.raw(.Button) {
+            return .Some(node.id)
+        }
+    }
+    .None
+}
+
+/// Whether there is a button called `name` that can be pressed.
+priv fn has_button(rig: Rig, name: str) -> bool {
+    button_named(rig, name).is_some()
+}
+
+test "each text tool opens with the mode, number and input of the original" {
+    provide { std.sys.SystemFs } {
+        // The tool, its mode, its number, its input, and whether it is computed at once.
+        let tools: Vec<(str, str, f64, str, bool)> = [
+            ("count", "", 1.0, "", true),
+            ("case", "ABC", 1.0, "", false),
+            ("json", "Pretty", 1.0, "", false),
+            ("lines", "Unique", 1.0, "", false),
+            ("b64", "Encode", 1.0, "", false),
+            ("urlencode", "Encode", 1.0, "", false),
+            ("password", "ABC123!", 20.0, "", false),
+            ("uuid", "", 1.0, "", false),
+            ("color", "", 1.0, "#88CCFF", true),
+            ("epoch", "", 1.0, "1700000000", true),
+            ("units", "MB", 1.0, "1024", true),
+            ("percent", "", 10.0, "200", true),
+            ("draw", "", 1.0, "", false),
+        ]
+        let rig = english()?
+        for (id, mode, n, words, at_once) in tools {
+            open_page(mut rig, id)
+            assert rig.app.state.form.mode == mode
+            assert rig.app.state.form.n == n
+            assert input_text(rig) == words
+            let asks = taken(mut rig)
+            assert !run_ids(asks).is_empty() == at_once
+            activate(mut rig, "Back")
+        }
+    }
+}
+
+test "the request carries the tool, its input and its settings" {
+    provide { std.sys.SystemFs } {
+        let rig = english_page("percent")?
+        let asks = taken(mut rig)
+        assert asks == [
+            Ask.SavePrefs,
+            Ask.RunText { id: 1, tool: "percent", input: "200", mode: "", n: 10.0, en: true },
+        ]
+    }
+}
+
+test "the numbers stay within the ranges of the original" {
+    provide { std.sys.SystemFs } {
+        let rig = english_page("password")?
+        deliver(mut rig, .Number(3.0))
+        assert rig.app.state.form.n == 8.0
+        deliver(mut rig, .Number(300.0))
+        assert rig.app.state.form.n == 256.0
+
+        // Typed into the box: nothing until the number is in the range.
+        deliver(mut rig, .Number(20.0))
+        deliver(mut rig, .NumberText("2"))
+        assert rig.app.state.form.n == 20.0
+        deliver(mut rig, .NumberText("25"))
+        assert rig.app.state.form.n == 25.0
+        deliver(mut rig, .NumberText("999"))
+        assert rig.app.state.form.n == 256.0
+        deliver(mut rig, .NumberText("3"))
+        deliver(mut rig, .NumberDone)
+        assert rig.app.state.form.n == 8.0
+        assert rig.app.state.form.typed.is_none()
+
+        open_page(mut rig, "uuid")
+        deliver(mut rig, .Number(0.0))
+        assert rig.app.state.form.n == 1.0
+        deliver(mut rig, .Number(500.0))
+        assert rig.app.state.form.n == 100.0
+        open_page(mut rig, "draw")
+        deliver(mut rig, .Number(500.0))
+        assert rig.app.state.form.n == 100.0
+        open_page(mut rig, "percent")
+        deliver(mut rig, .NumberText("-99999"))
+        deliver(mut rig, .NumberDone)
+        assert rig.app.state.form.n == -10000.0
+        deliver(mut rig, .NumberText("12,5"))
+        assert rig.app.state.form.n == 12.5
+    }
+}
+
+test "typing into the number box and leaving it shows the number in force" {
+    provide { std.sys.SystemFs } {
+        let rig = english_page("password")?
+        let box = field_named(rig, "Length") ?? ui.Id.none()
+        input(mut rig, .Focus { id: box })
+        press(mut rig, ui.KeyIn.Char { ch: 'a' }, ui.Mods { cmd: true })
+        input(mut rig, .Commit { text: "4" })
+        assert rig.app.state.form.n == 20.0
+        press(mut rig, .Tab, ui.Mods {})
+        assert rig.app.state.form.n == 8.0
+        assert rig.app.state.form.typed.is_none()
+    }
+}
+
+test "typing asks for a result, which Copy puts on the clipboard and Clear removes" {
+    provide { std.sys.SystemFs } {
+        let rig = english_page("case")?
+        let _ = taken(mut rig)
+        type_into(mut rig, "Input", "abc")
+        assert input_text(rig) == "abc"
+        let asks = answer_runs(mut rig)
+        assert asks == [Ask.RunText { id: 1, tool: "case", input: "abc", mode: "ABC", n: 1.0, en: true }]
+        assert result_text(rig) == "ABC"
+        assert field_named(rig, "Result").is_some()
+        let _ = taken(mut rig)
+
+        activate(mut rig, "Copy")
+        assert taken(mut rig) == [Ask.Copy("ABC")]
+        assert shows(rig, "Copied") && !shows(rig, "Copy")
+        assert needs_ticks(rig.app.state)
+        tick(mut rig, 1999)
+        assert shows(rig, "Copied")
+        tick(mut rig, 2000)
+        assert shows(rig, "Copy") && !shows(rig, "Copied")
+        assert !needs_ticks(rig.app.state)
+
+        activate(mut rig, "Clear")
+        assert input_text(rig).is_empty() && result_text(rig).is_empty()
+        assert run_ids(taken(mut rig)).is_empty()
+        assert field_named(rig, "Result").is_none()
+        assert !has_button(rig, "Copy") && !has_button(rig, "Clear")
+    }
+}
+
+test "what is pasted or cut computes the result anew" {
+    provide { std.sys.SystemFs } {
+        let rig = english_page("case")?
+        let _ = taken(mut rig)
+        deliver(mut rig, .Pasted(.Input, "paste"))
+        let _ = answer_runs(mut rig)
+        assert result_text(rig) == "PASTE"
+        deliver(mut rig, .Area(.Input, .SelectAll))
+        assert run_ids(taken(mut rig)).is_empty()
+        deliver(mut rig, .Area(.Input, .Cut))
+        // Nothing is left to compute.
+        assert taken(mut rig) == [Ask.Copy("paste")]
+        assert result_text(rig).is_empty()
+    }
+}
+
+test "word count is computed for an empty text too" {
+    provide { std.sys.SystemFs } {
+        let rig = english_page("count")?
+        let _ = answer_runs(mut rig)
+        assert result_text(rig) == "0 characters · 0 words · 0 lines"
+        type_into(mut rig, "Input", "a b")
+        let _ = answer_runs(mut rig)
+        assert result_text(rig) == "3 characters · 2 words · 1 line"
+        activate(mut rig, "Clear")
+        let _ = answer_runs(mut rig)
+        assert result_text(rig) == "0 characters · 0 words · 0 lines"
+    }
+}
+
+test "a missing result shows the message of the tool and keeps the input" {
+    provide { std.sys.SystemFs } {
+        let messages: Vec<(str, str, str)> = [
+            ("json", "Invalid JSON. Check quotes and commas.", "Neplatný JSON. Zkontroluj uvozovky a čárky."),
+            ("color", "Enter HEX or RGB.", "Zadej HEX nebo RGB."),
+            ("units", "Check the number.", "Zkontroluj číselnou hodnotu."),
+            ("percent", "Check the number.", "Zkontroluj číselnou hodnotu."),
+            ("b64", "Check the input.", "Zkontroluj vstup."),
+        ]
+        for en in [true, false] {
+            let rig = open_rig(state_in(en, true)?, 980.0, 660.0)
+            for (id, english_words, czech_words) in messages {
+                open_page(mut rig, id)
+                let _ = taken(mut rig)
+                deliver(mut rig, .Input("x}"))
+                let asks = taken(mut rig)
+                let ids = run_ids(asks)
+                assert ids.len() == 1
+                deliver(mut rig, .TextDone(ids[0], .None))
+                let words = if en { english_words.clone() } else { czech_words.clone() }
+                assert shows(rig, words)
+                assert input_text(rig) == "x}"
+                assert result_text(rig).is_empty()
+            }
+        }
+    }
+}
+
+test "a result for an older input, or for a tool that is closed, is ignored" {
+    provide { std.sys.SystemFs } {
+        let rig = english_page("case")?
+        let _ = taken(mut rig)
+        deliver(mut rig, .Input("a"))
+        let first = run_ids(taken(mut rig))
+        deliver(mut rig, .Input("ab"))
+        let second = run_ids(taken(mut rig))
+        assert first[0] != second[0]
+        deliver(mut rig, .TextDone(first[0], .Some("A")))
+        assert result_text(rig).is_empty()
+        deliver(mut rig, .TextDone(second[0], .Some("AB")))
+        assert result_text(rig) == "AB"
+        // Twice is once.
+        deliver(mut rig, .TextDone(second[0], .None))
+        assert result_text(rig) == "AB" && !rig.app.state.form.failed
+
+        deliver(mut rig, .Input("abc"))
+        let third = run_ids(taken(mut rig))
+        open_page(mut rig, "lines")
+        deliver(mut rig, .TextDone(third[0], .Some("ABC")))
+        assert result_text(rig).is_empty()
+
+        deliver(mut rig, .Input("x"))
+        let fourth = run_ids(taken(mut rig))
+        deliver(mut rig, .Back)
+        deliver(mut rig, .TextDone(fourth[0], .Some("x")))
+        assert result_text(rig).is_empty()
+
+        // Emptied, the input waits for nothing.
+        open_page(mut rig, "case")
+        deliver(mut rig, .Input("a"))
+        let fifth = run_ids(taken(mut rig))
+        deliver(mut rig, .Input(""))
+        deliver(mut rig, .TextDone(fifth[0], .Some("A")))
+        assert result_text(rig).is_empty()
+    }
+}
+
+test "password, UUID and draw ask only on their button" {
+    provide { std.sys.SystemFs } {
+        let rig = english_page("password")?
+        assert run_ids(taken(mut rig)).is_empty()
+        deliver(mut rig, .Number(30.0))
+        assert run_ids(taken(mut rig)).is_empty()
+        activate(mut rig, "Generate")
+        let asks = answer_runs(mut rig)
+        assert asks == [Ask.RunText { id: 1, tool: "password", input: "", mode: "ABC123!", n: 30.0, en: true }]
+        assert result_text(rig) == "made by password"
+        // A changed setting takes the old result away.
+        activate(mut rig, "No symbols")
+        assert rig.app.state.form.mode == "ABC123"
+        assert result_text(rig).is_empty()
+        assert run_ids(taken(mut rig)).is_empty()
+
+        open_page(mut rig, "uuid")
+        let _ = taken(mut rig)
+        activate(mut rig, "Generate")
+        assert run_ids(answer_runs(mut rig)).len() == 1
+        deliver(mut rig, .Number(2.0))
+        assert result_text(rig).is_empty()
+
+        open_page(mut rig, "draw")
+        let _ = taken(mut rig)
+        assert !has_button(rig, "Draw")
+        deliver(mut rig, .Input(" \n  "))
+        assert !has_button(rig, "Draw")
+        deliver(mut rig, .Input("a\nb"))
+        assert run_ids(taken(mut rig)).is_empty()
+        activate(mut rig, "Draw")
+        assert run_ids(answer_runs(mut rig)).len() == 1
+        assert result_text(rig) == "made by draw"
+        deliver(mut rig, .Input("a\nb\nc"))
+        assert result_text(rig).is_empty()
+    }
+}
+
+test "the choices of each tool are the original's, and work by keyboard" {
+    provide { std.sys.SystemFs } {
+        let choices: Vec<(str, str, Vec<str>, Vec<str>)> = [
+            ("case", "ABC abc Abc", ["ABC", "abc", "Abc"], ["ABC", "abc", "Abc"]),
+            ("json", "Pretty Minify", ["Format", "Minify"], ["Odsadit", "Zhustit"]),
+            ("lines", "Unique Trim Sort", ["Unique", "Trim", "Sort"], ["Bez duplicit", "Oříznout", "Seřadit"]),
+            ("units", "MB B KB GB TB", ["MB", "B", "KB", "GB", "TB"], ["MB", "B", "KB", "GB", "TB"]),
+            ("b64", "Encode Decode", ["Encode", "Decode"], ["Zakódovat", "Dekódovat"]),
+            ("urlencode", "Encode Decode", ["Encode", "Decode"], ["Zakódovat", "Dekódovat"]),
+            ("password", "ABC123! ABC123", ["With symbols", "No symbols"], ["Se symboly", "Bez symbolů"]),
+        ]
+        for en in [true, false] {
+            let rig = open_rig(state_in(en, true)?, 980.0, 660.0)
+            for (id, modes, english_names, czech_names) in choices {
+                open_page(mut rig, id)
+                let keys = modes.split(" ")
+                let names = if en { english_names.clone() } else { czech_names.clone() }
+                for i in (0..keys.len()) {
+                    assert has_button(rig, names[i])
+                }
+                let last = keys.len() - 1
+                input(mut rig, .Focus { id: button_named(rig, names[last]) ?? ui.Id.none() })
+                press(mut rig, .Enter, ui.Mods {})
+                assert rig.app.state.form.mode == keys[last]
+                let _ = taken(mut rig)
+            }
+        }
+    }
+}
+
+test "changing the tool clears the form, and the chosen mode comes back" {
+    provide { std.sys.SystemFs } {
+        let rig = english_page("json")?
+        let _ = taken(mut rig)
+        activate(mut rig, "Minify")
+        assert (rig.app.state.prefs.options.lookup("json") ?? "") == "Minify"
+        assert taken(mut rig) == [Ask.SavePrefs]
+        // The same choice again changes nothing.
+        activate(mut rig, "Minify")
+        assert taken(mut rig).is_empty()
+        deliver(mut rig, .Input("[1]"))
+        let _ = answer_runs(mut rig)
+
+        open_page(mut rig, "lines")
+        assert input_text(rig).is_empty() && result_text(rig).is_empty()
+        assert rig.app.state.form.mode == "Unique"
+        open_page(mut rig, "json")
+        assert rig.app.state.form.mode == "Minify"
+        assert input_text(rig).is_empty() && result_text(rig).is_empty()
+
+        // A choice that the tool does not have is not taken.
+        rig.app.state.prefs.options.insert("lines", "Shuffle")
+        open_page(mut rig, "lines")
+        assert rig.app.state.form.mode == "Unique"
+    }
+}
+
+test "a new choice asks for the result of the input there is" {
+    provide { std.sys.SystemFs } {
+        let rig = english_page("units")?
+        let _ = answer_runs(mut rig)
+        activate(mut rig, "GB")
+        let asks = taken(mut rig)
+        assert asks == [
+            Ask.SavePrefs,
+            Ask.RunText { id: 2, tool: "units", input: "1024", mode: "GB", n: 1.0, en: true },
+        ]
+    }
+}
+
+test "the language switch computes a typed result anew and keeps a generated one" {
+    provide { std.sys.SystemFs } {
+        let rig = english_page("count")?
+        let _ = answer_runs(mut rig)
+        deliver(mut rig, .ToggleLanguage)
+        let _ = answer_runs(mut rig)
+        assert result_text(rig) == "0 znaků · 0 slov · 0 řádků"
+
+        open_page(mut rig, "uuid")
+        activate(mut rig, "Vygenerovat")
+        let _ = answer_runs(mut rig)
+        deliver(mut rig, .ToggleLanguage)
+        assert taken(mut rig) == [Ask.SavePrefs]
+        assert result_text(rig) == "made by uuid"
+    }
+}
+
+test "single line tools take what is typed into their field" {
+    provide { std.sys.SystemFs } {
+        let fields: Vec<(str, str)> = [
+            ("color", "#88CCFF / rgb(136, 204, 255)"),
+            ("percent", "Base value"),
+            ("epoch", "Unix timestamp or ISO 8601"),
+            ("units", "Data size"),
+        ]
+        let rig = english()?
+        for (id, name) in fields {
+            open_page(mut rig, id)
+            let _ = taken(mut rig)
+            let found = field_named(rig, name) ?? ui.Id.none()
+            input(mut rig, .Focus { id: found })
+            press(mut rig, ui.KeyIn.Char { ch: 'a' }, ui.Mods { cmd: true })
+            input(mut rig, .Commit { text: "7" })
+            assert input_text(rig) == "7"
+            assert run_ids(taken(mut rig)).len() == 1
+        }
+    }
+}
+
+test "an area that is hidden gives the keyboard up, one that stays keeps it" {
+    provide { std.sys.SystemFs } {
+        let rig = english_page("case")?
+        deliver(mut rig, .Input("abc"))
+        let _ = answer_runs(mut rig)
+        let output = field_named(rig, "Result") ?? ui.Id.none()
+        input(mut rig, .Focus { id: output })
+        assert is_focused(rig.app.state.form.output)
+
+        // Narrower, wider and the other layout: the node is the same, and so is its focus.
+        for width in [476.0f32, 580.0, 1600.0, 980.0] {
+            input(mut rig, .Resize { width, height: 660.0 })
+            deliver(mut rig, .Resized(width, 660.0))
+            assert rig.scene.focused() == output
+            assert is_focused(rig.app.state.form.output)
+        }
+        deliver(mut rig, .ToggleSize)
+        assert rig.scene.focused() == output && is_focused(rig.app.state.form.output)
+
+        deliver(mut rig, .Input(""))
+        assert field_named(rig, "Result").is_none()
+        assert !is_focused(rig.app.state.form.output)
+
+        let box = field_named(rig, "Input") ?? ui.Id.none()
+        input(mut rig, .Focus { id: box })
+        assert is_focused(rig.app.state.form.input)
+        deliver(mut rig, .Back)
+        assert !is_focused(rig.app.state.form.input)
+
+        // A generated result goes with a new setting.
+        open_page(mut rig, "password")
+        activate(mut rig, "Generate")
+        let _ = answer_runs(mut rig)
+        input(mut rig, .Focus { id: field_named(rig, "Result") ?? ui.Id.none() })
+        assert is_focused(rig.app.state.form.output)
+        deliver(mut rig, .Number(9.0))
+        assert !is_focused(rig.app.state.form.output)
+    }
+}
+
+test "the stopwatch counts the time of the ticks, with laps, pause and reset" {
+    provide { std.sys.SystemFs } {
+        let rig = english_page("watch")?
+        assert !needs_ticks(rig.app.state)
+        assert shows(rig, "00:00:00.00")
+        assert !has_button(rig, "Lap")
+
+        tick(mut rig, 10000)
+        activate(mut rig, "Start")
+        assert needs_ticks(rig.app.state)
+        tick(mut rig, 12500)
+        assert shows(rig, "00:00:02.50")
+        activate(mut rig, "Lap")
+        // The face and the lap show it.
+        assert shows(rig, "Lap  01") && all_named(rig, "00:00:02.50").len() == 2
+        tick(mut rig, 74000)
+        activate(mut rig, "Lap")
+        assert shows(rig, "Lap  02") && all_named(rig, "00:01:04.00").len() == 2
+        activate(mut rig, "Pause")
+        assert !needs_ticks(rig.app.state)
+        tick(mut rig, 90000)
+        assert shows(rig, "00:01:04.00")
+
+        activate(mut rig, "Resume")
+        tick(mut rig, 91000)
+        assert shows(rig, "00:01:05.00")
+        activate(mut rig, "Reset")
+        assert shows(rig, "00:00:00.00") && has_button(rig, "Start")
+        assert rig.app.state.watch.laps.is_empty()
+        assert !needs_ticks(rig.app.state)
+
+        let czech = open_rig(state_in(false, true)?, 980.0, 660.0)
+        open_page(mut czech, "watch")
+        activate(mut czech, "Start")
+        tick(mut czech, 2000)
+        activate(mut czech, "Kolo")
+        assert shows(czech, "Kolo  01") && all_named(czech, "00:00:01.00").len() == 2
+        activate(mut czech, "Pauza")
+        assert has_button(czech, "Pokračovat")
+    }
+}
+
+test "a running clock keeps running on another page and while the window is hidden" {
+    provide { std.sys.SystemFs } {
+        let rig = english_page("watch")?
+        activate(mut rig, "Start")
+        deliver(mut rig, .Back)
+        assert needs_ticks(rig.app.state)
+        open_page(mut rig, "count")
+        deliver(mut rig, .CloseWindow)
+        tick(mut rig, 61000)
+        deliver(mut rig, .Host(.ShowRequested))
+        deliver(mut rig, .Back)
+        deliver(mut rig, .Open(index_of(rig, "watch")))
+        assert shows(rig, "00:01:00.00")
+        assert has_button(rig, "Pause")
+    }
+}
+
+test "the countdown stops at zero with one notice, and starts again from the full time" {
+    provide { std.sys.SystemFs } {
+        let rig = english_page("countdown")?
+        assert rig.app.state.countdown.minutes == 5
+        assert shows(rig, "00:05:00.00")
+        activate(mut rig, "1 min")
+        assert shows(rig, "00:01:00.00")
+        tick(mut rig, 10000)
+        activate(mut rig, "Start")
+        // The minutes hold while it runs.
+        assert !has_button(rig, "10 min") && field_named(rig, "Minutes").is_none()
+        deliver(mut rig, .ClockMinutes(10))
+        assert rig.app.state.countdown.minutes == 1
+        tick(mut rig, 40000)
+        assert shows(rig, "00:00:30.00")
+
+        tick(mut rig, 75000)
+        assert shows(rig, "00:00:00.00")
+        assert rig.app.state.countdown.since_ns.is_none()
+        assert !needs_ticks(rig.app.state)
+        assert all_named(rig, "Done").len() == 1
+        activate(mut rig, "Dismiss")
+        tick(mut rig, 76000)
+        assert !shows(rig, "Done")
+
+        activate(mut rig, "Start")
+        tick(mut rig, 77000)
+        assert shows(rig, "00:00:59.00")
+        activate(mut rig, "Pause")
+        assert has_button(rig, "Resume")
+        activate(mut rig, "10 min")
+        assert shows(rig, "00:10:00.00") && has_button(rig, "Start")
+        deliver(mut rig, .ClockMinutes(2000))
+        assert rig.app.state.countdown.minutes == 1440
+    }
+}
+
+test "the countdown ends while another page shows, and says so there" {
+    provide { std.sys.SystemFs } {
+        let rig = english_page("countdown")?
+        activate(mut rig, "1 min")
+        activate(mut rig, "Start")
+        deliver(mut rig, .Back)
+        deliver(mut rig, .CloseWindow)
+        tick(mut rig, 100000)
+        tick(mut rig, 101000)
+        assert all_named(rig, "Done").len() == 1
+        assert rig.app.state.countdown.since_ns.is_none()
+        deliver(mut rig, .ToggleLanguage)
+        assert shows(rig, "Hotovo") && !shows(rig, "Done")
+    }
+}
+
+test "contrast shows the ratio and its grade" {
+    provide { std.sys.SystemFs } {
+        let rig = english_page("contrast")?
+        assert has_button(rig, "#85BCFF") && has_button(rig, "#0C0C10")
+        assert shows(rig, "9.89 : 1   ·   AAA")
+        deliver(mut rig, .PickColor(0, traylit.core.Rgb { r: 255, g: 255, b: 255 }))
+        deliver(mut rig, .PickColor(1, traylit.core.Rgb { r: 118, g: 118, b: 118 }))
+        assert shows(rig, "4.54 : 1   ·   AA")
+        let _ = taken(mut rig)
+        activate(mut rig, "#767676")
+        assert taken(mut rig) == [Ask.Copy("#767676")]
+        assert shows(rig, "Copied  ·  #767676")
+    }
+}
+
+test "a shade is copied when it is clicked" {
+    provide { std.sys.SystemFs } {
+        let rig = english_page("shades")?
+        let _ = taken(mut rig)
+        for name in ["#161F2A", "#2C3E55", "#425E7F", "#587DAA", "#6E9CD4", "#99C7FF", "#ADD2FF", "#C2DDFF", "#D6E8FF", "#EAF3FF"] {
+            assert has_button(rig, name)
+        }
+        // The base colour is the hex button and the middle shade.
+        assert all_named(rig, "#85BCFF").len() == 2
+        activate(mut rig, "#161F2A")
+        assert taken(mut rig) == [Ask.Copy("#161F2A")]
+        assert shows(rig, "Copied  ·  #161F2A")
+        tick(mut rig, 2249)
+        assert shows(rig, "Copied  ·  #161F2A")
+        tick(mut rig, 2250)
+        assert !shows(rig, "Copied  ·  #161F2A")
+    }
+}
+
+test "the gradient writes its CSS and copies it" {
+    provide { std.sys.SystemFs } {
+        let rig = english_page("gradient")?
+        assert result_text(rig) == "linear-gradient(0deg, #85BCFF, #0C0C10)"
+        deliver(mut rig, .Angle(90))
+        assert result_text(rig) == "linear-gradient(90deg, #85BCFF, #0C0C10)"
+        deliver(mut rig, .Angle(999))
+        assert rig.app.state.form.angle == 360
+        deliver(mut rig, .NumberText("45"))
+        assert rig.app.state.form.angle == 45
+        deliver(mut rig, .PickColor(1, traylit.core.Rgb { r: 255, g: 0, b: 0 }))
+        assert result_text(rig) == "linear-gradient(45deg, #85BCFF, #FF0000)"
+        let _ = taken(mut rig)
+        activate(mut rig, "Copy")
+        assert taken(mut rig) == [Ask.Copy("linear-gradient(45deg, #85BCFF, #FF0000)")]
+        assert shows(rig, "Copied  ·  linear-gradient(45deg, #85BCFF, #FF0000)")
+    }
+}
+
+/// Where the picker's sliders stand, or all -1 while it is closed.
+priv fn picker_of(rig: Rig) -> (f32, f32, f32) {
+    if rig.app.state.form.picker is .Some(p) { (p.hue, p.sat, p.val) } else { (-1.0, -1.0, -1.0) }
+}
+
+priv fn first_color(rig: Rig) -> str {
+    traylit.core.hex(rig.app.state.form.colors.0)
+}
+
+/// Presses `key` on the slider called `name`.
+priv fn slide(mut rig: Rig, name: str, key: ui.KeyIn) {
+    let found = button_named(rig, name)
+    assert found.is_some()
+    if found is .Some(id) {
+        input(mut rig, .Focus { id })
+        press(mut rig, key, ui.Mods {})
+    }
+}
+
+test "the picker's sliders keep the hue when saturation or value reaches zero" {
+    provide { std.sys.SystemFs } {
+        let rig = english_page("shades")?
+        assert !shows(rig, "Hue")
+        activate(mut rig, "Choose colour: Base colour")
+        assert has_button(rig, "Hue") && has_button(rig, "Saturation") && has_button(rig, "Value")
+        let (hue, _, _) = picker_of(rig)
+
+        slide(mut rig, "Saturation", .Home)
+        assert first_color(rig) == "#FFFFFF"
+        assert picker_of(rig) == (hue, 0.0, 1.0)
+        slide(mut rig, "Saturation", .End)
+        assert picker_of(rig) == (hue, 1.0, 1.0)
+        slide(mut rig, "Value", .Home)
+        assert first_color(rig) == "#000000"
+        assert picker_of(rig) == (hue, 1.0, 0.0)
+        slide(mut rig, "Value", .End)
+        slide(mut rig, "Hue", .Home)
+        assert first_color(rig) == "#FF0000"
+        slide(mut rig, "Hue", .Right)
+        assert picker_of(rig) == (1.0, 1.0, 1.0)
+
+        // Restoring brings the colour of before the picker opened.
+        activate(mut rig, "Restore original colour")
+        assert first_color(rig) == "#85BCFF"
+        activate(mut rig, "Choose colour: Base colour")
+        assert rig.app.state.form.picker.is_none() && !shows(rig, "Hue")
+    }
+}
+
+test "a slider of the picker follows the pointer" {
+    provide { std.sys.SystemFs } {
+        let rig = english_page("shades")?
+        activate(mut rig, "Choose colour: Base colour")
+        let r = rig.scene.rect_of(button_named(rig, "Value") ?? ui.Id.none()) ?? ui.Rect.zero()
+        assert r.w > 100.0
+        input(mut rig, .Down { x: r.x + 1.0, y: r.y + r.h / 2.0 })
+        assert first_color(rig) == "#000000"
+        input(mut rig, .Move { x: r.x + r.w / 2.0, y: r.y + r.h / 2.0 })
+        let (_, _, half) = picker_of(rig)
+        assert half > 0.48 && half < 0.52
+        input(mut rig, .Move { x: r.x + r.w + 50.0, y: 0.0 })
+        input(mut rig, .Up { x: r.x + r.w + 50.0, y: 0.0 })
+        let (_, _, full) = picker_of(rig)
+        assert full == 1.0
+    }
+}
+
+test "an unfinished hex value does not move the sliders" {
+    provide { std.sys.SystemFs } {
+        let rig = english_page("shades")?
+        activate(mut rig, "Choose colour: Base colour")
+        let before = picker_of(rig)
+        deliver(mut rig, .HexText("#12"))
+        assert picker_of(rig) == before
+        assert first_color(rig) == "#85BCFF"
+
+        deliver(mut rig, .HexText("#FF0000"))
+        assert picker_of(rig) == (0.0, 1.0, 1.0)
+        assert first_color(rig) == "#FF0000"
+        deliver(mut rig, .HexText("#00FF00"))
+        assert picker_of(rig) == (120.0, 1.0, 1.0)
+        // Grey has no hue of its own, and black no saturation either.
+        deliver(mut rig, .HexText("#808080"))
+        let (hue, sat, _) = picker_of(rig)
+        assert hue == 120.0 && sat == 0.0
+        deliver(mut rig, .HexText("#000000"))
+        assert picker_of(rig) == (120.0, 0.0, 0.0)
+
+        // Typing into the field.
+        let box = field_named(rig, "HEX") ?? ui.Id.none()
+        input(mut rig, .Focus { id: box })
+        press(mut rig, ui.KeyIn.Char { ch: 'a' }, ui.Mods { cmd: true })
+        input(mut rig, .Commit { text: "#0000F" })
+        assert first_color(rig) == "#000000"
+        input(mut rig, .Commit { text: "F" })
+        assert first_color(rig) == "#0000FF"
+        assert picker_of(rig) == (240.0, 1.0, 1.0)
+    }
+}
+
+test "the colour picker tool writes what is picked into its input" {
+    provide { std.sys.SystemFs } {
+        let rig = english_page("color")?
+        let _ = answer_runs(mut rig)
+        assert result_text(rig) == "#88CCFF · rgb(136, 204, 255)"
+        activate(mut rig, "Choose colour")
+        slide(mut rig, "Saturation", .Home)
+        assert input_text(rig) == "#FFFFFF"
+        let _ = answer_runs(mut rig)
+        assert result_text(rig) == "#FFFFFF · rgb(255, 255, 255)"
+
+        // What is typed into the field moves the sliders, once it is a colour.
+        let found = field_named(rig, "#88CCFF / rgb(136, 204, 255)") ?? ui.Id.none()
+        input(mut rig, .Focus { id: found })
+        deliver(mut rig, .Input("#FF"))
+        let (_, sat, _) = picker_of(rig)
+        assert sat == 0.0
+        deliver(mut rig, .Input("255,0,0"))
+        assert picker_of(rig) == (0.0, 1.0, 1.0)
+    }
+}
+
+test "symbols are found when the query or the group changes, and copied on a click" {
+    provide { std.sys.SystemFs } {
+        let rig = english_page("symbols")?
+        let all = traylit.core.find_symbols("", 0)
+        assert rig.app.state.form.found.len() == all.len()
+        assert shows(rig, "${all.len()} symbols")
+        let _ = taken(mut rig)
+        activate(mut rig, "←")
+        assert taken(mut rig) == [Ask.Copy("←")]
+        assert shows(rig, "Copied ←")
+        tick(mut rig, 2400)
+        assert !shows(rig, "Copied ←")
+
+        activate(mut rig, "Currency")
+        assert rig.app.state.form.symbol_group == 3
+        assert rig.app.state.form.found.len() == traylit.core.find_symbols("", 3).len()
+        assert has_button(rig, "€") && !has_button(rig, "←")
+        type_into(mut rig, "Search symbols", "€")
+        assert rig.app.state.form.found == ["€"]
+        assert shows(rig, "1 symbol")
+
+        // A frame does not search: it shows what the state holds.
+        rig.app.state.form.found = ["♠"]
+        frame(mut rig)
+        assert has_button(rig, "♠")
+
+        deliver(mut rig, .Input("no such symbol"))
+        assert shows(rig, "0 symbols") && shows(rig, "No such symbol here.")
+
+        let czech = open_rig(state_in(false, true)?, 980.0, 660.0)
+        open_page(mut czech, "symbols")
+        assert shows(czech, "${all.len()} symbolů")
+        assert has_button(czech, "Vše") && has_button(czech, "Měny")
+        deliver(mut czech, .Input("€"))
+        assert shows(czech, "1 symbol")
+    }
+}
+
+/// The tools whose pages this task made.
+priv fn page_tools() -> Vec<str> {
+    [
+        "count", "case", "lines", "json", "b64", "urlencode", "password", "uuid", "color", "epoch",
+        "units", "percent", "draw", "watch", "countdown", "contrast", "shades", "gradient", "symbols",
+    ]
+}
+
+/// Puts into the open tool everything its page can show.
+priv fn fill_page(mut rig: Rig, id: str) {
+    let _ = answer_runs(mut rig)
+    match id.clone() {
+        "password" | "uuid" => {
+            deliver(mut rig, .Run)
+            let _ = answer_runs(mut rig)
+        }
+        "draw" => {
+            deliver(mut rig, .Input("první\nsecond"))
+            deliver(mut rig, .Run)
+            let _ = answer_runs(mut rig)
+        }
+        "watch" => {
+            deliver(mut rig, .ClockStart)
+            tick(mut rig, 3000)
+            deliver(mut rig, .ClockLap)
+        }
+        "countdown" => deliver(mut rig, .ClockStart),
+        "color" | "shades" => deliver(mut rig, .Picker(0)),
+        "contrast" | "gradient" => deliver(mut rig, .Picker(1)),
+        "symbols" => deliver(mut rig, .CopySymbol("←")),
+        "epoch" | "percent" | "units" => {}
+        _ => {
+            deliver(mut rig, .Input("[1, \"a long line that has to wrap in a narrow window\", 3]"))
+            let _ = answer_runs(mut rig)
+        }
+    }
+}
+
+test "the layout check finds nothing on the tool pages at any width" {
+    provide { std.sys.SystemFs } {
+        let sizes: Vec<(f32, f32)> = [(476.0, 300.0), (580.0, 420.0), (980.0, 660.0), (1600.0, 900.0)]
+        for (width, height) in sizes {
+            for en in [true, false] {
+                let rig = open_rig(state_in(en, true)?, width, height)
+                for id in page_tools() {
+                    open_page(mut rig, id)
+                    expect_clean(rig)
+                    fill_page(mut rig, id)
+                    expect_clean(rig)
+                    // A refused result and its message.
+                    deliver(mut rig, .Input("{"))
+                    let ids = run_ids(taken(mut rig))
+                    if !ids.is_empty() {
+                        deliver(mut rig, .TextDone(ids[ids.len() - 1], .None))
+                        expect_clean(rig)
+                    }
+                    deliver(mut rig, .Back)
+                }
+            }
+        }
+    }
+}
+
+test "nothing on the tool pages sticks out of the window sideways" {
+    provide { std.sys.SystemFs } {
+        for width in [476.0f32, 580.0, 980.0, 1600.0] {
+            let rig = open_rig(state_in(false, true)?, width, 660.0)
+            for id in page_tools() {
+                open_page(mut rig, id)
+                fill_page(mut rig, id)
+                let decl = rig.scene.slab.v.decl
+                let outside: u64 = 0
+                for node in 0..decl.len() {
+                    if rig.scene.rect_of(decl.id[node]) is .Some(r) && (r.x < -0.5 || r.x + r.w > width + 0.5) {
+                        outside += 1
+                    }
+                }
+                assert outside == 0
+                deliver(mut rig, .Back)
+            }
+        }
+    }
+}
+
+test "every control on a tool page has a name" {
+    provide { std.sys.SystemFs } {
+        let roles: Vec<u8> = [ui.engine.Role.raw(.Button), ui.engine.Role.raw(.TextField)]
+        let rig = english()?
+        for id in page_tools() {
+            open_page(mut rig, id)
+            fill_page(mut rig, id)
+            let nameless: u64 = 0
+            for node in heard(rig) {
+                if roles.contains(node.role) && node.name.is_empty() {
+                    nameless += 1
+                }
+            }
+            assert nameless == 0
+            deliver(mut rig, .Back)
+        }
+    }
+}
+
+test "the controls of the tool pages are reached with Tab" {
+    provide { std.sys.SystemFs } {
+        let pages: Vec<(str, Vec<str>)> = [
+            ("case", ["ABC", "abc", "Abc", "Input", "Result", "Copy", "Clear"]),
+            ("password", ["With symbols", "No symbols", "Length", "Generate", "Result", "Copy", "Clear"]),
+            ("draw", ["Input", "Count", "Draw", "Result", "Copy", "Clear"]),
+            ("percent", ["Base value", "Percentage", "Result", "Copy", "Clear"]),
+            ("watch", ["Pause", "Lap", "Reset"]),
+            ("color", ["#88CCFF / rgb(136, 204, 255)", "Choose colour", "HEX", "Hue", "Saturation", "Value", "Restore original colour", "Copy", "Clear"]),
+            ("contrast", ["Choose colour: Text", "#85BCFF", "Choose colour: Background", "#0C0C10", "HEX", "Hue"]),
+            ("gradient", ["Choose colour: Start colour", "Choose colour: End colour", "Angle (°)", "Result", "Copy"]),
+            ("symbols", ["Search symbols", "All", "Arrows", "Technical", "←", "↑"]),
+        ]
+        // Tab goes only to what is in view, so the window is high enough for every whole page.
+        let rig = open_rig(state_in(true, true)?, 980.0, 1600.0)
+        for (id, names) in pages {
+            open_page(mut rig, id)
+            fill_page(mut rig, id)
+            let wanted = names.clone()
+            // Enough to go around the sidebar, the header and the page.
+            for _ in 0..60 {
+                press(mut rig, .Tab, ui.Mods {})
+                let at = rig.scene.focused()
+                for node in heard(rig) {
+                    if node.id == at {
+                        wanted.retain { name => name != node.name }
+                    }
+                }
+            }
+            if !wanted.is_empty() {
+                let _ = dbg(wanted.clone())
+            }
+            assert wanted.is_empty()
+            deliver(mut rig, .Back)
+        }
+    }
+}

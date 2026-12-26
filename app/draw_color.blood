@@ -1,0 +1,266 @@
+namespace traylit.app
+
+// The colour tools: the picker, the contrast of two colours, the shades of one and a gradient
+// between two.
+
+/// The width of a shade's button and the gap between two.
+priv const SHADE_WIDTH: f32 = 68.0
+priv const SHADE_GAP: f32 = 8.0
+
+/// How the gradient's preview is cut into triangles, each way. A canvas holds 128 of them.
+priv const GRADIENT_CELLS: u64 = 8
+
+/// Whether dark letters read better than light ones on `c`: its relative luminance is over 0.18.
+priv fn is_light(c: traylit.core.Rgb) -> bool {
+    traylit.core.contrast(c, traylit.core.Rgb { r: 0, g: 0, b: 0 }) > 4.6
+}
+
+priv fn paint_hsv(hue: f32, sat: f32, val: f32) -> ui.Color {
+    paint(rgb_of(hue, sat, val))
+}
+
+/// A button filled with the colour `c` that opens the picker of that colour, or closes it.
+priv fn swatch(mut v: ui.View<Msg>, name: str, c: traylit.core.Rgb, slot: u8, width: ui.Sizing, height: f32) {
+    let fill = paint(c)
+    let look = ui.Style {
+        bg: .Some(fill),
+        hover_bg: .Some(fill),
+        pressed_bg: .Some(fill),
+        border_w: 2.0,
+        border: .Some(rgb(70, 70, 78)),
+        hover_border: .Some(ink()),
+        pressed_border: .Some(ink()),
+        radius: 7.0,
+    }
+    v.stack("swatch", ui.Box { w: width, h: .Fixed(height) }) { mut v =>
+        hit_area(mut v, name, look, .Picker(slot))
+    }
+}
+
+/// One slider of the picker with its name before it and its value after it.
+priv fn picker_row(mut v: ui.View<Msg>, key: str, name: str, value: f32, most: f32, move rail: Vec<ui.Color>, width: f32, compact: bool, send: |f32| -> Msg) {
+    let words = text_style(mut v, regular(if compact { 12.0 } else { 13.0 }), ink())
+    let label: f32 = if compact { 68.0 } else { 80.0 }
+    let number: f32 = 30.0
+    let gap: f32 = 8.0
+    v.row(key, ui.Box { align: .Center, gap }) { mut v =>
+        v.col("label", ui.Box { w: .Fixed(label) }) { mut v =>
+            v.text("words", name, words)
+        }
+        slider(mut v, "slider", name, value, 0.0, most, width - label - number - 2.0 * gap, .Colors(move rail), send)
+        v.col("number", ui.Box { w: .Fixed(number) }) { mut v =>
+            v.text("words", "${std.f32.round(value).to_i64()}", words)
+        }
+    }
+}
+
+/// The picker of the colour it was opened for: three sliders, a hex field and the colour of
+/// before, which restores it.
+priv fn draw_picker(s: State, mut v: ui.View<Msg>, compact: bool, width: f32) {
+    let .Some(p) = s.form.picker else { return }
+    let en = s.prefs.en
+    let pad: f32 = 10.0
+    let inner = width - 2.0 * pad
+    let panel_look = v.style(ui.Style { bg: .Some(panel()), border_w: 1.0, border: .Some(line()), radius: WIDGET_RADIUS })
+    let title = text_style(mut v, bold(if compact { 13.0 } else { 14.0 }), ink())
+    let slot = p.slot
+    let before = p.before
+    let now = color_of(s, slot)
+    v.col("picker", ui.Box { gap: 6.0, pad: ui.Insets.all(pad), style: panel_look }) { mut v =>
+        v.row("head", ui.Box { align: .Center, gap: 4.0 }) { mut v =>
+            v.col("title", ui.Box {}) { mut v =>
+                v.text("words", tr(en, "Vybrat barvu", "Choose colour"), title)
+            }
+            v.stack("before", ui.Box { w: .Fixed(44.0), h: .Fixed(26.0) }) { mut v =>
+                let fill = paint(before)
+                let look = ui.Style {
+                    bg: .Some(fill),
+                    hover_bg: .Some(fill),
+                    pressed_bg: .Some(fill),
+                    border_w: 1.0,
+                    border: .Some(line()),
+                    hover_border: .Some(ink()),
+                    pressed_border: .Some(ink()),
+                    radius: 5.0,
+                }
+                hit_area(mut v, tr(en, "Vrátit původní barvu", "Restore original colour"), look, .PickColor(slot, before))
+            }
+            let current = v.style(ui.Style { bg: .Some(paint(now)), border_w: 1.0, border: .Some(line()), radius: 5.0 })
+            v.rect("current", ui.Box { w: .Fixed(44.0), h: .Fixed(26.0), style: current })
+        }
+        let hexadecimal = "HEX"
+        v.row("hex", ui.Box { align: .Center, gap: 8.0 }) { mut v =>
+            v.col("label", ui.Box { w: .Fixed(if compact { 68.0 } else { 80.0 }) }) { mut v =>
+                v.text("words", hexadecimal, title)
+            }
+            v.col("value", ui.Box {}) { mut v =>
+                let wrong = traylit.core.parse_rgb(p.hex).is_none()
+                line_field(mut v, "field", hexadecimal, p.hex, compact, wrong, .Left, { move text => Msg.HexText(move text) })
+            }
+        }
+        let hue = p.hue
+        let sat = p.sat
+        let val = p.val
+        let around: Vec<ui.Color> = []
+        for i in 0..7 {
+            around.push(paint_hsv((i * 60).to_f32(), 1.0, 1.0))
+        }
+        picker_row(mut v, "hue", tr(en, "Odstín", "Hue"), hue, 360.0, move around, inner, compact, { x => Msg.Hsv(x, sat, val) })
+        let fuller: Vec<ui.Color> = [paint_hsv(hue, 0.0, val), paint_hsv(hue, 1.0, val)]
+        picker_row(mut v, "sat", tr(en, "Sytost", "Saturation"), sat * 100.0, 100.0, move fuller, inner, compact, { x => Msg.Hsv(hue, x / 100.0, val) })
+        let brighter: Vec<ui.Color> = [paint_hsv(hue, sat, 0.0), paint_hsv(hue, sat, 1.0)]
+        picker_row(mut v, "val", tr(en, "Jas", "Value"), val * 100.0, 100.0, move brighter, inner, compact, { x => Msg.Hsv(hue, sat, x / 100.0) })
+    }
+}
+
+/// The colour picker tool's colour under its field.
+priv fn draw_color_tool(s: State, mut v: ui.View<Msg>, compact: bool, width: f32) {
+    let c = color_of(s, 0)
+    swatch(mut v, tr(s.prefs.en, "Vybrat barvu", "Choose colour"), c, 0, .Fill, if compact { 46.0 } else { 98.0 })
+    draw_picker(s, mut v, compact, width)
+}
+
+/// The names of the colours of the tool `id`.
+priv fn color_names(id: str, en: bool) -> Vec<str> {
+    match id {
+        "contrast" => ["Text", tr(en, "Pozadí", "Background")],
+        "shades" => [tr(en, "Základní barva", "Base colour")],
+        _ => [tr(en, "Začátek", "Start colour"), tr(en, "Konec", "End colour")],
+    }
+}
+
+/// Each colour of the tool under its name: its swatch, and its hex value, which copies it.
+priv fn draw_colors(s: State, mut v: ui.View<Msg>, compact: bool) {
+    let en = s.prefs.en
+    let names = color_names(open_id(s), en)
+    let name_style = text_style(mut v, regular(if compact { 12.0 } else { 14.0 }), muted())
+    let (side, height) = if compact { (36.0f32, 34.0f32) } else { (56.0f32, 46.0f32) }
+    v.row("colors", ui.Box { gap: BUTTON_GAP }) { mut v =>
+        for i in 0..names.len() {
+            let c = color_of(s, i.to_u8())
+            v.col("$i", ui.Box { gap: 6.0 }) { mut v =>
+                v.text("name", names[i], name_style)
+                v.row("choose", ui.Box { gap: BUTTON_GAP }) { mut v =>
+                    let choose = "${tr(en, "Vybrat barvu", "Choose colour")}: ${names[i]}"
+                    swatch(mut v, choose, c, i.to_u8(), .Fixed(side), height)
+                    v.col("value", ui.Box {}) { mut v =>
+                        let value = traylit.core.hex(c)
+                        action(mut v, "hex", value, .Plain, true, height, compact, .CopyValue(value.clone()))
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// Says what was last copied, for a moment.
+priv fn draw_copied(s: State, mut v: ui.View<Msg>, compact: bool) {
+    if s.copied is .Some(copied) && !copied.text.is_empty() {
+        let st = text_style(mut v, regular(body_size(compact)), accent())
+        v.text("copied", "${tr(s.prefs.en, "Zkopírováno", "Copied")}  ·  ${copied.text}", st)
+    }
+}
+
+/// The colour of the text on the colour of the background, and how well they read.
+priv fn draw_contrast(s: State, mut v: ui.View<Msg>, compact: bool) {
+    let (front, back) = s.form.colors
+    let ratio = traylit.core.contrast(front, back)
+    let shown = ""
+    shown.push_f64_ties_even(ratio, 2)
+    shown.push(" : 1   ·   ")
+    shown.push(traylit.core.grade(ratio, s.prefs.en))
+    let frame = v.style(ui.Style { bg: .Some(paint(back)), border_w: 1.0, border: .Some(line()), radius: 10.0 })
+    let sample = text_style(mut v, bold(if compact { 58.0 } else { 94.0 }), paint(front))
+    let verdict = text_style(mut v, bold(if compact { 15.0 } else { 20.0 }), if is_light(back) { background() } else { ink() })
+    v.col("sample", ui.Box { h: .Fixed(if compact { 134.0 } else { 270.0 }), align: .Center, justify: .Center, gap: if compact { 2.0 } else { 10.0 }, style: frame }) { mut v =>
+        v.text("letters", "Aa", sample)
+        v.text("ratio", shown, verdict)
+    }
+}
+
+/// The eleven shades of the base colour, from dark to light, each copied by a click.
+priv fn draw_shades(s: State, mut v: ui.View<Msg>, compact: bool, width: f32) {
+    let shades = traylit.core.shades(s.form.colors.0)
+    let columns = std.num.max<u64>(((width + SHADE_GAP) / (SHADE_WIDTH + SHADE_GAP)).to_u64(), 1)
+    let tracks: Vec<ui.GridTrack> = []
+    for _ in 0..columns {
+        tracks.push(.Fixed { pt: SHADE_WIDTH })
+    }
+    v.grid("shades", ui.Box { gap: SHADE_GAP }, tracks) { mut v =>
+        for i in 0..shades.len() {
+            let c = shades[i]
+            let name = traylit.core.hex(c)
+            let st = text_style(mut v, bold(if compact { 12.0 } else { 13.0 }), if is_light(c) { background() } else { ink() })
+            v.stack("$i", ui.Box { h: .Fixed(if compact { 30.0 } else { 40.0 }) }) { mut v =>
+                hit_area(mut v, name, framed(paint(c), paint(c), rgb(48, 48, 54)), .CopyValue(name.clone()))
+                centred(mut v, name, st)
+            }
+        }
+    }
+}
+
+/// `share` of the way from the channel `a` to `b`.
+priv fn between(a: u8, b: u8, share: f32) -> u8 {
+    std.f32.round(a.to_f32() + (b.to_f32() - a.to_f32()) * share).to_u8()
+}
+
+/// One corner of a cell of the gradient: `across` and `down` cells into a box `width` by
+/// `height`, in the colour of the gradient there.
+priv fn corner(across: u64, down: u64, width: f32, height: f32, dir: (f32, f32), from: traylit.core.Rgb, to: traylit.core.Rgb) -> (ui.canvas.Pt, ui.Color) {
+    let x = width * across.to_f32() / GRADIENT_CELLS.to_f32()
+    let y = height * down.to_f32() / GRADIENT_CELLS.to_f32()
+    // As the original: 0 at the side the gradient comes from, 1 at the side it goes to.
+    let span = std.f32.abs(dir.0) * width + std.f32.abs(dir.1) * height
+    let share = std.f32.clamp(0.5 + ((x - width / 2.0) * dir.0 + (y - height / 2.0) * dir.1) / span, 0.0, 1.0)
+    let color = rgb(between(from.r, to.r, share), between(from.g, to.g, share), between(from.b, to.b, share))
+    (ui.canvas.Pt { x, y }, color)
+}
+
+/// The gradient, `width` by `height` points, its angle as CSS counts it: 0 is from the bottom up.
+priv fn draw_gradient(mut v: ui.View<Msg>, angle: u32, from: traylit.core.Rgb, to: traylit.core.Rgb, width: f32, height: f32) {
+    let turn = (angle.to_f64() - 90.0) * std.f64.PI / 180.0
+    let dir = (std.f64.cos(turn).to_f32(), std.f64.sin(turn).to_f32())
+    let sharp = ui.engine.TRI_SHARP_AB | ui.engine.TRI_SHARP_BC | ui.engine.TRI_SHARP_CA
+    v.canvas("gradient", ui.Size { w: width, h: height }) { mut c, _ =>
+        for down in 0..GRADIENT_CELLS {
+            for across in 0..GRADIENT_CELLS {
+                let (a, ia) = corner(across, down, width, height, dir, from, to)
+                let (b, ib) = corner(across + 1, down, width, height, dir, from, to)
+                let (d, id) = corner(across, down + 1, width, height, dir, from, to)
+                let (e, ie) = corner(across + 1, down + 1, width, height, dir, from, to)
+                c.tri(a, b, d, ia, ib, id, sharp)
+                c.tri(b, e, d, ib, ie, id, sharp)
+            }
+        }
+    }
+}
+
+/// The angle, the gradient itself and its CSS with a button to copy it.
+priv fn draw_gradient_tool(s: State, mut v: ui.View<Msg>, compact: bool, width: f32) {
+    let en = s.prefs.en
+    let row = NumberRow {
+        label: tr(en, "Úhel (°)", "Angle (°)"),
+        value: s.form.angle.to_f64(),
+        least: 0.0,
+        most: 360.0,
+        typed: s.form.typed.clone(),
+    }
+    number_row(mut v, row, width, compact, { x => Msg.Angle(x.to_u64().to_u32()) })
+    let (from, to) = s.form.colors
+    draw_gradient(mut v, s.form.angle, from, to, width, if compact { 58.0 } else { 164.0 })
+    draw_result(s, mut v, compact, width)
+    let css = s.form.output.text().to_owned()
+    action(mut v, "copy", tr(en, "Kopírovat", "Copy"), .Plain, true, button_height(compact), compact, .CopyValue(css))
+}
+
+/// The contrast, shades and gradient tools.
+priv fn draw_studio(s: State, mut v: ui.View<Msg>, compact: bool, width: f32) {
+    draw_colors(s, mut v, compact)
+    draw_picker(s, mut v, compact, width)
+    match open_id(s) {
+        "contrast" => draw_contrast(s, mut v, compact),
+        "shades" => draw_shades(s, mut v, compact, width),
+        _ => draw_gradient_tool(s, mut v, compact, width),
+    }
+    draw_copied(s, mut v, compact)
+}

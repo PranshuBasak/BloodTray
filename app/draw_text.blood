@@ -1,0 +1,200 @@
+namespace traylit.app
+
+// The pages of the tools that work on a text: what goes in, their settings and what comes out.
+
+/// The most rows the result area shows before it scrolls.
+priv fn result_most(compact: bool) -> u64 {
+    if compact { 4 } else { 10 }
+}
+
+priv fn input_height(compact: bool) -> f32 {
+    let rows: f32 = if compact { 3.0 } else { 6.0 }
+    rows * row_height(compact) + 2.0 * AREA_PAD_Y
+}
+
+/// The name of a choice of a tool.
+priv fn mode_name(mode: str, en: bool) -> str {
+    match mode.clone() {
+        "Pretty" => tr(en, "Odsadit", "Format"),
+        "Minify" => tr(en, "Zhustit", "Minify"),
+        "Unique" => tr(en, "Bez duplicit", "Unique"),
+        "Trim" => tr(en, "Oříznout", "Trim"),
+        "Sort" => tr(en, "Seřadit", "Sort"),
+        "Encode" => tr(en, "Zakódovat", "Encode"),
+        "Decode" => tr(en, "Dekódovat", "Decode"),
+        "ABC123!" => tr(en, "Se symboly", "With symbols"),
+        "ABC123" => tr(en, "Bez symbolů", "No symbols"),
+        _ => mode.clone(),
+    }
+}
+
+/// Whether the tool's input is a single line field.
+priv fn single_line(id: str) -> bool {
+    match id {
+        "color" | "percent" | "epoch" | "units" => true,
+        _ => false,
+    }
+}
+
+/// What the empty input says.
+priv fn input_hint(id: str, en: bool) -> str {
+    match id {
+        "draw" => tr(en, "Každou možnost dej na nový řádek", "Enter one choice per line"),
+        "json" => tr(en, "Vlož JSON…", "Paste JSON…"),
+        "color" => "#88CCFF / rgb(136, 204, 255)",
+        "percent" => tr(en, "Výchozí hodnota", "Base value"),
+        "epoch" => tr(en, "Unixový čas nebo ISO 8601", "Unix timestamp or ISO 8601"),
+        "units" => tr(en, "Velikost dat", "Data size"),
+        _ => tr(en, "Sem vlož text…", "Paste text here…"),
+    }
+}
+
+/// What is said when the tool makes nothing of its input.
+priv fn refusal(id: str, en: bool) -> str {
+    match id {
+        "json" => tr(en, "Neplatný JSON. Zkontroluj uvozovky a čárky.", "Invalid JSON. Check quotes and commas."),
+        "color" => tr(en, "Zadej HEX nebo RGB.", "Enter HEX or RGB."),
+        "units" | "percent" => tr(en, "Zkontroluj číselnou hodnotu.", "Check the number."),
+        _ => tr(en, "Zkontroluj vstup.", "Check the input."),
+    }
+}
+
+/// How many rows the text of `a` takes in an area `width` points wide, `most` at the most.
+priv fn rows_needed(mut v: ui.View<Msg>, a: TextArea, width: f32, compact: bool, most: u64) -> u64 {
+    let w = Wrap { font: regular(body_size(compact)), width: width - 2.0 * AREA_PAD_X, rows: Map.new() }
+    let at = packed(0, 0)
+    let rows: u64 = 1
+    while rows < most {
+        let next = rows_down(mut v, mut w, a, at, 1)
+        if next == at {
+            break
+        }
+        at = next
+        rows += 1
+    }
+    rows
+}
+
+/// The result, if there is one, under its label. It is as high as its text, up to a point.
+priv fn draw_result(s: State, mut v: ui.View<Msg>, compact: bool, width: f32) {
+    if s.form.output.text().is_empty() {
+        return
+    }
+    let label = tr(s.prefs.en, "Výsledek", "Result")
+    section(mut v, "result", label, compact)
+    let rows = rows_needed(mut v, s.form.output, width, compact, result_most(compact))
+    let height = rows.to_f32() * row_height(compact) + 2.0 * AREA_PAD_Y
+    text_area(mut v, .Output, label, s.form.output, "", true, width, height, compact)
+}
+
+/// The number that a tool that generates, or the percentage, is set to.
+priv fn draw_setting(s: State, mut v: ui.View<Msg>, id: str, compact: bool, width: f32) {
+    let en = s.prefs.en
+    if id == "percent" {
+        draw_percentage(s, mut v, compact, width)
+    } else {
+        let password = id == "password"
+        let row = NumberRow {
+            label: if password { tr(en, "Délka", "Length") } else { tr(en, "Počet", "Count") },
+            value: s.form.n,
+            least: if password { 8.0 } else { 1.0 },
+            most: if password { 256.0 } else { 100.0 },
+            typed: s.form.typed.clone(),
+        }
+        number_row(mut v, row, width, compact, { x => Msg.Number(x.to_f64()) })
+    }
+}
+
+/// The percentage has a box and no slider.
+priv fn draw_percentage(s: State, mut v: ui.View<Msg>, compact: bool, width: f32) {
+    let name = tr(s.prefs.en, "Procenta", "Percentage")
+    let control = std.f32.min(width * 0.52, 340.0)
+    let height: f32 = if compact { 36.0 } else { 56.0 }
+    let words = text_style(mut v, regular(if compact { 13.0 } else { 14.0 }), ink())
+    let shown: str = if s.form.typed is .Some(text) { text.clone() } else { traylit.core.show_f64(s.form.n) }
+    v.col("number", ui.Box {}) { mut v =>
+        v.row("line", ui.Box { h: .Fixed(height), align: .Center }) { mut v =>
+            v.col("label", ui.Box { w: .Fixed(width - control) }) { mut v =>
+                v.text("words", name, words)
+            }
+            v.row("control", ui.Box { w: .Fixed(control), align: .Center, gap: 6.0 }) { mut v =>
+                v.col("value", ui.Box { w: .Fixed(control - 22.0) }) { mut v =>
+                    number_field(mut v, name, shown, compact)
+                }
+                v.text("sign", "%", words)
+            }
+        }
+        rule(mut v)
+    }
+}
+
+priv fn draw_text_tool(s: State, mut v: ui.View<Msg>, compact: bool, width: f32) {
+    let en = s.prefs.en
+    let id = open_id(s)
+    let modes = modes_of(id)
+    if !modes.is_empty() {
+        let names: Vec<str> = []
+        let chosen: u64 = 0
+        for i in 0..modes.len() {
+            names.push(mode_name(modes[i], en))
+            if modes[i] == s.form.mode {
+                chosen = i
+            }
+        }
+        choices(mut v, names, chosen, compact, { i => Msg.Mode(modes[i].clone()) })
+    }
+
+    if id != "password" && id != "uuid" {
+        let hint = input_hint(id, en)
+        if single_line(id) {
+            section(mut v, "label", hint, compact)
+            line_field(mut v, "input", hint, s.form.input.text(), compact, false, .Left, { move text => Msg.Input(move text) })
+        } else {
+            let label = tr(en, "Vstup", "Input")
+            section(mut v, "label", label, compact)
+            text_area(mut v, .Input, label, s.form.input, hint, false, width, input_height(compact), compact)
+        }
+    }
+    if id == "color" {
+        draw_color_tool(s, mut v, compact, width)
+    }
+
+    let generator = generates(id)
+    if generator || id == "percent" {
+        draw_setting(s, mut v, id, compact, width)
+        v.spacer("before", .Fill, .Fixed(if compact { 1.0 } else { 3.0 }))
+    }
+    if generator {
+        let drawing = id == "draw"
+        let words = if drawing { tr(en, "Vylosovat", "Draw") } else { tr(en, "Vygenerovat", "Generate") }
+        let ready = !drawing || has_words(s.form.input.text())
+        action(mut v, "run", words, .Primary, ready, button_height(compact), compact, .Run)
+    }
+    if s.form.failed {
+        let st = text_style(mut v, regular(body_size(compact)), red())
+        v.text("error", refusal(id, en), st)
+    }
+    if generator && s.form.output.text().is_empty() {
+        return
+    }
+    draw_result(s, mut v, compact, width)
+    draw_result_buttons(s, mut v, compact, generator)
+}
+
+/// Copy and Clear, side by side.
+priv fn draw_result_buttons(s: State, mut v: ui.View<Msg>, compact: bool, generator: bool) {
+    let en = s.prefs.en
+    let copied = s.copied is .Some(c) && c.text.is_empty()
+    let copy = if copied { tr(en, "Zkopírováno", "Copied") } else { tr(en, "Kopírovat", "Copy") }
+    let has_result = !s.form.output.text().is_empty()
+    let has_text = has_result || !s.form.input.text().is_empty()
+    let weight: Weight = if generator { .Plain } else { .Primary }
+    v.row("actions", ui.Box { gap: BUTTON_GAP }) { mut v =>
+        v.col("copy", ui.Box {}) { mut v =>
+            action(mut v, "button", copy, weight, has_result, button_height(compact), compact, .CopyOutput)
+        }
+        v.col("clear", ui.Box {}) { mut v =>
+            action(mut v, "button", tr(en, "Vymazat", "Clear"), .Plain, has_text, button_height(compact), compact, .Clear)
+        }
+    }
+}

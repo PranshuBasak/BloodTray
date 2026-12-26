@@ -1,0 +1,153 @@
+namespace traylit.app
+
+// What `update` does with the colours of the colour tools and of their picker.
+
+priv const BLACK: traylit.core.Rgb = traylit.core.Rgb { r: 0, g: 0, b: 0 }
+
+/// The hue in degrees, the saturation and the value of `c`.
+priv fn hsv_of(c: traylit.core.Rgb) -> (f32, f32, f32) {
+    let r = c.r.to_f32() / 255.0
+    let g = c.g.to_f32() / 255.0
+    let b = c.b.to_f32() / 255.0
+    let most = std.f32.max(r, std.f32.max(g, b))
+    let spread = most - std.f32.min(r, std.f32.min(g, b))
+    let sixth = if spread == 0.0 {
+        0.0
+    } else if most == r {
+        (g - b) / spread
+    } else if most == g {
+        (b - r) / spread + 2.0
+    } else {
+        (r - g) / spread + 4.0
+    }
+    let hue = 60.0 * (if sixth < 0.0 { sixth + 6.0 } else { sixth })
+    (hue, if most == 0.0 { 0.0 } else { spread / most }, most)
+}
+
+/// One channel of a colour, `turn` sixths of a turn past its own place.
+priv fn channel(hue: f32, sat: f32, val: f32, turn: f32) -> u8 {
+    let at = turn + hue / 60.0
+    let at = at - 6.0 * std.f32.floor(at / 6.0)
+    let ramp = std.f32.clamp(std.f32.min(at, 4.0 - at), 0.0, 1.0)
+    std.f32.round(255.0 * val * (1.0 - sat * ramp)).to_u8()
+}
+
+priv fn rgb_of(hue: f32, sat: f32, val: f32) -> traylit.core.Rgb {
+    traylit.core.Rgb {
+        r: channel(hue, sat, val, 5.0),
+        g: channel(hue, sat, val, 3.0),
+        b: channel(hue, sat, val, 1.0),
+    }
+}
+
+/// The colour 0 or 1 of the open tool. The colour picker tool has its one colour in its input.
+priv fn color_of(s: State, slot: u8) -> traylit.core.Rgb {
+    if open_id(s) == "color" {
+        traylit.core.parse_rgb(s.form.input.text()) ?? BLACK
+    } else if slot == 0 {
+        s.form.colors.0
+    } else {
+        s.form.colors.1
+    }
+}
+
+/// Gives the colour 0 or 1 this value, and does what follows from it. The picker's sliders stay.
+priv fn set_color(mut s: State, slot: u8, c: traylit.core.Rgb) -> Vec<Ask> {
+    let id = open_id(s)
+    if id == "color" {
+        s.form.input.set(traylit.core.hex(c))
+        s.copied = .None
+        return compute(mut s)
+    }
+    if slot == 0 {
+        s.form.colors.0 = c
+    } else {
+        s.form.colors.1 = c
+    }
+    if id == "gradient" {
+        write_css(mut s)
+    }
+    []
+}
+
+/// The sliders for `c`. A grey has no hue of its own, so theirs stays.
+priv fn sliders_take(mut p: Picker, c: traylit.core.Rgb) {
+    let (hue, sat, val) = hsv_of(c)
+    if sat > 0.0 {
+        p.hue = hue
+    }
+    p.sat = sat
+    p.val = val
+}
+
+/// Moves the picker to the colour typed into the colour picker tool, once it is one.
+priv fn picker_takes_input(mut s: State) {
+    let .Some(c) = traylit.core.parse_rgb(s.form.input.text()) else { return }
+    let .Some(p) = std.mem.replace(mut s.form.picker, .None) else { return }
+    let p = move p
+    sliders_take(mut p, c)
+    p.hex = traylit.core.hex(c)
+    s.form.picker = .Some(move p)
+}
+
+priv fn pick_color(mut s: State, slot: u8, c: traylit.core.Rgb) -> Vec<Ask> {
+    let asks = set_color(mut s, slot, c)
+    if std.mem.replace(mut s.form.picker, .None) is .Some(p) {
+        let p = move p
+        if p.slot == slot {
+            sliders_take(mut p, c)
+            p.hex = traylit.core.hex(c)
+        }
+        s.form.picker = .Some(move p)
+    }
+    asks
+}
+
+priv fn toggle_picker(mut s: State, slot: u8) {
+    let open = s.form.picker is .Some(p) && p.slot == slot
+    if open {
+        s.form.picker = .None
+        return
+    }
+    let c = color_of(s, slot)
+    let (hue, sat, val) = hsv_of(c)
+    s.form.picker = .Some(Picker { slot, hue, sat, val, before: c, hex: traylit.core.hex(c) })
+}
+
+priv fn move_sliders(mut s: State, hue: f32, sat: f32, val: f32) -> Vec<Ask> {
+    let .Some(p) = std.mem.replace(mut s.form.picker, .None) else { return [] }
+    let p = move p
+    let slot = p.slot
+    let c = rgb_of(hue, sat, val)
+    p.hue = hue
+    p.sat = sat
+    p.val = val
+    p.hex = traylit.core.hex(c)
+    s.form.picker = .Some(move p)
+    set_color(mut s, slot, c)
+}
+
+priv fn type_hex(mut s: State, text: str) -> Vec<Ask> {
+    let .Some(p) = std.mem.replace(mut s.form.picker, .None) else { return [] }
+    let p = move p
+    let slot = p.slot
+    p.hex = text.clone()
+    let typed = traylit.core.parse_rgb(text)
+    if typed is .Some(c) {
+        sliders_take(mut p, c)
+    }
+    s.form.picker = .Some(move p)
+    if typed is .Some(c) { set_color(mut s, slot, c) } else { [] }
+}
+
+/// The CSS of the gradient, as the result of its page.
+priv fn write_css(mut s: State) {
+    let (from, to) = s.form.colors
+    let css = traylit.core.gradient_css(s.form.angle, from, to)
+    s.form.output.set(css)
+}
+
+priv fn set_angle(mut s: State, angle: u32) {
+    s.form.angle = std.num.min<u32>(angle, 360)
+    write_css(mut s)
+}

@@ -1,0 +1,255 @@
+namespace traylit.app
+
+// The controls that the tool pages share: buttons, choices, fields, sliders and the number row.
+
+/// The space between two controls side by side.
+priv const BUTTON_GAP: f32 = 10.0
+
+/// The half width of a slider's knob.
+priv const KNOB: f32 = 6.0
+
+/// How a button looks: the one to press, the choice that is on, or any other.
+@derive(Copy, Eq)
+priv enum Weight {
+    Primary,
+    Chosen,
+    Plain,
+}
+
+/// The height of a button of the wide or the compact layout.
+priv fn button_height(compact: bool) -> f32 {
+    if compact { 34.0 } else { 44.0 }
+}
+
+/// The look of a button filled with `fill`, `over` under the pointer. The keyboard rings it.
+priv fn framed(fill: ui.Color, over: ui.Color, edge: ui.Color) -> ui.Style {
+    ui.Style {
+        bg: .Some(fill),
+        hover_bg: .Some(over),
+        pressed_bg: .Some(over),
+        border_w: 1.0,
+        border: .Some(edge),
+        hover_border: .Some(edge),
+        pressed_border: .Some(ink()),
+        radius: WIDGET_RADIUS,
+    }
+}
+
+/// A button showing `words`. One that is not `enabled` is only its picture, and cannot be
+/// pressed or reached.
+priv fn action(mut v: ui.View<Msg>, key: str, words: str, weight: Weight, enabled: bool, height: f32, compact: bool, move msg: Msg) {
+    let size: f32 = if compact { 12.5 } else { 14.0 }
+    let color = if !enabled {
+        rgb(128, 128, 138)
+    } else if weight == .Plain {
+        ink()
+    } else {
+        background()
+    }
+    let st = text_style(mut v, bold(size), color)
+    v.stack(key, ui.Box { h: .Fixed(height) }) { mut v =>
+        if enabled {
+            let look = match weight {
+                .Primary => framed(accent(), rgb(126, 236, 178), accent()),
+                .Chosen => framed(ink(), rgb(227, 227, 233), ink()),
+                .Plain => framed(field_fill(), hover_fill(), line()),
+            }
+            hit_area(mut v, words, look, move msg)
+            centred(mut v, words, st)
+        } else {
+            let off = v.style(ui.Style { bg: .Some(rgb(22, 22, 26)), border_w: 1.0, border: .Some(line()), radius: WIDGET_RADIUS })
+            v.col("off", ui.Box { h: .Fill, align: .Center, justify: .Center, style: off }) { mut v =>
+                v.text("words", words, st)
+                v.describe(ui.DISABLED, "")
+            }
+        }
+    }
+}
+
+/// Choices side by side, one of them on. `pick` gives the message of the choice at an index.
+priv fn choices(mut v: ui.View<Msg>, names: Vec<str>, chosen: u64, compact: bool, pick: |u64| -> Msg) {
+    let height: f32 = if compact { 31.0 } else { 40.0 }
+    let size: f32 = if compact { 12.0 } else { 13.0 }
+    v.row("choices", ui.Box { gap: 6.0 }) { mut v =>
+        for i in 0..names.len() {
+            let on = i == chosen
+            let look = if on {
+                framed(ink(), rgb(227, 227, 233), ink())
+            } else {
+                framed(field_fill(), hover_fill(), line())
+            }
+            let st = text_style(mut v, bold(size), if on { background() } else { ink() })
+            v.stack("$i", ui.Box { h: .Fixed(height) }) { mut v =>
+                hit_area(mut v, names[i], look, pick(i))
+                v.describe(if on { ui.SELECTABLE | ui.SELECTED } else { ui.SELECTABLE }, "")
+                centred(mut v, names[i], st)
+            }
+        }
+    }
+}
+
+/// The label over a text or a result, which the compact layout does without.
+priv fn section(mut v: ui.View<Msg>, key: str, words: str, compact: bool) {
+    if !compact {
+        let st = text_style(mut v, bold(14.0), ink())
+        v.text(key, words, st)
+    }
+}
+
+/// A single line field called `name`, which also shows in it while it is empty. A `bad` one is
+/// ringed in red.
+priv fn line_field(mut v: ui.View<Msg>, key: str, name: str, value: str, compact: bool, bad: bool, align: ui.TextAlign, send: |move str| -> Msg) {
+    let box = v.style(ui.Style {
+        bg: .Some(field_fill()),
+        border_w: 1.0,
+        border: .Some(if bad { red() } else { line() }),
+        radius: WIDGET_RADIUS,
+        font: regular(body_size(compact)),
+        color: .Some(ink()),
+        text_align: .Some(align),
+        pad: ui.Insets.xy(9.0, 0.0),
+    })
+    v.field(key, name, value, ui.FieldSpec { h: .Fixed(if compact { 30.0 } else { 32.0 }), style: box }, send)
+}
+
+/// What a slider runs along: a rail filled up to the knob, or colours.
+priv enum Rail {
+    Filled,
+    /// The colours at equal steps from one end to the other.
+    Colors(Vec<ui.Color>),
+}
+
+priv fn draw_rail(mut v: ui.View<Msg>, move rail: Rail, travel: f32, filled: f32) {
+    let pad = ui.Insets.xy(KNOB, 0.0)
+    v.row("rail", ui.Box { h: .Fill, align: .Center, pad }) { mut v =>
+        match rail {
+            .Filled => {
+                let done = v.style(ui.Style { bg: .Some(accent()), radius: 2.0 })
+                let ahead = v.style(ui.Style { bg: .Some(rgb(55, 55, 62)), radius: 2.0 })
+                v.rect("done", ui.Box { w: .Fixed(filled), h: .Fixed(4.0), style: done })
+                v.rect("ahead", ui.Box { w: .Fixed(travel - filled), h: .Fixed(4.0), style: ahead })
+            }
+            .Colors(colors) => {
+                let pieces = colors.len() - 1
+                let each = travel / pieces.to_f32()
+                for i in 0..pieces {
+                    let st = v.style(ui.Style { gradient: .Some(ui.Gradient { from: colors[i], to: colors[i + 1] }) })
+                    v.rect("$i", ui.Box { w: .Fixed(each), h: .Fixed(8.0), style: st })
+                }
+            }
+        }
+    }
+}
+
+/// The rail filled up to the knob, or painted, and the knob `share` of the way along.
+priv fn slider_face(mut v: ui.View<Msg>, move rail: Rail, travel: f32, share: f32, color: ui.Color) {
+    v.stack("face", ui.Box { h: .Fill }) { mut v =>
+        v.decorative()
+        draw_rail(mut v, move rail, travel, travel * share)
+        let knob = v.style(ui.Style { bg: .Some(color), radius: KNOB })
+        v.row("knob row", ui.Box { h: .Fill, align: .Center }) { mut v =>
+            v.spacer("before", .Fixed(travel * share), .Fill)
+            v.rect("knob", ui.Box { w: .Fixed(2.0 * KNOB), h: .Fixed(2.0 * KNOB), style: knob })
+        }
+    }
+}
+
+/// A slider over the whole numbers from `least` to `most`, `width` points wide. It is dragged,
+/// and takes the arrows, the page keys, Home and End.
+priv fn slider(mut v: ui.View<Msg>, key: str, name: str, value: f32, least: f32, most: f32, width: f32, move rail: Rail, send: |f32| -> Msg) {
+    let travel = width - 2.0 * KNOB
+    let share = std.f32.clamp((value - least) / (most - least), 0.0, 1.0)
+    let now = std.f32.round(value)
+    let up = std.f32.min(now + 1.0, most)
+    let down = std.f32.max(now - 1.0, least)
+    let page = std.f32.round((most - least) / 10.0)
+    v.stack(key, ui.Box { w: .Fixed(width), h: .Fixed(28.0) }) { mut v =>
+        let look = framed(ui.Color.clear(), ui.Color.clear(), ui.Color.clear())
+        hit_area(mut v, name, look, send(up))
+        v.describe(0, "${now.to_i64()}")
+        v.on_drag { event =>
+            let room = event.rect.w - 2.0 * KNOB
+            let along = if room > 0.0 { std.f32.clamp((event.x - event.rect.x - KNOB) / room, 0.0, 1.0) } else { 0.0 }
+            let next = std.f32.round(least + along * (most - least))
+            if event.kind == .Cancel || next == value { .None } else { .Some(send(next)) }
+        }
+        v.on_key(.Left, ui.Mods {}, send(down))
+        v.on_key(.Down, ui.Mods {}, send(down))
+        v.on_key(.Right, ui.Mods {}, send(up))
+        v.on_key(.Up, ui.Mods {}, send(up))
+        v.on_key(.PageDown, ui.Mods {}, send(std.f32.max(now - page, least)))
+        v.on_key(.PageUp, ui.Mods {}, send(std.f32.min(now + page, most)))
+        v.on_key(.Home, ui.Mods {}, send(least))
+        v.on_key(.End, ui.Mods {}, send(most))
+        slider_face(mut v, move rail, travel, share, ink())
+    }
+}
+
+/// A row of a label and a number that a slider or a box sets.
+priv struct NumberRow {
+    priv label: str,
+    priv value: f64,
+    priv least: f32,
+    priv most: f32,
+    /// What has been typed into the box and not yet left.
+    priv typed: Option<str>,
+    /// A number that cannot be changed now.
+    priv locked: bool = false,
+}
+
+/// The label of `row`, a slider and the box with the number, `width` points in all. The box
+/// takes any number typed into it; `slid` gives the message of a place of the slider.
+priv fn number_row(mut v: ui.View<Msg>, row: NumberRow, width: f32, compact: bool, slid: |f32| -> Msg) {
+    let control = std.f32.min(width * 0.6, 435.0)
+    let box_width: f32 = if compact { 55.0 } else { 67.0 }
+    let gap: f32 = if compact { 6.0 } else { 10.0 }
+    let height: f32 = if compact { 36.0 } else { 56.0 }
+    let words = text_style(mut v, regular(if compact { 13.0 } else { 14.0 }), ink())
+    let shown: str = if row.typed is .Some(text) { text.clone() } else { traylit.core.show_f64(row.value) }
+    v.col("number", ui.Box { gap: 0.0 }) { mut v =>
+        v.row("line", ui.Box { h: .Fixed(height), align: .Center }) { mut v =>
+            v.col("label", ui.Box { w: .Fixed(width - control) }) { mut v =>
+                v.text("words", row.label, words)
+            }
+            v.row("control", ui.Box { w: .Fixed(control), h: .Fixed(32.0), align: .Center, gap }) { mut v =>
+                let bar = control - box_width - gap
+                if row.locked {
+                    let travel = bar - 2.0 * KNOB
+                    let share = (row.value.to_f32() - row.least) / (row.most - row.least)
+                    v.stack("off", ui.Box { w: .Fixed(bar), h: .Fixed(28.0) }) { mut v =>
+                        slider_face(mut v, .Filled, travel, share, muted())
+                    }
+                    let box = v.style(ui.Style { bg: .Some(rgb(22, 22, 26)), border_w: 1.0, border: .Some(line()), radius: WIDGET_RADIUS })
+                    v.col("value", ui.Box { w: .Fixed(box_width), h: .Fixed(30.0), align: .Center, justify: .Center, style: box }) { mut v =>
+                        v.text("words", shown, words)
+                        v.describe(ui.DISABLED, "")
+                    }
+                } else {
+                    slider(mut v, "slider", row.label, row.value.to_f32(), row.least, row.most, bar, .Filled, slid)
+                    v.col("value", ui.Box { w: .Fixed(box_width) }) { mut v =>
+                        number_field(mut v, row.label, shown, compact)
+                    }
+                }
+            }
+        }
+        rule(mut v)
+    }
+}
+
+/// The box of a number, which is left with Tab, Enter or a click elsewhere.
+priv fn number_field(mut v: ui.View<Msg>, name: str, value: str, compact: bool) {
+    line_field(mut v, "box", name, value, compact, false, .Center, { move text => Msg.NumberText(text) })
+    v.on_input({ move event =>
+        match event.kind {
+            .Blur => .Send(.NumberDone),
+            _ => .Pass,
+        }
+    })
+    v.on_key(.Enter, ui.Mods {}, .NumberDone)
+}
+
+/// A line across the page.
+priv fn rule(mut v: ui.View<Msg>) {
+    let st = v.style(ui.Style { bg: .Some(line()) })
+    v.rect("rule", ui.Box { h: .Fixed(1.0), style: st })
+}

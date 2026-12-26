@@ -9,17 +9,42 @@ pub enum Page {
     Settings,
 }
 
+/// The colour picker: which colour it changes, and where its sliders stand.
+pub struct Picker {
+    pub slot: u8,
+    /// In degrees, 0 to 360.
+    pub hue: f32,
+    pub sat: f32,
+    pub val: f32,
+    /// What the colour was when the picker opened.
+    pub before: traylit.core.Rgb,
+    /// What the hex field holds, which need not be a colour yet.
+    pub hex: str,
+}
+
 /// What the user has put into the open tool. Each tool page uses the parts it needs.
 pub struct Form {
+    /// The text a tool works on. A tool with a single line field, and the symbols' search, keep
+    /// theirs here too.
     pub input: TextArea,
     pub output: TextArea,
     pub mode: str,
     pub n: f64,
     pub files: Vec<str>,
-    pub clock: traylit.core.Clock,
+    /// The two colours of the contrast and gradient tools; the shades are those of the first.
     pub colors: (traylit.core.Rgb, traylit.core.Rgb),
     pub angle: u32,
     pub symbol_group: u64,
+    /// The symbols the symbols page shows, and the names of their groups, English then Czech.
+    pub found: Vec<str>,
+    pub groups: Vec<(str, str)>,
+    /// The id of the `Ask.RunText` whose result is awaited, or 0.
+    pub awaiting: u64,
+    /// Whether the last result was that there is none.
+    pub failed: bool,
+    /// What has been typed into the number box, until it is left.
+    pub typed: Option<str>,
+    pub picker: Option<Picker>,
 }
 
 /// An empty form.
@@ -30,11 +55,24 @@ pub fn Form.new() -> Form {
         mode: "",
         n: 0.0,
         files: [],
-        clock: traylit.core.Clock { since_ns: .None, elapsed_ns: 0, laps: [] },
-        colors: (traylit.core.Rgb { r: 0, g: 0, b: 0 }, traylit.core.Rgb { r: 255, g: 255, b: 255 }),
+        // As the original's: a light blue and a near black.
+        colors: (traylit.core.Rgb { r: 133, g: 188, b: 255 }, traylit.core.Rgb { r: 12, g: 12, b: 16 }),
         angle: 0,
         symbol_group: 0,
+        found: [],
+        groups: [],
+        awaiting: 0,
+        failed: false,
+        typed: .None,
+        picker: .None,
     }
+}
+
+/// A confirmation that something was copied, shown for a moment.
+pub struct Copied {
+    /// What was copied, or "" where the page does not say.
+    pub text: str,
+    pub until_ns: u64,
 }
 
 /// The banner under the header. A `bad` one reports a failure.
@@ -72,7 +110,15 @@ pub struct State {
     pub notice: Option<Notice>,
     pub visible: bool,
     pub menu: Option<Menu>,
+    /// The monotonic time in nanoseconds and the Unix time in seconds, from the last `Msg.Tick`.
     pub now_ns: u64,
+    pub unix_s: i64,
+    /// The stopwatch and the countdown, which run on while other pages show.
+    pub watch: traylit.core.Clock,
+    pub countdown: traylit.core.Clock,
+    pub copied: Option<Copied>,
+    /// How many `Ask.RunText` there have been.
+    pub runs: u64,
     /// The catalogue in the other language.
     pub other_tools: Vec<traylit.core.Tool>,
     /// The uploaded icons, by the keys of `icon_wishes`, and the brand mark as "brand". One that is
@@ -110,6 +156,11 @@ pub fn State.new(move prefs: traylit.core.Prefs, move english: Vec<traylit.core.
         visible: true,
         menu: .None,
         now_ns: 0,
+        unix_s: 0,
+        watch: traylit.core.Clock { since_ns: .None, elapsed_ns: 0, laps: [] },
+        countdown: traylit.core.Clock { since_ns: .None, elapsed_ns: 0, laps: [] },
+        copied: .None,
+        runs: 0,
         other_tools: move other_tools,
         icons: Map.new(),
         hover: .None,
@@ -138,7 +189,9 @@ pub enum Msg {
     /// What Esc and the back arrow do: close the menu, else go back to Tools, else hide the window.
     Back,
     Host(traylit.host.Event),
-    Tick,
+    /// The monotonic time in nanoseconds (`std.sys.Clock.now`) and the Unix time in seconds.
+    /// `main` sends one before every other message, and on its timer while `needs_ticks`.
+    Tick { now_ns: u64, unix_s: i64 },
     CloseWindow,
     Quit,
     DismissNotice,
@@ -158,6 +211,41 @@ pub enum Msg {
     AreaAt(AreaId, AreaSeen, AreaEdit),
     /// The text of the clipboard, for the area that asked for it.
     Pasted(AreaId, str),
+    /// The text of a single line field or of the symbols' search, or a whole new input.
+    Input(str),
+    /// One of the tool's choices.
+    Mode(str),
+    /// The tool's number, from its slider.
+    Number(f64),
+    /// What has been typed into the number box.
+    NumberText(str),
+    /// The number box was left.
+    NumberDone,
+    /// The button of a tool that generates.
+    Run,
+    /// Empty the input and the result.
+    Clear,
+    CopyOutput,
+    /// Copy a colour or a line of CSS, and say which.
+    CopyValue(str),
+    CopySymbol(str),
+    /// The result of the `Ask.RunText` with this id.
+    TextDone(u64, Option<str>),
+    ClockStart,
+    ClockPause,
+    ClockReset,
+    ClockLap,
+    ClockMinutes(u64),
+    /// Give the colour 0 or 1 this value.
+    PickColor(u8, traylit.core.Rgb),
+    /// Open the colour picker for the colour 0 or 1, or close it.
+    Picker(u8),
+    /// Where the picker's sliders now stand: hue in degrees, saturation and value.
+    Hsv(f32, f32, f32),
+    /// What has been typed into the picker's hex field.
+    HexText(str),
+    Angle(u32),
+    SymbolGroup(u64),
 }
 
 /// What `update` wants done outside itself.
@@ -178,4 +266,7 @@ pub enum Ask {
     FocusSearch,
     /// Send the text of the clipboard back as `Msg.Pasted` for this area.
     Paste(AreaId),
+    /// Call `traylit.core.transform_live` with these and send what it gives back as
+    /// `Msg.TextDone` with this `id`.
+    RunText { id: u64, tool: str, input: str, mode: str, n: f64, en: bool },
 }

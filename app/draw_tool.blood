@@ -5,6 +5,9 @@ namespace traylit.app
 /// The widest a page other than the home page gets.
 priv const PAGE_WIDTH: f32 = 972.0
 
+/// The space between a page's card and what is on it, in a window with room for a card.
+priv const CARD_PAD: f32 = 24.0
+
 /// The name of the scroll view of the open tool's page.
 priv fn tool_page_key(s: State) -> str {
     "tool ${s.tools[s.tool].id}"
@@ -15,36 +18,83 @@ priv fn about_tool_id(s: State) -> ui.Id {
     ui.key("shell").child("frame").child("main").child(tool_page_key(s)).child("card").child("sub")
 }
 
+/// Whether a page of this width has its card around it.
+priv fn page_framed(compact: bool, room: f32) -> bool {
+    !compact && std.f32.min(room, PAGE_WIDTH) > 360.0
+}
+
+/// How wide what is on a page can be.
+priv fn page_content(compact: bool, room: f32) -> f32 {
+    std.f32.min(room, PAGE_WIDTH) - (if page_framed(compact, room) { 2.0 * CARD_PAD } else { 0.0 })
+}
+
 /// A scrolling page other than the home page, `body` in the middle of it, on a card if there is
 /// room. `page` names its scroll view, so that no page starts where another was left.
-priv fn draw_page(mut v: ui.View<Msg>, page: str, compact: bool, room: f32, body: |mut ui.View<Msg>| -> ()) {
+priv fn draw_page(mut v: ui.View<Msg>, page: str, compact: bool, room: f32, gap: f32, body: |mut ui.View<Msg>| -> ()) {
     let width = std.f32.min(room, PAGE_WIDTH)
-    let framed = !compact && width > 360.0
+    let framed = page_framed(compact, room)
     let card = if framed {
         v.style(ui.Style { bg: .Some(panel()), border_w: 1.0, border: .Some(line()), radius: 12.0 })
     } else {
         ui.StyleId.none()
     }
-    let inner = if framed { ui.Insets.all(24.0) } else { ui.Insets.zero() }
+    let inner = if framed { ui.Insets.all(CARD_PAD) } else { ui.Insets.zero() }
     v.scroll(page, ui.Box { h: .Fill, pad: ui.Insets.xy((room - width) / 2.0, 0.0) }) { mut v =>
-        v.col("card", ui.Box { gap: 10.0, pad: inner, style: card }) { mut v =>
+        v.col("card", ui.Box { gap, pad: inner, style: card }) { mut v =>
             body(mut v)
         }
     }
 }
 
-/// The page of the open tool. A tool that is not in `PORTED` says that it comes later. The pages of
-/// the others go below its description, and until then it is all they show.
+/// The icon and the description at the head of a tool's page, which only the wide layout has.
+priv fn draw_tool_head(s: State, mut v: ui.View<Msg>, width: f32) {
+    let t = s.tools[s.tool]
+    let tile = v.style(ui.Style { bg: .Some(rgb(23, 47, 38)), radius: 8.0 })
+    let about_font = bold(15.0)
+    let about = text_style(mut v, about_font, muted())
+    let words = fit(mut v, t.sub, about_font, width - 44.0)
+    v.row("head", ui.Box { h: .Fixed(32.0), align: .Center, gap: 12.0 }) { mut v =>
+        v.row("tile", ui.Box { w: .Fixed(32.0), h: .Fixed(32.0), align: .Center, justify: .Center, style: tile }) { mut v =>
+            if s.icons.lookup("page-${t.id}") is .Some(image) {
+                v.image("icon", ui.Size { w: 19.0, h: 19.0 }, image)
+            }
+        }
+        v.col("words", ui.Box {}) { mut v =>
+            v.text("sub", words, about)
+        }
+    }
+}
+
+/// The page of the open tool: what its kind of tool shows. A tool that is not in `PORTED` says
+/// that it comes later, and one that has no page of its own yet shows its description.
 priv fn draw_tool(s: State, mut v: ui.View<Msg>, compact: bool, room: f32) {
     if s.tool >= s.tools.len() {
         return
     }
+    let id = open_id(s)
+    let paged = has_page(id)
+    let width = page_content(compact, room)
     let about = text_style(mut v, regular(body_size(compact)), muted())
     let later = text_style(mut v, bold(body_size(compact)), ink())
-    draw_page(mut v, tool_page_key(s), compact, room, { mut v =>
-        v.text("sub", s.tools[s.tool].sub, about)
-        if !traylit.core.is_ported(s.tools[s.tool].id) {
-            v.text("later", tr(s.prefs.en, "Přijde v některé z dalších verzí", "Coming in a later version"), later)
+    let gap: f32 = if compact { 7.0 } else { 11.0 }
+    draw_page(mut v, tool_page_key(s), compact, room, gap, { mut v =>
+        if !paged {
+            v.text("sub", s.tools[s.tool].sub, about)
+            if !traylit.core.is_ported(id) {
+                v.text("later", tr(s.prefs.en, "Přijde v některé z dalších verzí", "Coming in a later version"), later)
+            }
+        } else {
+            // The compact layout has no room for the head, as in the original.
+            if !compact {
+                draw_tool_head(s, mut v, width)
+            }
+            match id {
+                "watch" => draw_clock(s, mut v, false, compact, width),
+                "countdown" => draw_clock(s, mut v, true, compact, width),
+                "contrast" | "shades" | "gradient" => draw_studio(s, mut v, compact, width),
+                "symbols" => draw_symbols(s, mut v, compact, width),
+                _ => draw_text_tool(s, mut v, compact, width),
+            }
         }
     })
 }

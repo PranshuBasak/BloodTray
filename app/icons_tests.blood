@@ -72,9 +72,9 @@ test "every tool and every shell button gets a 48 pixel icon in its wished colou
         // No two icons share a key.
         assert keys.len() == wishes.len()
 
-        // 103 tools, the 8 platform tabs, the 5 sidebar entries, 3 of them also selected, and the
-        // 11 other buttons and marks below.
-        assert wishes.len() == 103 + 8 + 5 + 3 + 11
+        // 103 tools, the heads of the 19 that have pages of their own, the 8 platform tabs, the 5
+        // sidebar entries, 3 of them also selected, and the 11 other buttons and marks below.
+        assert wishes.len() == 103 + 19 + 8 + 5 + 3 + 11
         let shell: Vec<str> = [
             "tools", "favorites", "folder", "settings", "language",
             "tools-on", "favorites-on", "settings-on",

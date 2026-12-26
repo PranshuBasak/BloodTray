@@ -1,0 +1,399 @@
+namespace traylit.app
+
+// What `update` does on the pages of the text, clock, colour and symbol tools.
+
+/// How long a confirmation of a copy shows, as long as the original's.
+priv const COPIED_OUTPUT_NS: u64 = 1_000_000_000
+priv const COPIED_VALUE_NS: u64 = 1_250_000_000
+priv const COPIED_SYMBOL_NS: u64 = 1_400_000_000
+
+priv const MINUTE_NS: u64 = 60_000_000_000
+
+/// The id of the open tool, or "" if there is none.
+priv fn open_id(s: State) -> str {
+    if s.tool < s.tools.len() { s.tools[s.tool].id.clone() } else { "" }
+}
+
+/// Whether the tool works on a text and shows what comes of it.
+priv fn is_text_tool(id: str) -> bool {
+    match id {
+        "count" | "case" | "lines" | "json" | "b64" | "urlencode" | "password" | "uuid" | "color"
+        | "epoch" | "units" | "percent" | "draw" => true,
+        _ => false,
+    }
+}
+
+/// Whether the tool has a page of its own.
+priv fn has_page(id: str) -> bool {
+    match id {
+        "watch" | "countdown" | "contrast" | "shades" | "gradient" | "symbols" => true,
+        _ => is_text_tool(id),
+    }
+}
+
+/// Whether the tool makes its result only when its button is pressed.
+priv fn generates(id: str) -> bool {
+    match id {
+        "password" | "uuid" | "draw" => true,
+        _ => false,
+    }
+}
+
+/// The values of the tool's choices, the default first.
+priv fn modes_of(id: str) -> Vec<str> {
+    match id {
+        "case" => ["ABC", "abc", "Abc"],
+        "json" => ["Pretty", "Minify"],
+        "lines" => ["Unique", "Trim", "Sort"],
+        "units" => ["MB", "B", "KB", "GB", "TB"],
+        "b64" | "urlencode" => ["Encode", "Decode"],
+        "password" => ["ABC123!", "ABC123"],
+        _ => [],
+    }
+}
+
+/// The least and the most the tool's number can be.
+priv fn number_range(id: str) -> Option<(f64, f64)> {
+    match id {
+        "password" => .Some((8.0, 256.0)),
+        "uuid" | "draw" => .Some((1.0, 100.0)),
+        "percent" => .Some((-10000.0, 10000.0)),
+        "gradient" => .Some((0.0, 360.0)),
+        "countdown" => .Some((1.0, 1440.0)),
+        _ => .None,
+    }
+}
+
+/// The number the tool's number box holds.
+priv fn number_of_tool(s: State) -> f64 {
+    match open_id(s) {
+        "gradient" => s.form.angle.to_f64(),
+        "countdown" => s.countdown.minutes.to_f64(),
+        _ => s.form.n,
+    }
+}
+
+/// Gives the form of the tool just opened what the original's starts with.
+priv fn set_up_tool(mut s: State) -> Vec<Ask> {
+    let id = open_id(s)
+    let modes = modes_of(id)
+    if !modes.is_empty() {
+        let kept = s.prefs.options.lookup(id) ?? ""
+        s.form.mode = if modes.contains(kept) { move kept } else { modes[0].clone() }
+    }
+    s.form.n = match id.clone() {
+        "password" => 20.0,
+        "percent" => 10.0,
+        _ => 1.0,
+    }
+    let start: str = match id.clone() {
+        "epoch" => "${s.unix_s}",
+        "percent" => "200",
+        "color" => "#88CCFF",
+        "units" => "1024",
+        _ => "",
+    }
+    s.form.input.set(start)
+    if id == "gradient" {
+        write_css(mut s)
+    }
+    if id == "symbols" {
+        for g in traylit.core.symbol_groups() {
+            s.form.groups.push((g.en.clone(), g.cs.clone()))
+        }
+        search_symbols(mut s)
+    }
+    compute(mut s)
+}
+
+/// Asks for the result of the input there is.
+priv fn ask_for_result(mut s: State) -> Ask {
+    s.runs += 1
+    s.form.awaiting = s.runs
+    .RunText {
+        id: s.runs,
+        tool: open_id(s),
+        input: s.form.input.text().to_owned(),
+        mode: s.form.mode.clone(),
+        n: s.form.n,
+        en: s.prefs.en,
+    }
+}
+
+/// Takes the result away, and what is awaited with it.
+priv fn drop_result(mut s: State) {
+    s.form.output.set("")
+    s.form.failed = false
+    s.form.awaiting = 0
+    // The area of an empty result is not drawn, so it cannot keep the keyboard.
+    blur(mut s.form.output)
+}
+
+/// Asks for the result of a tool that computes as its input changes. Word count counts an empty
+/// text too; the others show nothing for one.
+priv fn compute(mut s: State) -> Vec<Ask> {
+    let id = open_id(s)
+    if !is_text_tool(id) || generates(id) {
+        return []
+    }
+    if s.form.input.text().is_empty() && id != "count" {
+        drop_result(mut s)
+        return []
+    }
+    [ask_for_result(mut s)]
+}
+
+/// What follows from another input or another setting.
+priv fn input_changed(mut s: State) -> Vec<Ask> {
+    let id = open_id(s)
+    if id == "symbols" {
+        search_symbols(mut s)
+        return []
+    }
+    if !is_text_tool(id) {
+        return []
+    }
+    s.copied = .None
+    if id == "color" {
+        picker_takes_input(mut s)
+    }
+    if generates(id) {
+        drop_result(mut s)
+        []
+    } else {
+        compute(mut s)
+    }
+}
+
+priv fn set_input(mut s: State, text: str) -> Vec<Ask> {
+    if s.form.input.text() == text {
+        return []
+    }
+    s.form.input.set(text)
+    input_changed(mut s)
+}
+
+priv fn set_mode(mut s: State, mode: str) -> Vec<Ask> {
+    let id = open_id(s)
+    if mode == s.form.mode || !modes_of(id).contains(mode) {
+        return []
+    }
+    s.form.mode = mode.clone()
+    s.prefs.options.insert(id, mode.clone())
+    let asks: Vec<Ask> = [.SavePrefs]
+    asks.append_move(input_changed(mut s))
+    asks
+}
+
+/// Gives the tool's number this value, or the nearest it can have. The box keeps what is typed
+/// in it.
+priv fn apply_number(mut s: State, value: f64) -> Vec<Ask> {
+    let id = open_id(s)
+    let .Some((least, most)) = number_range(id) else { return [] }
+    // Only the percentage can have a fraction.
+    let whole = if id == "percent" { value } else { std.f64.round(value) }
+    let n = std.f64.clamp(whole, least, most)
+    if n == number_of_tool(s) {
+        return []
+    }
+    match id {
+        "gradient" => {
+            set_angle(mut s, n.to_u64().to_u32())
+            []
+        }
+        "countdown" => {
+            set_minutes(mut s, n.to_u64())
+            []
+        }
+        _ => {
+            s.form.n = n
+            input_changed(mut s)
+        }
+    }
+}
+
+priv fn set_number(mut s: State, value: f64) -> Vec<Ask> {
+    s.form.typed = .None
+    apply_number(mut s, value)
+}
+
+/// Takes what is in the number box as soon as it is a number the tool can have. One above the
+/// most becomes the most at once; one below the least may be the start of a longer number.
+priv fn type_number(mut s: State, text: str) -> Vec<Ask> {
+    s.form.typed = .Some(text.clone())
+    let .Some((least, most)) = number_range(open_id(s)) else { return [] }
+    let .Some(value) = traylit.core.parse_number(text) else { return [] }
+    if value < least {
+        return []
+    }
+    if value > most {
+        s.form.typed = .Some(traylit.core.show_f64(most))
+    }
+    apply_number(mut s, value)
+}
+
+/// The box was left: it takes what was typed, within the range, and shows the number again.
+priv fn leave_number(mut s: State) -> Vec<Ask> {
+    let typed = std.mem.replace(mut s.form.typed, .None)
+    let .Some(text) = typed else { return [] }
+    let .Some(value) = traylit.core.parse_number(text) else { return [] }
+    apply_number(mut s, value)
+}
+
+/// Whether the text holds anything but spaces and line breaks.
+priv fn has_words(text: str) -> bool {
+    for c in text.chars() {
+        if !std.text.is_whitespace(c) {
+            return true
+        }
+    }
+    false
+}
+
+/// The button of a tool that generates.
+priv fn run(mut s: State) -> Vec<Ask> {
+    let id = open_id(s)
+    if !generates(id) || (id == "draw" && !has_words(s.form.input.text())) {
+        return []
+    }
+    s.form.typed = .None
+    s.copied = .None
+    [ask_for_result(mut s)]
+}
+
+/// Empties the input, and so the result.
+priv fn clear(mut s: State) -> Vec<Ask> {
+    s.form.input.set("")
+    drop_result(mut s)
+    input_changed(mut s)
+}
+
+priv fn text_done(mut s: State, id: u64, move result: Option<str>) {
+    // A result for an input or a tool that is gone.
+    if s.page != .Tool || id == 0 || id != s.form.awaiting {
+        return
+    }
+    s.form.awaiting = 0
+    if result is .Some(text) {
+        s.form.failed = false
+        s.form.output.set(text)
+        if text.is_empty() {
+            blur(mut s.form.output)
+        }
+    } else {
+        drop_result(mut s)
+        s.form.failed = true
+    }
+}
+
+priv fn copy_output(mut s: State) -> Vec<Ask> {
+    let text = s.form.output.text().to_owned()
+    if text.is_empty() {
+        return []
+    }
+    s.copied = .Some(Copied { text: "", until_ns: std.u64.saturating_add(s.now_ns, COPIED_OUTPUT_NS) })
+    [.Copy(move text)]
+}
+
+/// Copies `text` and names it in the confirmation, which shows for `ns`.
+priv fn copy_value(mut s: State, move text: str, ns: u64) -> Vec<Ask> {
+    s.copied = .Some(Copied { text: text.clone(), until_ns: std.u64.saturating_add(s.now_ns, ns) })
+    [.Copy(move text)]
+}
+
+// The clocks.
+
+priv fn take_time(mut s: State, now_ns: u64, unix_s: i64) {
+    s.now_ns = now_ns
+    s.unix_s = unix_s
+    let over = s.copied is .Some(copied) && now_ns >= copied.until_ns
+    if over {
+        s.copied = .None
+    }
+    if s.countdown.since_ns.is_some() && s.countdown.left(now_ns) == 0 {
+        s.countdown.since_ns = .None
+        s.countdown.elapsed_ns = std.u64.saturating_mul(s.countdown.minutes, MINUTE_NS)
+        s.notice = .Some(done_notice(s.prefs.en))
+        // The banner pushes the cards down.
+        forget_cards(mut s)
+    }
+}
+
+/// Whether something runs that `main` has to send `Msg.Tick` for on a timer: a clock, or a
+/// confirmation that is to go.
+pub fn needs_ticks(s: State) -> bool {
+    s.watch.since_ns.is_some() || s.countdown.since_ns.is_some() || s.copied.is_some()
+}
+
+/// The notice of a countdown that has ended.
+priv fn done_notice(en: bool) -> Notice {
+    Notice { text: tr(en, "Hotovo", "Done"), bad: false }
+}
+
+priv fn is_done(notice: Notice) -> bool {
+    notice.text == done_notice(true).text || notice.text == done_notice(false).text
+}
+
+/// Takes the notice of an ended countdown away.
+priv fn forget_done(mut s: State) {
+    let done = s.notice is .Some(notice) && is_done(notice)
+    if done {
+        s.notice = .None
+    }
+}
+
+priv fn clock_start(mut s: State) {
+    match open_id(s) {
+        "watch" => s.watch.start(s.now_ns),
+        "countdown" => {
+            forget_done(mut s)
+            // An ended countdown starts over.
+            if s.countdown.left(s.now_ns) == 0 {
+                s.countdown.reset()
+            }
+            s.countdown.start(s.now_ns)
+        }
+        _ => {}
+    }
+}
+
+priv fn clock_pause(mut s: State) {
+    match open_id(s) {
+        "watch" => s.watch.pause(s.now_ns),
+        "countdown" => s.countdown.pause(s.now_ns),
+        _ => {}
+    }
+}
+
+priv fn clock_reset(mut s: State) {
+    match open_id(s) {
+        "watch" => s.watch.reset(),
+        "countdown" => {
+            forget_done(mut s)
+            s.countdown.reset()
+        }
+        _ => {}
+    }
+}
+
+priv fn clock_lap(mut s: State) {
+    if open_id(s) == "watch" {
+        s.watch.lap(s.now_ns)
+    }
+}
+
+/// Sets the minutes of a countdown that is not running, and takes it back to its start.
+priv fn set_minutes(mut s: State, minutes: u64) {
+    if s.countdown.since_ns.is_some() {
+        return
+    }
+    forget_done(mut s)
+    s.countdown.minutes = std.num.clamp<u64>(minutes, 1, 1440)
+    s.countdown.reset()
+}
+
+// The symbols.
+
+priv fn search_symbols(mut s: State) {
+    s.form.found = traylit.core.find_symbols(s.form.input.text(), s.form.symbol_group)
+}

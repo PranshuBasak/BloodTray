@@ -27,7 +27,7 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
                     .Tools | .Favorites => draw_home(s, mut v, compact, width, room),
                     .Tool => draw_tool(s, mut v, compact, room),
                     // The settings page goes here. Until then it is an empty card.
-                    .Settings => draw_page(mut v, "settings", compact, room, { _ => {} }),
+                    .Settings => draw_page(mut v, "settings", compact, room, 10.0, { _ => {} }),
                 }
             }
         }

@@ -33,7 +33,7 @@ priv fn push_padded(mut out: str, x: u64, width: u64) {
 
 /// A number as people type it: spaces around it, and `.` or `,` before the decimals.
 /// `.None` for anything else, `inf` and `nan` included.
-priv fn parse_number(s: str) -> Option<f64> {
+pub fn parse_number(s: str) -> Option<f64> {
     let text = std.text.replace(trim_spaces(s), ",", ".")
     let parsed = (try std.num.parse_f64(text)).ok()
     if parsed is .Some(x) && x.is_finite() {

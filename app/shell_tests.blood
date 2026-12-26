@@ -1029,7 +1029,10 @@ priv fn look(rig: Rig, mut images: Set<u32>, mut stand_ins: Set<str>) {
         images.insert(shown.image.raw)
     }
     let glyphs: [str; 8] = ["←", "×", "⤢", "⤡", "⌕", "★", "☆", "✓"]
-    for node in 0..decl.text_len.len() {
+    // The symbols page has these signs for what it shows.
+    let library = rig.app.state.page == .Tool && open_id(rig.app.state) == "symbols"
+    let nodes: u64 = if library { 0 } else { decl.text_len.len() }
+    for node in 0..nodes {
         let from = decl.text_at[node].to_u64()
         let to = from + decl.text_len[node].to_u64()
         let text = (try std.text.from_utf8_slice(decl.bytes.view_of()[from..to])).ok() ?? ""
@@ -1081,6 +1084,14 @@ priv fn tour(mut rig: Rig, mut images: Set<u32>, mut stand_ins: Set<str>) {
     look(rig, mut images, mut stand_ins)
     deliver(mut rig, .Go(.Settings))
     look(rig, mut images, mut stand_ins)
+    // The head of each tool's own page, which only the wide layout has.
+    rig.app.state.prefs.compact = false
+    for i in 0..rig.app.state.tools.len() {
+        if has_page(rig.app.state.tools[i].id) {
+            deliver(mut rig, .Open(i))
+            look(rig, mut images, mut stand_ins)
+        }
+    }
 }
 
 /// A window of this size with an icon for every wish: the image of wish `i` is number `i + 1`,
