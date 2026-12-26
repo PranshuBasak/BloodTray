@@ -86,6 +86,8 @@ priv fn launch(render: bool) -> u8 needs { ui.WindowHost, traylit.host.HostSys, 
         tools_dir: inside(beside, "tools"),
         worker: program_path,
         models_dir: inside(beside, "models"),
+        downloads_dir: models_folder(places, std.sys.temp_dir()),
+        system_dir: inside(std.sys.Env.var("SystemRoot") ?? "C:\\Windows", "System32"),
         path: whole_folders(std.sys.Env.var("PATH") ?? ""),
         roots: whole_folders("${std.sys.Env.var("ProgramFiles") ?? ""};${std.sys.Env.var("ProgramFiles(x86)") ?? ""}"),
         temp: std.sys.temp_dir(),
@@ -97,6 +99,7 @@ priv fn launch(render: bool) -> u8 needs { ui.WindowHost, traylit.host.HostSys, 
         let worker = fork {
             // On the worker, so that a slow drive does not hold up the start.
             let _ = remove_leftovers(tidied, now, cancel)
+            let _ = remove_leftovers(if render { "" } else { programs.downloads_dir.clone() }, now, cancel)
             work(orders, ended, cancel, programs)
         }
         let status = show(mut program, render, places.data, bitmaps, assets.mark, orders, ended, cancel)

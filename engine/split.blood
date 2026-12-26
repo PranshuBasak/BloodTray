@@ -1,0 +1,406 @@
+namespace traylit.engine
+
+// Voice Split. Two small Spleeter models say how loud the voice and the rest are at each moment and
+// pitch, and the sound is shared out between the tracks by that. The numbers are QUANT's.
+
+/// The files of the two models, and how loud the voice and the rest are comes from them in turn.
+priv const VOICE_MODEL: str = "vocals.int8.onnx"
+priv const BACKING_MODEL: str = "accompaniment.int8.onnx"
+
+/// One transform takes this many samples, and the next starts `HOP` later. The models know the lower
+/// `HOP` pitches of it.
+priv const SPAN: u64 = 4096
+priv const HOP: u64 = 1024
+
+/// The models look at this many transforms at once. The first and the last `AROUND` of them are only
+/// there so that the ones between have something around them.
+priv const FRAMES: u64 = 512
+priv const AROUND: u64 = 16
+
+/// How many samples are new in each block, and how many there are in all.
+priv const BLOCK: u64 = (FRAMES - 2 * AROUND) * HOP
+priv const BLOCK_ALL: u64 = FRAMES * HOP + SPAN
+
+/// Music holds a pitch, and noises are short. The middle one of this many neighbours, in time or in
+/// pitch, tells them apart.
+priv const NEIGHBOURS: u64 = 13
+
+/// What comes from the internet once, and how it is known to be right.
+priv struct Archive {
+    /// The folder it goes to.
+    name: str,
+    address: str,
+    /// What curl may use for it.
+    protocols: str,
+    digest: str,
+    /// The files in it that are needed, with their digests.
+    files: Vec<(str, str)>,
+}
+
+priv fn spleeter() -> Archive {
+    let name = "sherpa-onnx-spleeter-2stems-int8"
+    Archive {
+        address: "https://github.com/k2-fsa/sherpa-onnx/releases/download/source-separation-models/$name.tar.bz2",
+        name,
+        protocols: "=https",
+        digest: "c5dc8edfa08cc9a6d82670fcca15cfe671e446385e1a28c9da8c1816d238ea17",
+        files: [
+            (VOICE_MODEL, "6e9721864c0c1a6d86eaae92de71637b2daeb3df769c9c536053b46be8dd10aa"),
+            (BACKING_MODEL, "53a96a0d1520b45b8f3cc53262e3725defb686fc3a17490932f050721f4583f1"),
+        ],
+    }
+}
+
+/// What the tracks for `option` are called, in the order they are made.
+priv fn track_names(option: str, en: bool) -> Vec<str> fails { Error } {
+    let voice = tr(en, "Hlas", "Voice")
+    match option {
+        "two" => [voice, tr(en, "Pozadi", "Background")],
+        "three" => [voice, tr(en, "Hudba", "Music"), tr(en, "Efekty", "Effects")],
+        _ => fail .InvalidOption,
+    }
+}
+
+/// Makes the tracks of the source of `job` in the folder `work`, and returns where they are.
+priv fn make_tracks(job: Job, work: str, programs: Programs, cancel: std.sync.Shared<std.sync.Atomic<u64>>) -> Vec<str> needs { std.sys.Fs, std.sys.Process, traylit.vision.VisionSys } fails { std.sys.IoError, Error } {
+    let names = track_names(job.option, job.en)?
+    let ffmpeg = find_tool(programs.tools_dir, "ffmpeg.exe")
+    // First, so that nobody waits for a download only to hear that the file has no sound.
+    let sound = join(work, "input.f32")
+    let args = reading(job.source)
+    args.append_move(["-map", "0:a:0", "-vn", "-ar", "44100", "-ac", "2", "-f", "f32le", sound.clone()])
+    run_in(work, ffmpeg, move args, cancel)?
+    let models = fetched(spleeter(), programs, cancel)?
+    let there = Programs { tools_dir: programs.tools_dir.clone(), worker: programs.worker.clone(), models_dir: models }
+    let order = Job { kind: job.kind.clone(), source: sound, option: job.option.clone() }
+    let raw = make_apart(order, work, there, cancel)?
+    let made: Vec<str> = []
+    for i in 0..names.len() {
+        let track = join(work, "${result_stem(job.source)} - ${names[i]}.flac")
+        let args: Vec<str> = ["-hide_banner", "-nostdin", "-v", "error", "-n", "-f", "f32le", "-ar", "44100", "-ac", "2"]
+        args.append_move(["-i", raw[i].clone(), track.clone()])
+        run_in(work, ffmpeg, move args, cancel)?
+        made.push(track)
+    }
+    made
+}
+
+/// The folder with the files of `archive`, which are fetched if they are not all there and right.
+priv fn fetched(archive: Archive, programs: Programs, cancel: std.sync.Shared<std.sync.Atomic<u64>>) -> str needs { std.sys.Fs, std.sys.Process } fails { std.sys.IoError, Error } {
+    let there = join(programs.downloads_dir, archive.name)
+    if is_whole(there, archive.files) {
+        return there
+    }
+    std.sys.Fs.make_dir_all(programs.downloads_dir)?
+    let work = make_work_folder(programs.downloads_dir)?
+    defer remove_work_folder(work)
+    let (packed, log) = (join(work, "models.tar.bz2"), join(work, LOG_NAME))
+    // `-q` leaves the user's own settings for curl out. A connection that stands still is given up.
+    let get: Vec<str> = ["-q", "--fail", "--silent", "--show-error", "--location", "--proto", archive.protocols.clone()]
+    get.append_move(["--connect-timeout", "30", "--speed-limit", "1000", "--speed-time", "60", "--retry", "2"])
+    get.append_move(["-o", packed.clone(), archive.address.clone()])
+    if !ended_well(join(programs.system_dir, "curl.exe"), move get, log, "", cancel)? {
+        fail .DownloadFailed
+    }
+    if digest_of(packed)? != archive.digest {
+        fail .BadDownload
+    }
+    let unpacked = join(work, "models")
+    std.sys.Fs.make_dir_all(unpacked)?
+    let unpack: Vec<str> = ["-xf", packed, "-C", unpacked.clone(), "--strip-components", "1"]
+    if !ended_well(join(programs.system_dir, "tar.exe"), move unpack, log, "", cancel)? || !is_whole(unpacked, archive.files) {
+        fail .BadDownload
+    }
+    std.sys.Fs.make_dir_all(there)?
+    for (name, _) in archive.files {
+        std.sys.Fs.rename(join(unpacked, name), join(there, name))?
+    }
+    there
+}
+
+/// Whether `folder` has all of these files and each has its digest.
+priv fn is_whole(folder: str, files: Vec<(str, str)>) -> bool needs { std.sys.Fs } {
+    for (name, digest) in files {
+        if ((try digest_of(join(folder, name))).ok() ?? "") != digest {
+            return false
+        }
+    }
+    true
+}
+
+/// The SHA-256 of the file `path`, in lower case.
+priv fn digest_of(path: str) -> str needs { std.sys.Fs } fails { std.sys.IoError } {
+    std.enc.hex_32(std.crypto.sha256(std.sys.Fs.read(path)?.view_of()))
+}
+
+/// Shares out the sound that is the source of `job` between raw tracks in the folder `made`, called
+/// `1.f32` and so on.
+priv fn split_here(job: Job, made: str, programs: Programs) needs { std.sys.Fs, traylit.vision.VisionSys } fails { std.sys.IoError, Error } {
+    let opened = try traylit.vision.open_model(join(programs.models_dir, VOICE_MODEL), programs.tools_dir)
+    let voice = match move opened {
+        .Ok(model) => move model,
+        .Err(e) => fail model_error(e),
+    }
+    defer voice.close()
+    let opened = try traylit.vision.open_model(join(programs.models_dir, BACKING_MODEL), programs.tools_dir)
+    let backing = match move opened {
+        .Ok(model) => move model,
+        .Err(e) => fail model_error(e),
+    }
+    defer backing.close()
+    share_out<Error>(job.source, made, track_names(job.option, job.en)?.len(), { loud =>
+        try {
+            let shape: Vec<u64> = [2, 1, FRAMES, HOP]
+            (voice.run(shape, loud, loud.len())?, backing.run(shape, loud, loud.len())?)
+        } catch {
+            e => fail model_error(e),
+        }
+    })?
+}
+
+/// Shares out the raw stereo sound `source` between `tracks` raw files in the folder `made`, block by
+/// block. `judge` says, for how loud each moment and pitch is, how loud the voice and the rest are.
+priv fn share_out<E>(source: str, made: str, tracks: u64, judge: [f32] -> (Vec<f32>, Vec<f32>) fails E) needs { std.sys.Fs } fails { std.sys.IoError, Error, E } {
+    let samples = std.sys.Fs.stat(source)?.len / 8
+    if samples == 0 {
+        fail .EmptyResult
+    }
+    let tables = new_tables()
+    let start: u64 = 0
+    while start < samples {
+        let sound = read_block(source, start, samples)?
+        let loud = loudness(tables, sound.view_of())
+        let (voice, backing) = judge(loud.view_of())?
+        let count = std.num.min(BLOCK, samples - start)
+        let shared = shared_block(tables, sound.view_of(), count, tracks, loud.view_of(), voice.view_of(), backing.view_of())
+        for i in 0..tracks {
+            append_sound(join(made, "${i + 1}.f32"), shared[i].view_of())?
+        }
+        start += BLOCK
+    }
+}
+
+/// The samples of `source` for the block that starts at `start`, left and right in turn, with
+/// `AROUND` hops before it. Where there is no sound, there is silence.
+priv fn read_block(source: str, start: u64, samples: u64) -> Vec<f32> needs { std.sys.Fs } fails { std.sys.IoError } {
+    let before = AROUND * HOP
+    let from = if start > before { start - before } else { 0 }
+    let silent = before - (start - from)
+    let most = std.num.min(BLOCK_ALL - silent, samples - from) * 8
+    let bytes = std.bytes.Bytes.new()
+    let fd = std.sys.Fs.open(source, .Read)?
+    defer std.sys.close_quiet(move fd)
+    while bytes.len() < most {
+        let got = std.sys.Fs.read_at(fd, from * 8 + bytes.len(), most - bytes.len(), mut bytes)?
+        if got == 0 {
+            break
+        }
+    }
+    let sound = Vec.filled<f32>(BLOCK_ALL * 2, 0.0)
+    let raw = bytes.view_of()
+    for i in 0..raw.len() / 4 {
+        let bits = raw[i * 4].to_u32() | raw[i * 4 + 1].to_u32() << 8 | raw[i * 4 + 2].to_u32() << 16 | raw[i * 4 + 3].to_u32() << 24
+        sound[silent * 2 + i] = std.f32.from_bits(bits)
+    }
+    sound
+}
+
+priv fn append_sound(path: str, sound: [f32]) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let bytes = Vec.with_capacity<u8>(sound.len() * 4)
+    for value in sound {
+        let bits = std.f32.to_bits(value)
+        for shift in [0u32, 8, 16, 24] {
+            bytes.push((bits >> shift & 255).to_u8())
+        }
+    }
+    let fd = std.sys.Fs.open(path, .Append)?
+    defer std.sys.close_quiet(move fd)
+    std.sys.Fs.write_all(fd, bytes.view_of())?
+}
+
+/// What every transform needs again: how much each sample counts, little at the ends and most in the
+/// middle, where each sample goes, and the turns, a cosine and a sine each.
+priv struct Tables {
+    window: Vec<f32>,
+    places: Vec<u32>,
+    turns: Vec<(f32, f32)>,
+}
+
+priv fn new_tables() -> Tables {
+    let tables = Tables { window: Vec.with_capacity(SPAN), places: [0], turns: Vec.with_capacity(SPAN / 2) }
+    let turn = std.f64.TAU / SPAN.to_f64()
+    for i in 0..SPAN {
+        tables.window.push((0.5 - 0.5 * std.f64.cos(turn * i.to_f64())).to_f32())
+    }
+    for i in 0..SPAN / 2 {
+        tables.turns.push((std.f64.cos(turn * i.to_f64()).to_f32(), std.f64.sin(turn * i.to_f64()).to_f32()))
+    }
+    // The bits of each number the other way round: the second half has the last bit set.
+    let bit = (SPAN / 2).to_u32()
+    while bit > 0 {
+        for i in 0..tables.places.len() {
+            tables.places.push(tables.places[i] + bit)
+        }
+        bit = bit / 2
+    }
+    tables
+}
+
+/// The discrete Fourier transform of `SPAN` numbers with the real parts `re` and the others `im`, in
+/// place.
+priv fn fourier(tables: Tables, mut re: Vec<f32>, mut im: Vec<f32>) {
+    for i in 0..SPAN {
+        let j = tables.places[i].to_u64()
+        if i < j {
+            let (r, m) = (re[i], im[i])
+            re[i] = re[j]
+            im[i] = im[j]
+            re[j] = r
+            im[j] = m
+        }
+    }
+    let half: u64 = 1
+    while half < SPAN {
+        let stride = SPAN / 2 / half
+        let base: u64 = 0
+        while base < SPAN {
+            for k in 0..half {
+                let (c, s) = tables.turns[k * stride]
+                let (i, j) = (base + k, base + k + half)
+                let r = re[j] * c + im[j] * s
+                let m = im[j] * c - re[j] * s
+                re[j] = re[i] - r
+                im[j] = im[i] - m
+                re[i] += r
+                im[i] += m
+            }
+            base += half * 2
+        }
+        half *= 2
+    }
+}
+
+/// Undoes `fourier`.
+priv fn fourier_back(tables: Tables, mut re: Vec<f32>, mut im: Vec<f32>) {
+    // With the two parts changed over, the way there is the way back, but for the size.
+    fourier(tables, mut im, mut re)
+    for i in 0..SPAN {
+        re[i] = re[i] / SPAN.to_f32()
+        im[i] = im[i] / SPAN.to_f32()
+    }
+}
+
+/// Transforms the frame `t` of `sound` into `re` and `im`: the left side as the real part and the
+/// right side as the imaginary one, so that one transform does for both.
+priv fn transform(tables: Tables, sound: [f32], t: u64, mut re: Vec<f32>, mut im: Vec<f32>) {
+    for i in 0..SPAN {
+        let at = (t * HOP + i) * 2
+        re[i] = sound[at] * tables.window[i]
+        im[i] = sound[at + 1] * tables.window[i]
+    }
+    fourier(tables, mut re, mut im)
+}
+
+/// The pitch `k` of both sides, taken apart again: the left side's two parts, then the right one's.
+priv fn sides(re: Vec<f32>, im: Vec<f32>, k: u64) -> (f32, f32, f32, f32) {
+    let m = (SPAN - k) % SPAN
+    ((re[k] + re[m]) * 0.5, (im[k] - im[m]) * 0.5, (im[k] + im[m]) * 0.5, (re[m] - re[k]) * 0.5)
+}
+
+/// How loud each pitch is in each frame, all of the left side first.
+priv fn loudness(tables: Tables, sound: [f32]) -> Vec<f32> {
+    let loud = Vec.filled<f32>(2 * FRAMES * HOP, 0.0)
+    let (re, im) = (Vec.filled<f32>(SPAN, 0.0), Vec.filled<f32>(SPAN, 0.0))
+    for t in 0..FRAMES {
+        transform(tables, sound, t, mut re, mut im)
+        for k in 0..HOP {
+            let (lr, li, rr, ri) = sides(re, im, k)
+            loud[t * HOP + k] = std.f32.sqrt(lr * lr + li * li)
+            loud[(FRAMES + t) * HOP + k] = std.f32.sqrt(rr * rr + ri * ri)
+        }
+    }
+    loud
+}
+
+/// The part of the loudness at `j` that is voice, from 0 to 1.
+priv fn voice_part(voice: [f32], backing: [f32], j: u64) -> f32 {
+    let (a, b) = (voice[j] * voice[j], backing[j] * backing[j])
+    a / (a + b + 1.0e-10)
+}
+
+/// The part of what is not voice at the pitch `k` of the frame that starts at `row` that is music.
+priv fn music_part(loud: [f32], row: u64, k: u64) -> f32 {
+    let half = NEIGHBOURS / 2
+    let held = middle_of({ i => loud[row + k + i * HOP - half * HOP] })
+    let near = middle_of({ i => loud[row + std.num.min(if k + i > half { k + i - half } else { 0 }, HOP - 1)] })
+    held * held / (held * held + near * near + 1.0e-10)
+}
+
+/// The middle one of the numbers that `at` gives for 0 to 12.
+priv fn middle_of(at: u64 -> f32) -> f32 {
+    let sorted: [f32; 13] = [0.0f32; 13]
+    for i in 0..NEIGHBOURS {
+        let value = at(i)
+        let j = i
+        while j > 0 && sorted[j - 1] > value {
+            sorted[j] = sorted[j - 1]
+            j -= 1
+        }
+        sorted[j] = value
+    }
+    sorted[NEIGHBOURS / 2]
+}
+
+/// Adds the pitch `k` of both sides, `parts` of each as `mine` says, to the spectrum `re`, `im`.
+priv fn put(mut re: Vec<f32>, mut im: Vec<f32>, k: u64, parts: (f32, f32, f32, f32), mine: (f32, f32)) {
+    let (lr, li) = (parts.0 * mine.0, parts.1 * mine.0)
+    let (rr, ri) = (parts.2 * mine.1, parts.3 * mine.1)
+    re[k] = lr - ri
+    im[k] = li + rr
+    if k > 0 {
+        re[SPAN - k] = lr + ri
+        im[SPAN - k] = rr - li
+    }
+}
+
+/// Shares out the `count` new samples of the block `sound` between `tracks`: the voice, then the
+/// rest, or music and what is left. Together they are always the sound itself.
+priv fn shared_block(tables: Tables, sound: [f32], count: u64, tracks: u64, loud: [f32], voice: [f32], backing: [f32]) -> Vec<Vec<f32>> {
+    let shared: Vec<Vec<f32>> = [Vec.filled<f32>(count * 2, 0.0) for _ in 0..tracks]
+    let (re, im) = (Vec.filled<f32>(SPAN, 0.0), Vec.filled<f32>(SPAN, 0.0))
+    for t in AROUND - 3..AROUND + (count + HOP - 1) / HOP {
+        transform(tables, sound, t, mut re, mut im)
+        let spectra: Vec<(Vec<f32>, Vec<f32>)> = [(Vec.filled<f32>(SPAN, 0.0), Vec.filled<f32>(SPAN, 0.0)) for _ in 1..tracks]
+        let (left, right) = (t * HOP, (FRAMES + t) * HOP)
+        for k in 0..HOP {
+            let parts = sides(re, im, k)
+            let mine = (voice_part(voice, backing, left + k), voice_part(voice, backing, right + k))
+            put(mut spectra[0].0, mut spectra[0].1, k, parts, mine)
+            if tracks == 3 {
+                let music = ((1.0 - mine.0) * music_part(loud, left, k), (1.0 - mine.1) * music_part(loud, right, k))
+                put(mut spectra[1].0, mut spectra[1].1, k, parts, music)
+            }
+        }
+        for track in 0..tracks - 1 {
+            fourier_back(tables, mut spectra[track].0, mut spectra[track].1)
+            for i in 0..SPAN {
+                let p = t * HOP + i
+                if p >= AROUND * HOP && p < AROUND * HOP + count {
+                    let at = (p - AROUND * HOP) * 2
+                    // Four windows lie over each sample, and their squares add up to 1.5.
+                    let share = tables.window[i] / 1.5
+                    shared[track][at] += spectra[track].0[i] * share
+                    shared[track][at + 1] += spectra[track].1[i] * share
+                }
+            }
+        }
+    }
+    for i in 0..count * 2 {
+        let rest = sound[AROUND * HOP * 2 + i]
+        for track in 0..tracks - 1 {
+            rest -= shared[track][i]
+        }
+        shared[tracks - 1][i] = rest
+    }
+    shared
+}

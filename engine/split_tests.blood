@@ -1,0 +1,216 @@
+namespace traylit.engine
+
+priv fn stop_flag() -> std.sync.Shared<std.sync.Atomic<u64>> {
+    std.sync.Shared.new_atomic<u64>(0)
+}
+
+/// The raw sound in the file `path`.
+priv fn raw_sound(path: str) -> Vec<f32> needs { std.sys.Fs } fails { std.sys.IoError } {
+    let bytes = std.sys.Fs.read(path)?
+    let sound = Vec.with_capacity<f32>(bytes.len() / 4)
+    for i in 0..bytes.len() / 4 {
+        let bits: u32 = 0
+        for part in 0u64..4 {
+            bits |= bytes[i * 4 + part].to_u32() << (part * 8).to_u32()
+        }
+        sound.push(std.f32.from_bits(bits))
+    }
+    sound
+}
+
+/// `samples` of a tone that is another one on each side. It starts and ends softly, as an end in the
+/// middle of a wave is a click.
+priv fn tones(samples: u64) -> Vec<f32> {
+    let sound = Vec.with_capacity<f32>(samples * 2)
+    for i in 0..samples {
+        let at = std.f64.TAU * i.to_f64() / 44100.0
+        let near_end = std.f64.min(1.0, std.num.min(i, samples - 1 - i).to_f64() / 4000.0)
+        let soft = near_end * near_end * (3.0 - 2.0 * near_end)
+        sound.push((0.5 * soft * std.f64.sin(at * 440.0)).to_f32())
+        sound.push((0.3 * soft * std.f64.sin(at * 1500.0)).to_f32())
+    }
+    sound
+}
+
+/// The largest difference between two sounds of one length.
+priv fn off_by(a: Vec<f32>, b: Vec<f32>) -> f32 {
+    assert a.len() == b.len()
+    let most: f32 = 0.0
+    for i in 0..a.len() {
+        most = std.f32.max(most, std.f32.abs(a[i] - b[i]))
+    }
+    most
+}
+
+/// Shares out `sound` with models that say this about everything, and returns the tracks.
+priv fn shared_by(root: str, sound: Vec<f32>, tracks: u64, says: (f32, f32)) -> Vec<Vec<f32>> needs { std.sys.Fs } fails { std.sys.IoError, Error } {
+    // A folder of its own, as the tracks are appended to what is there.
+    let made = make_work_folder(root)?
+    let source = inside(made, "in")
+    append_sound(source, sound.view_of())?
+    share_out<Error>(source, made, tracks, { loud =>
+        (Vec.filled<f32>(loud.len(), says.0), Vec.filled<f32>(loud.len(), says.1))
+    })?
+    let out: Vec<Vec<f32>> = []
+    for i in 1..=tracks {
+        out.push(raw_sound(inside(made, "$i.f32"))?)
+    }
+    out
+}
+
+test "what the models call voice goes to the voice, and all else to the background" {
+    provide { std.sys.Host } {
+        let temp = std.r#test.TempDir.with_prefix("traylit-split")?
+        defer std.r#test.TempDir.close_quiet(move temp)
+        let root = std.r#test.TempDir.path(temp)
+        // Over two blocks, and no whole number of hops.
+        let sound = tones(BLOCK * 2 + 12345)
+        let silence = Vec.filled<f32>(sound.len(), 0.0)
+        let voice = shared_by(root, sound, 2, (1.0, 0.0))?
+        assert off_by(voice[0], sound) < 0.001 && off_by(voice[1], silence) < 0.001
+        let backing = shared_by(root, sound, 2, (0.0, 1.0))?
+        assert off_by(backing[0], silence) < 0.001 && off_by(backing[1], sound) < 0.001
+    }
+}
+
+test "held tones are music, clicks are effects, and the tracks add up to the sound" {
+    provide { std.sys.Host } {
+        let temp = std.r#test.TempDir.with_prefix("traylit-split-3")?
+        defer std.r#test.TempDir.close_quiet(move temp)
+        let root = std.r#test.TempDir.path(temp)
+        let sound = tones(100_001)
+        let tracks = shared_by(root, sound, 3, (0.0, 1.0))?
+        let middle: f32 = 0.0
+        for i in 80_000u64..120_000 {
+            middle = std.f32.max(middle, std.f32.abs(tracks[1][i] - sound[i]))
+        }
+        assert middle < 0.05
+        let click = Vec.filled<f32>(200_002, 0.0)
+        click[100_000] = 0.9
+        click[100_001] = 0.9
+        let tracks = shared_by(root, click, 3, (0.0, 1.0))?
+        assert tracks[2][100_000] > 0.7 && std.f32.abs(tracks[1][100_000]) < 0.2
+        // A single sample is a sound too.
+        for one in [sound, tones(1023), [0.4, -0.3]] {
+            let shared = shared_by(root, one, 3, (0.3, 0.6))?
+            let sum = Vec.with_capacity<f32>(one.len())
+            for i in 0..one.len() {
+                sum.push(shared[0][i] + shared[1][i] + shared[2][i])
+            }
+            assert off_by(sum, one) < 0.001
+        }
+    }
+}
+
+/// A `tar` archive with the files `a.onnx` and `b.onnx`, and how to fetch it from the disk.
+priv fn small_archive(root: str, programs: Programs) -> Archive needs { std.sys.Fs, std.sys.Process } fails { std.sys.IoError, std.sys.Nonzero } {
+    std.sys.Fs.make_dir_all(inside(root, "small"))?
+    std.sys.write_text(inside(inside(root, "small"), "a.onnx"), "A")?
+    std.sys.write_text(inside(inside(root, "small"), "b.onnx"), "B")?
+    let tar = std.sys.command(join(programs.system_dir, "tar.exe"))
+    tar.args = ["-cjf", "small.tar.bz2", "small"]
+    tar.cwd = root.clone()
+    let _ = std.sys.Process.run(tar)?
+    let packed = inside(root, "small.tar.bz2")
+    Archive {
+        name: "small",
+        address: file_url(packed),
+        protocols: "=file",
+        digest: digest_of(packed)?,
+        files: [
+            ("a.onnx", "559aead08264d5795d3909718cdd05abd49572e84fe55590eef31a88a08fdffd"),
+            ("b.onnx", "df7e70e5021544f4834bbee64a9e3789febc4be81470df629cad6ddb03320a5c"),
+        ],
+    }
+}
+
+priv fn fetching_into(root: str) -> Programs needs { std.sys.Env } {
+    Programs { downloads_dir: inside(root, "Models"), system_dir: inside(std.sys.Env.var("SystemRoot") ?? "", "System32") }
+}
+
+/// Why `archive` cannot be fetched.
+priv fn why_not(archive: Archive, programs: Programs) -> Option<Error> needs { std.sys.Fs, std.sys.Process } {
+    let cancel = stop_flag()
+    defer std.sync.Shared.release_atomic(move cancel)
+    try {
+        let _ = fetched(archive, programs, cancel)?
+        .None
+    } catch {
+        std.sys.IoError { kind, path } => .Some(io_failed(kind, path)),
+        e => .Some(e),
+    }
+}
+
+test "models are fetched once, and again when one is damaged" {
+    provide { std.sys.Host } {
+        let temp = std.r#test.TempDir.with_prefix("traylit fetch ž")?
+        defer std.r#test.TempDir.close_quiet(move temp)
+        let root = std.r#test.TempDir.path(temp)
+        let cancel = stop_flag()
+        defer std.sync.Shared.release_atomic(move cancel)
+        let programs = fetching_into(root)
+        let archive = small_archive(root, programs)?
+        let there = fetched(archive, programs, cancel)?
+        assert there == inside(inside(root, "Models"), "small")
+        assert names_in(there)? == ["a.onnx", "b.onnx"] && names_in(inside(root, "Models"))? == ["small"]
+        std.sys.write_text(inside(there, "b.onnx"), "damaged")?
+        let _ = fetched(archive, programs, cancel)?
+        assert std.sys.Fs.read_text(inside(there, "b.onnx"))? == "B"
+        // Now they are there, nothing is fetched.
+        std.sys.Fs.remove(inside(root, "small.tar.bz2"))?
+        let _ = fetched(archive, programs, cancel)?
+    }
+}
+
+test "a download that fails or is not what it should be leaves nothing behind" {
+    provide { std.sys.Host } {
+        let temp = std.r#test.TempDir.with_prefix("traylit-no-fetch")?
+        defer std.r#test.TempDir.close_quiet(move temp)
+        let root = std.r#test.TempDir.path(temp)
+        let programs = fetching_into(root)
+        let archive = small_archive(root, programs)?
+        let (address, digest) = (archive.address.clone(), archive.digest.clone())
+        archive.address = "${address}x"
+        assert why_not(archive, programs) == .Some(.DownloadFailed)
+        // Only what is asked for may be used to fetch it.
+        archive.address = address
+        archive.protocols = "=https"
+        assert why_not(archive, programs) == .Some(.DownloadFailed)
+        archive.protocols = "=file"
+        archive.digest = "00"
+        assert why_not(archive, programs) == .Some(.BadDownload)
+        archive.digest = digest
+        archive.files.push(("c.onnx", "00"))
+        assert why_not(archive, programs) == .Some(.BadDownload)
+        assert names_in(inside(root, "Models"))?.is_empty()
+    }
+}
+
+test "a file without sound is refused before anything is fetched" {
+    provide { std.sys.Host, traylit.vision.VisionSys } {
+        let temp = std.r#test.TempDir.with_prefix("traylit-no-sound")?
+        defer std.r#test.TempDir.close_quiet(move temp)
+        let root = std.r#test.TempDir.path(temp)
+        let source = inside(root, "a.png")
+        save_sample(source)?
+        assert (try run_job(job_for("voicesplit", "two", source, true), inside(root, "out"))).err() == .Some(.MissingTrack)
+        assert (try run_job(job_for("voicesplit", "four", source, true), inside(root, "out"))).err() == .Some(.InvalidOption)
+        assert track_names("three", false)? == ["Hlas", "Hudba", "Efekty"] && track_names("two", true)? == ["Voice", "Background"]
+    }
+}
+
+test "the transform finds a tone and can be undone" {
+    let tables = new_tables()
+    let (re, im) = (Vec.with_capacity<f32>(SPAN), Vec.filled<f32>(SPAN, 0.0))
+    for i in 0..SPAN {
+        re.push(std.f64.cos(std.f64.TAU * 5.0 * i.to_f64() / SPAN.to_f64()).to_f32())
+    }
+    im[7] = 0.25
+    let (was_re, was_im) = (re.clone(), im.clone())
+    fourier(tables, mut re, mut im)
+    // Half of it is at the pitch 5, the other half at its mirror.
+    assert re[5] > 2047.0 && re[5] < 2049.0 && re[SPAN - 5] > 2047.0
+    assert std.f32.abs(re[6]) < 0.5 && std.f32.abs(re[0]) < 0.5
+    fourier_back(tables, mut re, mut im)
+    assert off_by(re, was_re) < 0.00001 && off_by(im, was_im) < 0.00001
+}

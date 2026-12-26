@@ -37,6 +37,9 @@ pub enum Error {
     NoRuntime,
     /// A model that belongs to the app is missing or damaged.
     BadModel,
+    DownloadFailed,
+    /// What was downloaded is not what it should be.
+    BadDownload,
     /// The child process ended without a word, as one does that finds no memory.
     OutOfMemory,
     CantStart { name: str },
@@ -78,6 +81,8 @@ pub fn message(e: Error, en: bool) -> str {
         .NoSubject => tr(en, "Nedaří se rozpoznat popředí. Zkus výraznější objekt.", "Can't find the foreground. Try a more distinct subject."),
         .NoRuntime => tr(en, "Chybí novější ONNX Runtime. Dej onnxruntime.dll do složky tools vedle Traylitu.", "This needs a newer ONNX Runtime. Put onnxruntime.dll into the tools folder beside Traylit."),
         .BadModel => tr(en, "Soubor s modelem chybí nebo je poškozený. Nainstaluj Traylit znovu.", "A model file is missing or damaged. Install Traylit again."),
+        .DownloadFailed => tr(en, "Modely se nepodařilo stáhnout. Zkontroluj připojení.", "Couldn't download the models. Check your connection."),
+        .BadDownload => tr(en, "Stažené modely jsou poškozené. Zkus to znovu.", "The downloaded models are damaged. Try again."),
         .OutOfMemory => tr(en, "Soubor je na tento počítač příliš velký, nebo je poškozený.", "The file is too large for this PC, or it is damaged."),
         .CantStart { name } => "${tr(en, "Nelze spustit", "Can't start")} $name",
         .Cancelled => tr(en, "Zrušeno", "Cancelled"),
@@ -120,6 +125,8 @@ priv fn plain_errors() -> Vec<(str, Error)> {
         ("no-subject", .NoSubject),
         ("no-runtime", .NoRuntime),
         ("bad-model", .BadModel),
+        ("download-failed", .DownloadFailed),
+        ("bad-download", .BadDownload),
         ("out-of-memory", .OutOfMemory),
         ("cancelled", .Cancelled),
         ("empty-result", .EmptyResult),

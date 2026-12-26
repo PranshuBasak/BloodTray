@@ -158,3 +158,8 @@ priv fn whole_folders(list: str) -> Vec<str> {
     }
     folders
 }
+
+/// Where the models go that the app downloads: beside its settings, or else in `temp`.
+priv fn models_folder(places: Folders, temp: str) -> str {
+    inside(if places.data.is_empty() { temp.clone() } else { places.data.clone() }, "Models")
+}

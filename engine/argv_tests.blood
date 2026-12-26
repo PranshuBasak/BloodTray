@@ -272,6 +272,7 @@ test "messages in both languages" {
     expect_texts(.PdfUnreadable, "This PDF can't be opened. It may be damaged or have a password.", "PDF nejde otevřít. Může být poškozené nebo zamčené heslem.")
     expect_texts(.FitLimit, "This video needs a higher size limit. Increase the MB value.", "Na tak dlouhé video je limit příliš nízký. Zvyš počet MB.")
     expect_texts(.NoSubject, "Can't find the foreground. Try a more distinct subject.", "Nedaří se rozpoznat popředí. Zkus výraznější objekt.")
+    expect_texts(.DownloadFailed, "Couldn't download the models. Check your connection.", "Modely se nepodařilo stáhnout. Zkontroluj připojení.")
     expect_texts(.CantStart { name: "ffmpeg.exe" }, "Can't start ffmpeg.exe", "Nelze spustit ffmpeg.exe")
     expect_texts(.Cancelled, "Cancelled", "Zrušeno")
     expect_texts(.EmptyResult, "The result is empty.", "Výsledek je prázdný.")

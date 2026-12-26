@@ -74,6 +74,8 @@ priv fn work_here(job: Job, folder: str, programs: Programs) needs { std.sys.Fs,
             read_paper(job, made)?
         } else if job.kind == "cutout" {
             cut_out(job, made, programs)?
+        } else if job.kind == "voicesplit" {
+            split_here(job, made, programs)?
         } else {
             fail Error.UnknownTool
         }

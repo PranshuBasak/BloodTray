@@ -16,6 +16,10 @@ pub struct Programs {
     pub worker: str = "",
     /// Where the models are that come with the app.
     pub models_dir: str = "",
+    /// Where the models go that are downloaded.
+    pub downloads_dir: str = "",
+    /// Where Windows has its own curl and tar.
+    pub system_dir: str = "",
     /// The folders of `PATH`, and those of Windows for programs, where LibreOffice and Ghostscript
     /// may be.
     pub path: Vec<str> = [],
@@ -111,6 +115,9 @@ priv fn make_results(job: Job, work: str, programs: Programs, cancel: std.sync.S
     }
     if job.kind == "fit" || job.kind == "reframe" {
         return [make_video(job, work, programs, cancel)?]
+    }
+    if job.kind == "voicesplit" {
+        return make_tracks(job, work, programs, cancel)?
     }
     if job.kind == "paper" {
         return make_paper(job, work, programs, cancel)?

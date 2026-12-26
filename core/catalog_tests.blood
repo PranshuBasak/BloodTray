@@ -3,7 +3,7 @@ namespace traylit.core
 priv const PORTED_IDS: str = r"count case lines json b64 urlencode password uuid color epoch units percent
     draw watch countdown contrast shades gradient symbols speed fps vsize turn vcrop repeat mp4
     normalize denoise mono tempo bass fade silence volume extract frame gif mute compress
-    crop effects blur jpeg pixel sharpen avatar border rotate convert resize qr mega paper fit reframe cutout"
+    crop effects blur jpeg pixel sharpen avatar border rotate convert resize qr mega paper fit reframe cutout voicesplit"
 
 /// The shipped catalogue of one language. Tests run in the workspace's folder.
 priv fn asset_catalog(language: str) -> Vec<Tool> needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed, std.json.Bad } {

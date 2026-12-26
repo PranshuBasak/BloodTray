@@ -96,7 +96,7 @@ priv fn family(kind: str) -> Family {
         "normalize" | "denoise" | "mono" | "tempo" | "bass" | "fade" | "silence" => .Sound,
         "crop" | "effects" | "blur" | "jpeg" | "pixel" | "sharpen" | "avatar" | "border" | "rotate"
         | "convert" | "resize" => .Picture,
-        "qr" | "mega" | "paper" | "fit" | "reframe" | "cutout" => .Own,
+        "qr" | "mega" | "paper" | "fit" | "reframe" | "cutout" | "voicesplit" => .Own,
         _ => .Single,
     }
 }
