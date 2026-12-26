@@ -1,0 +1,207 @@
+namespace traylit.app
+
+// The page of a tool that turns a file into another one: the file, the option, the button and
+// what came of it.
+
+/// Below this height a window takes the small drop area, as the original's.
+priv const SHORT: f32 = 440.0
+
+/// The name of the file or folder at the end of `path`.
+priv fn file_name(path: str) -> str {
+    (try std.path.file_name_in(std.path.host_flavor(), path)).ok() ?? path.clone()
+}
+
+/// The area that takes a dropped file, and opens the file dialog when it is pressed.
+priv fn draw_drop_area(s: State, mut v: ui.View<Msg>, compact: bool, width: f32) {
+    let t = s.tools[s.tool]
+    let small = compact || v.height() < SHORT
+    // A tool with nothing to set has room for a larger one.
+    let bare = t.options.is_empty() && t.number.is_none()
+    let height: f32 = if small { if bare { 127.0 } else { 74.0 } } else if bare { 240.0 } else { 166.0 }
+    // A low one has its icon beside the words.
+    let stacked = height > 99.0
+    let title = tr(s.prefs.en, "Vybrat nebo přetáhnout soubor", "Select or drop a file")
+    let title_font = bold(if small { 13.0 } else { 17.0 })
+    let about_font = regular(if small { 12.0 } else { 14.0 })
+    let title_style = text_style(mut v, title_font, ink())
+    let about_style = text_style(mut v, about_font, muted())
+    let room = width - (if stacked { 20.0 } else { 54.0 })
+    let words = fit(mut v, title, title_font, room)
+    let formats = fit(mut v, t.formats, about_font, room)
+    let edge = rgb(62, 63, 72)
+    let look = ui.Style {
+        bg: .Some(field_fill()),
+        hover_bg: .Some(line()),
+        pressed_bg: .Some(line()),
+        border_w: 1.0,
+        border: .Some(edge),
+        hover_border: .Some(accent()),
+        pressed_border: .Some(ink()),
+        radius: 11.0,
+    }
+    v.stack("drop", ui.Box { h: .Fixed(height) }) { mut v =>
+        hit_area(mut v, title, look, .Pick)
+        v.describe(0, t.formats)
+        if stacked {
+            v.col("face", ui.Box { h: .Fill, align: .Center, justify: .Center, gap: if small { 5.0 } else { 7.0 } }) { mut v =>
+                v.decorative()
+                draw_icon(mut v, s.icons, "upload", if small { 24.0 } else { 31.0 })
+                v.spacer("below", .Fixed(1.0), .Fixed(if small { 2.0 } else { 7.0 }))
+                v.text("title", words, title_style)
+                v.text("formats", formats, about_style)
+            }
+        } else {
+            let pad = ui.Insets { left: 15.0, top: 0.0, right: 0.0, bottom: 0.0 }
+            v.row("face", ui.Box { h: .Fill, align: .Center, gap: 12.0, pad }) { mut v =>
+                v.decorative()
+                draw_icon(mut v, s.icons, "upload", 19.0)
+                v.col("words", ui.Box { gap: 3.0 }) { mut v =>
+                    v.text("title", words, title_style)
+                    v.text("formats", formats, about_style)
+                }
+            }
+        }
+    }
+}
+
+/// The chosen file, with a button to choose another and one to take it away.
+priv fn draw_file(s: State, mut v: ui.View<Msg>, compact: bool, width: f32) {
+    let en = s.prefs.en
+    let height: f32 = if compact { 31.0 } else { 42.0 }
+    let replace: f32 = if compact { 87.0 } else { 112.0 }
+    let font = bold(if compact { 13.0 } else { 15.0 })
+    let st = text_style(mut v, font, ink())
+    let name = fit(mut v, file_name(s.form.files[0]), font, width - replace - height - 2.0 * CHOICE_GAP - 2.0)
+    v.row("file", ui.Box { h: .Fixed(height), align: .Center, gap: CHOICE_GAP }) { mut v =>
+        v.col("name", ui.Box {}) { mut v =>
+            v.text("words", name, st)
+        }
+        v.col("replace", ui.Box { w: .Fixed(replace) }) { mut v =>
+            action(mut v, "button", tr(en, "Vyměnit", "Replace"), .Plain, true, height, compact, .Pick)
+        }
+        v.stack("remove", ui.Box { w: .Fixed(height), h: .Fixed(height) }) { mut v =>
+            let look = framed(field_fill(), hover_fill(), line())
+            hit_area(mut v, tr(en, "Odebrat", "Remove"), look, .RemoveFile)
+            v.row("face", ui.Box { h: .Fill, align: .Center, justify: .Center }) { mut v =>
+                v.decorative()
+                if s.icons.lookup("hide") is .Some(image) {
+                    v.image("icon", ui.Size { w: 15.0, h: 15.0 }, image)
+                } else {
+                    let sign = text_style(mut v, regular(17.0), ink())
+                    v.text("glyph", "×", sign)
+                }
+            }
+        }
+    }
+}
+
+/// The tool's choices or its number, if it has either.
+priv fn draw_option(s: State, mut v: ui.View<Msg>, compact: bool, width: f32) {
+    let t = s.tools[s.tool]
+    if !t.options.is_empty() {
+        let st = text_style(mut v, bold(if compact { 13.0 } else { 14.0 }), ink())
+        v.text("label", t.label, st)
+        let names: Vec<str> = []
+        let chosen: u64 = 0
+        for i in 0..t.options.len() {
+            names.push(t.options[i].label.clone())
+            if t.options[i].value == s.form.mode {
+                chosen = i
+            }
+        }
+        choices(mut v, names, chosen, compact, { i => Msg.SetOption(t.options[i].value.clone()) })
+    } else if t.number is .Some(range) {
+        let row = NumberRow {
+            label: t.label.clone(),
+            value: traylit.core.parse_number(s.form.mode) ?? 0.0,
+            least: range.min.to_f32(),
+            most: range.max.to_f32(),
+            typed: s.form.typed.clone(),
+        }
+        number_row(mut v, row, width, compact, { x => Msg.Number(x.to_f64()) })
+    }
+}
+
+/// The button that starts the tool, or that stops its job. While a job runs it is said so, with
+/// the tool's title if it is another's.
+priv fn draw_start(s: State, mut v: ui.View<Msg>, compact: bool) {
+    let en = s.prefs.en
+    let t = s.tools[s.tool]
+    let height = button_height(compact)
+    if s.running is .Some(run) {
+        let working = tr(en, "Zpracovávám…", "Working…")
+        let words = if run.job.kind == t.id { move working } else { "$working · ${title_of(s, run.job.kind)}" }
+        let st = text_style(mut v, regular(body_size(compact)), muted())
+        v.text("status", words, st)
+        if run.job.kind == t.id {
+            // Keys of their own, so that the keyboard does not move from Start onto Cancel.
+            if run.stopping {
+                action(mut v, "stopping", tr(en, "Zastavuji…", "Stopping…"), .Plain, false, height, compact, .Cancel)
+            } else {
+                action(mut v, "cancel", tr(en, "Zrušit", "Cancel"), .Plain, true, height, compact, .Cancel)
+            }
+            return
+        }
+    }
+    let ready = s.running.is_none() && !s.form.files.is_empty()
+    action(mut v, "start", t.action, .Primary, ready, height, compact, .Start)
+}
+
+/// The result's name, as a button that shows it in its folder.
+priv fn draw_done(s: State, mut v: ui.View<Msg>, path: str, compact: bool, width: f32) {
+    let label = tr(s.prefs.en, "Výsledek · kliknutím zobrazíš ve složce", "Result · click to show in folder")
+    let green = text_style(mut v, regular(body_size(compact)), accent())
+    v.text("done", label, green)
+    let height: f32 = if compact { 38.0 } else { 50.0 }
+    let font = bold(if compact { 13.0 } else { 14.0 })
+    let st = text_style(mut v, font, ink())
+    let name = file_name(path)
+    let shown = fit(mut v, name, font, width - 78.0)
+    v.stack("result", ui.Box { h: .Fixed(height) }) { mut v =>
+        hit_area(mut v, name, framed(field_fill(), line(), line()), .Reveal)
+        v.describe(0, label)
+        let pad = ui.Insets { left: 11.0, top: 0.0, right: 12.0, bottom: 0.0 }
+        v.row("face", ui.Box { h: .Fill, align: .Center, gap: 9.0, pad }) { mut v =>
+            v.decorative()
+            v.col("mark", ui.Box { w: .Fixed(16.0) }) { mut v =>
+                draw_icon(mut v, s.icons, "check", 16.0)
+            }
+            v.col("name", ui.Box {}) { mut v =>
+                v.text("words", shown, st)
+            }
+            v.col("folder", ui.Box { w: .Fixed(17.0) }) { mut v =>
+                draw_icon(mut v, s.icons, "result-folder", 17.0)
+            }
+        }
+    }
+}
+
+/// What came of the last job: its result, or why there is none.
+priv fn draw_outcome(s: State, mut v: ui.View<Msg>, compact: bool, width: f32) {
+    let .Some(outcome) = s.form.outcome else { return }
+    match outcome {
+        .Done(path) => draw_done(s, mut v, path, compact, width),
+        .Failed(error) => {
+            // A cancelled job did what it was told.
+            let color = if error == .Cancelled { muted() } else { red() }
+            let st = text_style(mut v, regular(body_size(compact)), color)
+            v.text("failed", traylit.engine.message(error, s.prefs.en), st)
+        }
+    }
+}
+
+priv fn draw_job(s: State, mut v: ui.View<Msg>, compact: bool, width: f32) {
+    if s.form.files.is_empty() {
+        draw_drop_area(s, mut v, compact, width)
+    } else {
+        draw_file(s, mut v, compact, width)
+    }
+    draw_option(s, mut v, compact, width)
+    let t = s.tools[s.tool]
+    if !t.hint.is_empty() {
+        let st = text_style(mut v, regular(if compact { 12.0 } else { 13.0 }), muted())
+        v.text("hint", t.hint, st)
+    }
+    draw_start(s, mut v, compact)
+    draw_outcome(s, mut v, compact, width)
+}

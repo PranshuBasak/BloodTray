@@ -821,6 +821,8 @@ priv fn moving_messages() -> Vec<Msg> {
         .Resized(700.0, 500.0),
         .SaveFailed,
         .DismissNotice,
+        .SetOrder(.Name),
+        .RevealFailed,
     ]
 }
 
@@ -1086,6 +1088,12 @@ priv fn tour(mut rig: Rig, mut images: Set<u32>, mut stand_ins: Set<str>) {
     look(rig, mut images, mut stand_ins)
     // The head of each tool's own page, which only the wide layout has.
     rig.app.state.prefs.compact = false
+    // A result, with the marks of its row, and the file's row above it.
+    deliver(mut rig, .Open(index_of(rig, "volume")))
+    deliver(mut rig, .Host(.Drop { paths: ["C:\\a.mp3"] }))
+    deliver(mut rig, .Start)
+    deliver(mut rig, .JobDone("C:\\b.mp3"))
+    look(rig, mut images, mut stand_ins)
     for i in 0..rig.app.state.tools.len() {
         if has_page(rig.app.state.tools[i].id) {
             deliver(mut rig, .Open(i))

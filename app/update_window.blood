@@ -1,0 +1,130 @@
+namespace traylit.app
+
+// What `update` does for the window itself: its size, the steps back, hiding and showing it, and
+// what Windows reports from outside.
+
+/// The hotkey `main` registers to show the window.
+priv const SHOW_HOTKEY: u32 = 3
+
+/// Changes between the two layouts and gives the window the size the new one had last.
+priv fn toggle_size(mut s: State) -> Vec<Ask> {
+    s.prefs.compact = !s.prefs.compact
+    forget_cards(mut s)
+    let (width, height) = if s.prefs.compact { s.prefs.compact_size } else { s.prefs.size }
+    [.Resize(width, height), .SavePrefs]
+}
+
+/// Whether a window of this layout can have this size. The limits are the original's.
+priv fn fits(compact: bool, free_size: bool, width: f32, height: f32) -> bool {
+    let (least_width, least_height) = if free_size || compact { (476.0f32, 300.0f32) } else { (820.0f32, 480.0f32) }
+    let (most_width, most_height) = if !free_size && compact { (560.0f32, 760.0f32) } else { (1.0e9f32, 1.0e9f32) }
+    // Within a point of a limit is at the limit.
+    width > least_width - 1.0 && width < most_width + 1.0
+        && height > least_height - 1.0 && height < most_height + 1.0
+}
+
+/// Keeps the size the window has settled at for the layout it shows. A window that sizes freely
+/// takes its layout from its width.
+priv fn resized(mut s: State, width: f32, height: f32) -> Vec<Ask> {
+    let compact = if s.prefs.free_size { width < NARROW } else { s.prefs.compact }
+    // A minimized window, or one still on its way to the size of the other layout.
+    if !fits(compact, s.prefs.free_size, width, height) {
+        return []
+    }
+    let size = (width, height)
+    let stored = if compact { s.prefs.compact_size } else { s.prefs.size }
+    if compact == s.prefs.compact && stored == size {
+        return []
+    }
+    s.prefs.compact = compact
+    if compact {
+        s.prefs.compact_size = size
+    } else {
+        s.prefs.size = size
+    }
+    forget_cards(mut s)
+    [.SavePrefs]
+}
+
+/// One step back: out of the menu, out of a page or a search, and at last out of sight.
+priv fn back(mut s: State) -> Vec<Ask> {
+    if s.menu.is_some() {
+        forget_cards(mut s)
+        []
+    } else if s.page != .Tools || s.searching {
+        go(mut s, .Tools)
+        []
+    } else if s.tray {
+        hide_window(mut s)
+    } else {
+        []
+    }
+}
+
+priv fn hide_window(mut s: State) -> Vec<Ask> {
+    s.visible = false
+    forget_cards(mut s)
+    [.ShowWindow(false)]
+}
+
+priv fn show_window(mut s: State) -> Vec<Ask> {
+    s.visible = true
+    [.ShowWindow(true)]
+}
+
+/// Without a tray icon there would be no way back to a hidden window, so closing quits.
+priv fn close_window(mut s: State) -> Vec<Ask> {
+    if s.tray { hide_window(mut s) } else { [.Quit] }
+}
+
+priv fn open_output(s: State) -> Vec<Ask> {
+    [.Reveal(s.prefs.folder.clone())]
+}
+
+priv fn handle_host(mut s: State, event: traylit.host.Event) -> Vec<Ask> {
+    match event {
+        .Tray { action } => match action.clone() {
+            "show" => show_window(mut s),
+            "mode" => {
+                let asks = show_window(mut s)
+                asks.append_move(toggle_size(mut s))
+                asks
+            }
+            "folder" => open_output(s),
+            "quit" => [.Quit],
+            _ => [],
+        },
+        .Hotkey { id } => if id == SHOW_HOTKEY { show_window(mut s) } else { [] },
+        .ShowRequested => show_window(mut s),
+        // Only the page of a file tool takes drops, as in the original.
+        .Drop { paths } => {
+            drop_files(mut s, paths.clone())
+            []
+        }
+        // The answers of the dialogs.
+        .Picked { paths } => {
+            picked(mut s, paths.clone())
+            []
+        }
+        .FolderPicked { path } => folder_picked(mut s, path.clone()),
+        .RightClick { x, y } => {
+            open_menu(mut s, x, y)
+            []
+        }
+    }
+}
+
+/// Opens the menu of the card under the pointer, if there is one. A right click while a menu is
+/// open is a click beside it.
+priv fn open_menu(mut s: State, x: f32, y: f32) {
+    if s.menu.is_some() {
+        forget_cards(mut s)
+        return
+    }
+    if s.page != .Tools && s.page != .Favorites {
+        return
+    }
+    if s.hover is .Some(tool) && tool < s.tools.len() {
+        s.menu = .Some(Menu { x, y, tool })
+    }
+}

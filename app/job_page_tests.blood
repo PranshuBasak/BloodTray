@@ -1,0 +1,633 @@
+namespace traylit.app
+
+// The pages of the tools that turn a file into another. Like the shell tests, these drive the
+// real `draw` and `update` and find controls by their accessible names.
+
+/// The tools this kind of page is for.
+priv fn file_tool_ids() -> Vec<str> {
+    [
+        "speed", "fps", "vsize", "turn", "vcrop", "repeat", "mp4", "normalize", "denoise", "mono",
+        "tempo", "bass", "fade", "silence", "volume", "extract", "frame", "gif", "mute", "compress",
+    ]
+}
+
+priv const SONG: str = r"C:\in\song.mp3"
+priv const SONG_RESULT: str = r"C:\out\Audio\song - hlasitost.mp3"
+priv const SONG_RESULT_NAME: str = "song - hlasitost.mp3"
+
+/// The English app with the page of the tool `id` open and nothing asked for yet.
+priv fn file_page(id: str) -> Rig needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed, std.json.Bad } {
+    let rig = english_page(id)?
+    let _ = taken(mut rig)
+    rig
+}
+
+priv fn drop_on(mut rig: Rig, move paths: Vec<str>) {
+    deliver(mut rig, .Host(.Drop { paths }))
+}
+
+/// The jobs among `asks`.
+priv fn jobs_in(asks: Vec<Ask>) -> Vec<traylit.engine.Job> {
+    let jobs: Vec<traylit.engine.Job> = []
+    for a in asks {
+        match a {
+            .StartJob(job) => jobs.push(job.clone()),
+            _ => {}
+        }
+    }
+    jobs
+}
+
+/// What the open tool's button says.
+priv fn action_of(rig: Rig) -> str {
+    rig.app.state.tools[rig.app.state.tool].action.clone()
+}
+
+/// Presses the open tool's button, by its name. A title can read the same as the button.
+priv fn press_action(mut rig: Rig) {
+    let found = button_named(rig, action_of(rig))
+    assert found.is_some()
+    if found is .Some(id) {
+        input(mut rig, .Activate { id })
+    }
+}
+
+/// The app with `tool` working on `SONG`, and nothing asked for since.
+priv fn working_on(id: str) -> Rig needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed, std.json.Bad } {
+    let rig = file_page(id)?
+    drop_on(mut rig, [SONG])
+    press_action(mut rig)
+    let _ = taken(mut rig)
+    rig
+}
+
+/// The colour of the first text that reads `words`.
+priv fn ink_at(rig: Rig, words: str) -> Option<ui.Color> {
+    let decl = rig.scene.slab.v.decl
+    for node in 0..decl.text_len.len() {
+        let from = decl.text_at[node].to_u64()
+        let to = from + decl.text_len[node].to_u64()
+        let text = (try std.text.from_utf8_slice(decl.bytes.view_of()[from..to])).ok() ?? ""
+        if text == words {
+            return decl.styles[decl.style[node].to_u64()].color
+        }
+    }
+    .None
+}
+
+test "a file dropped on a file tool is selected" {
+    provide { std.sys.SystemFs } {
+        let rig = file_page("volume")?
+        // What the area shows is its picture, so only its button is heard.
+        assert has_button(rig, "Select or drop a file") && ink_at(rig, "Video or audio file").is_some()
+        assert !has_button(rig, "Save MP3")
+        drop_on(mut rig, [SONG])
+        assert rig.app.state.form.files == [SONG]
+        assert taken(mut rig).is_empty()
+        assert shows(rig, "song.mp3")
+        assert !has_button(rig, "Select or drop a file")
+        assert has_button(rig, "Replace") && has_button(rig, "Remove") && has_button(rig, "Save MP3")
+        activate(mut rig, "Remove")
+        assert rig.app.state.form.files.is_empty()
+        assert has_button(rig, "Select or drop a file") && !has_button(rig, "Save MP3")
+    }
+}
+
+test "of two files dropped on a tool the first is kept, and the page says so" {
+    provide { std.sys.SystemFs } {
+        let rig = file_page("volume")?
+        drop_on(mut rig, [SONG, r"C:\in\other.mp3"])
+        assert rig.app.state.form.files == [SONG]
+        assert shows(rig, "Choose just one file.")
+        deliver(mut rig, .ToggleLanguage)
+        assert shows(rig, "Vyber jen jeden soubor.") && !shows(rig, "Choose just one file.")
+        // One file clears it.
+        drop_on(mut rig, [r"C:\in\other.mp3"])
+        assert rig.app.state.form.files == [r"C:\in\other.mp3"]
+        assert !shows(rig, "Vyber jen jeden soubor.")
+    }
+}
+
+test "a drop where there is no file tool does nothing" {
+    provide { std.sys.SystemFs } {
+        let rig = english()?
+        drop_on(mut rig, [SONG])
+        assert page_is(rig, .Tools) && taken(mut rig).is_empty()
+        assert rig.app.state.notice.is_none()
+        for id in ["uuid", "capture"] {
+            open_page(mut rig, id)
+            let _ = taken(mut rig)
+            drop_on(mut rig, [SONG])
+            assert rig.app.state.form.files.is_empty() && taken(mut rig).is_empty()
+        }
+        deliver(mut rig, .Go(.Settings))
+        drop_on(mut rig, [SONG])
+        assert page_is(rig, .Settings) && taken(mut rig).is_empty()
+    }
+}
+
+test "the drop area asks for a file once, and a cancelled dialog changes nothing" {
+    provide { std.sys.SystemFs } {
+        let rig = file_page("volume")?
+        activate(mut rig, "Select or drop a file")
+        assert taken(mut rig) == [Ask.PickFiles]
+        // The dialog is open.
+        deliver(mut rig, .Pick)
+        assert taken(mut rig).is_empty()
+        deliver(mut rig, .Host(.Picked { paths: [] }))
+        assert rig.app.state.form.files.is_empty() && taken(mut rig).is_empty()
+
+        activate(mut rig, "Select or drop a file")
+        assert taken(mut rig) == [Ask.PickFiles]
+        deliver(mut rig, .Host(.Picked { paths: [SONG] }))
+        assert rig.app.state.form.files == [SONG] && shows(rig, "song.mp3")
+        activate(mut rig, "Replace")
+        assert taken(mut rig) == [Ask.PickFiles]
+        deliver(mut rig, .Picked([]))
+        assert rig.app.state.form.files == [SONG]
+    }
+}
+
+test "a picker answer for a tool the user has left lands nowhere" {
+    provide { std.sys.SystemFs } {
+        let rig = file_page("volume")?
+        activate(mut rig, "Select or drop a file")
+        deliver(mut rig, .Back)
+        open_page(mut rig, "gif")
+        deliver(mut rig, .Host(.Picked { paths: [SONG] }))
+        assert rig.app.state.form.files.is_empty()
+        open_page(mut rig, "volume")
+        assert rig.app.state.form.files.is_empty()
+        // The dialog is over, so another can be asked for.
+        let _ = taken(mut rig)
+        activate(mut rig, "Select or drop a file")
+        assert taken(mut rig) == [Ask.PickFiles]
+        // One that nobody asked for is not taken.
+        deliver(mut rig, .Picked([]))
+        deliver(mut rig, .Picked([SONG]))
+        assert rig.app.state.form.files.is_empty()
+    }
+}
+
+test "start asks for one job with the catalogue's default option, and a second for nothing" {
+    provide { std.sys.SystemFs } {
+        let rig = file_page("volume")?
+        deliver(mut rig, .Start)
+        assert taken(mut rig).is_empty()
+        drop_on(mut rig, [SONG])
+        activate(mut rig, "Save MP3")
+        assert taken(mut rig) == [
+            Ask.StartJob(traylit.engine.Job { kind: "volume", source: SONG, option: "150" }),
+        ]
+        deliver(mut rig, .Start)
+        deliver(mut rig, .Start)
+        assert taken(mut rig).is_empty()
+        assert rig.app.state.running.is_some()
+    }
+}
+
+test "every file tool starts with a default that the engine accepts" {
+    provide { std.sys.SystemFs } {
+        let rig = english()?
+        let ids = file_tool_ids()
+        assert ids.len() == 20
+        for id in ids {
+            open_page(mut rig, id)
+            let _ = taken(mut rig)
+            assert has_button(rig, "Select or drop a file")
+            drop_on(mut rig, [r"C:\in\clip.mp4"])
+            press_action(mut rig)
+            let jobs = jobs_in(taken(mut rig))
+            assert jobs.len() == 1
+            if jobs.len() == 1 {
+                assert jobs[0].kind == id && jobs[0].option == rig.app.state.tools[rig.app.state.tool].opt
+                assert (try traylit.engine.ffmpeg_args(jobs[0], r"C:\out\x")).is_ok()
+                assert (try traylit.engine.output_name(jobs[0].kind, jobs[0].option, "clip")).is_ok()
+            }
+            deliver(mut rig, .JobDone(r"C:\out\x"))
+            let _ = taken(mut rig)
+        }
+    }
+}
+
+test "while a job runs the button is Cancel, which shows it is stopping until the job says so" {
+    provide { std.sys.SystemFs } {
+        let rig = working_on("volume")?
+        assert shows(rig, "Working…")
+        assert has_button(rig, "Cancel") && !has_button(rig, "Save MP3")
+        activate(mut rig, "Cancel")
+        assert taken(mut rig) == [Ask.CancelJob]
+        assert rig.app.state.running.is_some()
+        assert shows(rig, "Stopping…") && !has_button(rig, "Stopping…") && !has_button(rig, "Cancel")
+        deliver(mut rig, .Cancel)
+        deliver(mut rig, .Start)
+        assert taken(mut rig).is_empty()
+        deliver(mut rig, .JobFailed(.Cancelled))
+        assert rig.app.state.running.is_none()
+        assert shows(rig, "Cancelled") && !shows(rig, "Stopping…")
+        assert ink_at(rig, "Cancelled") == .Some(muted())
+        assert has_button(rig, "Save MP3")
+        deliver(mut rig, .Cancel)
+        assert taken(mut rig).is_empty()
+    }
+}
+
+test "a job that ends before it could be cancelled is shown as done" {
+    provide { std.sys.SystemFs } {
+        let rig = working_on("volume")?
+        activate(mut rig, "Cancel")
+        deliver(mut rig, .JobDone(SONG_RESULT))
+        assert rig.app.state.running.is_none()
+        assert has_button(rig, SONG_RESULT_NAME) && !shows(rig, "Cancelled")
+    }
+}
+
+test "a failed job says why in red, and start works again" {
+    provide { std.sys.SystemFs } {
+        let rig = working_on("volume")?
+        deliver(mut rig, .JobFailed(.CantStart { name: "ffmpeg.exe" }))
+        assert taken(mut rig).is_empty()
+        assert shows(rig, "Can't start ffmpeg.exe")
+        assert ink_at(rig, "Can't start ffmpeg.exe") == .Some(red())
+        assert rig.app.state.notice.is_none()
+        deliver(mut rig, .ToggleLanguage)
+        assert shows(rig, "Nelze spustit ffmpeg.exe") && !shows(rig, "Can't start ffmpeg.exe")
+        deliver(mut rig, .ToggleLanguage)
+        let _ = taken(mut rig)
+        activate(mut rig, "Save MP3")
+        assert jobs_in(taken(mut rig)).len() == 1
+        assert !shows(rig, "Can't start ffmpeg.exe")
+        // A second end of the same job is ignored.
+        deliver(mut rig, .JobDone(SONG_RESULT))
+        deliver(mut rig, .JobFailed(.EmptyResult))
+        assert !shows(rig, "The result is empty.") && has_button(rig, SONG_RESULT_NAME)
+    }
+}
+
+test "a done job shows the file's name, which reveals it" {
+    provide { std.sys.SystemFs } {
+        let rig = working_on("volume")?
+        deliver(mut rig, .JobDone(SONG_RESULT))
+        assert taken(mut rig).is_empty()
+        assert shows(rig, "Result · click to show in folder")
+        activate(mut rig, SONG_RESULT_NAME)
+        assert taken(mut rig) == [Ask.Reveal(SONG_RESULT)]
+        deliver(mut rig, .RevealFailed)
+        assert shows(rig, "Can't open folder. Check the output path in Settings.")
+        deliver(mut rig, .ToggleLanguage)
+        assert shows(rig, "Složku nelze otevřít. Zkontroluj cestu v nastavení.")
+        assert shows(rig, "Výsledek · kliknutím zobrazíš ve složce")
+    }
+}
+
+test "with reveal on, a done job is revealed at once, a failed one is not" {
+    provide { std.sys.SystemFs } {
+        let rig = working_on("volume")?
+        rig.app.state.prefs.reveal_result = true
+        deliver(mut rig, .JobDone(SONG_RESULT))
+        assert taken(mut rig) == [Ask.Reveal(SONG_RESULT)]
+        activate(mut rig, "Save MP3")
+        let _ = taken(mut rig)
+        deliver(mut rig, .JobFailed(.EmptyResult))
+        assert taken(mut rig).is_empty()
+        // And while the user is elsewhere.
+        activate(mut rig, "Save MP3")
+        let _ = taken(mut rig)
+        deliver(mut rig, .Back)
+        deliver(mut rig, .JobDone(SONG_RESULT))
+        assert taken(mut rig) == [Ask.Reveal(SONG_RESULT)]
+    }
+}
+
+test "a job that ends while the user is elsewhere is told there and shown on its tool" {
+    provide { std.sys.SystemFs } {
+        let rig = working_on("volume")?
+        deliver(mut rig, .Back)
+        assert rig.app.state.notice.is_none()
+        deliver(mut rig, .JobDone(SONG_RESULT))
+        assert shows(rig, "Audio volume: Done")
+        assert rig.app.state.notice is .Some(notice) && !notice.bad
+        deliver(mut rig, .ToggleLanguage)
+        assert shows(rig, "Hlasitost: Hotovo") && !shows(rig, "Audio volume: Done")
+        deliver(mut rig, .ToggleLanguage)
+
+        // Another tool does not take the result.
+        open_page(mut rig, "gif")
+        assert !has_button(rig, SONG_RESULT_NAME)
+        open_page(mut rig, "volume")
+        assert rig.app.state.notice.is_none()
+        assert rig.app.state.form.files == [SONG] && has_button(rig, SONG_RESULT_NAME)
+        // Once seen, the tool starts afresh.
+        deliver(mut rig, .Back)
+        open_page(mut rig, "volume")
+        assert rig.app.state.form.files.is_empty() && !has_button(rig, SONG_RESULT_NAME)
+    }
+}
+
+test "a failure and a cancellation are told elsewhere too" {
+    provide { std.sys.SystemFs } {
+        let rig = working_on("volume")?
+        deliver(mut rig, .Go(.Settings))
+        deliver(mut rig, .JobFailed(.MissingTrack))
+        assert shows(rig, "Audio volume: The file doesn't have the needed track.")
+        assert rig.app.state.notice is .Some(notice) && notice.bad
+        deliver(mut rig, .ToggleLanguage)
+        assert shows(rig, "Hlasitost: Soubor neobsahuje požadovanou stopu.")
+        deliver(mut rig, .ToggleLanguage)
+        open_page(mut rig, "volume")
+        assert shows(rig, "The file doesn't have the needed track.")
+
+        activate(mut rig, "Save MP3")
+        activate(mut rig, "Cancel")
+        deliver(mut rig, .Back)
+        deliver(mut rig, .JobFailed(.Cancelled))
+        assert shows(rig, "Audio volume: Cancelled")
+        assert rig.app.state.notice is .Some(cancelled) && !cancelled.bad
+    }
+}
+
+test "the running tool keeps its state, and other file tools wait" {
+    provide { std.sys.SystemFs } {
+        let rig = file_page("gif")?
+        activate(mut rig, "10 s")
+        drop_on(mut rig, [r"C:\in\clip.mp4"])
+        activate(mut rig, "Create GIF")
+        let _ = taken(mut rig)
+
+        open_page(mut rig, "volume")
+        let _ = taken(mut rig)
+        drop_on(mut rig, [SONG])
+        assert shows(rig, "Working… · Video to GIF")
+        assert !has_button(rig, "Save MP3") && !has_button(rig, "Cancel")
+        deliver(mut rig, .Start)
+        deliver(mut rig, .Cancel)
+        // Cancel reaches the job from anywhere, but this page has no button for it.
+        assert taken(mut rig) == [Ask.CancelJob]
+
+        open_page(mut rig, "gif")
+        assert rig.app.state.form.files == [r"C:\in\clip.mp4"]
+        assert rig.app.state.form.mode == "10"
+        assert shows(rig, "clip.mp4") && shows(rig, "Stopping…")
+        deliver(mut rig, .JobFailed(.Cancelled))
+        open_page(mut rig, "volume")
+        drop_on(mut rig, [SONG])
+        assert has_button(rig, "Save MP3")
+    }
+}
+
+test "a job goes on while the window is hidden" {
+    provide { std.sys.SystemFs } {
+        let rig = working_on("volume")?
+        deliver(mut rig, .CloseWindow)
+        assert taken(mut rig) == [Ask.ShowWindow(false)]
+        deliver(mut rig, .Host(.ShowRequested))
+        assert has_button(rig, "Cancel") && shows(rig, "song.mp3")
+    }
+}
+
+test "the last option of each tool comes back, and each change is saved once" {
+    provide { std.sys.SystemFs } {
+        let rig = file_page("gif")?
+        assert rig.app.state.form.mode == "5"
+        activate(mut rig, "10 s")
+        assert taken(mut rig) == [Ask.SavePrefs]
+        activate(mut rig, "10 s")
+        deliver(mut rig, .SetOption("7"))
+        assert taken(mut rig).is_empty()
+        assert rig.app.state.prefs.options.lookup("gif") == .Some("10")
+        deliver(mut rig, .Back)
+        open_page(mut rig, "gif")
+        assert rig.app.state.form.mode == "10"
+
+        // What the settings hold that the tool does not offer gives its default.
+        rig.app.state.prefs.options.insert("speed", "bogus")
+        rig.app.state.prefs.options.insert("volume", "900")
+        rig.app.state.prefs.options.insert("frame", "nan")
+        open_page(mut rig, "speed")
+        assert rig.app.state.form.mode == "fast"
+        open_page(mut rig, "volume")
+        assert rig.app.state.form.mode == "150"
+        open_page(mut rig, "frame")
+        assert rig.app.state.form.mode == "0"
+        rig.app.state.prefs.options.insert("volume", "80")
+        open_page(mut rig, "volume")
+        assert rig.app.state.form.mode == "80"
+    }
+}
+
+test "the volume stays from 1 to 400 and the time of a frame takes decimals" {
+    provide { std.sys.SystemFs } {
+        let rig = file_page("volume")?
+        deliver(mut rig, .Number(500.0))
+        assert rig.app.state.form.mode == "400" && taken(mut rig) == [Ask.SavePrefs]
+        deliver(mut rig, .Number(400.0))
+        assert taken(mut rig).is_empty()
+        deliver(mut rig, .Number(0.0))
+        assert rig.app.state.form.mode == "1"
+        deliver(mut rig, .NumberText("2.6"))
+        deliver(mut rig, .NumberDone)
+        assert rig.app.state.form.mode == "3"
+
+        // By keyboard, on the slider and in the box.
+        slide(mut rig, "Volume in percent", .End)
+        assert rig.app.state.form.mode == "400"
+        slide(mut rig, "Volume in percent", .Left)
+        assert rig.app.state.form.mode == "399"
+        type_into(mut rig, "Volume in percent", "")
+        deliver(mut rig, .NumberText("250"))
+        assert rig.app.state.form.mode == "250"
+        assert rig.app.state.prefs.options.lookup("volume") == .Some("250")
+
+        open_page(mut rig, "frame")
+        deliver(mut rig, .NumberText("12,5"))
+        assert rig.app.state.form.mode == "12.5"
+        deliver(mut rig, .NumberText("999999"))
+        assert rig.app.state.form.mode == "86400"
+        deliver(mut rig, .NumberText("0.04"))
+        assert rig.app.state.form.mode == "0.04"
+        deliver(mut rig, .NumberDone)
+        drop_on(mut rig, [r"C:\in\clip.mp4"])
+        let _ = taken(mut rig)
+        activate(mut rig, "Save frame")
+        let jobs = jobs_in(taken(mut rig))
+        assert jobs.len() == 1 && jobs[0].option == "0.04"
+        assert (try traylit.engine.ffmpeg_args(jobs[0], r"C:\out\x.png")).is_ok()
+    }
+}
+
+test "another file or option takes the result away" {
+    provide { std.sys.SystemFs } {
+        let rig = working_on("gif")?
+        deliver(mut rig, .JobDone(r"C:\out\a.gif"))
+        activate(mut rig, "3 s")
+        assert !has_button(rig, "a.gif")
+        activate(mut rig, "Create GIF")
+        deliver(mut rig, .JobDone(r"C:\out\b.gif"))
+        drop_on(mut rig, [r"C:\in\other.mp4"])
+        assert !has_button(rig, "b.gif")
+        activate(mut rig, "Create GIF")
+        deliver(mut rig, .JobFailed(.EmptyResult))
+        activate(mut rig, "Remove")
+        assert !shows(rig, "The result is empty.")
+    }
+}
+
+test "a path too long for Windows' old limit shows as its name" {
+    provide { std.sys.SystemFs } {
+        let folder: str = r"\\?\C:\"
+        folder.push("d".repeat(300))
+        let rig = file_page("volume")?
+        drop_on(mut rig, ["$folder\\příliš.mp3"])
+        assert shows(rig, "příliš.mp3")
+        activate(mut rig, "Save MP3")
+        let jobs = jobs_in(taken(mut rig))
+        assert jobs.len() == 1 && jobs[0].source == "$folder\\příliš.mp3"
+        deliver(mut rig, .JobDone("$folder\\příliš - hlasitost.mp3"))
+        assert has_button(rig, "příliš - hlasitost.mp3")
+    }
+}
+
+/// Every state the page of a file tool can be in, one after another, each handed to the checks.
+priv fn each_state(mut rig: Rig, source: str, check: |Rig| -> ()) {
+    for id in ["volume", "gif", "frame", "mp4", "turn", "speed", "silence", "compress", "mute"] {
+        open_page(mut rig, id)
+        check(rig)
+        drop_on(mut rig, [source.clone(), source.clone()])
+        check(rig)
+        deliver(mut rig, .Start)
+        check(rig)
+        deliver(mut rig, .Cancel)
+        check(rig)
+        deliver(mut rig, .JobDone("$source - $id.mp3"))
+        check(rig)
+        deliver(mut rig, .Start)
+        deliver(mut rig, .JobFailed(.Tool { line: "[mp3 @ 000001] $source: Invalid data found when processing input, and some more words" }))
+        check(rig)
+        deliver(mut rig, .Start)
+        deliver(mut rig, .JobFailed(.Io { detail: "$source: PermissionDenied" }))
+        check(rig)
+        deliver(mut rig, .Start)
+        deliver(mut rig, .JobFailed(.Cancelled))
+        check(rig)
+        // Another tool's job keeps this one waiting, and its end is told here.
+        deliver(mut rig, .Start)
+        let other = if id == "volume" { "gif" } else { "volume" }
+        open_page(mut rig, other)
+        drop_on(mut rig, [source.clone()])
+        check(rig)
+        deliver(mut rig, .JobFailed(.PastEnd))
+        check(rig)
+        deliver(mut rig, .Back)
+    }
+}
+
+/// Two very long names, one with spaces to break at and one without.
+priv fn long_sources() -> Vec<str> {
+    let unbroken: str = r"C:\videa\"
+    unbroken.push("nahrávka_bez_mezer_".repeat(8))
+    unbroken.push(".mp4")
+    [
+        r"C:\videa\Příliš žluťoučký kůň úpěl ďábelské ódy a nahrál je na velmi dlouhé video z dovolené u moře.mp4",
+        unbroken,
+    ]
+}
+
+test "the layout check finds nothing on the file tool pages at any width" {
+    provide { std.sys.SystemFs } {
+        let sizes: Vec<(f32, f32)> = [(476.0, 300.0), (580.0, 420.0), (980.0, 660.0), (1600.0, 900.0)]
+        for (width, height) in sizes {
+            for en in [true, false] {
+                for source in long_sources() {
+                    let rig = open_rig(state_in(en, true)?, width, height)
+                    each_state(mut rig, source, { r => expect_clean(r) })
+                }
+            }
+        }
+    }
+}
+
+/// How many nodes stick out of a window `width` points wide, to the side.
+priv fn sideways(rig: Rig, width: f32) -> u64 {
+    let decl = rig.scene.slab.v.decl
+    let outside: u64 = 0
+    for node in 0..decl.len() {
+        if rig.scene.rect_of(decl.id[node]) is .Some(r) && (r.x < -0.5 || r.x + r.w > width + 0.5) {
+            outside += 1
+        }
+    }
+    outside
+}
+
+test "nothing on the file tool pages sticks out of the window sideways" {
+    provide { std.sys.SystemFs } {
+        for width in [476.0f32, 580.0, 980.0, 1600.0] {
+            for source in long_sources() {
+                let rig = open_rig(state_in(false, true)?, width, 660.0)
+                each_state(mut rig, source, { r => assert sideways(r, width) == 0 })
+            }
+        }
+    }
+}
+
+priv fn expect_names(rig: Rig) {
+    let roles: Vec<u8> = [ui.engine.Role.raw(.Button), ui.engine.Role.raw(.TextField), ui.engine.Role.raw(.Switch)]
+    let nameless: u64 = 0
+    for node in heard(rig) {
+        if roles.contains(node.role) && node.name.is_empty() {
+            nameless += 1
+        }
+    }
+    assert nameless == 0
+}
+
+test "every control on a file tool page has a name" {
+    provide { std.sys.SystemFs } {
+        let rig = english()?
+        each_state(mut rig, SONG, { r => expect_names(r) })
+    }
+}
+
+/// Presses Tab enough times to go around the whole window and fails on a name never reached.
+priv fn expect_reached(mut rig: Rig, move wanted: Vec<str>) {
+    for _ in 0..40 {
+        press(mut rig, .Tab, ui.Mods {})
+        let at = rig.scene.focused()
+        for node in heard(rig) {
+            if node.id == at {
+                wanted.retain { name => name != node.name }
+            }
+        }
+    }
+    if !wanted.is_empty() {
+        let _ = dbg(wanted.clone())
+    }
+    assert wanted.is_empty()
+}
+
+test "the controls of the file tool pages are reached with Tab" {
+    provide { std.sys.SystemFs } {
+        // Tab goes only to what is in view, so the window is high enough for the whole page.
+        let rig = open_rig(state_in(true, true)?, 980.0, 1400.0)
+        open_page(mut rig, "gif")
+        expect_reached(mut rig, ["Select or drop a file", "3 s", "5 s", "10 s"])
+        drop_on(mut rig, [r"C:\in\clip.mp4"])
+        expect_reached(mut rig, ["Replace", "Remove", "Create GIF"])
+        deliver(mut rig, .Start)
+        expect_reached(mut rig, ["Cancel"])
+        deliver(mut rig, .JobDone(r"C:\out\clip - animace.gif"))
+        expect_reached(mut rig, ["clip - animace.gif", "Create GIF"])
+        open_page(mut rig, "volume")
+        expect_reached(mut rig, ["Select or drop a file", "Volume in percent"])
+    }
+}
+
+test "a second press of Enter on Start does not cancel the job" {
+    provide { std.sys.SystemFs } {
+        let rig = file_page("volume")?
+        drop_on(mut rig, [SONG])
+        slide(mut rig, "Save MP3", .Enter)
+        press(mut rig, .Enter, ui.Mods {})
+        assert jobs_in(taken(mut rig)).len() == 1
+        assert rig.app.state.running is .Some(run) && !run.stopping
+    }
+}

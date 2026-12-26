@@ -1,0 +1,217 @@
+namespace traylit.app
+
+// The settings page: a row for each setting, with a line under it. Each setting is a column of its
+// own, which names its line apart from the others.
+
+/// The orders of the tools, as the settings page lists them.
+priv fn order_names(en: bool) -> Vec<str> {
+    [
+        tr(en, "Výchozí", "Default"),
+        tr(en, "Oblíbené první", "Favorites first"),
+        tr(en, "Nejpoužívanější", "Most used"),
+        tr(en, "Podle abecedy", "Alphabetical"),
+    ]
+}
+
+/// The order at this place of `order_names`.
+priv fn order_at(place: u64) -> traylit.core.Order {
+    match place {
+        1 => .Favorites,
+        2 => .Used,
+        3 => .Name,
+        _ => .Default,
+    }
+}
+
+priv fn setting_font(compact: bool) -> ui.Font {
+    bold(if compact { 13.0 } else { 14.0 })
+}
+
+priv fn setting_height(compact: bool) -> f32 {
+    if compact { 40.0 } else { 56.0 }
+}
+
+priv fn draw_language(s: State, mut v: ui.View<Msg>, compact: bool) {
+    let en = s.prefs.en
+    let st = text_style(mut v, setting_font(compact), ink())
+    let control: f32 = if compact { 170.0 } else { 220.0 }
+    v.col("language", ui.Box {}) { mut v =>
+        v.row("line", ui.Box { h: .Fixed(setting_height(compact)), align: .Center }) { mut v =>
+            v.col("words", ui.Box {}) { mut v =>
+                v.text("label", tr(en, "Jazyk", "Language"), st)
+            }
+            v.col("control", ui.Box { w: .Fixed(control) }) { mut v =>
+                choices(mut v, ["Čeština", "English"], if en { 1 } else { 0 }, compact, { i => Msg.SetLanguage(i == 1) })
+            }
+        }
+        rule(mut v)
+    }
+}
+
+/// The folder where results go, with a button to change it and one to open it.
+priv fn draw_folder(s: State, mut v: ui.View<Msg>, compact: bool, width: f32) {
+    let en = s.prefs.en
+    let button: f32 = if compact { 66.0 } else { 80.0 }
+    let height: f32 = if compact { 31.0 } else { 38.0 }
+    let path: str = if s.prefs.folder.is_empty() { s.default_folder.clone() } else { s.prefs.folder.clone() }
+    let label = text_style(mut v, setting_font(compact), ink())
+    let font = regular(if compact { 12.0 } else { 13.0 })
+    let st = text_style(mut v, font, muted())
+    let shown = fit(mut v, path, font, width - 2.0 * (button + CHOICE_GAP) - 2.0)
+    let row = setting_height(compact) + (if compact { 4.0 } else { 8.0 })
+    v.col("folder", ui.Box {}) { mut v =>
+        v.row("line", ui.Box { h: .Fixed(row), align: .Center, gap: CHOICE_GAP }) { mut v =>
+            v.col("words", ui.Box { gap: if compact { 1.0 } else { 4.0 } }) { mut v =>
+                v.text("label", tr(en, "Složka výsledků", "Output folder"), label)
+                v.text("path", shown, st)
+            }
+            v.col("change", ui.Box { w: .Fixed(button) }) { mut v =>
+                action(mut v, "button", tr(en, "Změnit", "Change"), .Plain, true, height, compact, .PickFolder)
+            }
+            v.col("open", ui.Box { w: .Fixed(button) }) { mut v =>
+                action(mut v, "button", tr(en, "Otevřít", "Open"), .Plain, true, height, compact, .OpenOutput)
+            }
+        }
+        rule(mut v)
+    }
+}
+
+/// The track and the knob of a switch, lighter with the pointer `over` it.
+priv fn switch_face(mut v: ui.View<Msg>, on: bool, over: bool) {
+    let fill = if on {
+        if over { rgb(126, 236, 178) } else { accent() }
+    } else {
+        if over { rgb(89, 89, 99) } else { rgb(65, 65, 73) }
+    }
+    let track = v.style(ui.Style { bg: .Some(fill), radius: 10.0 })
+    let knob = v.style(ui.Style { bg: .Some(background()), radius: 7.0 })
+    let before: f32 = if on { 17.0 } else { 3.0 }
+    v.row("track", ui.Box { w: .Fixed(34.0), h: .Fixed(20.0), align: .Center, style: track }) { mut v =>
+        v.spacer("before", .Fixed(before), .Fill)
+        v.rect("knob", ui.Box { w: .Fixed(14.0), h: .Fixed(14.0), style: knob })
+    }
+}
+
+/// A setting that is on or off. All of its row switches it.
+priv fn draw_switch(mut v: ui.View<Msg>, key: str, label: str, hint: str, on: bool, compact: bool, move msg: Msg) {
+    let name = text_style(mut v, setting_font(compact), ink())
+    let about = text_style(mut v, regular(if compact { 12.0 } else { 13.0 }), muted())
+    let pad = ui.Insets.xy(0.0, if compact { 5.0 } else { 8.0 })
+    // The keyboard rings the row. Under the pointer only the track changes.
+    let look = ui.Style {
+        pressed_border: .Some(ink()),
+        border_w: 1.0,
+        border: .Some(ui.Color.clear()),
+        radius: WIDGET_RADIUS,
+    }
+    v.col(key, ui.Box {}) { mut v =>
+        v.stack("line", ui.Box {}) { mut v =>
+            let over = v.is_hovered(v.scope_id().child("hit"))
+            hit_area(mut v, label, look, move msg)
+            v.describe_switch(on)
+            v.describe(0, hint)
+            v.row("face", ui.Box { min_h: setting_height(compact), align: .Center, gap: if compact { 7.0 } else { 14.0 }, pad }) { mut v =>
+                v.decorative()
+                v.col("words", ui.Box { gap: if compact { 1.0 } else { 4.0 } }) { mut v =>
+                    v.text("label", label, name)
+                    if !hint.is_empty() {
+                        v.text("hint", hint, about)
+                    }
+                }
+                switch_face(mut v, on, over)
+            }
+        }
+        rule(mut v)
+    }
+}
+
+/// The order of the tools, side by side if every name has the room, else one under another.
+priv fn draw_order(s: State, mut v: ui.View<Msg>, compact: bool, width: f32) {
+    let en = s.prefs.en
+    let st = text_style(mut v, setting_font(compact), ink())
+    let names = order_names(en)
+    let chosen: u64 = match s.prefs.look.order {
+        .Default => 0,
+        .Favorites => 1,
+        .Used => 2,
+        .Name => 3,
+    }
+    let share = (width - 3.0 * CHOICE_GAP) / 4.0
+    let side_by_side = true
+    for name in names {
+        if v.measure_text(name, bold(choice_size(compact))) + 20.0 > share {
+            side_by_side = false
+        }
+    }
+    v.col("order", ui.Box { gap: if compact { 7.0 } else { 11.0 } }) { mut v =>
+        v.text("label", tr(en, "Pořadí nástrojů", "Tool order"), st)
+        if side_by_side {
+            choices(mut v, names, chosen, compact, { i => Msg.SetOrder(order_at(i)) })
+        } else {
+            v.col("orders", ui.Box { gap: CHOICE_GAP }) { mut v =>
+                for i in 0..names.len() {
+                    choice(mut v, "$i", names[i], i == chosen, compact, .SetOrder(order_at(i)))
+                }
+            }
+        }
+        rule(mut v)
+    }
+}
+
+/// The tools hidden from the home page, each with a button that shows it there again.
+priv fn draw_hidden(s: State, mut v: ui.View<Msg>, compact: bool, width: f32) {
+    let en = s.prefs.en
+    let hidden: Vec<u64> = []
+    for i in 0..s.tools.len() {
+        if s.prefs.look.hidden.contains(s.tools[i].id) {
+            hidden.push(i)
+        }
+    }
+    if hidden.is_empty() {
+        let st = text_style(mut v, regular(if compact { 12.0 } else { 13.0 }), muted())
+        let words = tr(
+            en,
+            "Nástroj skryješ pravým tlačítkem v nabídce. Hledání ho najde i potom.",
+            "Right-click a tool in the menu to hide it. Search still finds it.",
+        )
+        v.text("hint", words, st)
+        return
+    }
+    let heading = text_style(mut v, setting_font(compact), ink())
+    v.text("hidden", "${tr(en, "Skryté nástroje", "Hidden tools")} (${hidden.len()})", heading)
+    let button: f32 = if compact { 140.0 } else { 170.0 }
+    let height: f32 = if compact { 31.0 } else { 38.0 }
+    let font = regular(body_size(compact))
+    let name = text_style(mut v, font, ink())
+    let words = text_style(mut v, bold(choice_size(compact)), ink())
+    let show = tr(en, "Zobrazit v nabídce", "Show in the menu")
+    for i in hidden {
+        let t = s.tools[i]
+        let title = fit(mut v, t.title, font, width - button - CHOICE_GAP - 2.0)
+        v.row("hidden ${t.id}", ui.Box { align: .Center, gap: CHOICE_GAP }) { mut v =>
+            v.col("name", ui.Box {}) { mut v =>
+                v.text("words", title, name)
+            }
+            v.stack("show", ui.Box { w: .Fixed(button), h: .Fixed(height) }) { mut v =>
+                hit_area(mut v, show, framed(field_fill(), hover_fill(), line()), .Hide(i))
+                // Which tool, for the screen reader: the buttons are all called the same.
+                v.describe(0, t.title)
+                centred(mut v, show, words)
+            }
+        }
+    }
+}
+
+/// The settings, `width` points wide.
+priv fn draw_settings(s: State, mut v: ui.View<Msg>, compact: bool, width: f32) {
+    let en = s.prefs.en
+    draw_language(s, mut v, compact)
+    draw_folder(s, mut v, compact, width)
+    let reveal = tr(en, "Po dokončení ukázat soubor", "Show file when finished")
+    let reveals = tr(en, "Otevře složku s výsledkem.", "Open the output folder with the file selected.")
+    draw_switch(mut v, "reveal", reveal, reveals, s.prefs.reveal_result, compact, .SetReveal(!s.prefs.reveal_result))
+    let pinned = tr(en, "Vždy navrchu", "Always on top")
+    draw_switch(mut v, "pinned", pinned, "", s.prefs.pinned, compact, .SetPinned(!s.prefs.pinned))
+    draw_order(s, mut v, compact, width)
+    draw_hidden(s, mut v, compact, width)
+}

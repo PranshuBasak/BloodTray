@@ -93,7 +93,11 @@ priv fn draw_tool(s: State, mut v: ui.View<Msg>, compact: bool, room: f32) {
                 "countdown" => draw_clock(s, mut v, true, compact, width),
                 "contrast" | "shades" | "gradient" => draw_studio(s, mut v, compact, width),
                 "symbols" => draw_symbols(s, mut v, compact, width),
-                _ => draw_text_tool(s, mut v, compact, width),
+                _ => if is_file_tool(id) {
+                    draw_job(s, mut v, compact, width)
+                } else {
+                    draw_text_tool(s, mut v, compact, width)
+                },
             }
         }
     })

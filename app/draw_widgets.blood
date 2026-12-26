@@ -5,6 +5,9 @@ namespace traylit.app
 /// The space between two controls side by side.
 priv const BUTTON_GAP: f32 = 10.0
 
+/// The space between two choices.
+priv const CHOICE_GAP: f32 = 6.0
+
 /// The half width of a slider's knob.
 priv const KNOB: f32 = 6.0
 
@@ -68,24 +71,31 @@ priv fn action(mut v: ui.View<Msg>, key: str, words: str, weight: Weight, enable
 
 /// Choices side by side, one of them on. `pick` gives the message of the choice at an index.
 priv fn choices(mut v: ui.View<Msg>, names: Vec<str>, chosen: u64, compact: bool, pick: |u64| -> Msg) {
-    let height: f32 = if compact { 31.0 } else { 40.0 }
-    let size: f32 = if compact { 12.0 } else { 13.0 }
-    v.row("choices", ui.Box { gap: 6.0 }) { mut v =>
+    v.row("choices", ui.Box { gap: CHOICE_GAP }) { mut v =>
         for i in 0..names.len() {
-            let on = i == chosen
-            let look = if on {
-                framed(ink(), rgb(227, 227, 233), ink())
-            } else {
-                framed(field_fill(), hover_fill(), line())
-            }
-            let st = text_style(mut v, bold(size), if on { background() } else { ink() })
-            v.stack("$i", ui.Box { h: .Fixed(height) }) { mut v =>
-                hit_area(mut v, names[i], look, pick(i))
-                v.describe(if on { ui.SELECTABLE | ui.SELECTED } else { ui.SELECTABLE }, "")
-                centred(mut v, names[i], st)
-            }
+            choice(mut v, "$i", names[i], i == chosen, compact, pick(i))
         }
     }
+}
+
+/// One of several choices, filled if it is the one in force.
+priv fn choice(mut v: ui.View<Msg>, key: str, name: str, on: bool, compact: bool, move msg: Msg) {
+    let height: f32 = if compact { 31.0 } else { 40.0 }
+    let look = if on {
+        framed(ink(), rgb(227, 227, 233), ink())
+    } else {
+        framed(field_fill(), hover_fill(), line())
+    }
+    let st = text_style(mut v, bold(choice_size(compact)), if on { background() } else { ink() })
+    v.stack(key, ui.Box { h: .Fixed(height) }) { mut v =>
+        hit_area(mut v, name, look, move msg)
+        v.describe(if on { ui.SELECTABLE | ui.SELECTED } else { ui.SELECTABLE }, "")
+        centred(mut v, name, st)
+    }
+}
+
+priv fn choice_size(compact: bool) -> f32 {
+    if compact { 12.0 } else { 13.0 }
 }
 
 /// The label over a text or a result, which the compact layout does without.
@@ -207,7 +217,8 @@ priv fn number_row(mut v: ui.View<Msg>, row: NumberRow, width: f32, compact: boo
     let words = text_style(mut v, regular(if compact { 13.0 } else { 14.0 }), ink())
     let shown: str = if row.typed is .Some(text) { text.clone() } else { traylit.core.show_f64(row.value) }
     v.col("number", ui.Box { gap: 0.0 }) { mut v =>
-        v.row("line", ui.Box { h: .Fixed(height), align: .Center }) { mut v =>
+        // A label that takes two lines makes the row higher.
+        v.row("line", ui.Box { min_h: height, align: .Center, pad: ui.Insets.xy(0.0, 2.0) }) { mut v =>
             v.col("label", ui.Box { w: .Fixed(width - control) }) { mut v =>
                 v.text("words", row.label, words)
             }

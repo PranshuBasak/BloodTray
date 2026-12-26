@@ -28,9 +28,14 @@ pub struct Form {
     /// theirs here too.
     pub input: TextArea,
     pub output: TextArea,
+    /// The chosen one of a text tool's modes or of a file tool's options. A file tool with a
+    /// number keeps it here too, written out.
     pub mode: str,
     pub n: f64,
+    /// The file a file tool is to read, if one is chosen.
     pub files: Vec<str>,
+    /// How the last job of this file tool ended, for the file and option shown.
+    pub outcome: Option<Outcome>,
     /// The two colours of the contrast and gradient tools; the shades are those of the first.
     pub colors: (traylit.core.Rgb, traylit.core.Rgb),
     pub angle: u32,
@@ -55,6 +60,7 @@ pub fn Form.new() -> Form {
         mode: "",
         n: 0.0,
         files: [],
+        outcome: .None,
         // As the original's: a light blue and a near black.
         colors: (traylit.core.Rgb { r: 133, g: 188, b: 255 }, traylit.core.Rgb { r: 12, g: 12, b: 16 }),
         angle: 0,
@@ -79,6 +85,36 @@ pub struct Copied {
 pub struct Notice {
     pub text: str,
     pub bad: bool,
+}
+
+/// The one job of the whole app, while it runs. Its `kind` is the tool that started it.
+pub struct Running {
+    pub job: traylit.engine.Job,
+    /// Cancel has been asked for, and the job has not ended yet.
+    pub stopping: bool,
+}
+
+/// How a job ended.
+@derive(Eq)
+pub enum Outcome {
+    /// Where the result is.
+    Done(str),
+    Failed(traylit.engine.Error),
+}
+
+/// A job that ended while its tool was not on screen, until the tool is opened again.
+pub struct Finished {
+    pub job: traylit.engine.Job,
+    pub outcome: Outcome,
+}
+
+/// The file or folder dialog that is open, and what its answer is for.
+@derive(Eq)
+pub enum Dialog {
+    /// The file of the tool with this id.
+    File(str),
+    /// The output folder.
+    Folder,
 }
 
 /// The menu of one tool's card, at the point of the window that was right clicked.
@@ -106,7 +142,12 @@ pub struct State {
     /// The platform or group tab within the category.
     pub group: u64,
     pub form: Form,
-    pub busy: bool,
+    pub running: Option<Running>,
+    /// The jobs whose end has not been seen on their tool's page yet, by the tool's id.
+    pub finished: Map<str, Finished>,
+    pub dialog: Option<Dialog>,
+    /// Where results go while `prefs.folder` is empty. `main` sets it; the settings page shows it.
+    pub default_folder: str,
     pub notice: Option<Notice>,
     pub visible: bool,
     pub menu: Option<Menu>,
@@ -151,7 +192,10 @@ pub fn State.new(move prefs: traylit.core.Prefs, move english: Vec<traylit.core.
         category: 0,
         group: 0,
         form: Form.new(),
-        busy: false,
+        running: .None,
+        finished: Map.new(),
+        dialog: .None,
+        default_folder: "",
         notice: .None,
         visible: true,
         menu: .None,
@@ -246,17 +290,54 @@ pub enum Msg {
     HexText(str),
     Angle(u32),
     SymbolGroup(u64),
+    /// Ask for the file of the open tool.
+    Pick,
+    /// The answer of `Ask.PickFiles`; none if the dialog was cancelled.
+    Picked(Vec<str>),
+    /// Take the file away from the open tool.
+    RemoveFile,
+    /// One of the open file tool's options.
+    SetOption(str),
+    /// Start the open file tool on its file.
+    Start,
+    /// Stop the running job.
+    Cancel,
+    /// The running job put its result at this path.
+    JobDone(str),
+    JobFailed(traylit.engine.Error),
+    /// Show the open tool's result in its folder.
+    Reveal,
+    /// What `Ask.Reveal` named could not be shown.
+    RevealFailed,
+    /// Ask for the output folder.
+    PickFolder,
+    /// The answer of `Ask.PickFolder`, `""` if the dialog was cancelled.
+    FolderPicked(str),
+    /// English if true, else Czech.
+    SetLanguage(bool),
+    SetOrder(traylit.core.Order),
+    SetReveal(bool),
+    SetPinned(bool),
 }
 
 /// What `update` wants done outside itself.
 @derive(Eq)
 pub enum Ask {
+    /// Run the job into the output folder, and send `Msg.JobDone` or `Msg.JobFailed`.
     StartJob(traylit.engine.Job),
+    /// Set the running job's flag. It still ends with one of those two.
     CancelJob,
     Copy(str),
+    /// Let the user choose one file, and send `Msg.Picked`, also if no dialog opens.
     PickFiles,
-    /// Show a file or a folder in Explorer. `""` is the default output folder.
+    /// Let the user choose the output folder, and send `Msg.FolderPicked`, also if no dialog
+    /// opens.
+    PickFolder,
+    /// Show a file or a folder in Explorer. `""` is the default output folder. Send
+    /// `Msg.RevealFailed` if it cannot be shown.
     Reveal(str),
+    /// Keep the window on top of others, or let it be covered again.
+    Pin(bool),
     SavePrefs,
     ShowWindow(bool),
     Quit,

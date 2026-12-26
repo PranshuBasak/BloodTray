@@ -27,7 +27,7 @@ priv fn is_text_tool(id: str) -> bool {
 priv fn has_page(id: str) -> bool {
     match id {
         "watch" | "countdown" | "contrast" | "shades" | "gradient" | "symbols" => true,
-        _ => is_text_tool(id),
+        _ => is_text_tool(id) || is_file_tool(id),
     }
 }
 
@@ -60,6 +60,8 @@ priv fn number_range(id: str) -> Option<(f64, f64)> {
         "percent" => .Some((-10000.0, 10000.0)),
         "gradient" => .Some((0.0, 360.0)),
         "countdown" => .Some((1.0, 1440.0)),
+        "volume" => .Some((1.0, 400.0)),
+        "frame" => .Some((0.0, 86400.0)),
         _ => .None,
     }
 }
@@ -69,6 +71,7 @@ priv fn number_of_tool(s: State) -> f64 {
     match open_id(s) {
         "gradient" => s.form.angle.to_f64(),
         "countdown" => s.countdown.minutes.to_f64(),
+        "volume" | "frame" => traylit.core.parse_number(s.form.mode) ?? 0.0,
         _ => s.form.n,
     }
 }
@@ -190,8 +193,8 @@ priv fn set_mode(mut s: State, mode: str) -> Vec<Ask> {
 priv fn apply_number(mut s: State, value: f64) -> Vec<Ask> {
     let id = open_id(s)
     let .Some((least, most)) = number_range(id) else { return [] }
-    // Only the percentage can have a fraction.
-    let whole = if id == "percent" { value } else { std.f64.round(value) }
+    // Only the percentage and the time of a frame can have a fraction.
+    let whole = if id == "percent" || id == "frame" { value } else { std.f64.round(value) }
     let n = std.f64.clamp(whole, least, most)
     if n == number_of_tool(s) {
         return []
@@ -205,6 +208,7 @@ priv fn apply_number(mut s: State, value: f64) -> Vec<Ask> {
             set_minutes(mut s, n.to_u64())
             []
         }
+        "volume" | "frame" => set_option(mut s, traylit.core.show_f64(n)),
         _ => {
             s.form.n = n
             input_changed(mut s)

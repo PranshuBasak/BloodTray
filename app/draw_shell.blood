@@ -26,8 +26,12 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
                 match s.page {
                     .Tools | .Favorites => draw_home(s, mut v, compact, width, room),
                     .Tool => draw_tool(s, mut v, compact, room),
-                    // The settings page goes here. Until then it is an empty card.
-                    .Settings => draw_page(mut v, "settings", compact, room, 10.0, { _ => {} }),
+                    .Settings => {
+                        let content = page_content(compact, room)
+                        draw_page(mut v, "settings", compact, room, if compact { 7.0 } else { 11.0 }, { mut v =>
+                            draw_settings(s, mut v, compact, content)
+                        })
+                    }
                 }
             }
         }

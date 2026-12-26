@@ -1,0 +1,198 @@
+namespace traylit.app
+
+// The settings page, driven as the file tool pages are.
+
+priv fn settings_page() -> Rig needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed, std.json.Bad } {
+    let rig = english()?
+    deliver(mut rig, .Go(.Settings))
+    rig
+}
+
+/// Activates the last control called `name`, which is the one on the page where the sidebar has
+/// an entry of the same name.
+priv fn activate_last(mut rig: Rig, name: str) {
+    let found = all_named(rig, name)
+    assert !found.is_empty()
+    if !found.is_empty() {
+        input(mut rig, .Activate { id: found[found.len() - 1] })
+    }
+}
+
+test "the settings page changes the language, and the titles come from the other catalogue" {
+    provide { std.sys.SystemFs } {
+        let rig = settings_page()?
+        assert shows(rig, "Language")
+        // The one shown already.
+        activate_last(mut rig, "English")
+        assert taken(mut rig).is_empty() && rig.app.state.prefs.en
+        activate_last(mut rig, "Čeština")
+        assert taken(mut rig) == [Ask.SavePrefs]
+        assert !rig.app.state.prefs.en && shows(rig, "Jazyk") && shows(rig, "Nastavení")
+        assert page_is(rig, .Settings)
+        deliver(mut rig, .SetLanguage(false))
+        assert taken(mut rig).is_empty()
+        open_page(mut rig, "volume")
+        assert shows(rig, "Hlasitost")
+        deliver(mut rig, .Go(.Settings))
+        let _ = taken(mut rig)
+        deliver(mut rig, .SetLanguage(true))
+        assert taken(mut rig) == [Ask.SavePrefs]
+        open_page(mut rig, "volume")
+        assert shows(rig, "Audio volume")
+    }
+}
+
+test "the order of the tools is chosen on the settings page, and saved once" {
+    provide { std.sys.SystemFs } {
+        let rig = settings_page()?
+        assert shows(rig, "Tool order")
+        activate(mut rig, "Alphabetical")
+        assert rig.app.state.prefs.look.order == .Name
+        assert taken(mut rig) == [Ask.SavePrefs]
+        activate(mut rig, "Alphabetical")
+        deliver(mut rig, .SetOrder(.Name))
+        assert taken(mut rig).is_empty()
+        for (name, order) in [("Favorites first", traylit.core.Order.Favorites), ("Most used", traylit.core.Order.Used), ("Default", traylit.core.Order.Default)] {
+            activate(mut rig, name)
+            assert rig.app.state.prefs.look.order == order
+            assert taken(mut rig) == [Ask.SavePrefs]
+        }
+    }
+}
+
+test "the switches of the settings page each ask once for what they change" {
+    provide { std.sys.SystemFs } {
+        let rig = settings_page()?
+        activate(mut rig, "Show file when finished")
+        assert rig.app.state.prefs.reveal_result && taken(mut rig) == [Ask.SavePrefs]
+        deliver(mut rig, .SetReveal(true))
+        assert taken(mut rig).is_empty()
+        activate(mut rig, "Show file when finished")
+        assert !rig.app.state.prefs.reveal_result && taken(mut rig) == [Ask.SavePrefs]
+
+        activate(mut rig, "Always on top")
+        assert rig.app.state.prefs.pinned && taken(mut rig) == [Ask.Pin(true), Ask.SavePrefs]
+        deliver(mut rig, .SetPinned(true))
+        assert taken(mut rig).is_empty()
+        activate(mut rig, "Always on top")
+        assert !rig.app.state.prefs.pinned && taken(mut rig) == [Ask.Pin(false), Ask.SavePrefs]
+    }
+}
+
+test "the output folder is changed and opened from the settings page" {
+    provide { std.sys.SystemFs } {
+        let rig = settings_page()?
+        rig.app.state.default_folder = r"C:\Users\me\Downloads\Traylit"
+        frame(mut rig)
+        assert shows(rig, "Output folder") && shows(rig, r"C:\Users\me\Downloads\Traylit")
+        activate(mut rig, "Open")
+        assert taken(mut rig) == [Ask.Reveal("")]
+
+        activate(mut rig, "Change")
+        assert taken(mut rig) == [Ask.PickFolder]
+        activate(mut rig, "Change")
+        assert taken(mut rig).is_empty()
+        deliver(mut rig, .Host(.FolderPicked { path: "" }))
+        assert rig.app.state.prefs.folder.is_empty() && taken(mut rig).is_empty()
+
+        activate(mut rig, "Change")
+        let _ = taken(mut rig)
+        deliver(mut rig, .Host(.FolderPicked { path: r"D:\Out" }))
+        assert rig.app.state.prefs.folder == r"D:\Out" && taken(mut rig) == [Ask.SavePrefs]
+        assert shows(rig, r"D:\Out")
+        activate(mut rig, "Open")
+        assert taken(mut rig) == [Ask.Reveal(r"D:\Out")]
+
+        // The same folder again is no change, and one nobody asked for is not taken.
+        activate(mut rig, "Change")
+        let _ = taken(mut rig)
+        deliver(mut rig, .FolderPicked(r"D:\Out"))
+        deliver(mut rig, .FolderPicked(r"E:\Other"))
+        assert rig.app.state.prefs.folder == r"D:\Out" && taken(mut rig).is_empty()
+
+        // The dialog keeps the window, but the answer still counts after the user has gone on.
+        activate(mut rig, "Change")
+        deliver(mut rig, .Back)
+        let _ = taken(mut rig)
+        deliver(mut rig, .FolderPicked(r"E:\Other"))
+        assert rig.app.state.prefs.folder == r"E:\Other" && taken(mut rig) == [Ask.SavePrefs]
+    }
+}
+
+test "the output folder stays while a job runs" {
+    provide { std.sys.SystemFs } {
+        let rig = working_on("volume")?
+        deliver(mut rig, .Go(.Settings))
+        activate(mut rig, "Change")
+        assert taken(mut rig).is_empty()
+        assert shows(rig, "Stop recording and active tasks first.")
+        deliver(mut rig, .ToggleLanguage)
+        assert shows(rig, "Nejprve zastav záznam a aktivní úlohy.")
+    }
+}
+
+test "hidden tools are listed on the settings page and shown again from there" {
+    provide { std.sys.SystemFs } {
+        let rig = settings_page()?
+        let hint = "Right-click a tool in the menu to hide it. Search still finds it."
+        assert shows(rig, hint) && !has_button(rig, "Show in the menu")
+        deliver(mut rig, .Hide(index_of(rig, "uuid")))
+        deliver(mut rig, .Hide(index_of(rig, "gif")))
+        // A tool of another app's settings is not counted.
+        rig.app.state.prefs.look.hidden.push("unheard of")
+        frame(mut rig)
+        assert !shows(rig, hint) && shows(rig, "Hidden tools (2)")
+        assert shows(rig, "UUID generator") && shows(rig, "Video to GIF")
+        assert all_named(rig, "Show in the menu").len() == 2
+        let _ = taken(mut rig)
+        activate(mut rig, "Show in the menu")
+        assert taken(mut rig) == [Ask.SavePrefs]
+        assert shows(rig, "Hidden tools (1)")
+        activate(mut rig, "Show in the menu")
+        assert shows(rig, hint)
+        assert rig.app.state.prefs.look.hidden == ["unheard of"]
+    }
+}
+
+/// The settings page with everything it can show.
+priv fn fill_settings(mut rig: Rig) {
+    for id in ["uuid", "gif", "capture", "wifimic"] {
+        deliver(mut rig, .Hide(index_of(rig, id)))
+    }
+    let long: str = r"D:\"
+    long.push(r"Příliš dlouhá složka & mezery\".repeat(6))
+    long.push("Traylit")
+    rig.app.state.prefs.folder = long
+    rig.app.state.prefs.reveal_result = true
+    frame(mut rig)
+}
+
+test "the layout check finds nothing on the settings page at any width" {
+    provide { std.sys.SystemFs } {
+        let sizes: Vec<(f32, f32)> = [(476.0, 300.0), (580.0, 420.0), (980.0, 660.0), (1600.0, 900.0)]
+        for (width, height) in sizes {
+            for en in [true, false] {
+                let rig = open_rig(state_in(en, true)?, width, height)
+                deliver(mut rig, .Go(.Settings))
+                expect_clean(rig)
+                assert sideways(rig, width) == 0
+                fill_settings(mut rig)
+                expect_clean(rig)
+                assert sideways(rig, width) == 0
+            }
+        }
+    }
+}
+
+test "the controls of the settings page have names and are reached with Tab" {
+    provide { std.sys.SystemFs } {
+        let rig = open_rig(state_in(true, true)?, 476.0, 1400.0)
+        deliver(mut rig, .Go(.Settings))
+        fill_settings(mut rig)
+        expect_names(rig)
+        expect_reached(mut rig, [
+            "Čeština", "Change", "Open", "Show file when finished", "Always on top", "Default",
+            "Favorites first", "Most used", "Alphabetical", "Show in the menu",
+        ])
+    }
+}

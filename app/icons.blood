@@ -63,6 +63,9 @@ pub fn icon_wishes(tools: Vec<traylit.core.Tool>) -> Vec<IconWish> {
         wish("star", "favorites", STAR),
         wish("star-over", "favorites", INK),
         wish("starred", "starred", STARRED),
+        // The drop area of a file tool, and the end of its result.
+        wish("upload", "upload", INK),
+        wish("result-folder", "folder", INK),
     ])
     wishes
 }
