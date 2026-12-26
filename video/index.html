@@ -1,0 +1,142 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8" />
+<title>Traylit launch film</title>
+<link rel="stylesheet" href="fonts.css" />
+<script src="../site/node_modules/gsap/dist/gsap.min.js"></script>
+<style>
+  :root { --bg: #0b0b0e; --card: #131316; --fg: #f7f7fa; --dim: #b6b6bf; --green: #60e5a0; --line: #28282e; }
+  * { box-sizing: border-box; margin: 0; }
+  body { background: var(--bg); color: var(--fg); font-family: "Schibsted Grotesk"; overflow: hidden; }
+  #film { position: relative; width: 1920px; height: 1080px; overflow: hidden; background: var(--bg); }
+  .scene { position: absolute; inset: 0; visibility: hidden; }
+  .big { font-weight: 600; letter-spacing: -0.04em; line-height: 0.96; font-size: 176px; }
+  .mid { font-weight: 600; letter-spacing: -0.035em; line-height: 1; font-size: 104px; }
+  .small { font-size: 40px; line-height: 1.35; color: var(--dim); }
+  .abs { position: absolute; }
+  .glow { position: absolute; border-radius: 50%; background: radial-gradient(closest-side, #60e5a066, #60e5a01f 55%, transparent); }
+  .shot { position: absolute; border-radius: 18px; border: 1px solid #34343c; box-shadow: 0 50px 120px #000a; }
+  .line { overflow: hidden; padding-bottom: 0.14em; margin-bottom: -0.14em; }
+  .line > span { display: inline-block; }
+  svg.mark { display: block; fill: currentColor; stroke: currentColor; stroke-linejoin: round; }
+  #bar { position: absolute; left: 0; right: 0; bottom: 0; height: 96px; background: #131316; border-top: 1px solid var(--line); }
+  #bar .clock { position: absolute; right: 36px; top: 17px; text-align: right; font-size: 25px; line-height: 31px; font-weight: 500; }
+  #bar .tray { position: absolute; right: 210px; top: 24px; width: 48px; height: 48px; color: #4b4b55; }
+  #wall { position: absolute; left: 50%; top: 50%; width: 3200px; margin-left: -1600px; display: grid; grid-template-columns: repeat(10, 1fr); gap: 26px; }
+  #wall img { width: 100%; border-radius: 10px; border: 1px solid #34343c; display: block; }
+  .num { font-weight: 600; letter-spacing: -0.05em; font-size: 190px; line-height: 1; }
+  .kind-count { color: var(--green); }
+  #code { position: absolute; left: 1130px; top: 0; font: 400 23px/40px "Martian Mono"; white-space: pre; color: #d9d9e0; letter-spacing: -0.02em; -webkit-mask: linear-gradient(#0000, #000 22%, #000 70%, #0000), linear-gradient(90deg, #000 72%, #0000); -webkit-mask-composite: source-in; mask-composite: intersect; height: 1080px; width: 790px; overflow: hidden; }
+  #code b { font-weight: 400; color: var(--green); } #code i { font-style: normal; color: #7d7d88; } #code u { text-decoration: none; color: #ffd08a; }
+</style>
+<div id="film">
+  <section class="scene" id="ask">
+    <div class="glow" id="askglow" style="width: 1700px; height: 1700px; left: -500px; top: 330px"></div>
+    <div class="abs big job" style="left: 140px; top: 440px">Crop a photo.</div>
+    <div class="abs big job" style="left: 140px; top: 440px">Shrink a video.</div>
+    <div class="abs big job" style="left: 140px; top: 440px">Tidy a text.</div>
+    <div class="abs big" id="each" style="left: 140px; top: 440px"><div class="line"><span>A website for each?</span></div></div>
+  </section>
+
+  <section class="scene" id="light">
+    <div class="glow" id="trayglow" style="width: 1500px; height: 1500px; right: -516px; bottom: -702px"></div>
+    <div class="abs big" style="left: 140px; top: 300px">
+      <div class="line"><span>Or one light</span></div>
+      <div class="line"><span>beside the clock.</span></div>
+    </div>
+  </section>
+
+  <section class="scene" id="open">
+    <div class="glow" style="width: 2200px; height: 1300px; left: 300px; top: 100px; opacity: 0.55"></div>
+    <img class="shot" id="window" src="../site/public/shots/window.webp" style="width: 1300px; left: 560px; top: 74px" />
+    <div class="abs" style="left: 110px; top: 330px">
+      <div class="num"><div class="line"><span>0.3 s</span></div></div>
+      <div class="small" style="margin-top: 22px"><div class="line"><span>from the click</span></div><div class="line"><span>to the window</span></div></div>
+    </div>
+  </section>
+
+  <section class="scene" id="bird">
+    <div class="abs" id="birdgreen" style="inset: 0; background: var(--green)"></div>
+    <img class="abs" id="birdcut" src="../site/public/photos/kingfisher-cut.webp" style="width: 1920px; left: 0; top: -96px" />
+    <div class="abs" id="birdwipe" style="inset: 0; overflow: hidden"><img class="abs" src="../site/public/photos/kingfisher.webp" style="width: 1920px; left: 0; top: -96px" /></div>
+    <div class="abs" id="birdedge" style="top: 0; bottom: 0; width: 6px; background: #fff; left: 0"></div>
+    <div class="abs mid" id="birdtext" style="left: 1070px; top: 210px; color: #0b0b0e; font-size: 128px"><div class="line"><span>Background?</span></div><div class="line"><span>Gone.</span></div><div class="line" style="font-size: 50px; letter-spacing: -0.01em; font-weight: 500; margin-top: 30px"><span>One of 18 tools for images</span></div></div>
+  </section>
+
+  <section class="scene" id="kinds"></section>
+
+  <section class="scene" id="all">
+    <div class="abs" style="inset: 0; perspective: 1500px"><div id="wall"></div></div>
+    <div class="abs" style="inset: 0; background: radial-gradient(60% 60% at 50% 50%, #0b0b0ef2 30%, #0b0b0e73 75%, #0b0b0ed9)" id="veil"></div>
+    <div class="abs big" style="left: 0; right: 0; top: 372px; text-align: center; font-size: 190px">
+      <div class="line"><span>Sixty tools.</span></div>
+      <div class="line"><span style="color: var(--green)">One icon.</span></div>
+    </div>
+  </section>
+
+  <section class="scene" id="stay">
+    <img class="abs" id="night" src="../site/public/photos/lighthouse-night.webp" style="width: 1920px; top: -110px; left: 560px" />
+    <div class="abs" style="inset: 0; background: linear-gradient(90deg, #0b0b0e 30%, #0b0b0e00 70%)"></div>
+    <div class="abs big" style="left: 140px; top: 300px">
+      <div class="line"><span>Your files stay</span></div>
+      <div class="line"><span>on your PC.</span></div>
+    </div>
+    <div class="abs mid" style="left: 146px; top: 700px; color: var(--fg); font-size: 64px; display: flex; gap: 56px">
+      <div class="line"><span>No upload.</span></div><div class="line"><span>No account.</span></div><div class="line"><span>No ads.</span></div>
+    </div>
+  </section>
+
+  <section class="scene" id="flood">
+    <div class="abs" id="floodfill" style="width: 2600px; height: 2600px; border-radius: 50%; background: var(--green); right: -1066px; bottom: -1252px"></div>
+    <div class="abs mid" style="left: 140px; top: 116px; color: #0b0b0e"><div class="line"><span>Small on purpose.</span></div></div>
+    <div class="abs" id="nums" style="left: 140px; right: 140px; top: 320px; display: grid; grid-template-columns: 1fr 1fr; gap: 56px 90px; color: #0b0b0e"></div>
+    <div class="abs" style="left: 142px; bottom: 58px; color: #0b0b0ecc; font-size: 28px" id="measured">Measured on one Windows 11 PC, December 2026.</div>
+  </section>
+
+  <section class="scene" id="story">
+    <div id="code"><div id="codetext"><i>/// Takes the time in: what has run out goes, and a countdown ends. One that ends out of sight is</i>
+<i>/// also told from the tray.</i>
+<b>priv</b> <b>fn</b> take_time(<b>mut</b> s: State, now_ns: u64, unix_s: i64) -&gt; Vec&lt;Ask&gt; {
+    s.now_ns = now_ns
+    s.unix_s = unix_s
+    <b>let</b> over = s.copied <b>is</b> .Some(copied) &amp;&amp; now_ns &gt;= copied.until_ns
+    <b>if</b> over {
+        s.copied = .None
+    }
+    <b>let</b> gone = s.notice <b>is</b> .Some(notice) &amp;&amp; notice.until_ns <b>is</b> .Some(until) &amp;&amp; now_ns &gt;= until
+    <b>if</b> gone {
+        s.notice = .None
+        forget_cards(<b>mut</b> s)
+    }
+    <b>if</b> s.countdown.since_ns.is_some() &amp;&amp; s.countdown.left(now_ns) == 0 {
+        s.countdown.since_ns = .None
+        s.countdown.elapsed_ns = std.u64.saturating_mul(s.countdown.minutes, MINUTE_NS)
+        s.notice = .Some(countdown_notice(s))
+<i>        // The banner pushes the cards down.</i>
+        forget_cards(<b>mut</b> s)
+        <b>if</b> !in_sight(s) {
+            <b>return</b> [.Notify(title_of(s, <u>"countdown"</u>), time_up(s.prefs.en))]
+        }
+    }</div></div>
+    <div class="abs big" style="left: 140px; top: 170px; font-size: 152px">
+      <div class="line"><span>Written</span></div>
+      <div class="line"><span>in Blood,</span></div>
+      <div class="line"><span>a brand-new</span></div>
+      <div class="line"><span>language.</span></div>
+    </div>
+    <div class="abs small" style="left: 146px; top: 830px"><div class="line"><span>Inspired by and rewritten from <b style="color: var(--fg)">QUANT</b> by <b style="color: var(--fg)">noqter</b>.</span></div></div>
+  </section>
+
+  <section class="scene" id="end">
+    <div class="glow" id="endglow" style="width: 1900px; height: 1900px; left: 10px; top: -560px"></div>
+    <div class="abs" id="endmark" style="left: 840px; top: 170px; width: 240px; height: 240px; color: var(--green)"></div>
+    <div class="abs big" style="left: 0; right: 0; top: 452px; text-align: center; font-size: 230px"><div class="line"><span>Traylit</span></div></div>
+    <div class="abs small" style="left: 0; right: 0; top: 716px; text-align: center; color: var(--fg); font-size: 46px"><div class="line"><span>Free and open source. For Windows 10 and 11.</span></div></div>
+    <div class="abs mid" style="left: 0; right: 0; top: 842px; text-align: center; font-size: 66px; letter-spacing: -0.02em; color: var(--green)"><div class="line"><span>traylit.pranshubasak.site</span></div></div>
+  </section>
+
+  <div id="bar"><div class="tray" id="tray"></div><div class="clock">7:00 PM<br />12/26/2026</div></div>
+  <svg class="abs" id="cursor" width="64" height="64" viewBox="0 0 24 24" style="left: 0; top: 0"><path d="M4 2l15 11.2-6.6.9 3.8 7-2.7 1.4-3.8-7.1L4 20z" fill="#fff" stroke="#0b0b0e" stroke-width="1.2" stroke-linejoin="round" /></svg>
+</div>
+<script src="film.js"></script>
+</html>

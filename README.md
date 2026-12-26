@@ -128,6 +128,9 @@ privacy page says so. The browser sends its hits straight to Supabase, so the si
 are the reports.
 
 A new version of the app goes out with `npm run publish:app -- <zip> <version> "What is new"`.
+
+The launch film is a web page too, in [`video/`](video): `bash video/make.sh` renders it, with music made by
+`music.py`. Its fonts, Schibsted Grotesk and Martian Mono, are under the SIL Open Font License 1.1.
 `tools\package.ps1 <version>` makes the zip of a release. It puts Microsoft's own `onnxruntime.dll` in it,
 as the one in an older Windows is too old for Remove background and Voice Split. Put that file with its
 `LICENSE` and `ThirdPartyNotices.txt` into `.toolchain\onnxruntime` first; they are in the `onnxruntime`
