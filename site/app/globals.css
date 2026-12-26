@@ -4,31 +4,12 @@
 
 @custom-variant dark (&:is(.dark *));
 
-/* System fonts at the size of ours, so that no line breaks elsewhere when ours arrive (tests/e2e/fonts.spec.ts).
-   For the same reason widths are in em: a ch is as wide as the zero of whichever font is there. */
-@font-face {
-  font-family: "Wide Stand-in";
-  src: local("Arial"), local("Roboto");
-  size-adjust: 130.8%;
-  ascent-override: 77.2%;
-  descent-override: 22.9%;
-  line-gap-override: 0%;
-}
-@font-face {
-  font-family: "Text Stand-in";
-  src: local("Arial"), local("Roboto");
-  size-adjust: 94%;
-  ascent-override: 107.4%;
-  descent-override: 31.9%;
-  line-gap-override: 0%;
-}
-
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);
-  --font-sans: var(--font-text);
+  --font-sans: var(--font-schibsted);
   --font-mono: var(--font-martian);
-  --font-heading: var(--font-wide);
+  --font-heading: var(--font-schibsted);
   --color-chart-1: var(--chart-1);
   --color-chart-2: var(--chart-2);
   --color-ring: var(--ring);
@@ -103,15 +84,13 @@
   }
   h1,
   h2 {
-    font-family: var(--font-heading);
-    /* The wide face has one weight, and is heavy enough at it. */
-    font-weight: 400;
-    letter-spacing: -0.025em;
+    font-weight: 600;
+    letter-spacing: -0.035em;
     text-wrap: balance;
   }
   h2 {
-    font-size: clamp(1.875rem, 4.5vw, 4.25rem);
-    line-height: 1.02;
+    font-size: clamp(2.25rem, 5.4vw, 5rem);
+    line-height: 0.98;
   }
   h3 {
     font-size: clamp(1.375rem, 2.2vw, 1.875rem);
@@ -174,7 +153,7 @@
     @apply text-muted-foreground;
     font-size: clamp(1.0625rem, 1.35vw, 1.3125rem);
     line-height: 1.5;
-    max-width: 24.9em;
+    max-width: 23.2em;
     text-wrap: pretty;
   }
   /* A page to read. */
@@ -195,7 +174,7 @@
     margin: 1.75rem 0 0.5rem;
   }
   .doc :is(p, ul, ol, dl, table) {
-    max-width: 44.5em;
+    max-width: 41.6em;
     font-size: 1.0625rem;
     line-height: 1.65;
     color: color-mix(in srgb, var(--foreground) 82%, var(--background));
@@ -251,10 +230,10 @@
   }
   /* The name over the whole width, sunk into the taskbar like a light on the horizon. */
   .wordmark {
-    margin-bottom: -0.19em;
-    font-size: 25.5vw;
+    margin-bottom: -0.15em;
+    font-size: 30vw;
     line-height: 0.8;
-    letter-spacing: -0.04em;
+    letter-spacing: -0.05em;
     text-align: center;
     color: var(--primary);
     user-select: none;

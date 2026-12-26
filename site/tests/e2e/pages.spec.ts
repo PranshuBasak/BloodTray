@@ -78,5 +78,5 @@ test("the site keeps its own look", async ({ page }) => {
   expect(look.text).toEqual(["rgb(96, 229, 160)", "rgb(11, 11, 14)"]);
   expect(look.green).toEqual(["rgb(11, 11, 14)", "rgb(96, 229, 160)"]);
   expect(look.thumb).toBe("rgb(96, 229, 160)");
-  expect(look.font).toContain("Special Gothic Expanded One");
+  expect(look.font).toContain("Schibsted Grotesk");
 });

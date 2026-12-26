@@ -27,7 +27,7 @@ const WEB: Row[] = [
   ["Text scramble", "https://beui.dev", "MIT", "beUI"],
   ["Border beam", "https://libraries.dev/beam", "MIT", "Jakub Antalik"],
   ["Accordion", "https://transitions.dev/transitions/accordion/", "Free to use in a site", "Jakub Antalik"],
-  ["Special Gothic", "https://github.com/alistairmccready/Special-Gothic", "SIL Open Font License 1.1", "Alistair McCready"],
+  ["Schibsted Grotesk", "https://github.com/schibsted/schibsted-grotesk", "SIL Open Font License 1.1", "Schibsted"],
   ["Martian Mono", "https://github.com/evilmartians/mono", "SIL Open Font License 1.1", "Evil Martians"],
 ];
 

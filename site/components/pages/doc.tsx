@@ -7,8 +7,8 @@ export function Doc({ title, intro, updated, sections }: { title: string; intro:
   return (
     <main className="wide pt-24 pb-28 md:pt-36">
       <header className="max-w-[60rem]">
-        <h1 className="text-[clamp(2.25rem,5.6vw,5rem)] leading-[1.02]">{title}</h1>
-        <div className="lead mt-8 max-w-[34em] text-foreground/85">{intro}</div>
+        <h1 className="text-[clamp(2.75rem,6.6vw,6rem)] leading-[0.95]">{title}</h1>
+        <div className="lead mt-8 max-w-[31.8em] text-foreground/85">{intro}</div>
         {updated && <p className="mt-6 text-sm text-muted-foreground">Last changed on {updated}.</p>}
       </header>
       <div className="mt-20 grid gap-x-16 gap-y-12 lg:grid-cols-[15rem_minmax(0,1fr)]">

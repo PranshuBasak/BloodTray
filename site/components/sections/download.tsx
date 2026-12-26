@@ -52,7 +52,7 @@ export function Download() {
         </div>
       </div>
       <div id="questions" className="wide grid gap-10 pt-16 pb-32 lg:grid-cols-[1fr_1.7fr]">
-        <h2 className="text-[clamp(1.75rem,2.8vw,2.75rem)]">Questions</h2>
+        <h2 className="text-[clamp(2rem,3.4vw,3.25rem)]">Questions</h2>
         <div className="border-b">
           {QUESTIONS.map(([question, answer]) => (
             <details key={question} className="question border-t">
@@ -60,7 +60,7 @@ export function Download() {
                 {question}
                 <ChevronDown aria-hidden="true" className="chevron size-5 shrink-0 text-muted-foreground" />
               </summary>
-              <p className="lead max-w-[39.2em] pb-6">{answer}</p>
+              <p className="lead max-w-[36.7em] pb-6">{answer}</p>
             </details>
           ))}
         </div>

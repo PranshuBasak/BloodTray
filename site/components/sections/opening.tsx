@@ -13,7 +13,7 @@ export function Opening() {
     <section id="opens" className="scroll-scene relative">
       <div className="scene-pin wide grid items-center gap-x-12 gap-y-8 py-24 lg:grid-cols-[1fr_2.2fr]">
         <div>
-          <h2 className="lg:text-[clamp(2rem,2.9vw,3.25rem)]">The light opens into a workshop.</h2>
+          <h2 className="lg:text-[clamp(2.5rem,4vw,4.25rem)]">The light opens into a workshop.</h2>
           <ol className="scene-lines lead mt-8 space-y-2">
             {LINES.map((line) => (
               <li key={line}>{line}</li>

@@ -65,7 +65,7 @@ export function Footer() {
             <Mark className="light size-8 text-primary" />
             Traylit
           </a>
-          <p className="mt-5 max-w-[22.2em] leading-relaxed text-muted-foreground">
+          <p className="mt-5 max-w-[20.8em] leading-relaxed text-muted-foreground">
             Small tools behind one icon beside the clock. {working.length} of {working.length + planned.length}{" "}
             planned tools work today. For Windows 10 and 11, free and open source.
           </p>
@@ -89,13 +89,13 @@ export function Footer() {
         </div>
       </div>
       <div className="wide flex flex-wrap items-baseline justify-between gap-x-10 gap-y-3 border-t py-7 text-sm text-muted-foreground">
-        <p className="max-w-[51em]">
+        <p className="max-w-[47.7em]">
           Inspired by and rewritten from <Out href={site.quant}>QUANT</Out> by <Out href={site.noqter}>noqter</Out> and its
           contributors, in <Out href={site.blood}>Blood</Out>. MIT licence.
         </p>
         <p>© 2026 {creator.name}</p>
       </div>
-      <p aria-hidden="true" className="wordmark font-heading">
+      <p aria-hidden="true" className="wordmark font-semibold">
         Traylit
       </p>
     </footer>
