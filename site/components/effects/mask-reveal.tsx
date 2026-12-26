@@ -3,6 +3,7 @@
 import Image from "next/image";
 import { type ReactNode, useEffect, useRef } from "react";
 import { wantsStill } from "@/lib/motion";
+import { onceNear } from "@/lib/near";
 import { followScroll } from "@/lib/scroll";
 import { revealAt } from "./reveal-timeline";
 
@@ -16,22 +17,26 @@ export function MaskReveal({ photo, cutout, alt, children }: { photo: string; cu
   useEffect(() => {
     const box = opening.current;
     const text = words.current;
-    if (wantsStill() || !scene.current || !box || !text) return;
+    const place = scene.current;
+    if (wantsStill() || !place || !box || !text) return;
     let gone = false;
     let stop = () => {};
-    void followScroll(scene.current, (part) => {
+    const show = (part: number) => {
       const { size, words: shown } = revealAt(part);
       box.style.setProperty("--size", `${size * 100}%`);
       box.style.visibility = size === 1 ? "hidden" : "visible";
       // The whole photo needs no mask, and is quicker without one.
       box.style.maskImage = size === 11 ? "none" : "";
       text.style.opacity = String(shown);
-    }).then((end) => {
+    };
+    const callOff = onceNear(place, async () => {
+      const end = await followScroll(place, show);
       if (gone) end();
       else stop = end;
     });
     return () => {
       gone = true;
+      callOff();
       stop();
     };
   }, []);

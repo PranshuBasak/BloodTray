@@ -3,6 +3,7 @@
 import Image from "next/image";
 import { useEffect, useRef } from "react";
 import { EASE, wantsStill } from "@/lib/motion";
+import { onceNear } from "@/lib/near";
 
 /** Pixels the pointer goes before the next picture drops. */
 const STEP = 92;
@@ -18,7 +19,8 @@ export function ImageTrail({ pictures }: { pictures: { src: string; width: numbe
     const room = box.parentElement!;
     let gone = false;
     let stop = () => {};
-    void import("gsap").then(({ gsap }) => {
+    const callOff = onceNear(room, async () => {
+      const { gsap } = await import("gsap");
       if (gone) return;
       const all = [...box.children] as HTMLElement[];
       const words = room.querySelector("[data-words]")!;
@@ -58,6 +60,7 @@ export function ImageTrail({ pictures }: { pictures: { src: string; width: numbe
     });
     return () => {
       gone = true;
+      callOff();
       stop();
     };
   }, []);

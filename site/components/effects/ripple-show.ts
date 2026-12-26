@@ -43,6 +43,7 @@ export async function rippleShow(canvas: HTMLCanvasElement, src: string): Promis
   });
   return {
     ...run,
+    lost: gpu.lost,
     drop(x, y) {
       ripples = addRipple(ripples, { x, y, start: now });
       calm = false;

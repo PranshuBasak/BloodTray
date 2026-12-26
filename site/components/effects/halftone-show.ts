@@ -72,6 +72,7 @@ export async function halftoneShow(canvas: HTMLCanvasElement, room: HTMLElement,
   });
   return {
     ...run,
+    lost: gpu.lost,
     dispose() {
       run.pause();
       room.removeEventListener("pointermove", move);

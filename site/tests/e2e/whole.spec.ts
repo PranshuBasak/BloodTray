@@ -48,6 +48,22 @@ test("never do two canvases run at once", async ({ page }, info) => {
   expect(ran).toEqual(["top", "opens", "convert", "local"]);
 });
 
+test("the 3D scene is not fetched before anyone scrolls", async ({ page }, info) => {
+  test.skip(["still", "no-script"].includes(info.project.name), "no canvas here");
+  const scripts: number[] = [];
+  page.on("response", async (r) => {
+    if (r.request().resourceType() === "script") scripts.push((await r.request().sizes()).responseBodySize);
+  });
+  await page.goto("/");
+  await page.waitForTimeout(2500);
+  const before = scripts.reduce((sum, size) => sum + size, 0);
+  // The hero's light is part of this. The first load alone is under 220 KB.
+  expect(before).toBeLessThan(320_000);
+  await page.mouse.move(100, 100);
+  await page.evaluate(() => scrollTo({ top: innerHeight * 0.7, behavior: "instant" }));
+  await expect.poll(() => scripts.reduce((sum, size) => sum + size, 0), { timeout: 8000 }).toBeGreaterThan(before + 100_000);
+});
+
 test("every picture on the page loads", async ({ page }, info) => {
   test.skip(info.project.name === "no-script", "the same pictures");
   const lost: string[] = [];

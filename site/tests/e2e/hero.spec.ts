@@ -83,3 +83,26 @@ test("the words stay readable over the light", async ({ page }, info) => {
   }
   expect((0.93 + 0.05) / (lightest + 0.05)).toBeGreaterThan(4.5);
 });
+
+test("when the graphics device is lost the still light comes back", async ({ page }, info) => {
+  test.skip(info.project.name !== "desktop", "the same everywhere");
+  const errors: string[] = [];
+  page.on("pageerror", (e) => errors.push(String(e)));
+  await page.addInitScript(() => {
+    type Adapter = { requestDevice(...given: unknown[]): Promise<object> };
+    const adapter = (window as unknown as { GPUAdapter: { prototype: Adapter } }).GPUAdapter.prototype;
+    const ask = adapter.requestDevice;
+    adapter.requestDevice = async function (...given) {
+      const device = await ask.apply(this, given);
+      Object.assign(window, { device });
+      return device;
+    };
+  });
+  await page.goto("/");
+  const stage = page.locator("#top [data-stage]");
+  await expect(stage).toHaveAttribute("data-stage", "running", { timeout: 10_000 });
+  await page.evaluate(() => (window as unknown as { device: { destroy(): void } }).device.destroy());
+  await expect(stage).toHaveAttribute("data-stage", "still");
+  await page.waitForTimeout(500);
+  expect(errors).toEqual([]);
+});

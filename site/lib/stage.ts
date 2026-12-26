@@ -2,6 +2,7 @@
 
 import { type RefObject, useEffect, useRef, useState } from "react";
 import { wantsStill } from "@/lib/motion";
+import { onceNear } from "@/lib/near";
 
 /** A canvas that shows this little of itself does not run. */
 const LEAST_VISIBLE = 0.15;
@@ -55,7 +56,13 @@ export async function canRun(kind: "webgpu" | "webgl"): Promise<boolean> {
 }
 
 /** What a canvas shows. It is made paused. */
-export type Show = { play(): void; pause(): void; dispose(): void };
+export type Show = {
+  play(): void;
+  pause(): void;
+  dispose(): void;
+  /** Comes true if the show cannot go on, as when the graphics driver restarts. */
+  lost?: Promise<unknown>;
+};
 
 /** `still`: the picture in the canvas's place shows. The others have a canvas that has drawn. */
 export type StageState = "still" | "running" | "paused";
@@ -92,36 +99,37 @@ export function useStage(
       follow();
     });
     const seen = new IntersectionObserver(
-      ([change]) => {
-        entry.visible = change.intersectionRect.height / innerHeight;
+      (changes) => {
+        // Several can come at once on a busy computer. The last is how things are.
+        entry.visible = changes[changes.length - 1].intersectionRect.height / innerHeight;
         choose();
       },
       { threshold: Array.from({ length: 21 }, (_, i) => i / 20) },
     );
     seen.observe(box);
-    const near = new IntersectionObserver(
-      async ([change]) => {
-        if (!change.isIntersecting) return;
-        near.disconnect();
-        try {
-          if (gone || !(await canRun(kind)) || gone) return;
-          const made = await make.current(surface, box);
-          if (gone) return made.dispose();
-          show = made;
-          follow();
-        } catch (error) {
-          // The still picture stays.
-          console.warn(`The ${id} effect cannot run here.`, error);
-        }
-      },
-      { rootMargin: "100% 0px" },
-    );
-    near.observe(box);
+    const callOff = onceNear(box, async () => {
+      try {
+        if (gone || !(await canRun(kind)) || gone) return;
+        const made = await make.current(surface, box);
+        if (gone) return made.dispose();
+        show = made;
+        follow();
+        void made.lost?.then(() => {
+          if (gone) return;
+          show = null;
+          made.pause();
+          setState("still");
+        });
+      } catch (error) {
+        // The still picture stays.
+        console.warn(`The ${id} effect cannot run here.`, error);
+      }
+    });
 
     return () => {
       gone = true;
       seen.disconnect();
-      near.disconnect();
+      callOff();
       leave(id);
       show?.dispose();
     };

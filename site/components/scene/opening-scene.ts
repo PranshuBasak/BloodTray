@@ -13,12 +13,13 @@ import {
   ShaderMaterial,
   Shape,
   SRGBColorSpace,
-  TextureLoader,
+  Texture,
   Vector2,
   WebGLRenderer,
 } from "three";
 import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
 import { corners, MARK_ARROW, MARK_TURNS } from "@/lib/mark";
+import { pause } from "@/lib/near";
 import { loop, type Show } from "@/lib/stage";
 import { openingAt } from "./opening-timeline";
 
@@ -64,7 +65,11 @@ const fragment = /* glsl */ `
 
 /** The mark whose arrows push the app's window open. `progress` says how far, from 0 to 1. */
 export async function openingScene(canvas: HTMLCanvasElement, box: HTMLElement, progress: () => number): Promise<Show> {
-  const picture = await new TextureLoader().loadAsync("/shots/window.webp");
+  // Decoded away from the page's own thread, and the right way up for WebGL.
+  const file = await (await fetch("/shots/window.webp")).blob();
+  const picture = new Texture(await createImageBitmap(file, { imageOrientation: "flipY" }));
+  picture.flipY = false;
+  picture.needsUpdate = true;
   picture.colorSpace = SRGBColorSpace;
   picture.minFilter = LinearMipmapLinearFilter;
 
@@ -72,6 +77,9 @@ export async function openingScene(canvas: HTMLCanvasElement, box: HTMLElement, 
   renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
   renderer.setClearColor(new Color("#0b0b0e"));
   picture.anisotropy = renderer.capabilities.getMaxAnisotropy();
+  await pause();
+  renderer.initTexture(picture);
+  await pause();
 
   const scene = new Scene();
   const rooms = new PMREMGenerator(renderer);
@@ -79,6 +87,7 @@ export async function openingScene(canvas: HTMLCanvasElement, box: HTMLElement, 
   const reflections = rooms.fromScene(room, 0.04);
   scene.environment = reflections.texture;
   scene.environmentIntensity = 0.32;
+  await pause();
   const lamp = new DirectionalLight("#ffffff", 1.5);
   lamp.position.set(-3, 5, 8);
   scene.add(lamp);
@@ -159,6 +168,7 @@ export async function openingScene(canvas: HTMLCanvasElement, box: HTMLElement, 
     camera.updateProjectionMatrix();
     renderer.render(scene, camera);
   };
+  // The window too, which is hidden at first and would else be prepared in the middle of the scene.
   await renderer.compileAsync(scene, camera);
 
   const run = loop(draw);

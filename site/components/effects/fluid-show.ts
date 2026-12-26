@@ -29,15 +29,19 @@ export async function fluidShow(canvas: HTMLCanvasElement, room: HTMLElement, li
   await prepareFluid(fluid, output, layout());
   output.onResize(() => resizeFluid(fluid, output, layout()));
 
+  // A phone has less power to spare: there the light goes at half the pace, which only makes it calmer.
+  const pace = matchMedia("(pointer: coarse)").matches ? 0.5 : 1;
   let owed = 0;
   const run = loop((elapsed) => {
     // A slow computer gets slower light, not a longer wait.
-    owed = Math.min(owed + elapsed, 2 * STEP);
+    owed = Math.min(owed + elapsed * pace, 2 * STEP);
+    if (owed < STEP) return;
     for (; owed >= STEP; owed -= STEP) stepFluid(fluid, stir);
     renderFluid(fluid, output);
   });
   return {
     ...run,
+    lost: gpu.lost,
     dispose() {
       run.pause();
       stir.dispose();

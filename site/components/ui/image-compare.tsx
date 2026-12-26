@@ -34,8 +34,9 @@ export function ImageCompare({
   const drag = useRef<{ v: number; t: number; last: number } | null>(null);
 
   useEffect(() => {
-    const observer = new ResizeObserver(([entry]) => {
-      setSize({ w: entry.contentRect.width, h: entry.contentRect.height });
+    const observer = new ResizeObserver((entries) => {
+      const { width, height } = entries[entries.length - 1].contentRect;
+      setSize({ w: width, h: height });
     });
     observer.observe(box.current!);
     return () => {

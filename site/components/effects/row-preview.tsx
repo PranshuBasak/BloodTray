@@ -3,6 +3,7 @@
 import Image from "next/image";
 import { type RefObject, useEffect, useRef } from "react";
 import { REACT, wantsStill } from "@/lib/motion";
+import { onceNear } from "@/lib/near";
 import type { Tool } from "@/lib/tools";
 import { previewPlace } from "./preview-place";
 
@@ -32,7 +33,8 @@ export function RowPreview({ tool, list }: { tool: Tool | null; list: RefObject<
     if (!box || !rows) return;
     let gone = false;
     let stop = () => {};
-    void import("gsap").then(({ gsap }) => {
+    const callOff = onceNear(rows, async () => {
+      const { gsap } = await import("gsap");
       if (gone) return;
       const still = wantsStill();
       const slide = { duration: still ? 0 : REACT * 1.8, ease: "power3.out" };
@@ -75,6 +77,7 @@ export function RowPreview({ tool, list }: { tool: Tool | null; list: RefObject<
     });
     return () => {
       gone = true;
+      callOff();
       stop();
     };
   }, [list]);

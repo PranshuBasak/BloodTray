@@ -4,7 +4,14 @@ let shared: Promise<Gpu> | undefined;
 
 /** The one graphics device of the page, made for the first effect that needs it. */
 export function pageGpu(): Promise<Gpu> {
-  shared ??= import("vgpu").then(({ init }) => init());
+  shared ??= import("vgpu").then(async ({ init }) => {
+    const gpu = await init();
+    // An effect further down can still have a new one.
+    void gpu.lost.then(() => {
+      shared = undefined;
+    });
+    return gpu;
+  });
   return shared;
 }
 

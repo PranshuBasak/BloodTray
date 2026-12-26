@@ -255,7 +255,7 @@
     transition: color 0.4s;
   }
   [data-line] .scene-lines li {
-    color: #6d6d78;
+    color: #868691;
   }
   [data-line="0"] .scene-lines li:nth-child(1),
   [data-line="1"] .scene-lines li:nth-child(2),
