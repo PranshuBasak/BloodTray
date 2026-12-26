@@ -1,4 +1,4 @@
-import Image from "next/image";
+import { ConvertDemo } from "@/components/convert-demo";
 import { facts } from "@/lib/facts";
 
 export function Convert() {
@@ -12,15 +12,12 @@ export function Convert() {
             or a whole batch at a time.
           </p>
         </div>
-        <Image
+        <ConvertDemo
           src="/photos/marina.webp"
           alt="Cliffs above the sea at dusk, with a striped lighthouse."
-          width={1600}
-          height={900}
-          sizes="92vw"
-          className="mt-12 rounded-xl"
+          name="coast"
+          formats={facts.pictureFormats}
         />
-        <p className="mt-6 font-mono text-[clamp(1.25rem,3.4vw,2.75rem)] tracking-tight">coast.png</p>
       </div>
     </section>
   );

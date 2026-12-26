@@ -141,6 +141,46 @@
   .scene-box:not([data-stage="still"]) > img {
     opacity: 0;
   }
+  /* The bird stands left of the middle of its photo, so its photo hangs over the right edge on a phone
+     and the words go under it. */
+  .reveal-pin {
+    position: relative;
+    padding-block: 0;
+  }
+  .reveal-box {
+    position: relative;
+    aspect-ratio: 1600 / 1060;
+    width: 190vw;
+    margin-left: -20vw;
+  }
+  .reveal-words {
+    position: relative;
+    padding: 0 var(--gutter) 3rem;
+    margin-top: -8vw;
+  }
+  .reveal-photo {
+    mask: var(--outline) 35% 53% / var(--size, 100%) no-repeat;
+  }
+  @media (width >= 48rem) {
+    .reveal-pin {
+      min-height: calc(100svh - var(--bar));
+    }
+    .reveal-box {
+      position: absolute;
+      top: 50%;
+      translate: 0 -50%;
+      width: max(100%, calc((100svh - var(--bar)) * 1600 / 1060));
+      margin-left: 0;
+    }
+    .reveal-words {
+      position: absolute;
+      top: 22%;
+      right: 0;
+      width: 45%;
+      margin-top: 0;
+      padding-bottom: 0;
+    }
+  }
   /* A scene that stays in the window while the page scrolls past it. Without motion or without
      JavaScript it is an ordinary section. */
   @media (scripting: enabled) and (prefers-reduced-motion: no-preference) {
@@ -165,6 +205,9 @@
         padding-block: 3.5rem 1rem;
       }
     }
+  }
+  .scene-pin.reveal-pin {
+    padding-block: 0;
   }
   .scene-lines li {
     transition: color 0.4s;
