@@ -2,7 +2,7 @@
 
 A Windows tray app with many small tools. Traylit is a rewrite of `noqter/QUANT` in
 [Blood](https://github.com/anomalyco/blood). It opens like the original and lists all 103 of its
-tools; 39 of them work so far.
+tools; 60 of them work so far.
 
 Blood is pre-alpha and changes often, so the version is pinned in `workspace.blood`.
 
@@ -13,12 +13,28 @@ Blood is pre-alpha and changes often, so the version is pinned in `workspace.blo
 | Text | Word count, Letter case, Clean lines, JSON formatter, Base64, URL encoding |
 | Utilities | Password maker, UUID generator, Color picker, Unix time, Data size, Percentages, Symbol library |
 | Time | Random picker, Stopwatch, Countdown |
-| Color | Color contrast, Color shades, Gradient maker |
-| Video | Video speed, Frame rate, Video size, Rotate video, Video crop, Loop video, Convert to MP4, Video frame, Video to GIF, Mute video, Compress video |
-| Audio | Normalize audio, Reduce noise, Mono audio, Audio speed, Bass boost, Fade in, Shorten pauses, Audio volume, Extract audio |
+| Color | Color contrast, Color shades, Gradient maker, Color Finder, Photo palette, Image info |
+| Images | Crop, effects, blur, JPEG size, pixelate, sharpen, avatar, border, rotate, convert and resize an image, Remove background, QR code |
+| Video | Video speed, Frame rate, Video size, Rotate video, Video crop, Loop video, Convert to MP4, Video frame, Video to GIF, Mute video, Compress video, Fit, Reframe |
+| Audio | Normalize audio, Reduce noise, Mono audio, Audio speed, Bass boost, Fade in, Shorten pauses, Audio volume, Extract audio, Voice Split |
+| Files | Mega Converter (34 formats), Documents & PDF |
 
 The video and audio tools need [ffmpeg](https://ffmpeg.org): a `tools\` folder beside
-`Traylit.exe` holding `ffmpeg.exe` is used if there is one, else ffmpeg is looked for on `PATH`.
+`Traylit.exe` holding `ffmpeg.exe` and `ffprobe.exe` is used if there is one, else they are looked
+for on `PATH`.
+
+The **Library** page has the results: small pictures, search, order, rename, copy, export and the
+Recycle Bin. Pictures open in the app, everything else in your usual program.
+
+What else some tools need:
+
+- Remove background and Voice Split use the ONNX Runtime of Windows (`System32\onnxruntime.dll`); a
+  newer `onnxruntime.dll` in `tools\` goes before it.
+- Voice Split downloads the Spleeter models (49 MB) from GitHub the first time, checks them, and
+  keeps them in `%APPDATA%\Traylit\Models`. Nothing else goes online.
+- Word, Excel and PowerPoint files become PDF through [LibreOffice](https://www.libreoffice.org), and
+  PDFs get smaller through [Ghostscript](https://ghostscript.com), if you have them installed.
+- Text in PDFs is read with the languages that Windows has for it (Settings > Time & language).
 
 ## Set up
 
@@ -29,8 +45,8 @@ powershell -ExecutionPolicy Bypass -File tools\setup.ps1
 ```
 
 It checks for Blood, LLVM, the MSVC build tools and git, and prints the install command for anything
-missing. Then it downloads the Windows SDK into `.toolchain` and the QUANT source, which serves as
-the specification, into `.reference`. The script itself needs no administrator rights; installing
+missing. Then it downloads the Windows SDK and the U-2-Net model for Remove background into
+`.toolchain`, and the QUANT source, which serves as the specification, into `.reference`. The script itself needs no administrator rights; installing
 LLVM and the Build Tools does. It is safe to run again. `-ExecutionPolicy Bypass` is there because a
 Windows PC does not run scripts by default.
 
@@ -41,8 +57,8 @@ tools\build.cmd
 out\Traylit.exe
 ```
 
-This makes a release build, `out\Traylit.exe`, with its `assets\` folder beside it. The two
-belong together.
+This makes a release build, `out\Traylit.exe`, with its `assets\` and `models\` folders beside it.
+They belong together.
 
 Closing the window hides it to the tray. The tray icon, a second start and Ctrl+Alt+F11 bring it
 back; Quit is in the tray menu. A countdown that ends while the window is hidden or minimized is
@@ -58,6 +74,7 @@ usual `Downloads\QUANT` is not.
 
 - A crash during a job ends the app at once, and can leave a `.traylit-<number>` folder with an
   unfinished file in the output folder. A start removes such folders once they are a day old.
+- Pictures can have up to 67 megapixels, the limit of Blood's `image` package.
 - Controls scrolled out of view cannot be reached with the Tab key (Blood 0.0.23).
 - ffmpeg installed while Traylit runs, with `winget install Gyan.FFmpeg`, is found only after
   Traylit is quit from the tray and started again.
@@ -66,6 +83,8 @@ usual `Downloads\QUANT` is not.
 
 ```bat
 tools\b.cmd blood test core
+tools\b.cmd blood test pictures
+tools\b.cmd blood test vision
 tools\b.cmd blood test engine
 tools\b.cmd blood test host
 tools\b.cmd blood test app
@@ -76,4 +95,5 @@ through it. The `engine` and `app` tests run the ffmpeg on `PATH`.
 
 ## License
 
-MIT, see `LICENSE`.
+MIT, see `LICENSE`. `vision/native/onnxruntime_c_api.h` is from Microsoft's ONNX Runtime, also MIT,
+see `vision/native/LICENSE-onnxruntime`.
