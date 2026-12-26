@@ -48,6 +48,17 @@ export function buildTools(catalogue, ported, icons) {
     });
 }
 
+/** The page that stands for each group, and what it is given: a file of scripts/demo or a text.
+ * @type {Record<Group, [tool: string, given: string]>} */
+export const COVERS = {
+  photo: ["palette", "milkyway.jpg"],
+  video: ["frame", "coast.mp4"],
+  audio: ["normalize", "interview.mp3"],
+  utils: ["symbols", ""],
+  text: ["json", '{"name":"Traylit","tools":60,"tray":true,"kinds":["images","video","audio"]}'],
+  time: ["countdown", ""],
+};
+
 /** Runs `job` for each of `items`, at most `width` at once.
  * @template T @param {T[]} items @param {number} width @param {(item: T) => Promise<void>} job */
 async function inParallel(items, width, job) {
@@ -73,20 +84,27 @@ async function main() {
   await mkdir(shots, { recursive: true });
   await mkdir(join(site, "content"), { recursive: true });
   const temp = await mkdtemp(join(tmpdir(), "traylit-shots-"));
-  const picture = async (/** @type {string} */ page) => {
-    const png = join(temp, `${page}.png`);
+  // A file takes the app a while to read, and its picture is taken after so many frames.
+  const picture = async (/** @type {string} */ page, given = "", frames = 2) => {
+    const png = join(temp, `${page}${given && "-given"}.png`);
     await promisify(execFile)(
       join(repo, "out", "Traylit.exe"),
-      ["--headless-render", png, "--frames", "2", "--open", page],
-      { timeout: 20_000 },
+      ["--headless-render", png, "--frames", String(frames), "--open", page, ...(given ? ["--with", given] : [])],
+      { timeout: 40_000 },
     );
     return sharp(await readFile(png));
   };
+  // The part of the window right of its sidebar, which is where the tool is.
+  const PAGE = { left: 382, top: 0, width: 1578, height: 1060 };
   try {
     await inParallel(tools.filter((t) => t.working), 4, async (tool) => {
-      // The part of the window right of its sidebar, which is where the tool is.
-      const page = (await picture(tool.id)).extract({ left: 382, top: 0, width: 1578, height: 1060 });
+      const page = (await picture(tool.id)).extract(PAGE);
       await page.resize(1000).webp({ quality: 82 }).toFile(join(shots, `${tool.id}.webp`));
+    });
+    await inParallel(Object.entries(COVERS), 3, async ([group, [tool, given]]) => {
+      const file = /^[\w-]+\.\w+$/.test(given) ? join(site, "scripts", "demo", given) : given;
+      const page = (await picture(tool, file, given ? 6000 : 2)).extract({ ...PAGE, height: 1240 });
+      await page.webp({ quality: 86 }).toFile(join(shots, `kind-${group}.webp`));
     });
     await (await picture("images")).webp({ quality: 88 }).toFile(join(shots, "window.webp"));
   } finally {

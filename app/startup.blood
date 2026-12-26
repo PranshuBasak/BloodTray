@@ -161,18 +161,23 @@ priv fn pictured_page(args: Vec<str>, tools: Vec<traylit.core.Tool>) -> Option<P
     if !render_only(args) {
         return .None
     }
-    let wanted = ""
-    for i in 1..args.len() {
-        if args[i - 1] == "--open" {
-            wanted = args[i].clone()
-        }
-    }
+    let wanted = option_of(args, "--open")
     for i in 0..tools.len() {
         if tools[i].id == wanted {
             return .Some(.Tool(i))
         }
     }
     if wanted == "images" { .Some(.Images) } else { .None }
+}
+
+/// What follows `name` in `args`, or nothing.
+priv fn option_of(args: Vec<str>, name: str) -> str {
+    for i in 1..args.len() {
+        if args[i - 1] == name {
+            return args[i].clone()
+        }
+    }
+    ""
 }
 
 /// The settings of a run that pictures one page: the same everywhere, and nothing of the user's.
@@ -183,11 +188,11 @@ priv fn picture_prefs() -> traylit.core.Prefs {
     prefs
 }
 
-/// Whether `msg` ends the app. The others that come while a page is pictured are from keys that the
-/// UI library makes up.
-priv fn ends_run(msg: Msg) -> bool {
+/// Whether `msg` counts while a page is pictured: the time, which some pages wait for, and the end of
+/// the app. The others are from keys that the UI library makes up.
+priv fn heard_still(msg: Msg) -> bool {
     match msg {
-        .CloseWindow | .Quit => true,
+        .CloseWindow | .Quit | .Tick { .. } => true,
         _ => false,
     }
 }

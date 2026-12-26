@@ -13,6 +13,12 @@ const eslintConfig = defineConfig([
     "build/**",
     "next-env.d.ts",
   ]),
+  {
+    // Installed as it is from affectUI. It keeps its newest props in a ref, and its covers are plain
+    // images so that they can be any content.
+    files: ["components/ui/cover-flow.tsx"],
+    rules: { "react-hooks/refs": "off", "@next/next/no-img-element": "off" },
+  },
 ]);
 
 export default eslintConfig;

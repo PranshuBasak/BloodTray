@@ -39,6 +39,8 @@ priv struct Program {
     priv dots: f32 = 1.0,
     /// Only a page is to be pictured: the keys that the UI library makes up for such a run do nothing.
     priv still: bool = false,
+    /// The file or the text that the pictured page is given.
+    priv given: str = "",
     /// The window's handle in the UI library, 0 until it is open.
     priv window: u64 = 0,
 }
@@ -96,7 +98,7 @@ priv fn launch(render: bool, args: Vec<str>) -> u8 needs { ui.WindowHost, trayli
         .Some(.Images) => { state.category = IMAGES }
         .None => {}
     }
-    let program = Program { driver: new_driver(state.prefs), state: move state, drawings: assets.icons.clone(), still: pictured.is_some() }
+    let program = Program { driver: new_driver(state.prefs), state: move state, drawings: assets.icons.clone(), still: pictured.is_some(), given: option_of(args, "--with") }
 
     let orders = std.sync.Channel.new<JobOrder>(0)
     let ended = std.sync.Channel.new<Outcome>(0)
@@ -175,7 +177,7 @@ priv fn show(mut p: Program, render: bool, data: str, bitmaps: Vec<IconBitmap>, 
     let adopted = false
     let dressed = false
     while runner.next(mut p, declare, { _, p, mut v => draw(p.state, mut v) }, { mut p, move msg, mut commands =>
-        if !p.still || ends_run(msg) {
+        if !p.still || heard_still(msg) {
             hear(mut p, move msg, mut commands, orders, loads, cancel)
         }
     }) {
@@ -193,6 +195,12 @@ priv fn show(mut p: Program, render: bool, data: str, bitmaps: Vec<IconBitmap>, 
             dressed = true
             dress(mut p, mut runner, bitmaps, mark, info.scale)
             show_page_icon(mut p)
+            if p.still && !p.given.is_empty() {
+                let given: Msg = if takes_file(p.state) { .Host(.Drop { paths: [p.given.clone()] }) } else { .Pasted(.Input, p.given.clone()) }
+                let window = p.window
+                serve(mut p.driver, mut p.state, move given, { act => outside(act, window, orders, loads, cancel) })
+                runner.invalidate(ui.app.MAIN)
+            }
         }
         // After the turn that gave the field the keyboard, which also put the caret there.
         if std.mem.replace(mut p.driver.select, .None) is .Some((field, length)) {

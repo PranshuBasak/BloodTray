@@ -16,7 +16,7 @@ export const viewport: Viewport = { themeColor: "#0b0b0e", colorScheme: "dark" }
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
-    <html lang="en" className={`${schibsted.variable} ${martian.variable}`}>
+    <html lang="en" className={`dark ${schibsted.variable} ${martian.variable}`}>
       <body>{children}</body>
     </html>
   );

@@ -168,14 +168,20 @@ test "a picture can be asked of one tool's page, by the tool's id, and of the im
     assert pictured_page([r"C:\Traylit.exe", "--open", "mega"], tools) == .None
 }
 
+test "a pictured page can be given a file or a text" {
+    let run: Vec<str> = [r"C:\Traylit.exe", "--headless-render", "a.png", "--open", "crop", "--with", r"C:\fox.jpg"]
+    assert option_of(run, "--with") == r"C:\fox.jpg" && option_of(run, "--open") == "crop"
+    assert option_of([r"C:\Traylit.exe", "--with"], "--with") == "" && option_of([r"C:\Traylit.exe"], "--with") == ""
+}
+
 test "a picture of a page is in English and full size, whatever the settings say" {
     let prefs = picture_prefs()
     assert prefs.en && first_size(prefs) == (980.0, 660.0) && prefs.folder == ""
 }
 
-test "while a page is pictured only the end of the run is heard" {
-    assert ends_run(.CloseWindow) && ends_run(.Quit)
-    assert !ends_run(.Back) && !ends_run(.Go(.Tools)) && !ends_run(.Search("a"))
+test "while a page is pictured only the time and the end of the run are heard" {
+    assert heard_still(.CloseWindow) && heard_still(.Quit) && heard_still(.Tick { now_ns: 0, unix_s: 0 })
+    assert !heard_still(.Back) && !heard_still(.Go(.Tools)) && !heard_still(.Search("a"))
 }
 
 test "the original's default folder is known, and its settings naming it give Traylit's own" {
