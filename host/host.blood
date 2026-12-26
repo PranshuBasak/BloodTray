@@ -252,7 +252,7 @@ pub fn limit_window(most: Option<(f32, f32)>, maximizable: bool) needs { HostSys
     HostSys.limit(whole_points(width), whole_points(height), if maximizable { 1 } else { 0 })
 }
 
-/// Whether Ctrl and Shift are held down, as of the message of the window that is being handled.
+/// Whether Ctrl and Shift were held down for the last click or key in the window taken by `adopt`.
 pub fn held_keys() -> (bool, bool) needs { HostSys } {
     let keys = HostSys.held_keys()
     (keys & 1 != 0, keys & 2 != 0)

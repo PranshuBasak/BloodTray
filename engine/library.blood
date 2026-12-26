@@ -269,8 +269,13 @@ pub fn small_picture(entry: Entry, folder: str, programs: Programs, cancel: std.
     }
     // Under another name until it is whole.
     let part = "$kept.part.jpg"
-    for start in ["1", "0"] {
-        let args: Vec<str> = ["-hide_banner", "-nostdin", "-v", "error", "-y", "-protocol_whitelist", "file,pipe", "-ss", start.clone()]
+    // Asked for a time, ffmpeg finds nothing in a single picture.
+    let starts: Vec<str> = if entry.kind == .Image { [""] } else { ["1", "0"] }
+    for start in starts {
+        let args: Vec<str> = ["-hide_banner", "-nostdin", "-v", "error", "-y", "-protocol_whitelist", "file,pipe"]
+        if !start.is_empty() {
+            args.append_move(["-ss", start.clone()])
+        }
         args.append_move(["-i", entry.path.clone(), "-frames:v", "1", "-an", "-vf"])
         args.append_move(["scale=$THUMB_W:$THUMB_H:force_original_aspect_ratio=decrease", "-q:v", "4", "-update", "1", part.clone()])
         let ran = try ended_well(find_tool(programs.tools_dir, "ffmpeg.exe"), move args, "$kept.log", "", cancel)

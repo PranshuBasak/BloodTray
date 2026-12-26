@@ -175,6 +175,13 @@ test "pictures and videos get a small picture, which is kept" {
             }
         }
         assert names_in(thumbs)?.len() == 2
+        // Pictures that only ffmpeg can read have no time to jump to.
+        for name in ["p.tga", "p.ico"] {
+            check_ffmpeg(["-i", inside(root, "p.png"), "-vf", "scale=100:50", inside(root, name)])?
+            let img = small_picture(entry_named(root, name), thumbs, Programs {}, cancel)
+            assert img is .Some(img) && img.w == 480 && img.h == 240
+            forget_small(entry_named(root, name), thumbs)
+        }
         for name in ["bad.png", "a.txt"] {
             assert small_picture(entry_named(root, name), thumbs, Programs {}, cancel).is_none()
         }

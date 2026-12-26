@@ -113,6 +113,9 @@ Icon g_main_big;
 Icon g_main_small;
 HICON g_old_big = nullptr;
 HICON g_old_small = nullptr;
+// Ctrl (1) and Shift (2) as they were held for the last click or key in the main window. By the time
+// the app hears of a quick click, they can be up again.
+uint32_t g_held = 0;
 int g_most_width = 0;  // Of the inside of the main window, in logical points; 0 for no limit.
 int g_most_height = 0;
 
@@ -422,6 +425,13 @@ LRESULT CALLBACK main_proc(HWND window, UINT message, WPARAM w, LPARAM l, UINT_P
                 DragFinish(drop);
                 return 0;
             }
+            case WM_LBUTTONDOWN:
+            case WM_LBUTTONDBLCLK:
+                g_held = (w & MK_CONTROL ? 1u : 0u) | (w & MK_SHIFT ? 2u : 0u);
+                break;
+            case WM_KEYDOWN:
+                g_held = (GetKeyState(VK_CONTROL) < 0 ? 1u : 0u) | (GetKeyState(VK_SHIFT) < 0 ? 2u : 0u);
+                break;
             case WM_RBUTTONUP:
                 push_right_click(window, w, l);
                 break;  // The UI library has to see it too.
@@ -781,9 +791,7 @@ extern "C" void traylit_host_limit(uint32_t width, uint32_t height, uint32_t max
                  SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
 }
 
-extern "C" uint32_t traylit_host_held_keys(void) {
-    return (GetKeyState(VK_CONTROL) < 0 ? 1u : 0u) | (GetKeyState(VK_SHIFT) < 0 ? 2u : 0u);
-}
+extern "C" uint32_t traylit_host_held_keys(void) { return g_held; }
 
 extern "C" uint32_t traylit_host_language(void) { return GetUserDefaultUILanguage(); }
 
