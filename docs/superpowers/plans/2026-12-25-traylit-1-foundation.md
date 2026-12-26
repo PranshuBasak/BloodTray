@@ -393,7 +393,7 @@
 **Interfaces:**
 - Produces, in `traylit.host`:
   - `Event` variants `Picked { paths: Vec<str> }` (empty when cancelled) and `FolderPicked { path: str }` (empty when cancelled); wire kinds `picked` and `folder`
-  - `pub fn pick_files(title: str, extensions: Vec<str>, many: bool) -> bool`, `pub fn pick_folder(title: str, start: str) -> bool`: true when the dialog opens, false when one is already open. The answer arrives through `next_event`
+  - `pub fn pick_files(title: str, extensions: Vec<str>, many: bool, all_files: str) -> bool`, `pub fn pick_folder(title: str, start: str) -> bool`: true when the dialog opens, false when one is already open. The answer arrives through `next_event`
   - `pub fn reveal(path: str) -> bool` (selects the file in Explorer), `pub fn open_folder(path: str) -> bool`
   - `pub fn copy_text(text: str) -> bool`
 - [ ] **Step 1:** Write failing `decode` tests for both kinds, including cancelled ones, and a `copy_text` round trip in the probe that restores the previous clipboard text.
