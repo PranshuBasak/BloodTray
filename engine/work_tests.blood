@@ -1,0 +1,173 @@
+namespace traylit.engine
+
+/// The errors that carry nothing, and one of each that carry something.
+priv fn some_errors() -> Vec<Error> {
+    [
+        .MissingFile, .InvalidOption, .InvalidFormat, .InvalidVolume, .InvalidFrameTime, .PastEnd,
+        .MissingTrack, .Unreadable, .Cancelled, .EmptyResult, .TooManyNames, .UnknownTool,
+        .NeedsOffice, .NeedsGhostscript, .NoOcrLanguage, .PdfUnreadable, .PdfNotSmaller, .WrongAction,
+        .FitLimit, .NoLength, .NoSubject, .NoRuntime, .BadModel,
+        .DownloadFailed, .BadDownload,
+        .InvalidName, .NameTaken, .FileChanged, .CannotMove, .CannotRecycle,
+        .PictureTooLarge, .PictureUnreadable, .TooLargeForWebp, .NoText, .TextTooLong, .OutOfMemory,
+        .CantStart { name: "a b.exe" }, .Tool { line: "x: 1 ž" }, .Io { detail: r"C:\a: 5" },
+    ]
+}
+
+test "an error comes back from its code as it was" {
+    for e in some_errors() {
+        assert error_from(error_code(e)) == .Some(e.clone())
+    }
+    for code in ["", "nope", "tool", "Missing-file"] {
+        assert error_from(code).is_none()
+    }
+}
+
+/// A picture with four colours and a see-through corner.
+priv fn save_sample(path: str) needs { std.sys.Fs } fails { std.sys.IoError, traylit.pictures.Error } {
+    let pixels: Vec<u8> = []
+    for y in 0..48 {
+        for x in 0..64 {
+            let alpha: u8 = if x < 8 && y < 8 { 0 } else { 255 }
+            let red: u8 = if x < 32 { 220 } else { 20 }
+            let blue: u8 = if y < 24 { 200 } else { 30 }
+            pixels.append_move([red, 90, blue, alpha])
+        }
+    }
+    let img = image.Image { w: 64, h: 48, pixels }
+    std.sys.Fs.write(path, traylit.pictures.save(img, "png", 100)?)?
+}
+
+priv fn job_for(kind: str, option: str, source: str, en: bool) -> Job {
+    Job { kind: kind.clone(), source: source.clone(), option: option.clone(), en }
+}
+
+/// Runs `job` in this process, with a flag nothing sets.
+priv fn run_job(job: Job, output: str) -> Vec<str> needs { std.sys.Fs, std.sys.Process, traylit.vision.VisionSys } fails { Error } {
+    let cancel: std.sync.Shared<std.sync.Atomic<u64>> = std.sync.Shared.new_atomic<u64>(0)
+    defer std.sync.Shared.release_atomic(move cancel)
+    process(job, output, Programs {}, cancel)?
+}
+
+test "every picture tool makes its file, with a name in the language of the app" {
+    let tools: [(str, str, str, str, u32, u32); 11] = [
+        ("crop", "square", "crop.png", "crop.png", 48, 48),
+        ("effects", "gray", "effects.png", "effects.png", 64, 48),
+        ("blur", "5", "blur.png", "blur.png", 64, 48),
+        ("jpeg", "75", "jpeg.jpg", "jpeg.jpg", 64, 48),
+        ("pixel", "12", "pixel.png", "pixel.png", 64, 48),
+        ("sharpen", "1", "sharpen.png", "sharpen.png", 64, 48),
+        ("avatar", "128", "avatar.png", "avatar.png", 128, 128),
+        ("border", "16", "border.png", "border.png", 96, 80),
+        ("rotate", "right", "rotated.png", "otoceno.png", 48, 64),
+        ("convert", "webp", "converted.webp", "prevod.webp", 64, 48),
+        ("resize", "32", "resized.png", "zmenseno.png", 32, 24),
+    ]
+    provide { std.sys.Host, traylit.vision.VisionSys } {
+        let temp = std.r#test.TempDir.with_prefix("traylit-pictures")?
+        defer std.r#test.TempDir.close_quiet(move temp)
+        let root = std.r#test.TempDir.path(temp)
+        let source = inside(root, "žluť & 100%.png")
+        save_sample(source)?
+        for (kind, option, english, czech, w, h) in tools {
+            for en in [true, false] {
+                let out = inside(root, if en { "en" } else { "cs" })
+                let made = run_job(job_for(kind, option, source, en), out)?
+                assert made == [inside(inside(out, "Images"), "žluť & 100% - ${if en { english } else { czech }}")]
+                let img = traylit.pictures.read(std.sys.Fs.read(made[0])?.view_of(), traylit.pictures.MAX_PIXELS)?
+                assert img.w == w && img.h == h
+            }
+        }
+        assert names_in(inside(root, "en"))? == ["Images"]
+    }
+}
+
+test "a QR code is made from the text itself" {
+    provide { std.sys.Host, traylit.vision.VisionSys } {
+        let temp = std.r#test.TempDir.with_prefix("traylit-code")?
+        defer std.r#test.TempDir.close_quiet(move temp)
+        let out = inside(std.r#test.TempDir.path(temp), "out")
+        assert run_job(job_for("qr", "", "https://example.com/?a=\"1\"\nb", true), out)? == [inside(inside(out, "Images"), "QR code.png")]
+        assert run_job(job_for("qr", "", "x", false), out)? == [inside(inside(out, "Images"), "QR kod.png")]
+        assert (try run_job(job_for("qr", "", " \n\t", true), out)).err() == .Some(.NoText)
+        let long: str = ""
+        while long.len() < 2332 {
+            long.push("x")
+        }
+        assert (try run_job(job_for("qr", "", long, true), out)).err() == .Some(.TextTooLong)
+    }
+}
+
+test "a file that is no picture, and an option a tool lacks, have their errors" {
+    provide { std.sys.Host, traylit.vision.VisionSys } {
+        let temp = std.r#test.TempDir.with_prefix("traylit-nopicture")?
+        defer std.r#test.TempDir.close_quiet(move temp)
+        let root = std.r#test.TempDir.path(temp)
+        let out = inside(root, "out")
+        let source = inside(root, "a.png")
+        std.sys.write_text(source, "no picture")?
+        assert (try run_job(job_for("blur", "5", source, true), out)).err() == .Some(.PictureUnreadable)
+        save_sample(source)?
+        assert (try run_job(job_for("blur", "6", source, true), out)).err() == .Some(.InvalidOption)
+        assert (try run_job(job_for("convert", "tiff", source, true), out)).err() == .Some(.InvalidFormat)
+        assert names_in(out)?.is_empty()
+    }
+}
+
+/// Runs the tools with a child that is cmd.exe, which knows nothing of `--work` and ends as told.
+test "a child that ends without a word means there was no room for the file" {
+    provide { std.sys.Host, traylit.vision.VisionSys } {
+        let temp = std.r#test.TempDir.with_prefix("traylit-child")?
+        defer std.r#test.TempDir.close_quiet(move temp)
+        let root = std.r#test.TempDir.path(temp)
+        let out = inside(root, "out")
+        let source = inside(root, "a.png")
+        save_sample(source)?
+        let cancel: std.sync.Shared<std.sync.Atomic<u64>> = std.sync.Shared.new_atomic<u64>(0)
+        defer std.sync.Shared.release_atomic(move cancel)
+        // `where` fails at once for a file it cannot find, and says so in words that are no code.
+        let mute = Programs { worker: "where.exe" }
+        assert (try process(job_for("blur", "5", source, true), out, mute, cancel)).err() == .Some(.OutOfMemory)
+        assert names_in(out)?.is_empty()
+        let gone = Programs { worker: r"C:\no\such\Traylit.exe" }
+        assert (try process(job_for("blur", "5", source, true), out, gone, cancel)).err() == .Some(.CantStart { name: "Traylit.exe" })
+    }
+}
+
+test "what the child does with its arguments" {
+    provide { std.sys.Host, traylit.vision.VisionSys } {
+        let temp = std.r#test.TempDir.with_prefix("traylit-args")?
+        defer std.r#test.TempDir.close_quiet(move temp)
+        let root = std.r#test.TempDir.path(temp)
+        let source = inside(root, "a.png")
+        save_sample(source)?
+        assert is_work(["--work", "blur"]) && !is_work(["a", "--work"]) && !is_work([])
+        assert work(["--work", "rotate", "left", "cs", source.clone(), root.clone(), "", ""]) == 0
+        assert names_in(inside(root, "made"))? == ["a - otoceno.png"]
+        assert work(["--work", "rotate", "up", "cs", source.clone(), root.clone(), "", ""]) == 1
+        assert work(["--work", "rotate"]) == 1
+    }
+}
+
+test "each file of several is worked on, and what goes wrong is told of the one it is about" {
+    provide { std.sys.Host, traylit.vision.VisionSys } {
+        let temp = std.r#test.TempDir.with_prefix("traylit-several")?
+        defer std.r#test.TempDir.close_quiet(move temp)
+        let root = std.r#test.TempDir.path(temp)
+        let out = inside(root, "out")
+        let (a, b, c) = (inside(root, "a.png"), inside(root, "b.png"), inside(root, "c.png"))
+        save_sample(a)?
+        std.sys.write_text(b, "no picture")?
+        save_sample(c)?
+        let cancel: std.sync.Shared<std.sync.Atomic<u64>> = std.sync.Shared.new_atomic<u64>(0)
+        defer std.sync.Shared.release_atomic(move cancel)
+        let job = Job { kind: "blur", source: a.clone(), option: "2", en: true, more: [b.clone(), c.clone()] }
+        let batch = process_all(job, out, Programs {}, cancel)
+        assert batch.made == [inside(inside(out, "Images"), "a - blur.png"), inside(inside(out, "Images"), "c - blur.png")]
+        assert batch.failed.len() == 1 && batch.failed[0].0 == "b.png" && batch.failed[0].1 == .PictureUnreadable
+        // A cancel ends it with the file it finds.
+        cancel.with { flag => flag.store(1, .Release) }
+        let stopped = process_all(job, out, Programs {}, cancel)
+        assert stopped.made.is_empty() && stopped.failed.len() == 1 && stopped.failed[0].1 == .Cancelled
+    }
+}

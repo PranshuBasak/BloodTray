@@ -1,0 +1,143 @@
+namespace traylit.engine
+
+// Work that a broken file could end, or that needs more memory than there is. The app does it in a
+// child, `Traylit.exe --work <kind> <option> <en|cs> <source> <folder> <tools> <models>`. The child
+// leaves its results in the folder `made` inside `folder`, and says in one line on stderr why there
+// are none.
+
+priv const FLAG: str = "--work"
+priv const MADE: str = "made"
+priv const ERROR_MARK: str = "traylit-error:"
+
+/// How good a JPEG is that a picture is converted to.
+priv const JPEG_QUALITY: u32 = 92
+
+/// Whether the app was started, with these arguments, to be such a child.
+pub fn is_work(args: Vec<str>) -> bool {
+    !args.is_empty() && args[0] == FLAG
+}
+
+/// What the child does. The result is what it ends with: 0 if there are results.
+pub fn work(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, traylit.vision.VisionSys } {
+    if args.len() != 8 {
+        std.sys.Stdio.eprintln("$ERROR_MARK${error_code(.UnknownTool)}")
+        return 1
+    }
+    let job = Job { kind: args[1].clone(), option: args[2].clone(), en: args[3] == "en", source: args[4].clone() }
+    let programs = Programs { tools_dir: args[6].clone(), models_dir: args[7].clone() }
+    let done = try work_here(job, args[5], programs)
+    if done is .Err(error) {
+        std.sys.Stdio.eprintln("$ERROR_MARK${error_code(error)}")
+        return 1
+    }
+    0
+}
+
+/// Does `job` in a child, or in this process if there is no program for one, and returns the
+/// results in the order of their names.
+priv fn make_apart(job: Job, folder: str, programs: Programs, cancel: std.sync.Shared<std.sync.Atomic<u64>>) -> Vec<str> needs { std.sys.Fs, std.sys.Process, traylit.vision.VisionSys } fails { std.sys.IoError, Error } {
+    if programs.worker.is_empty() {
+        work_here(job, folder, programs)?
+    } else {
+        let log = join(folder, LOG_NAME)
+        let args: Vec<str> = [FLAG, job.kind.clone(), job.option.clone(), if job.en { "en" } else { "cs" }, job.source.clone(), folder.clone()]
+        args.append_move([programs.tools_dir.clone(), programs.models_dir.clone()])
+        if !ended_well(programs.worker, move args, log, "", cancel)? {
+            fail told_error(read_log(log))
+        }
+    }
+    let made = join(folder, MADE)
+    let names: Vec<str> = [entry.name.clone() for entry in std.sys.Fs.list(made)?]
+    names.sort()
+    [join(made, name) for name in names]
+}
+
+/// The error the child has told of in its `log`.
+priv fn told_error(log: str) -> Error {
+    for line in log.lines() {
+        if line.starts_with(ERROR_MARK) {
+            let code = line[ERROR_MARK.len()..].clone()
+            return error_from(code) ?? Error.OutOfMemory
+        }
+    }
+    .OutOfMemory
+}
+
+/// Does `job` in this process.
+priv fn work_here(job: Job, folder: str, programs: Programs) needs { std.sys.Fs, traylit.vision.VisionSys } fails { Error } {
+    try {
+        let made = join(folder, MADE)
+        std.sys.Fs.make_dir_all(made)?
+        if family(job.kind) == .Picture {
+            make_picture(job, made)?
+        } else if job.kind == "paper" {
+            read_paper(job, made)?
+        } else if job.kind == "cutout" {
+            cut_out(job, made, programs)?
+        } else if job.kind == "voicesplit" {
+            split_here(job, made, programs)?
+        } else {
+            fail Error.UnknownTool
+        }
+    } catch {
+        std.sys.IoError { kind, path } => fail io_failed(kind, path),
+        _ => ?,
+    }
+}
+
+/// The error of the engine for one of `pictures`.
+priv fn picture_error(e: traylit.pictures.Error) -> Error {
+    match e {
+        .TooLarge => .PictureTooLarge,
+        .Unreadable => .PictureUnreadable,
+        .TooLargeForWebp => .TooLargeForWebp,
+    }
+}
+
+priv fn open_picture(path: str) -> image.Image needs { std.sys.Fs } fails { std.sys.IoError, Error } {
+    let bytes = std.sys.Fs.read(path)?
+    try {
+        traylit.pictures.read(bytes.view_of(), traylit.pictures.MAX_PIXELS)?
+    } catch {
+        e => fail picture_error(e),
+    }
+}
+
+/// Makes the result of a picture tool in the folder `made`.
+priv fn make_picture(job: Job, made: str) needs { std.sys.Fs } fails { std.sys.IoError, Error } {
+    let name = output_name(job.kind, job.option, result_stem(job.source), job.en)?
+    let format = split_extension(name).1[1..].clone()
+    let quality = if job.kind == "jpeg" { number(job.option, [55, 75, 90])?.to_u32() } else { JPEG_QUALITY }
+    let img = open_picture(job.source)?
+    let changed = try {
+        traylit.pictures.apply(job.kind, job.option, move img)?
+    } catch {
+        traylit.pictures.BadOption {} => fail Error.InvalidOption,
+        traylit.pictures.Error.TooLarge => fail Error.PictureTooLarge,
+        _ => fail Error.PictureUnreadable,
+    }
+    std.sys.Fs.write(join(made, name), saved_picture(changed, format, quality)?)?
+}
+
+priv fn saved_picture(img: image.Image, format: str, quality: u32) -> Vec<u8> fails { Error } {
+    try {
+        traylit.pictures.save(img, format, quality)?
+    } catch {
+        e => fail picture_error(e),
+    }
+}
+
+/// Makes the QR code of the text that is the source of `job`, and returns where it is.
+priv fn make_code(job: Job, folder: str) -> str needs { std.sys.Fs } fails { std.sys.IoError, Error } {
+    if std.text.split_whitespace(job.source).is_empty() {
+        fail .NoText
+    }
+    let img = try {
+        traylit.pictures.qr_picture(job.source)?
+    } catch {
+        _ => fail .TextTooLong,
+    }
+    let path = join(folder, tr(job.en, "QR kod.png", "QR code.png"))
+    std.sys.Fs.write(path, saved_picture(img, "png", JPEG_QUALITY)?)?
+    path
+}

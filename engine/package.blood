@@ -4,5 +4,10 @@ Package {
     caps: []
     // Only for the tests, which publish into real temporary folders, two tasks at once among them,
     // and run the real ffmpeg.
-    test_caps: [.Clock, .Env, .Fs, .Process, .Scheduler]
+    test_caps: [.Clock, .Env, .Fs, .Process, .Scheduler, .Stdio]
+    deps: [
+        Dep { name: "image", source: .Blood }
+        Dep { name: "traylit.pictures" }
+        Dep { name: "traylit.vision", allow_ffi: true }
+    ]
 }

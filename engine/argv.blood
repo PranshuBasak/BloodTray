@@ -4,7 +4,8 @@ namespace traylit.engine
 /// still leave some of them to the rest of the PC.
 priv const THREADS: str = "8"
 
-/// One run of one tool: the tool's id, the file it reads and its chosen option.
+/// One run of one tool: the tool's id, the file it reads, or the text for a QR code, and its chosen
+/// option.
 @derive(Eq)
 pub struct Job {
     pub kind: str,
@@ -12,6 +13,8 @@ pub struct Job {
     pub option: str,
     /// Whether the result gets an English name, else a Czech one.
     pub en: bool = false,
+    /// Further files to do the same with, each on its own.
+    pub more: Vec<str> = [],
 }
 
 /// The file name of the result for a source file named `stem`, without its extension, in English if
@@ -20,6 +23,24 @@ pub fn output_name(kind: str, option: str, stem: str, en: bool) -> str fails { E
     let tail: str = match family(kind) {
         .Video => "${kind}.mp4",
         .Sound => "${kind}.mp3",
+        .Picture => match kind {
+            "jpeg" => "jpeg.jpg",
+            "rotate" => tr(en, "otoceno.png", "rotated.png"),
+            "resize" => tr(en, "zmenseno.png", "resized.png"),
+            "convert" => {
+                if option != "png" && option != "jpg" && option != "webp" {
+                    fail .InvalidFormat
+                }
+                "${tr(en, "prevod", "converted")}.$option"
+            }
+            _ => "${kind}.png",
+        },
+        .Own => match kind {
+            "mega" => "Traylit.${mega_choice(option)?.0}",
+            "fit" | "reframe" => "$kind.mp4",
+            "cutout" => tr(en, "bez pozadi.png", "no background.png"),
+            _ => fail .UnknownTool,
+        },
         .Single => match kind {
             "frame" => tr(en, "snimek.png", "frame.png"),
             "volume" => tr(en, "hlasitost.mp3", "volume.mp3"),
@@ -55,12 +76,16 @@ pub fn ffmpeg_args(job: Job, out: str) -> Vec<str> fails { Error } {
 }
 
 /// How a tool's result is made and named.
-@derive(Copy)
+@derive(Copy, Eq)
 priv enum Family {
     /// Re-encodes the picture into an MP4 named after the tool.
     Video,
     /// Runs the sound through a filter into an MP3 named after the tool.
     Sound,
+    /// Works on a picture, without ffmpeg.
+    Picture,
+    /// Is made by a function of its own, which also names the results.
+    Own,
     /// Has arguments and a name of its own, or is not a tool at all.
     Single,
 }
@@ -69,6 +94,9 @@ priv fn family(kind: str) -> Family {
     match kind {
         "speed" | "fps" | "vsize" | "turn" | "vcrop" | "repeat" | "mp4" => .Video,
         "normalize" | "denoise" | "mono" | "tempo" | "bass" | "fade" | "silence" => .Sound,
+        "crop" | "effects" | "blur" | "jpeg" | "pixel" | "sharpen" | "avatar" | "border" | "rotate"
+        | "convert" | "resize" => .Picture,
+        "qr" | "mega" | "paper" | "fit" | "reframe" | "cutout" | "voicesplit" => .Own,
         _ => .Single,
     }
 }
@@ -79,6 +107,7 @@ priv fn add_output_args(mut args: Vec<str>, kind: str, option: str) fails { Erro
         .Video => add_video_args(mut args, kind, option)?,
         .Sound => add_mp3_args(mut args, audio_filter(kind, option)?),
         .Single => add_single_args(mut args, kind, option)?,
+        .Picture | .Own => fail .UnknownTool,
     }
 }
 

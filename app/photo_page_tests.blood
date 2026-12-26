@@ -1,0 +1,290 @@
+namespace traylit.app
+
+// The pages of the photo tools. The loader is only stood in for where a test needs a certain order.
+
+/// A picture `w` × `h` whose colours tell each pixel's place.
+priv fn chart(w: u32, h: u32) -> Photo {
+    let pixels = Vec.with_capacity<u8>((w * h * 4).to_u64())
+    for y in 0..h {
+        for x in 0..w {
+            for part in [(x % 256).to_u8(), (y % 256).to_u8(), 7, 128] {
+                pixels.push(part)
+            }
+        }
+    }
+    let small = image.Image { w, h, pixels: pixels.clone() }
+    let colors: Vec<traylit.core.Rgb> = [traylit.core.Rgb { r: 255, g: 0, b: 16 }, traylit.core.Rgb { r: 1, g: 2, b: 3 }]
+    Photo { img: image.Image { w, h, pixels }, small, colors }
+}
+
+/// The page of the photo tool `id` with a picture of this size, and nothing asked for since.
+priv fn photo_page(id: str, w: u32, h: u32, width: f32, height: f32) -> Rig needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed, std.json.Bad } {
+    let rig = open_rig(state_in(true, true)?, width, height)
+    open_page(mut rig, id)
+    drop_on(mut rig, [r"C:\in\photo.png"])
+    let turn = rig.app.state.looks
+    assert take_loaded(mut rig.app.state, .Photo { turn, photo: chart(w, h) }).is_some()
+    frame(mut rig)
+    let _ = taken(mut rig)
+    rig
+}
+
+/// The middle of the picture in the window.
+priv fn picture_middle(rig: Rig) -> (f32, f32) {
+    let id = ui.key("shell").child("frame").child("main").child(tool_page_key(rig.app.state)).child("card").child("picture")
+    let r = rig.scene.rect_of(id) ?? ui.Rect { x: 0.0, y: 0.0, w: 0.0, h: 0.0 }
+    assert r.w > 100.0
+    (r.x + r.w / 2.0, r.y + r.h / 2.0)
+}
+
+/// The scale at which the picture shows, by the button that says it.
+priv fn percent(rig: Rig) -> u64 {
+    let (w, h) = photo_room(rig.app.state, 980.0, 660.0)
+    std.f64.round(lens_in(rig.app.state.form.look, room_of(rig.app.state.form.look, w, h)).scale * 100.0).to_u64()
+}
+
+test "a picture is read once it is chosen, and only the last one chosen shows" {
+    provide { std.sys.SystemFs } {
+        let rig = file_page("finder")?
+        assert has_button(rig, "Select or drop an image")
+        activate(mut rig, "Select or drop an image")
+        assert taken(mut rig) == [Ask.PickFiles]
+        deliver(mut rig, .Picked([r"C:\in\a.png"]))
+        assert taken(mut rig) == [Ask.LoadPhoto(1, r"C:\in\a.png")] && shows(rig, "a.png")
+        drop_on(mut rig, [r"C:\in\b.png"])
+        assert taken(mut rig) == [Ask.LoadPhoto(2, r"C:\in\b.png")]
+        assert take_loaded(mut rig.app.state, .Photo { turn: 1, photo: chart(9, 9) }).is_none()
+        assert rig.app.state.form.look.photo.is_none() && rig.app.state.form.look.waiting
+        assert take_loaded(mut rig.app.state, .Photo { turn: 2, photo: chart(30, 20) }).is_some()
+        assert rig.app.state.form.look.spot == (15, 10)
+        activate(mut rig, "Remove")
+        assert rig.app.state.form.look.photo.is_none() && has_button(rig, "Select or drop an image")
+        // Nor does a picture come to another page.
+        drop_on(mut rig, [r"C:\in\b.png"])
+        open_page(mut rig, "palette")
+        assert take_loaded(mut rig.app.state, .Photo { turn: 3, photo: chart(9, 9) }).is_none()
+    }
+}
+
+test "a file that is no picture says why, and another can be chosen" {
+    provide { std.sys.SystemFs } {
+        let rig = file_page("imageinfo")?
+        drop_on(mut rig, [r"C:\in\a.png"])
+        assert take_loaded(mut rig.app.state, .NoPhoto { turn: 1, error: .PictureUnreadable }).is_some()
+        frame(mut rig)
+        assert shows(rig, traylit.engine.message(.PictureUnreadable, true)) && has_button(rig, "Replace")
+        assert lint(rig).is_empty()
+    }
+}
+
+test "a click picks the pixel under it, and the arrows go on from there" {
+    provide { std.sys.SystemFs } {
+        let rig = photo_page("finder", 400, 300, 980.0, 660.0)?
+        let (x, y) = picture_middle(rig)
+        // Two clicks at once would be a double click, so this is the only one.
+        let step = percent(rig).to_f32() / 100.0
+        click_at(mut rig, x + 10.5 * step, y - 20.5 * step)
+        assert rig.app.state.form.look.spot == (210, 129) && rig.app.state.form.look.typed == ("210", "129")
+        assert has_button(rig, "Copy RGB: rgb(210, 129, 7)")
+        press(mut rig, .Right, ui.Mods {})
+        press(mut rig, .Down, ui.Mods {})
+        press(mut rig, .Down, ui.Mods {})
+        assert rig.app.state.form.look.spot == (211, 131)
+        for _ in 0..3 {
+            deliver(mut rig, .Look(.Step(-150, 150), 800.0, 300.0))
+        }
+        press(mut rig, .Left, ui.Mods {})
+        press(mut rig, .Down, ui.Mods {})
+        assert rig.app.state.form.look.spot == (0, 299)
+    }
+}
+
+test "the wheel and the buttons zoom, a drag moves and does not pick, a double click fits" {
+    provide { std.sys.SystemFs } {
+        let rig = photo_page("finder", 4000, 3000, 980.0, 660.0)?
+        let (x, y) = picture_middle(rig)
+        let first = percent(rig)
+        assert has_button(rig, "Fit image")
+        input(mut rig, .Wheel { x, y, dy: -60.0 })
+        assert percent(rig) > first
+        input(mut rig, .Wheel { x, y, dy: 60.0 })
+        assert percent(rig) == first
+        activate(mut rig, "Zoom in")
+        assert percent(rig) == first * 2 || percent(rig) == first * 2 + 1 || percent(rig) + 1 == first * 2
+        let before = rig.app.state.form.look.lens
+        input(mut rig, .Down { x, y })
+        input(mut rig, .Move { x: x + 2.0, y })
+        assert rig.app.state.form.look.lens == before
+        input(mut rig, .Move { x: x + 40.0, y: y + 10.0 })
+        input(mut rig, .Up { x: x + 40.0, y: y + 10.0 })
+        assert rig.app.state.form.look.spot == (2000, 1500) && rig.app.state.form.look.lens != before
+        // Without the button nothing moves.
+        let there = rig.app.state.form.look.lens
+        input(mut rig, .Move { x, y })
+        assert rig.app.state.form.look.lens == there
+        click_at(mut rig, x, y)
+        click_at(mut rig, x, y)
+        let (w, h) = photo_room(rig.app.state, 980.0, 660.0)
+        assert rig.app.state.form.look.lens == .Some(traylit.pictures.fitted(room_of(rig.app.state.form.look, w, h)))
+    }
+}
+
+test "a place is typed, and one outside the picture goes to its edge" {
+    provide { std.sys.SystemFs } {
+        let rig = photo_page("finder", 400, 300, 980.0, 660.0)?
+        deliver(mut rig, .LookSpot(false, "17", 800.0, 300.0))
+        assert rig.app.state.form.look.spot == (17, 150) && rig.app.state.form.look.typed == ("17", "150")
+        for text in ["", "x", "-4", "1.5"] {
+            deliver(mut rig, .LookSpot(true, text.clone(), 800.0, 300.0))
+            assert rig.app.state.form.look.spot == (17, 150) && rig.app.state.form.look.typed.1 == text
+        }
+        deliver(mut rig, .LookSpot(true, "99999999999999999", 800.0, 300.0))
+        assert rig.app.state.form.look.spot == (17, 299)
+        deliver(mut rig, .LookSpot(true, " 0 ", 800.0, 300.0))
+        assert rig.app.state.form.look.spot == (17, 0)
+    }
+}
+
+test "what the photo tools copy" {
+    provide { std.sys.SystemFs } {
+        let rig = photo_page("finder", 40, 30, 980.0, 660.0)?
+        activate(mut rig, "HEX")
+        assert taken(mut rig) == [Ask.Copy("#140F07")] && has_button(rig, "OK")
+        activate(mut rig, "Copy RGB: rgb(20, 15, 7)")
+        assert taken(mut rig) == [Ask.Copy("rgb(20, 15, 7)")]
+
+        let rig = photo_page("palette", 1920, 1080, 980.0, 660.0)?
+        assert shows(rig, "1920 × 1080 px  ·  2.07 MP")
+        activate(mut rig, "#FF0010")
+        assert taken(mut rig) == [Ask.Copy("#FF0010")] && has_button(rig, "#010203")
+
+        let rig = photo_page("imageinfo", 1920, 1080, 980.0, 660.0)?
+        activate(mut rig, "Copy size and aspect ratio")
+        assert taken(mut rig) == [Ask.Copy("1920 × 1080 px · 1.778 : 1")]
+    }
+}
+
+test "the photo pages fit the window in both layouts and languages" {
+    provide { std.sys.SystemFs } {
+        for (width, height) in [(980.0f32, 660.0f32), (476.0, 300.0), (820.0, 420.0), (1900.0, 1000.0)] {
+            for id in ["finder", "palette", "imageinfo"] {
+                for (w, h) in [(4000u32, 3000u32), (3, 2), (30, 900)] {
+                    let rig = photo_page(id, w, h, width, height)?
+                    expect_clean(rig)
+                    deliver(mut rig, .ToggleLanguage)
+                    expect_clean(rig)
+                    // What is drawn for it has the size of its box.
+                    let key = look_key(rig.app.state, width, height, 1.25)
+                    assert key.is_some()
+                    if key is .Some(key) && look_picture(rig.app.state, key) is .Some(img) {
+                        let (box_w, box_h) = photo_room(rig.app.state, width, height)
+                        assert std.f32.abs(img.w.to_f32() - box_w * 1.25) <= 1.0 && std.f32.abs(img.h.to_f32() - box_h * 1.25) <= 1.0
+                    }
+                }
+            }
+        }
+    }
+}
+
+test "only an open picture is drawn, and anew only when something changed" {
+    provide { std.sys.SystemFs } {
+        let rig = photo_page("finder", 400, 300, 980.0, 660.0)?
+        let key = look_key(rig.app.state, 980.0, 660.0, 1.0)
+        assert key.is_some() && key == look_key(rig.app.state, 980.0, 660.0, 1.0)
+        press(mut rig, .Right, ui.Mods {})
+        assert look_key(rig.app.state, 980.0, 660.0, 1.0) != key
+        assert look_key(rig.app.state, 980.0, 661.0, 1.0) != key
+        deliver(mut rig, .Go(.Tools))
+        assert look_key(rig.app.state, 980.0, 660.0, 1.0).is_none()
+        open_page(mut rig, "finder")
+        assert look_key(rig.app.state, 980.0, 660.0, 1.0).is_none()
+    }
+}
+
+test "the loader reads pictures, tells what is none, and skips to the last one wanted" {
+    provide { std.sys.Host, std.tasks.PoolTasks, traylit.vision.VisionSys } {
+        let temp = std.r#test.TempDir.with_prefix("traylit-loader")?
+        defer std.r#test.TempDir.close_quiet(move temp)
+        let root = std.r#test.TempDir.path(temp)
+        std.sys.Fs.write("$root\\ž.png", image.png.encode(chart(20, 10).img)?)?
+        std.sys.write_text("$root\\b.png", "none")?
+        let orders = std.sync.Channel.new<LoadOrder>(0)
+        let loaded = std.sync.Channel.new<Loaded>(0)
+        let places = LoadPlaces { programs: traylit.engine.Programs {}, thumbs: "$root\\thumbs" }
+        let quit: std.sync.Shared<std.sync.Atomic<u64>> = std.sync.Shared.new_atomic<u64>(0)
+        for (turn, path) in [(1u64, "$root\\b.png"), (2, "$root\\ž.png")] {
+            assert orders.try_send(LoadOrder.Photo { turn, path: path.clone() }) is .Ok(_)
+        }
+        scope {
+            let loader = fork { load(orders, loaded, places, quit) }
+            let came = try loaded.recv()
+            assert came is .Ok(.Photo { turn: 2, photo }) && photo.img.w == 20 && photo.colors.len() > 0
+            for (name, error) in [("b.png", traylit.engine.Error.PictureUnreadable), ("gone.png", .MissingFile)] {
+                let _ = orders.try_send(LoadOrder.Photo { turn: 3, path: "$root\\$name" })
+                let came = try loaded.recv()
+                assert came is .Ok(.NoPhoto { turn: 3, error: why }) && why == error
+            }
+            std.sync.Channel.close(orders)
+            loader.join_ok()
+        }
+        std.sync.Channel.release(move orders)
+        std.sync.Channel.release(move loaded)
+        std.sync.Shared.release_atomic(move quit)
+    }
+}
+
+test "Video frame shows the frame at the time chosen, once that has stayed for a moment" {
+    provide { std.sys.SystemFs } {
+        let rig = file_page("frame")?
+        drop_on(mut rig, [r"C:\in\a.mp4"])
+        let turn = rig.app.state.form.look.turn
+        // The page opens at 1000 ms.
+        assert taken(mut rig).is_empty() && needs_ticks(rig.app.state)
+        tick(mut rig, 1100)
+        assert taken(mut rig).is_empty()
+        tick(mut rig, 1200)
+        assert taken(mut rig) == [Ask.LoadFrame(turn, r"C:\in\a.mp4", "0", true)] && !needs_ticks(rig.app.state)
+        assert take_loaded(mut rig.app.state, .Frame { turn, photo: .Some(chart(64, 36)), length: .Some(20.0) }) == .Some([])
+        frame(mut rig)
+        assert look_key(rig.app.state, 980.0, 660.0, 1.0).is_some() && lint(rig).is_empty()
+
+        // The slider now ends where the video does.
+        slide(mut rig, "Time in seconds", .End)
+        assert rig.app.state.form.mode == "19.95"
+        deliver(mut rig, .Number(3.14159))
+        deliver(mut rig, .Number(4.0))
+        assert rig.app.state.form.mode == "4" && look_key(rig.app.state, 980.0, 660.0, 1.0).is_none()
+        // What was asked for before is not wanted any more.
+        assert take_loaded(mut rig.app.state, .Frame { turn, photo: .Some(chart(9, 9)), length: .None }).is_none()
+        let _ = taken(mut rig)
+        tick(mut rig, 1500)
+        let turn = rig.app.state.form.look.turn
+        assert taken(mut rig) == [Ask.LoadFrame(turn, r"C:\in\a.mp4", "4", false)]
+        assert take_loaded(mut rig.app.state, .Frame { turn, photo: .None, length: .None }) == .Some([])
+        frame(mut rig)
+        assert shows(rig, "Preview unavailable")
+
+        // A shorter video takes the time back to its end, and that is looked at.
+        drop_on(mut rig, [r"C:\in\short.mp4"])
+        tick(mut rig, 1900)
+        let turn = rig.app.state.form.look.turn
+        assert taken(mut rig) == [Ask.LoadFrame(turn, r"C:\in\short.mp4", "4", true)]
+        let _ = take_loaded(mut rig.app.state, .Frame { turn, photo: .None, length: .Some(2.0) })
+        assert rig.app.state.form.mode == "1.95"
+        tick(mut rig, 2000)
+        tick(mut rig, 2300)
+        assert taken(mut rig) == [Ask.LoadFrame(rig.app.state.form.look.turn, r"C:\in\short.mp4", "1.95", false)]
+        // Nothing more is asked for on another page.
+        deliver(mut rig, .Number(1.0))
+        deliver(mut rig, .Go(.Tools))
+        let _ = taken(mut rig)
+        tick(mut rig, 9000)
+        assert taken(mut rig).is_empty() && !needs_ticks(rig.app.state)
+        for (width, height) in [(476.0f32, 300.0f32), (820.0, 420.0), (1900.0, 1000.0)] {
+            let sized = open_rig(state_in(true, true)?, width, height)
+            open_page(mut sized, "frame")
+            drop_on(mut sized, [r"C:\in\a.mp4"])
+            expect_clean(sized)
+        }
+    }
+}

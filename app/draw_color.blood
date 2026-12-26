@@ -180,15 +180,19 @@ priv fn draw_contrast(s: State, mut v: ui.View<Msg>, compact: bool) {
 
 /// The eleven shades of the base colour, from dark to light, each copied by a click.
 priv fn draw_shades(s: State, mut v: ui.View<Msg>, compact: bool, width: f32) {
-    let shades = traylit.core.shades(s.form.colors.0)
+    color_buttons(mut v, "shades", traylit.core.shades(s.form.colors.0), compact, width)
+}
+
+/// A button in each of these colours with its hex value, which copies that.
+priv fn color_buttons(mut v: ui.View<Msg>, key: str, colors: Vec<traylit.core.Rgb>, compact: bool, width: f32) {
     let columns = std.num.max<u64>(((width + SHADE_GAP) / (SHADE_WIDTH + SHADE_GAP)).to_u64(), 1)
     let tracks: Vec<ui.GridTrack> = []
     for _ in 0..columns {
         tracks.push(.Fixed { pt: SHADE_WIDTH })
     }
-    v.grid("shades", ui.Box { gap: SHADE_GAP }, tracks) { mut v =>
-        for i in 0..shades.len() {
-            let c = shades[i]
+    v.grid(key, ui.Box { gap: SHADE_GAP }, tracks) { mut v =>
+        for i in 0..colors.len() {
+            let c = colors[i]
             let name = traylit.core.hex(c)
             let st = text_style(mut v, bold(if compact { 12.0 } else { 13.0 }), if is_light(c) { background() } else { ink() })
             v.stack("$i", ui.Box { h: .Fixed(if compact { 30.0 } else { 40.0 }) }) { mut v =>

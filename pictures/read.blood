@@ -1,0 +1,183 @@
+namespace traylit.pictures
+
+// Opening a picture, the right way up.
+
+/// Why a picture could not be opened or saved.
+@derive(Copy, Eq)
+pub enum Error {
+    /// It has more pixels than asked for.
+    TooLarge,
+    /// It is damaged, or of a kind that cannot be read.
+    Unreadable,
+    /// WebP has no room for it.
+    TooLargeForWebp,
+}
+
+/// The most pixels a picture can have: what Blood's `image` takes.
+pub const MAX_PIXELS: u64 = 67_108_864
+
+/// The picture in `bytes`, turned the way the camera says it was held. PNG, JPEG, WebP, BMP and the
+/// first frame of a GIF can be read.
+pub fn read(bytes: [u8], max_pixels: u64) -> image.Image fails { Error } {
+    // A large PNG comes in many small chunks.
+    let caps = image.Caps { max_pixels, max_chunks: 1_000_000 }
+    let img = try {
+        image.decode(bytes, caps)?
+    } catch {
+        image.Error.PixelLimit { .. } => fail .TooLarge,
+        _ => fail .Unreadable,
+    }
+    if img.w == 0 || img.h == 0 {
+        fail .Unreadable
+    }
+    turned(move img, orientation(bytes))
+}
+
+/// `img`, stored in one of the eight ways EXIF knows, the right way up.
+priv fn turned(move img: image.Image, orientation: u32) -> image.Image {
+    let w = img.w.to_i64()
+    let h = img.h.to_i64()
+    // Where the first pixel is, and how far the next one and the next row are.
+    let (first, step, row): (i64, i64, i64) = match orientation {
+        2 => (w - 1, -1, w),
+        3 => (w * h - 1, -1, -w),
+        4 => (w * (h - 1), 1, -w),
+        5 => (0, w, 1),
+        6 => (w * (h - 1), -w, 1),
+        7 => (w * h - 1, -w, -1),
+        8 => (w - 1, w, -1),
+        _ => return img,
+    }
+    let (across, down) = if orientation >= 5 { (img.h, img.w) } else { (img.w, img.h) }
+    let from = img.pixels.view_of()
+    let pixels = Vec.with_capacity<u8>(from.len())
+    for y in 0..down.to_i64() {
+        let at = first + y * row
+        for _ in 0..across {
+            let i = at.to_u64() * 4
+            pixels.push_bytes(from[i..i + 4])
+            at += step
+        }
+    }
+    image.Image { w: across, h: down, pixels }
+}
+
+/// How the picture in `bytes` is stored, 1 to 8 as in EXIF. 1, upright, if it does not say or what
+/// it says is damaged.
+priv fn orientation(bytes: [u8]) -> u32 {
+    let block: Option<(u64, u64)> = if starts(bytes, 0, [0xFF, 0xD8]) {
+        jpeg_exif(bytes)
+    } else if starts(bytes, 0, [0x89, 'P', 'N', 'G']) {
+        png_exif(bytes)
+    } else if starts(bytes, 0, ['R', 'I', 'F', 'F']) && starts(bytes, 8, ['W', 'E', 'B', 'P']) {
+        webp_exif(bytes)
+    } else {
+        .None
+    }
+    let .Some((from, to)) = block else { return 1 }
+    let found = turn_in(bytes[from..to]) ?? 1
+    if found >= 1 && found <= 8 { found.to_u32() } else { 1 }
+}
+
+priv fn starts(bytes: [u8], at: u64, with: [u8]) -> bool {
+    if at > bytes.len() || bytes.len() - at < with.len() {
+        return false
+    }
+    for i in 0..with.len() {
+        if bytes[at + i] != with[i] {
+            return false
+        }
+    }
+    true
+}
+
+/// The whole number of `count` bytes at `at`, or `.None` if it is not all there.
+priv fn number(bytes: [u8], at: u64, count: u64, big: bool) -> Option<u64> {
+    if at > bytes.len() || bytes.len() - at < count {
+        return .None
+    }
+    let value: u64 = 0
+    for i in 0..count {
+        let byte = bytes[if big { at + i } else { at + count - 1 - i }]
+        value = (value << 8) | byte.to_u64()
+    }
+    .Some(value)
+}
+
+/// Where the EXIF block of a JPEG is: in a segment before the picture itself.
+priv fn jpeg_exif(bytes: [u8]) -> Option<(u64, u64)> {
+    let at: u64 = 2
+    loop {
+        let .Some(marker) = number(bytes, at, 2, true) else { return .None }
+        if marker == 0xFFFF {
+            at += 1
+            continue
+        }
+        // The picture starts, or this is no segment.
+        if marker < 0xFF00 || marker == 0xFFDA {
+            return .None
+        }
+        let .Some(length) = number(bytes, at + 2, 2, true) else { return .None }
+        let end = at + 2 + length
+        if length < 2 || end > bytes.len() {
+            return .None
+        }
+        if marker == 0xFFE1 && length >= 8 && starts(bytes, at + 4, ['E', 'x', 'i', 'f', 0, 0]) {
+            return .Some((at + 10, end))
+        }
+        at = end
+    }
+}
+
+priv fn png_exif(bytes: [u8]) -> Option<(u64, u64)> {
+    let at: u64 = 8
+    loop {
+        let .Some(length) = number(bytes, at, 4, true) else { return .None }
+        let end = at + 8 + length
+        if end > bytes.len() {
+            return .None
+        }
+        if starts(bytes, at + 4, ['e', 'X', 'I', 'f']) {
+            return .Some((at + 8, end))
+        }
+        // The checksum follows.
+        at = end + 4
+    }
+}
+
+priv fn webp_exif(bytes: [u8]) -> Option<(u64, u64)> {
+    let at: u64 = 12
+    loop {
+        let .Some(length) = number(bytes, at + 4, 4, false) else { return .None }
+        let end = at + 8 + length
+        if end > bytes.len() {
+            return .None
+        }
+        if starts(bytes, at, ['E', 'X', 'I', 'F']) {
+            // Some programs keep the head a JPEG has.
+            let head = length >= 6 && starts(bytes, at + 8, ['E', 'x', 'i', 'f', 0, 0])
+            return .Some((if head { at + 14 } else { at + 8 }, end))
+        }
+        at = end + length % 2
+    }
+}
+
+/// The orientation in an EXIF block, which is laid out as a TIFF file.
+priv fn turn_in(block: [u8]) -> Option<u64> {
+    let big = if starts(block, 0, ['M', 'M', 0, 42]) {
+        true
+    } else if starts(block, 0, ['I', 'I', 42, 0]) {
+        false
+    } else {
+        return .None
+    }
+    let list = number(block, 4, 4, big)?
+    let count = number(block, list, 2, big)?
+    for i in 0..count {
+        let entry = list + 2 + i * 12
+        if number(block, entry, 2, big)? == 0x0112 {
+            return number(block, entry + 8, 2, big)
+        }
+    }
+    .None
+}

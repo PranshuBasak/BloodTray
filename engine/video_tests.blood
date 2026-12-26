@@ -1,0 +1,167 @@
+namespace traylit.engine
+
+/// A gray picture, 96 × 54, of `shade`, with a bright block from the column `at`, 12 wide.
+priv fn gray_frame(shade: u8, at: u64) -> Vec<u8> {
+    let frame = Vec.filled<u8>(96 * 54, shade)
+    for y in 15u64..40 {
+        for x in at..at + 12 {
+            frame[y * 96 + x] = 230
+        }
+    }
+    frame
+}
+
+priv fn about(a: f64, b: f64) -> bool {
+    std.f64.abs(a - b) < 0.01
+}
+
+test "the bit rates leave room for the sound and for what is not planned" {
+    // 10 MB in a minute: 1 286 667 bits a second, of which the sound takes its most.
+    let (picture, sound) = fit_plan(10, 60.0, true)
+    assert about(sound, 160000.0) && about(picture, 10_000_000.0 * 7.72 / 60.0 - 160000.0)
+    let (thin, quiet) = fit_plan(1, 60.0, true)
+    assert about(quiet, 32000.0) && about(thin, 1_000_000.0 * 7.72 / 60.0 - 32000.0)
+    let (none, silent) = fit_plan(1, 3600.0, false)
+    assert silent == 0.0 && about(none, 1_000_000.0 * 7.72 / 3600.0)
+    assert fit_plan(4096, 1.0, false).0 == 80_000_000.0
+}
+
+test "a lower bit rate gets a smaller picture" {
+    let cases: [(f64, u32); 8] = [
+        (249_999.0, 426), (250_000.0, 854), (649_999.0, 854), (650_000.0, 1280),
+        (1_599_999.0, 1280), (1_600_000.0, 1920), (4_499_999.0, 1920), (4_500_000.0, 3840),
+    ]
+    for (rate, edge) in cases {
+        assert fit_edge(rate) == edge
+    }
+}
+
+test "the crop follows what moves, slowly, and leaves small changes alone" {
+    let flat = Vec.filled<u8>(96 * 54, 90)
+    assert focal(flat.view_of(), flat.view_of(), 0.5) == 0.5
+    // A change of the middle under 0.04 is left alone.
+    assert focal(flat.view_of(), flat.view_of(), 0.47) == 0.47
+    // The block jumps from the left to the right: by 0.15 at most in one step.
+    let (left, right) = (gray_frame(90, 5), gray_frame(90, 78))
+    let next = focal(right.view_of(), left.view_of(), 0.3)
+    assert next > 0.3 && next <= 0.450001
+    // Once nothing moves, the crop comes to rest over the edges of the block.
+    let at = 0.5
+    for _ in 0..30 {
+        at = focal(right.view_of(), right.view_of(), at)
+    }
+    assert at > 0.8 && at < 0.95 && focal(right.view_of(), right.view_of(), at) == at
+}
+
+test "the crop gets twelve steps for each half second" {
+    let one = gray_frame(90, 78)
+    let frames = one.clone()
+    assert pan_script(frames.view_of()).is_empty()
+    frames.push_bytes(one.view_of())
+    frames.push_bytes(one.view_of())
+    // Half a picture at the end does not count.
+    frames.push_bytes(one.view_of()[..100])
+    let script = pan_script(frames.view_of())
+    let lines = script.lines()
+    assert lines.len() == 24
+    assert lines[0].starts_with("0.000000 crop@follow x 'clip(iw*0.5") && lines[0].ends_with("-ow/2,0,iw-ow)';")
+    assert lines[1].starts_with("0.041667 ") && lines[12].starts_with("0.500000 ")
+    // The first half second ends 0.15 to the right.
+    assert lines[11].contains("(iw*0.65000-ow/2")
+}
+
+test "a video is made to fit under its limit" {
+    provide { std.sys.Host, traylit.vision.VisionSys } {
+        let temp = std.r#test.TempDir.with_prefix("traylit-fit")?
+        defer std.r#test.TempDir.close_quiet(move temp)
+        let root = std.r#test.TempDir.path(temp)
+        let source = inside(root, "Můj 100%d klip.mp4")
+        make_clip(source, 20)?
+        let made = run_job(job_for("fit", "1", source, true), inside(root, "out"))?
+        assert made == [inside(inside(inside(root, "out"), "Videos"), "Můj 100%d klip - fit.mp4")]
+        let len = std.sys.Fs.stat(made[0])?.len
+        // Two passes come close to the limit from below.
+        assert len <= 1_000_000 && len > 700_000
+        let found = probe(made[0])?
+        assert about(found.secs / 20.0, 1.0) && found.width == 320 && found.height == 240
+    }
+}
+
+test "what cannot fit is said at once, and so is a file without a length" {
+    provide { std.sys.Host, traylit.vision.VisionSys } {
+        let temp = std.r#test.TempDir.with_prefix("traylit-no-fit")?
+        defer std.r#test.TempDir.close_quiet(move temp)
+        let root = std.r#test.TempDir.path(temp)
+        let (source, out) = (inside(root, "hour.mp4"), inside(root, "out"))
+        check_ffmpeg(["-f", "lavfi", "-i", "color=size=32x32:rate=1:duration=3600", "-c:v", "libx264", "-preset", "ultrafast", source.clone()])?
+        assert (try run_job(job_for("fit", "1", source, true), out)).err() == .Some(.FitLimit)
+        for option in ["0", "4097", "", "1.5", "x"] {
+            assert (try run_job(job_for("fit", option, source, true), out)).err() == .Some(.InvalidOption)
+        }
+        let (broken, picture) = (inside(root, "a.mp4"), inside(root, "a.png"))
+        std.sys.write_text(broken, "no video")?
+        save_sample(picture)?
+        assert (try run_job(job_for("fit", "10", broken, true), out)).err() == .Some(.Unreadable)
+        assert (try run_job(job_for("fit", "10", picture, true), out)).err() == .Some(.NoLength)
+        assert (try run_job(job_for("reframe", "auto", broken, true), out)).err() == .Some(.Unreadable)
+        assert (try run_job(job_for("reframe", "left", source, true), out)).err() == .Some(.InvalidOption)
+        assert names_in(out)?.is_empty()
+    }
+}
+
+test "a wide video becomes a high one and keeps its sound" {
+    provide { std.sys.Host, traylit.vision.VisionSys } {
+        let temp = std.r#test.TempDir.with_prefix("traylit-reframe")?
+        defer std.r#test.TempDir.close_quiet(move temp)
+        let root = std.r#test.TempDir.path(temp)
+        let source = inside(root, "žlutý kůň.mp4")
+        // A white block crosses a black picture from the left to the right.
+        check_ffmpeg([
+            "-f", "lavfi", "-i", "color=black:size=640x360:rate=24:duration=4",
+            "-f", "lavfi", "-i", "color=white:size=80x120:rate=24:duration=4", "-f", "lavfi", "-i", "sine=duration=4",
+            "-filter_complex", "[0][1]overlay=x=t*140:y=120[v]", "-map", "[v]", "-map", "2:a",
+            "-c:v", "libx264", "-preset", "ultrafast", "-c:a", "aac", source.clone(),
+        ])?
+        for option in ["auto", "center"] {
+            let made = run_job(job_for("reframe", option, source, true), inside(root, option))?
+            assert made.len() == 1 && made[0].ends_with("\\Videos\\žlutý kůň - reframe.mp4")
+            let found = probe(made[0])?
+            assert found.width == 1080 && found.height == 1920 && about(found.secs / 40.0, 0.1)
+            // It still has sound, or this fails.
+            check_ffmpeg(["-i", made[0].clone(), "-map", "0:a:0", "-f", "null", "-"])?
+            // At 3.5 s the block is at the right edge: only the crop that follows it shows it.
+            let shot = inside(root, "$option.gray")
+            check_ffmpeg(["-ss", "3.5", "-i", made[0].clone(), "-frames:v", "1", "-vf", "scale=27:48,format=gray", "-f", "rawvideo", shot.clone()])?
+            let bright: u64 = 0
+            for pixel in std.sys.Fs.read(shot)? {
+                if pixel > 200 {
+                    bright += 1
+                }
+            }
+            assert (bright > 60) == (option == "auto")
+        }
+    }
+}
+
+test "a frame is looked at, and one past the end is not there" {
+    provide { std.sys.Host } {
+        let temp = std.r#test.TempDir.with_prefix("traylit-frame")?
+        defer std.r#test.TempDir.close_quiet(move temp)
+        let root = std.r#test.TempDir.path(temp)
+        let source = inside(root, "ž 100%d.mp4")
+        make_clip(source, 2)?
+        let cancel = stop_flag()
+        defer std.sync.Shared.release_atomic(move cancel)
+        let length = video_length(source, root, Programs {}, cancel)
+        assert length is .Some(seconds) && about(seconds / 20.0, 0.1)
+        let first = small_frame(source, "0", root, Programs {}, cancel)
+        let later = small_frame(source, "1.5", root, Programs {}, cancel)
+        assert first is .Some(a) && later is .Some(b) && a.w == 480 && a.h == 360 && a.pixels != b.pixels
+        for time in ["9", "", "x", "-1"] {
+            assert small_frame(source, time, root, Programs {}, cancel).is_none()
+        }
+        std.sys.write_text(inside(root, "bad.mp4"), "none")?
+        assert video_length(inside(root, "bad.mp4"), root, Programs {}, cancel).is_none()
+        assert small_frame(inside(root, "bad.mp4"), "0", root, Programs {}, cancel).is_none()
+    }
+}

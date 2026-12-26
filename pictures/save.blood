@@ -1,0 +1,21 @@
+namespace traylit.pictures
+
+/// The most pixels WebP has on a side.
+priv const WEBP_SIDE: u32 = 16384
+
+/// `img` as a file of `format`: `png`, `jpg` or `webp`. JPEG has no transparency, so there the
+/// picture lies on white. `quality`, 1 to 100, is JPEG's; the others lose nothing.
+pub fn save(img: image.Image, format: str, quality: u32) -> Vec<u8> fails { Error } {
+    if format == "webp" && (img.w > WEBP_SIDE || img.h > WEBP_SIDE) {
+        fail .TooLargeForWebp
+    }
+    try {
+        match format {
+            "jpg" => image.jpeg_encode(image.flatten_rgba(img, 0xFFFFFF)?, quality)?,
+            "webp" => image.webp_encode(img)?,
+            _ => image.png_encode(img)?,
+        }
+    } catch {
+        _ => fail .TooLarge,
+    }
+}

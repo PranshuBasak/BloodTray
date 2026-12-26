@@ -1,0 +1,191 @@
+namespace traylit.app
+
+// The task that reads what the pages show and works on the files of the library, so that a large
+// picture or a slow drive does not hold up the window.
+
+/// An open picture.
+pub struct Photo {
+    pub img: image.Image,
+    /// A copy that is at most 1200 × 900, for looking at it from afar.
+    pub small: image.Image,
+    pub colors: Vec<traylit.core.Rgb>,
+}
+
+/// What to read or to do. A `turn` goes back with the answer, so that an answer for something else
+/// than what is shown by then can be told.
+@derive(Eq)
+priv enum LoadOrder {
+    Photo { turn: u64, path: str },
+    /// The frame of the video at this time, and its length if that is not known.
+    Frame { turn: u64, path: str, time: str, measure: bool },
+    /// The files of the library in this folder.
+    List { turn: u64, folder: str },
+    /// The small picture of a file.
+    Thumb(traylit.engine.Entry),
+    Rename { folder: str, entry: traylit.engine.Entry, name: str },
+    Recycle { folder: str, entries: Vec<traylit.engine.Entry> },
+}
+
+priv enum Loaded {
+    Photo { turn: u64, photo: Photo },
+    NoPhoto { turn: u64, error: traylit.engine.Error },
+    Frame { turn: u64, photo: Option<Photo>, length: Option<f64> },
+    List { turn: u64, items: Vec<ShelfItem> },
+    /// For a file whose `thumb_key` this is.
+    Thumb { key: str, picture: Option<image.Image> },
+    Renamed(Option<traylit.engine.Error>),
+    /// How many files were to go, how many did not, and why the last of them.
+    Recycled { all: u64, failed: u64, why: Option<traylit.engine.Error> },
+}
+
+/// Where the loader finds what it needs.
+priv struct LoadPlaces {
+    priv programs: traylit.engine.Programs,
+    /// Where the small pictures are kept.
+    priv thumbs: str,
+}
+
+/// The loader: does one order at a time until `orders` is closed or `quit` is set.
+priv fn load(orders: std.sync.Channel<LoadOrder>, loaded: std.sync.Channel<Loaded>, places: LoadPlaces, quit: std.sync.Shared<std.sync.Atomic<u64>>) needs { std.sys.Clock, std.sys.Fs, std.sys.Process, traylit.vision.VisionSys } {
+    let waiting: Vec<LoadOrder> = []
+    loop {
+        if waiting.is_empty() {
+            let next = try orders.recv()
+            let .Ok(order) = next else { return }
+            waiting.push(order.clone())
+        }
+        loop {
+            let later = orders.try_recv()
+            let .Ok(order) = later else { break }
+            waiting.push(order.clone())
+        }
+        if asked_to_stop(quit) {
+            return
+        }
+        let order = next_order(mut waiting)
+        if order is .Some(order) && loaded_by(order, places, quit) is .Some(answer) {
+            // The queue has no limit, so this fails only once the window is gone.
+            let _ = loaded.try_send(move answer)
+        }
+    }
+}
+
+/// Takes the order to do next out of `waiting`. Of the pictures to open and of the lists, only the
+/// last one is still wanted. Small pictures come after all else, the last asked for first: it is the
+/// most likely to be still in view.
+priv fn next_order(mut waiting: Vec<LoadOrder>) -> Option<LoadOrder> {
+    let photos: u64 = 0
+    let lists: u64 = 0
+    let kept: Vec<LoadOrder> = []
+    waiting.reverse()
+    for order in waiting {
+        match order {
+            .Photo { .. } | .Frame { .. } => {
+                photos += 1
+                if photos > 1 {
+                    continue
+                }
+            }
+            .List { .. } => {
+                lists += 1
+                if lists > 1 {
+                    continue
+                }
+            }
+            _ => {}
+        }
+        kept.push(order.clone())
+    }
+    kept.reverse()
+    let at = kept.find_index({ order => !(order is .Thumb(_)) }) ?? (if kept.is_empty() { 0 } else { kept.len() - 1 })
+    let next = kept.get_cloned(at)
+    waiting.clear()
+    for i in 0..kept.len() {
+        if i != at {
+            waiting.push(kept[i].clone())
+        }
+    }
+    next
+}
+
+priv fn loaded_by(order: LoadOrder, places: LoadPlaces, quit: std.sync.Shared<std.sync.Atomic<u64>>) -> Option<Loaded> needs { std.sys.Clock, std.sys.Fs, std.sys.Process, traylit.vision.VisionSys } {
+    match order {
+        .Photo { turn, path } => {
+            let read = try read_photo(path)
+            match move read {
+                .Ok(photo) => .Some(.Photo { turn, photo: move photo }),
+                .Err(error) => .Some(.NoPhoto { turn, error }),
+            }
+        }
+        .Frame { turn, path, time, measure } => {
+            if (try std.sys.Fs.make_dir_all(places.thumbs)).is_err() {
+                return .Some(.Frame { turn, photo: .None, length: .None })
+            }
+            let length: Option<f64> = if measure { traylit.engine.video_length(path, places.thumbs, places.programs, quit) } else { .None }
+            let shot = traylit.engine.small_frame(path, time, places.thumbs, places.programs, quit)
+            let photo: Option<Photo> = match move shot {
+                .Some(img) => .Some(Photo { small: image.Image { w: img.w, h: img.h, pixels: img.pixels.clone() }, img: move img, colors: [] }),
+                .None => .None,
+            }
+            .Some(.Frame { turn, photo: move photo, length })
+        }
+        .List { turn, folder } => {
+            let items: Vec<ShelfItem> = []
+            for entry in traylit.engine.library(folder) {
+                items.push(ShelfItem { about: "${date_in_words(entry.modified_ns)}  ·  ${size_in_words(entry.size)}", entry: entry.clone() })
+            }
+            .Some(.List { turn, items })
+        }
+        .Thumb(entry) => {
+            let picture = traylit.engine.small_picture(entry, places.thumbs, places.programs, quit)
+            // Also without one, so that the page asks for the next.
+            .Some(.Thumb { key: thumb_key(entry), picture: move picture })
+        }
+        .Rename { folder, entry, name } => {
+            let failed = (try traylit.engine.rename_entry(folder, entry, name)).err()
+            if failed.is_none() {
+                traylit.engine.forget_small(entry, places.thumbs)
+            }
+            .Some(.Renamed(failed))
+        }
+        .Recycle { folder, entries } => {
+            let failed: u64 = 0
+            let why: Option<traylit.engine.Error> = .None
+            for entry in entries {
+                if (try traylit.engine.recycle_entry(folder, entry)).err() is .Some(error) {
+                    failed += 1
+                    why = .Some(error.clone())
+                } else {
+                    traylit.engine.forget_small(entry, places.thumbs)
+                }
+            }
+            .Some(.Recycled { all: entries.len(), failed, why })
+        }
+    }
+}
+
+/// When a file was changed, in the time of this PC.
+priv fn date_in_words(ns: i64) -> str needs { std.sys.Clock } {
+    let local = (try std.time.local(std.time.Timestamp { ns })).ok()
+    if local is .Some(date) { std.time.format_civil(date, "%d.%m.%y  %H:%M") } else { "" }
+}
+
+priv fn read_photo(path: str) -> Photo needs { std.sys.Fs } fails { traylit.engine.Error } {
+    let bytes = try {
+        std.sys.Fs.read(path)?
+    } catch {
+        std.sys.IoError { .. } => fail .MissingFile,
+    }
+    try {
+        let img = traylit.pictures.read(bytes.view_of(), traylit.pictures.MAX_PIXELS)?
+        let small = traylit.pictures.small_copy(img)?
+        let colors: Vec<traylit.core.Rgb> = []
+        for (r, g, b) in traylit.pictures.main_colors(small) {
+            colors.push(traylit.core.Rgb { r, g, b })
+        }
+        Photo { img: move img, small: move small, colors }
+    } catch {
+        traylit.pictures.Error.TooLarge => fail .PictureTooLarge,
+        _ => fail .PictureUnreadable,
+    }
+}

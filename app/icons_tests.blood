@@ -72,14 +72,20 @@ test "every tool and every shell button gets a 48 pixel icon in its wished colou
         // No two icons share a key.
         assert keys.len() == wishes.len()
 
-        // 103 tools, the heads of the 39 that have pages of their own, the 8 platform tabs, the 5
-        // sidebar entries, 3 of them also selected, and the 13 other buttons and marks below.
-        assert wishes.len() == 103 + 39 + 8 + 5 + 3 + 13
+        // 103 tools, the 8 platform tabs, the 6
+        // sidebar entries, 4 of them also selected, and the 26 other buttons and marks below.
+        assert wishes.len() == 103 + 8 + 6 + 4 + 26
+        // The UI library has room for 256 images. Beside these there are the brand mark, the icon of
+        // the open page, an open picture, and the small pictures of the library: the most that are
+        // kept, those on their way, and as many as a very high window shows on top.
+        assert wishes.len() + 3 + THUMBS_KEPT + THUMBS_AT_ONCE + 25 <= 256
         let shell: Vec<str> = [
-            "tools", "favorites", "folder", "settings", "language",
-            "tools-on", "favorites-on", "settings-on",
+            "tools", "favorites", "library", "folder", "settings", "language",
+            "tools-on", "favorites-on", "library-on", "settings-on",
             "back", "glass", "glass-framed", "hide", "close", "compact", "expand", "check",
             "star", "star-over", "starred", "upload", "result-folder",
+            "find", "find-on", "refresh", "rename", "share", "download", "trash", "open", "picked",
+            "kind-audio", "kind-image", "kind-paper", "kind-play",
         ]
         let missing: Vec<str> = []
         for key in shell {
@@ -87,7 +93,7 @@ test "every tool and every shell button gets a 48 pixel icon in its wished colou
                 missing.push(key.clone())
             }
         }
-        for i in 0..39 {
+        for i in 0..traylit.core.PORTED.len() {
             if !keys.contains(traylit.core.PORTED[i]) {
                 missing.push(traylit.core.PORTED[i].clone())
             }

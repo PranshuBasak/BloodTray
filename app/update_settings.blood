@@ -52,6 +52,11 @@ priv fn pick_folder(mut s: State) -> Vec<Ask> {
 
 /// The answer of the folder dialog, `""` if it was cancelled.
 priv fn folder_picked(mut s: State, move path: str) -> Vec<Ask> {
+    if s.dialog is .Some(.Export(paths)) {
+        let files = paths.clone()
+        s.dialog = .None
+        return export_to(mut s, files, path)
+    }
     if s.dialog != .Some(Dialog.Folder) {
         return []
     }

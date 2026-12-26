@@ -1,0 +1,214 @@
+namespace traylit.pictures
+
+/// A picture of one colour.
+priv fn plain(w: u32, h: u32, color: [u8; 4]) -> image.Image {
+    let pixels: Vec<u8> = []
+    for _ in 0..w.to_u64() * h.to_u64() {
+        pixels.append_move([color[0], color[1], color[2], color[3]])
+    }
+    image.Image { w, h, pixels }
+}
+
+priv fn pixel(img: image.Image, x: u64, y: u64) -> [u8; 4] {
+    let at = (y * img.w.to_u64() + x) * 4
+    [img.pixels[at], img.pixels[at + 1], img.pixels[at + 2], img.pixels[at + 3]]
+}
+
+priv fn put(mut img: image.Image, x: u64, y: u64, color: [u8; 4]) {
+    let at = (y * img.w.to_u64() + x) * 4
+    for i in 0..4 {
+        img.pixels[at + i] = color[i]
+    }
+}
+
+/// Whether two colours differ by at most `by` in each channel.
+priv fn near(a: [u8; 4], b: [u8; 4], by: i64) -> bool {
+    for i in 0..4 {
+        let d = a[i].to_i64() - b[i].to_i64()
+        if d > by || d < -by {
+            return false
+        }
+    }
+    true
+}
+
+test "crop keeps the middle in each shape" {
+    let img = grays(5, 3, [1, 2, 3, 4, 5, 11, 12, 13, 14, 15, 21, 22, 23, 24, 25])
+    let square = apply("crop", "square", img.clone())?
+    assert (square.w, square.h) == (3, 3)
+    assert reds(square) == [2, 3, 4, 12, 13, 14, 22, 23, 24]
+    let sizes: [(str, u32, u32); 4] = [("square", 900, 900), ("wide", 1600, 900), ("tall", 506, 900), ("post", 720, 900)]
+    for (shape, w, h) in sizes {
+        let cut = apply("crop", shape, plain(1600, 900, [9, 9, 9, 255]))?
+        assert (cut.w, cut.h) == (w, h)
+    }
+    let tall = apply("crop", "wide", plain(90, 160, [9, 9, 9, 255]))?
+    assert (tall.w, tall.h) == (90, 50)
+}
+
+test "the colour filters change colours as QUANT does, and never what is see-through" {
+    let img = plain(2, 1, [200, 100, 50, 77])
+    let gray = ((2126u64 * 200 + 7152 * 100 + 722 * 50) / 10000).to_u8()
+    assert pixel(apply("effects", "gray", img.clone())?, 1, 0) == [gray, gray, gray, 77]
+    assert pixel(apply("effects", "negative", img.clone())?, 1, 0) == [55, 155, 205, 77]
+    // The matrix of hue-rotate(-12deg), then the contrast around the middle.
+    let turn = -12.0 * std.f64.PI / 180.0
+    let (c, s) = (std.f64.cos(turn), std.f64.sin(turn))
+    let r = (0.213 + c * 0.787 - s * 0.213) * 200.0 + (0.715 - c * 0.715 - s * 0.715) * 100.0 + (0.072 - c * 0.072 + s * 0.928) * 50.0
+    let g = (0.213 - c * 0.213 + s * 0.143) * 200.0 + (0.715 + c * 0.285 + s * 0.140) * 100.0 + (0.072 - c * 0.072 - s * 0.283) * 50.0
+    let b = (0.213 - c * 0.213 - s * 0.787) * 200.0 + (0.715 - c * 0.715 + s * 0.715) * 100.0 + (0.072 + c * 0.928 + s * 0.072) * 50.0
+    let expected: [u8; 4] = [0, 0, 0, 77]
+    let turned: [f64; 3] = [r, g, b]
+    for i in 0..3 {
+        let whole = std.f64.floor(std.f64.clamp(turned[i], 0.0, 255.0))
+        expected[i] = std.f64.clamp(((whole / 255.0 - 0.5) * 1.21 + 0.5) * 255.0, 0.0, 255.0).to_u64().to_u8()
+    }
+    assert pixel(apply("effects", "warm", img.clone())?, 0, 0) == expected
+}
+
+test "the turns" {
+    let img = grays(3, 2, [10, 20, 30, 40, 50, 60])
+    let left = apply("rotate", "left", img.clone())?
+    assert (left.w, left.h) == (2, 3) && reds(left) == [30, 60, 20, 50, 10, 40]
+    let right = apply("rotate", "right", img.clone())?
+    assert (right.w, right.h) == (2, 3) && reds(right) == [40, 10, 50, 20, 60, 30]
+    assert reds(apply("rotate", "half", img.clone())?) == [60, 50, 40, 30, 20, 10]
+    assert reds(apply("rotate", "mirror", img.clone())?) == [30, 20, 10, 60, 50, 40]
+}
+
+test "resize fits the longest edge and never enlarges" {
+    let small = apply("resize", "100", plain(400, 200, [9, 8, 7, 255]))?
+    assert (small.w, small.h) == (100, 50) && near(pixel(small, 50, 25), [9, 8, 7, 255], 1)
+    let high = apply("resize", "100", plain(3, 4000, [9, 8, 7, 255]))?
+    assert (high.w, high.h) == (1, 100)
+    let same = apply("resize", "100", plain(80, 40, [9, 8, 7, 255]))?
+    assert (same.w, same.h) == (80, 40)
+}
+
+test "a border is white and shows through what is see-through" {
+    let img = plain(4, 2, [0, 0, 0, 0])
+    put(mut img, 0, 0, [10, 20, 30, 255])
+    put(mut img, 1, 0, [0, 0, 0, 128])
+    let out = apply("border", "8", move img)?
+    assert (out.w, out.h) == (20, 18)
+    assert pixel(out, 0, 0) == [255, 255, 255, 255] && pixel(out, 19, 17) == [255, 255, 255, 255]
+    assert pixel(out, 8, 8) == [10, 20, 30, 255]
+    assert near(pixel(out, 9, 8), [127, 127, 127, 255], 1)
+    assert pixel(out, 10, 8) == [255, 255, 255, 255]
+}
+
+test "pixelate makes even blocks and keeps the size" {
+    let img = plain(25, 24, [0, 0, 0, 255])
+    for y in 0..24 {
+        for x in 0..12 {
+            put(mut img, x, y, [250, 0, 0, 255])
+        }
+    }
+    let out = apply("pixel", "12", move img)?
+    assert (out.w, out.h) == (25, 24)
+    assert pixel(out, 0, 0) == pixel(out, 11, 11) && pixel(out, 24, 0) == pixel(out, 13, 11)
+    assert pixel(out, 0, 0) != pixel(out, 24, 0)
+}
+
+test "an avatar is a round cut of the middle" {
+    let img = plain(300, 200, [0, 0, 200, 255])
+    for y in 0..200 {
+        for x in 50..250 {
+            put(mut img, x, y, [200, 0, 0, 255])
+        }
+    }
+    let out = apply("avatar", "128", move img)?
+    assert (out.w, out.h) == (128, 128)
+    assert near(pixel(out, 64, 64), [200, 0, 0, 255], 1)
+    assert pixel(out, 0, 0)[3] == 0 && pixel(out, 127, 127)[3] == 0
+    assert pixel(out, 64, 1)[3] > 200 && pixel(out, 64, 1)[2] < 5
+}
+
+test "blur spreads a point evenly and loses nothing" {
+    let img = plain(41, 41, [0, 0, 0, 255])
+    put(mut img, 20, 20, [255, 255, 255, 255])
+    let wide = plain(41, 41, [0, 0, 0, 255])
+    for y in 16..25 {
+        for x in 16..25 {
+            put(mut wide, x, y, [255, 255, 255, 255])
+        }
+    }
+    let out = apply("blur", "2", move wide)?
+    let sum: i64 = 0
+    for level in reds(out) {
+        sum += level.to_i64()
+    }
+    let all: i64 = 81 * 255
+    assert sum > all * 99 / 100 && sum < all * 101 / 100
+    for i in 0..41 {
+        assert pixel(out, i, 20) == pixel(out, 40 - i, 20) && pixel(out, i, 20) == pixel(out, 20, i)
+    }
+    assert pixel(out, 20, 20)[0] > pixel(out, 24, 20)[0] && pixel(out, 24, 20)[0] > pixel(out, 28, 20)[0]
+    // An even picture stays even up to its edges.
+    let even = apply("blur", "10", plain(7, 5, [40, 90, 200, 255]))?
+    assert near(pixel(even, 0, 0), [40, 90, 200, 255], 1) && near(pixel(even, 6, 4), [40, 90, 200, 255], 1)
+    let _ = img
+}
+
+test "blur takes no colour from what cannot be seen" {
+    let img = plain(40, 10, [0, 255, 0, 0])
+    for y in 0..10 {
+        for x in 0..20 {
+            put(mut img, x, y, [255, 0, 0, 255])
+        }
+    }
+    let out = apply("blur", "5", move img)?
+    let edge = pixel(out, 20, 5)
+    assert edge[3] > 60 && edge[3] < 190
+    assert edge[0] > 250 && edge[1] < 5
+}
+
+test "sharpen strengthens an edge and leaves even areas" {
+    let img = plain(40, 5, [100, 100, 100, 255])
+    for y in 0..5 {
+        for x in 20..40 {
+            put(mut img, x, y, [150, 150, 150, 255])
+        }
+    }
+    let out = apply("sharpen", "1", move img)?
+    assert pixel(out, 0, 2) == [100, 100, 100, 255] && pixel(out, 39, 2) == [150, 150, 150, 255]
+    assert pixel(out, 19, 2)[0] < 95 && pixel(out, 20, 2)[0] > 155
+}
+
+test "every tool takes the smallest picture, and refuses an option it does not have" {
+    let options: [(str, str, str); 9] = [
+        ("crop", "square wide tall post", "round"),
+        ("effects", "gray warm negative", "cold"),
+        ("blur", "2 5 10", "3"),
+        ("pixel", "6 12 24", "7"),
+        ("sharpen", "1 2 4", "3"),
+        ("avatar", "128 256 512", "100"),
+        ("border", "8 16 32", "9"),
+        ("rotate", "left right half mirror", "up"),
+        ("resize", "16 1080 16384", "15"),
+    ]
+    for (kind, good, bad) in options {
+        for option in std.text.split_whitespace(good) {
+            let out = apply(kind, option, plain(1, 1, [5, 6, 7, 255]))?
+            assert out.w >= 1 && out.h >= 1 && out.pixels.len() == out.w.to_u64() * out.h.to_u64() * 4
+        }
+        let refused = try { let _ = apply(kind, bad, plain(1, 1, [5, 6, 7, 255]))?; false } catch { BadOption {} => true, Error.TooLarge | Error.Unreadable | Error.TooLargeForWebp => false }
+        assert refused
+    }
+    for kind in ["convert", "jpeg"] {
+        assert pixel(apply(kind, "any", plain(1, 1, [5, 6, 7, 8]))?, 0, 0) == [5, 6, 7, 8]
+    }
+}
+
+test "each format is written, and JPEG gets a white background" {
+    let img = plain(16, 16, [0, 0, 0, 128])
+    for format in ["png", "webp"] {
+        let back = read(save(img, format, 92)?.view_of(), MAX_PIXELS)?
+        assert pixel(back, 8, 8) == [0, 0, 0, 128]
+    }
+    let back = read(save(img, "jpg", 92)?.view_of(), MAX_PIXELS)?
+    assert near(pixel(back, 8, 8), [127, 127, 127, 255], 2)
+    assert (try save(plain(16385, 1, [1, 2, 3, 255]), "webp", 92)).err() == .Some(.TooLargeForWebp)
+    let high = save(plain(16385, 1, [1, 2, 3, 255]), "png", 92)?
+    assert read(high.view_of(), MAX_PIXELS)?.w == 16385
+}

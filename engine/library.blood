@@ -1,0 +1,316 @@
+namespace traylit.engine
+
+// The library: the results there are in the output folder, and what can be done with them.
+
+/// The subfolders of the output folder.
+priv const SUBFOLDERS: str = "Clips Recordings Voice Videos Audio Images Documents Phone"
+
+@derive(Copy, Eq)
+pub enum Kind {
+    Clip,
+    Recording,
+    Voice,
+    Video,
+    Audio,
+    Image,
+    Document,
+}
+
+/// A file of the library.
+@derive(Eq)
+pub struct Entry {
+    pub path: str,
+    pub name: str,
+    pub kind: Kind,
+    pub size: u64,
+    pub modified_ns: i64,
+}
+
+/// How much of a file is copied at once, between two looks at whether to stop.
+priv const COPY_BYTES: u64 = 1_048_576
+
+/// The most units of UTF-16 that the name of a file can have.
+priv const MOST_NAME: u64 = 255
+
+/// The size of a small picture of a file.
+priv const THUMB_W: u32 = 480
+priv const THUMB_H: u32 = 270
+
+/// What the file `name` in the subfolder `sub` is, if it belongs in the library.
+priv fn library_kind(name: str, sub: str) -> Option<Kind> {
+    let extension = extension_of(name)
+    if name.starts_with(".") || extension.is_empty() {
+        return .None
+    }
+    if extension == "gif" || extension == "jpeg" || (extension != "pdf" && is_in(PICTURES, extension)) {
+        return .Some(.Image)
+    }
+    if extension == "txt" || extension == "pdf" || is_in(TEXTS, extension) {
+        return .Some(.Document)
+    }
+    // A renamed clip, recording or voice note has only its folder left to tell what it is.
+    if is_in(SOUNDS, extension) {
+        let voice = sub == "Voice" || (extension == "wav" && starts_with_any(name, VOICE_STARTS))
+        return .Some(if voice { .Voice } else { .Audio })
+    }
+    if !is_in(VIDEOS, extension) {
+        return .None
+    }
+    .Some(if sub == "Clips" || starts_with_any(name, CLIP_STARTS) {
+        .Clip
+    } else if sub == "Recordings" || starts_with_any(name, RECORDING_STARTS) {
+        .Recording
+    } else {
+        .Video
+    })
+}
+
+/// The media and documents in the output folder `folder` and its subfolders, the newest first. A
+/// folder that cannot be read has none.
+pub fn library(folder: str) -> Vec<Entry> needs { std.sys.Fs } {
+    let entries: Vec<Entry> = []
+    if !std.path.is_fully_qualified_win(folder) {
+        return entries
+    }
+    add_entries(mut entries, folder, "")
+    for sub in std.text.split_whitespace(SUBFOLDERS) {
+        add_entries(mut entries, join(folder, sub), sub)
+    }
+    // Of two of the same age, the names decide, so that a refresh does not change places.
+    entries.sort_by({ a, b =>
+        let age = b.modified_ns.cmp(a.modified_ns)
+        if age is .Equal { std.text.cmp(a.name, b.name) } else { age }
+    })
+    entries
+}
+
+priv fn add_entries(mut entries: Vec<Entry>, folder: str, sub: str) needs { std.sys.Fs } {
+    for found in (try std.sys.Fs.list(folder)).ok() ?? [] {
+        // A link is not a `File`.
+        if !(found.kind is .File) {
+            continue
+        }
+        let .Some(kind) = library_kind(found.name, sub) else { continue }
+        let path = join(folder, found.name)
+        if (try std.sys.Fs.stat(path)).ok() is .Some(info) {
+            entries.push(Entry { path, name: found.name.clone(), kind, size: info.len, modified_ns: info.modified.ns })
+        }
+    }
+}
+
+/// Whether `entry` is still in the library of `folder` and the file it was when it was listed.
+pub fn unchanged(folder: str, entry: Entry) -> bool needs { std.sys.Fs } {
+    if !std.path.is_fully_qualified_win(folder) || entry.path.contains("\\..\\") {
+        return false
+    }
+    let near = entry.path == join(folder, entry.name)
+    for sub in std.text.split_whitespace(SUBFOLDERS) {
+        near = near || entry.path == join(join(folder, sub), entry.name)
+    }
+    if !near {
+        return false
+    }
+    let info = (try std.sys.Fs.stat(entry.path)).ok()
+    info is .Some(now) && now.kind is .File && now.len == entry.size && now.modified.ns == entry.modified_ns
+}
+
+/// The whole new name of a file with this extension, which has its dot, for what was typed. None if
+/// Windows would not have it.
+pub fn check_name(typed: str, extension: str) -> Option<str> {
+    let name = typed.trim()
+    // The extension may have been typed too.
+    let stem = name.clone()
+    if std.text.ascii_lower_str(name).ends_with(std.text.ascii_lower_str(extension)) {
+        stem = name[..name.len() - extension.len()].clone()
+    }
+    // The library leaves out names that start with a dot.
+    if stem.is_empty() || stem.starts_with(".") || stem.ends_with(".") || stem.ends_with(" ") || is_reserved(stem) {
+        return .None
+    }
+    let units: u64 = 0
+    for c in std.text.chars(stem) {
+        let code: u32 = c
+        let one = ""
+        one.push_char(c)
+        if code < 32 || (code >= 127 && code < 160) || "<>:\"/\\|?*".contains(one) {
+            return .None
+        }
+        units += if code > 0xFFFF { 2 } else { 1 }
+    }
+    if units + extension.len() > MOST_NAME { .None } else { .Some("$stem$extension") }
+}
+
+/// Whether Windows keeps `name` for a device, which it does with any extension.
+priv fn is_reserved(name: str) -> bool {
+    let base = std.text.ascii_lower_str(name.split(".")[0].trim()).clone()
+    if is_in("con prn aux nul conin$ conout$", base) {
+        return true
+    }
+    for port in ["com", "lpt"] {
+        if base.starts_with(port) {
+            let number = base[port.len()..].clone()
+            let digit = number.len() == 1 && number.byte(0) >= '0' && number.byte(0) <= '9'
+            if digit || number == "¹" || number == "²" || number == "³" {
+                return true
+            }
+        }
+    }
+    false
+}
+
+/// Gives the file `entry` the name that was typed, and returns where it is now. Nothing is replaced.
+pub fn rename_entry(folder: str, entry: Entry, typed: str) -> str needs { std.sys.Fs, traylit.vision.VisionSys } fails { Error } {
+    let .Some(name) = check_name(typed, split_extension(entry.name).1) else { fail .InvalidName }
+    if !unchanged(folder, entry) {
+        fail .FileChanged
+    }
+    let target = "${entry.path[..entry.path.len() - entry.name.len()]}$name"
+    if target == entry.path {
+        return target
+    }
+    match traylit.vision.move_file(entry.path, target) {
+        .Moved => target,
+        .Taken => fail .NameTaken,
+        .Failed => fail .CannotMove,
+    }
+}
+
+/// Moves the file `entry` to the Recycle Bin.
+pub fn recycle_entry(folder: str, entry: Entry) needs { std.sys.Fs, traylit.vision.VisionSys } fails { Error } {
+    if !unchanged(folder, entry) {
+        fail .FileChanged
+    }
+    if !traylit.vision.trash(entry.path) {
+        fail .CannotRecycle
+    }
+}
+
+/// Copies the file `source` into `folder` under its own name, or with a number if that is taken, and
+/// returns where the copy is. The copy has its name only once it is whole.
+priv fn copy_out(source: str, folder: str, cancel: std.sync.Shared<std.sync.Atomic<u64>>) -> str needs { std.sys.Fs, traylit.vision.VisionSys } fails { Error } {
+    if !is_local_file(source) {
+        fail .MissingFile
+    }
+    let (_, random) = std.sys.Fs.temp_seed(folder)
+    let part = join(folder, ".traylit-${random % 1_000_000_000}.part")
+    let copied = try copy_bytes(source, part, cancel)
+    if copied is .Err(e) {
+        drop_file(part)
+        fail e
+    }
+    let (stem, extension) = split_extension(bare_name(source))
+    for number in 1..=MAX_SAME_NAME {
+        let mark = if number == 1 { "" } else { " ($number)" }
+        let target = join(folder, "$stem$mark$extension")
+        match traylit.vision.move_file(part, target) {
+            .Moved => return target,
+            .Taken => {}
+            .Failed => {
+                drop_file(part)
+                fail .CannotMove
+            }
+        }
+    }
+    drop_file(part)
+    fail .TooManyNames
+}
+
+/// Removes a file that is not needed any more. One that will not go stays.
+priv fn drop_file(path: str) needs { std.sys.Fs } {
+    let _ = (try std.sys.Fs.remove(path)).is_ok()
+}
+
+/// Copies what is in the file `from`, and its date, to the new file `to`.
+priv fn copy_bytes(from: str, to: str, cancel: std.sync.Shared<std.sync.Atomic<u64>>) needs { std.sys.Fs } fails { Error } {
+    try {
+        let input = std.sys.Fs.open(from, .Read)?
+        defer std.sys.close_quiet(move input)
+        let output = std.sys.Fs.open(to, .CreateNew)?
+        defer std.sys.close_quiet(move output)
+        let at: u64 = 0
+        loop {
+            check_cancel(cancel)?
+            let bytes = std.bytes.Bytes.new()
+            let got = std.sys.Fs.read_at(input, at, COPY_BYTES, mut bytes)?
+            if got == 0 {
+                break
+            }
+            std.sys.Fs.write_all(output, bytes.view_of())?
+            at += got
+        }
+    } catch {
+        std.sys.IoError { kind, path } => fail io_failed(kind, path),
+        _ => ?,
+    }
+    // A copy with the wrong date is still a copy.
+    if (try std.sys.Fs.stat(from)).ok() is .Some(info) {
+        let date: std.sys.FileTime = .At { value: info.modified }
+        let _ = (try std.sys.Fs.set_times(to, date, date)).is_ok()
+    }
+}
+
+/// A picture of the file `entry`, at most 480 × 270. None if it shows nothing, as most sounds do.
+pub fn small_picture(entry: Entry, folder: str, programs: Programs, cancel: std.sync.Shared<std.sync.Atomic<u64>>) -> Option<image.Image> needs { std.sys.Fs, std.sys.Process } {
+    if entry.kind == .Document {
+        return .None
+    }
+    let kept = join(folder, thumb_name(entry))
+    if read_small(kept) is .Some(img) {
+        return .Some(img)
+    }
+    if (try std.sys.Fs.make_dir_all(folder)).is_err() {
+        return .None
+    }
+    if entry.kind == .Image && read_small(entry.path) is .Some(img) {
+        if (try traylit.pictures.save(img, "jpg", 85)).ok() is .Some(bytes) {
+            // Without it, it is made again the next time.
+            let _ = (try std.sys.Fs.write(kept, bytes)).is_ok()
+        }
+        return .Some(img)
+    }
+    // Under another name until it is whole.
+    let part = "$kept.part.jpg"
+    // Asked for a time, ffmpeg finds nothing in a single picture.
+    let starts: Vec<str> = if entry.kind == .Image { [""] } else { ["1", "0"] }
+    for start in starts {
+        let args: Vec<str> = ["-hide_banner", "-nostdin", "-v", "error", "-y", "-protocol_whitelist", "file,pipe"]
+        if !start.is_empty() {
+            args.append_move(["-ss", start.clone()])
+        }
+        args.append_move(["-i", entry.path.clone(), "-frames:v", "1", "-an", "-vf"])
+        args.append_move(["scale=$THUMB_W:$THUMB_H:force_original_aspect_ratio=decrease", "-q:v", "4", "-update", "1", part.clone()])
+        let ran = try ended_well(find_tool(programs.tools_dir, "ffmpeg.exe"), move args, "$kept.log", "", cancel)
+        drop_file("$kept.log")
+        if ran.ok() ?? false && is_local_file(part) {
+            return if (try std.sys.Fs.rename(part, kept)).is_ok() { read_small(kept) } else { .None }
+        }
+        if cancel.with({ a => a.load(.Acquire) }) != 0 {
+            break
+        }
+    }
+    .None
+}
+
+/// Forgets the small picture of `entry`.
+pub fn forget_small(entry: Entry, folder: str) needs { std.sys.Fs } {
+    drop_file(join(folder, thumb_name(entry)))
+}
+
+/// What the small picture of `entry` is called. Another file, or the same one changed, has another.
+priv fn thumb_name(entry: Entry) -> str {
+    let whole = std.enc.hex_32(std.crypto.sha256(std.bytes.of_str("${entry.path}|${entry.size}|${entry.modified_ns}")))
+    "${whole[..24]}.jpg"
+}
+
+/// The picture at `path`, no larger than a small one is, if it can be read.
+priv fn read_small(path: str) -> Option<image.Image> needs { std.sys.Fs } {
+    let .Some(bytes) = (try std.sys.Fs.read(path)).ok() else { return .None }
+    let .Some(img) = (try traylit.pictures.read(bytes.view_of(), traylit.pictures.MAX_PIXELS)).ok() else { return .None }
+    let part = std.f64.min(THUMB_W.to_f64() / img.w.to_f64(), THUMB_H.to_f64() / img.h.to_f64())
+    if part >= 1.0 {
+        return .Some(img)
+    }
+    let w = std.num.max(std.f64.round(img.w.to_f64() * part).to_u64().to_u32(), 1)
+    let h = std.num.max(std.f64.round(img.h.to_f64() * part).to_u64().to_u32(), 1)
+    (try image.resample(img, w, h, .Box)).ok()
+}

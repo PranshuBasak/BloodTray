@@ -1,0 +1,192 @@
+namespace traylit.engine
+
+priv fn plant(root: str, sub: str, name: str, words: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let folder = if sub.is_empty() { root.clone() } else { inside(root, sub) }
+    std.sys.Fs.make_dir_all(folder)?
+    std.sys.write_text(inside(folder, name), words)?
+}
+
+/// Gives a file the date `seconds` after 1 January 2026.
+priv fn date(path: str, seconds: i64) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let at: std.sys.FileTime = .At { value: std.time.Timestamp { ns: (1_767_225_600 + seconds) * 1_000_000_000 } }
+    std.sys.Fs.set_times(path, at, at)?
+}
+
+priv fn entry_named(folder: str, name: str) -> Entry needs { std.sys.Fs } {
+    for entry in library(folder) {
+        if entry.name == name {
+            return entry.clone()
+        }
+    }
+    Entry { path: "", name: "", kind: .Document, size: 0, modified_ns: 0 }
+}
+
+test "the library has the media of the output folder and its subfolders, the newest first" {
+    provide { std.sys.Host } {
+        let temp = std.r#test.TempDir.with_prefix("traylit-library")?
+        defer std.r#test.TempDir.close_quiet(move temp)
+        let root = std.r#test.TempDir.path(temp)
+        let files: Vec<(str, str, Kind)> = [
+            ("", "Vectra Clip 1.mp4", .Clip),
+            ("Clips", "můj klip.mp4", .Clip),
+            ("Recordings", "x.mkv", .Recording),
+            ("", "Quiver Recording 1.mp4", .Recording),
+            ("Voice", "QUANT Voice 1.wav", .Voice),
+            ("Voice", "renamed.mp3", .Voice),
+            ("Videos", "a.MP4", .Video),
+            ("Videos", "animation.gif", .Image),
+            ("Audio", "song.flac", .Audio),
+            ("Images", "photo.JPEG", .Image),
+            ("Phone", "p.png", .Image),
+            ("Documents", "scan - OCR.txt", .Document),
+            ("Documents", "a.pdf", .Document),
+        ]
+        for i in 0..files.len() {
+            let (sub, name, _) = files[i].clone()
+            plant(root, sub, name, "x")?
+            date(if sub.is_empty() { inside(root, name) } else { inside(inside(root, sub), name) }, i.to_i64())?
+        }
+        for (sub, name) in [("", "notes.docx"), ("", "a"), ("", ".hidden.mp4"), ("Images", "Thumbs.db"), ("Mine", "x.mp4"), ("Videos\\deep", "y.mp4")] {
+            plant(root, sub, name, "x")?
+        }
+        std.sys.Fs.make_dir_all(inside(root, "folder.mp4"))?
+        let found = library(root)
+        assert found.len() == files.len()
+        for i in 0..files.len() {
+            let (_, name, kind) = files[files.len() - 1 - i].clone()
+            assert found[i].name == name && found[i].kind == kind && found[i].size == 1
+        }
+        assert library("").is_empty() && library(inside(root, "none")).is_empty() && library("engine").is_empty()
+    }
+}
+
+test "names that Windows takes, with the extension kept" {
+    let good: [(str, str); 7] = [
+        ("new", "new.mp4"), ("  new  ", "new.mp4"), ("new.mp4", "new.mp4"), ("new.MP4", "new.mp4"),
+        ("new.mp3", "new.mp3.mp4"), ("Žluťoučký 🐎", "Žluťoučký 🐎.mp4"), ("console", "console.mp4"),
+    ]
+    for (typed, name) in good {
+        assert check_name(typed, ".mp4") == .Some(name.clone())
+    }
+    let bad: Vec<str> = [
+        "", "   ", ".mp4", ".hidden", "..x", "a.", "a/b", "a\\b", "..\\a", "a:b", "a*", "a?", "a\"b", "<a", "a>", "a|b", "a\nb", "a\u{7f}",
+        "CON", "con", "nul.x", "Com1", "com1.txt", "LPT¹", "lpt9", "CONOUT$", "COM0", " aux ",
+    ]
+    for typed in bad {
+        assert check_name(typed, ".mp4").is_none()
+    }
+    let long = ""
+    for _ in 0..251 {
+        long.push("á")
+    }
+    assert check_name(long, ".mp4").is_some() && check_name("${long}a", ".mp4").is_none()
+    // One that is not in the first plane takes two units.
+    assert check_name("🐎${long[..long.len() - 4]}", ".mp4").is_some() && check_name("🐎${long[..long.len() - 2]}", ".mp4").is_none()
+}
+
+test "a file that changed or is elsewhere is not the one of the list" {
+    provide { std.sys.Host } {
+        let temp = std.r#test.TempDir.with_prefix("traylit-unchanged")?
+        defer std.r#test.TempDir.close_quiet(move temp)
+        let root = std.r#test.TempDir.path(temp)
+        plant(root, "Videos", "a.mp4", "x")?
+        plant(root, "Mine", "a.mp4", "x")?
+        let entry = entry_named(root, "a.mp4")
+        assert unchanged(root, entry) && !unchanged("", entry) && !unchanged(inside(root, "Videos"), Entry { path: inside(inside(root, "Mine"), "a.mp4"), ..entry.clone() })
+        for path in [inside(inside(root, "Mine"), "a.mp4"), "$root\\Videos\\..\\Videos\\a.mp4", "$root\\Videos\\b.mp4"] {
+            assert !unchanged(root, Entry { path: path.clone(), ..entry.clone() })
+        }
+        std.sys.write_text(entry.path, "xy")?
+        assert !unchanged(root, entry)
+        let again = entry_named(root, "a.mp4")
+        date(again.path, 5)?
+        assert !unchanged(root, again)
+    }
+}
+
+test "a file gets a new name, but never one that is taken" {
+    provide { std.sys.Host, traylit.vision.VisionSys } {
+        let temp = std.r#test.TempDir.with_prefix("traylit-rename")?
+        defer std.r#test.TempDir.close_quiet(move temp)
+        let root = std.r#test.TempDir.path(temp)
+        plant(root, "Videos", "a.mp4", "a")?
+        plant(root, "Videos", "b.mp4", "b")?
+        let entry = entry_named(root, "a.mp4")
+        assert (try rename_entry(root, entry, "b")).err() == .Some(.NameTaken)
+        assert (try rename_entry(root, entry, "a/b")).err() == .Some(.InvalidName)
+        assert rename_entry(root, entry, "a")? == entry.path
+        let there = rename_entry(root, entry, "nový název.mp4")?
+        assert there == inside(inside(root, "Videos"), "nový název.mp4") && std.sys.Fs.read_text(there)? == "a"
+        assert (try rename_entry(root, entry, "c")).err() == .Some(.FileChanged)
+        assert (try recycle_entry(root, entry)).err() == .Some(.FileChanged)
+        assert names_in(inside(root, "Videos"))? == ["b.mp4", "nový název.mp4"]
+    }
+}
+
+test "an export copies files and replaces none" {
+    provide { std.sys.Host, traylit.vision.VisionSys } {
+        let temp = std.r#test.TempDir.with_prefix("traylit-export")?
+        defer std.r#test.TempDir.close_quiet(move temp)
+        let root = std.r#test.TempDir.path(temp)
+        let to = inside(root, "to")
+        let large = ""
+        for i in 0..300_000 {
+            large.push("$i;")
+        }
+        plant(root, "Videos", "ž.mp4", large)?
+        plant(root, "Audio", "b.mp3", "b")?
+        plant(root, "to", "ž.mp4", "mine")?
+        let (a, b) = (inside(inside(root, "Videos"), "ž.mp4"), inside(inside(root, "Audio"), "b.mp3"))
+        date(a, 7)?
+        let cancel = stop_flag()
+        defer std.sync.Shared.release_atomic(move cancel)
+        let job = Job { kind: "export", source: a.clone(), option: "", en: true, more: [inside(root, "gone.mp4"), b.clone()] }
+        let batch = process_all(job, to, Programs {}, cancel)
+        assert batch.made == [inside(to, "ž (2).mp4"), inside(to, "b.mp3")] && batch.failed == [("gone.mp4", Error.MissingFile)]
+        assert std.sys.Fs.read_text(inside(to, "ž (2).mp4"))? == large && std.sys.Fs.read_text(inside(to, "ž.mp4"))? == "mine"
+        assert std.sys.Fs.stat(batch.made[0])?.modified.ns == std.sys.Fs.stat(a)?.modified.ns
+        // A copy of its own: changing it does not change the file it came from.
+        std.sys.Fs.write(batch.made[1], [1, 2])?
+        assert std.sys.Fs.read_text(b)? == "b"
+        cancel.with { flag => flag.store(1, .Release) }
+        assert process_all(job, to, Programs {}, cancel).made.is_empty()
+        assert names_in(to)? == ["b.mp3", "ž (2).mp4", "ž.mp4"]
+    }
+}
+
+test "pictures and videos get a small picture, which is kept" {
+    provide { std.sys.Host } {
+        let temp = std.r#test.TempDir.with_prefix("traylit-thumb")?
+        defer std.r#test.TempDir.close_quiet(move temp)
+        let root = std.r#test.TempDir.path(temp)
+        let thumbs = inside(root, "thumbs")
+        std.sys.Fs.make_dir_all(inside(root, "Videos"))?
+        make_clip(inside(inside(root, "Videos"), "ž 100%d.mp4"), 1)?
+        std.sys.Fs.write(inside(root, "p.png"), image.png.encode(plain(1000, 200, [9, 99, 199, 255]))?)?
+        plant(root, "", "bad.png", "none")?
+        plant(root, "", "a.txt", "text")?
+        let cancel = stop_flag()
+        defer std.sync.Shared.release_atomic(move cancel)
+        let sizes: [(str, u32, u32); 2] = [("ž 100%d.mp4", 360, 270), ("p.png", 480, 96)]
+        for (name, w, h) in sizes {
+            for _ in 0..2 {
+                let img = small_picture(entry_named(root, name), thumbs, Programs {}, cancel)
+                assert img is .Some(img) && img.w == w && img.h == h
+            }
+        }
+        assert names_in(thumbs)?.len() == 2
+        // Pictures that only ffmpeg can read have no time to jump to.
+        for name in ["p.tga", "p.ico"] {
+            check_ffmpeg(["-i", inside(root, "p.png"), "-vf", "scale=100:50", inside(root, name)])?
+            let img = small_picture(entry_named(root, name), thumbs, Programs {}, cancel)
+            assert img is .Some(img) && img.w == 480 && img.h == 240
+            forget_small(entry_named(root, name), thumbs)
+        }
+        for name in ["bad.png", "a.txt"] {
+            assert small_picture(entry_named(root, name), thumbs, Programs {}, cancel).is_none()
+        }
+        assert names_in(thumbs)?.len() == 2
+        forget_small(entry_named(root, "p.png"), thumbs)
+        assert names_in(thumbs)?.len() == 1
+    }
+}

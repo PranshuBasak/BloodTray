@@ -25,6 +25,15 @@ $sdkPackages = @(
         Unpack = '^c/(um|ucrt)/x64/'
     }
 )
+# Single files, as they are.
+$files = @(
+    @{
+        # U-2-Net (small), which finds what a photo is of. The one QUANT ships.
+        Url    = 'https://github.com/danielgatis/rembg/releases/download/v0.0.0/u2netp.onnx'
+        Sha256 = '309c8469258dda742793dce0ebea8e6dd393174f89934733ecc8b14c76f4ddd8'
+        Path   = 'models\u2netp.onnx'
+    }
+)
 $quantRepo = 'https://github.com/PranshuBasak/QUANT'
 $quantCommit = '4d9a823c13bc51b5db1326f2fc35e24f56b58af8'
 
@@ -129,6 +138,20 @@ function Install-SdkPackage($Package) {
     [IO.Directory]::Move($partial, $target)
 }
 
+function Install-File($File) {
+    $target = Join-Path $toolchain $File.Path
+    if ((Test-Path $target) -and (Get-FileHash $target -Algorithm SHA256).Hash -eq $File.Sha256) { return }
+    Write-Host "Downloading $($File.Url)"
+    [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($target))
+    $partial = "$target.part"
+    Invoke-WebRequest -UseBasicParsing -Uri $File.Url -OutFile $partial
+    $hash = (Get-FileHash $partial -Algorithm SHA256).Hash
+    if ($hash -ne $File.Sha256) {
+        Remove-Item $partial
+        Stop-Setup "wrong SHA-256 for $($File.Url)`n  expected $($File.Sha256)`n  got      $hash"
+    }
+    Move-Item -Force $partial $target
+}
 # git writes progress to stderr, so success is judged by the exit code alone.
 function Install-Reference {
     $target = Join-Path $root '.reference\quant'
@@ -152,5 +175,6 @@ Assert-Clang
 Assert-MsvcTools
 Assert-Git
 foreach ($package in $sdkPackages) { Install-SdkPackage $package }
+foreach ($file in $files) { Install-File $file }
 Install-Reference
 Write-Host 'setup: ready. Try: tools\b.cmd blood test'

@@ -28,26 +28,26 @@ priv fn platform_icon(platform: str) -> str {
     "platform-$platform"
 }
 
-/// Every icon the window draws, in every colour it needs. A tool's is under its id.
+/// The icon at the head of the page of the tool `id`, in the accent. `main` has only that of the open
+/// tool there: the UI library has room for 256 images in all.
+priv fn page_wish(id: str) -> IconWish {
+    wish("page-$id", id, ACCENT)
+}
+
+/// Every icon the window draws, in every colour it needs, but `page_wish`. A tool's is under its id.
 pub fn icon_wishes(tools: Vec<traylit.core.Tool>) -> Vec<IconWish> {
     let wishes: Vec<IconWish> = []
     for t in tools {
         wishes.push(wish(t.id, t.id, tool_tint(t)))
     }
-    // The head of a tool's own page shows its icon in the accent.
-    for t in tools {
-        if has_page(t) {
-            wishes.push(wish("page-${t.id}", t.id, ACCENT))
-        }
-    }
     for platform in groups_of(ONLINE, true) {
         wishes.push(wish(platform_icon(platform.key), "${platform.key}video", platform_tint(platform.key)))
     }
-    for entry in ["tools", "favorites", "folder", "settings", "language"] {
+    for entry in ["tools", "favorites", "library", "folder", "settings", "language"] {
         wishes.push(wish(entry, entry, NAV_INK))
     }
     // The selected entry of the sidebar is a light pill. Only a page can be selected.
-    for entry in ["tools", "favorites", "settings"] {
+    for entry in ["tools", "favorites", "library", "settings"] {
         wishes.push(wish("$entry-on", entry, BACKGROUND))
     }
     wishes.append_move([
@@ -66,6 +66,20 @@ pub fn icon_wishes(tools: Vec<traylit.core.Tool>) -> Vec<IconWish> {
         // The drop area of a file tool, and the end of its result.
         wish("upload", "upload", INK),
         wish("result-folder", "folder", INK),
+        // The page of the library.
+        wish("find", "glass", INK),
+        wish("find-on", "glass", ACCENT),
+        wish("refresh", "refresh", INK),
+        wish("rename", "rename", INK),
+        wish("share", "share", INK),
+        wish("download", "download", INK),
+        wish("trash", "trash", traylit.core.Rgb { r: 255, g: 116, b: 126 }),
+        wish("open", "open", INK),
+        wish("picked", "check", BACKGROUND),
+        wish("kind-audio", "audio", MUTED),
+        wish("kind-image", "image", MUTED),
+        wish("kind-paper", "paper", MUTED),
+        wish("kind-play", "play", MUTED),
     ])
     wishes
 }

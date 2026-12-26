@@ -10,6 +10,65 @@ priv fn is_file_tool(t: traylit.core.Tool) -> bool {
     t.kind == "file" && traylit.core.is_ported(t.id)
 }
 
+/// Whether the tool makes a file of a text through the engine.
+priv fn makes_from_text(t: traylit.core.Tool) -> bool {
+    t.kind == "text" && traylit.core.is_ported(t.id)
+}
+
+priv fn open_text_job(s: State) -> bool {
+    s.tool < s.tools.len() && makes_from_text(s.tools[s.tool])
+}
+
+/// Whether the tool works on several files at once.
+priv fn takes_many(id: str) -> bool {
+    id == "mega" || id == "paper"
+}
+
+/// What can be made of the files of a tool for several, or done with them, as far as it is the same
+/// for all of them.
+priv fn offers(s: State) -> Vec<str> {
+    match open_id(s) {
+        "mega" => traylit.engine.mega_formats(s.form.files),
+        "paper" => traylit.engine.paper_actions(s.form.files),
+        _ => [],
+    }
+}
+
+/// Whether the chosen files have nothing in common that the open tool could do.
+priv fn nothing_in_common(s: State) -> bool {
+    takes_many(open_id(s)) && !s.form.files.is_empty() && offers(s).is_empty()
+}
+
+/// The format and the quality of Mega Converter's `mode`.
+priv fn mega_parts(mode: str) -> (str, str) {
+    let parts: Vec<str> = [part.clone() for part in mode.split(":")]
+    if parts.len() == 2 { (parts[0].clone(), parts[1].clone()) } else { ("", "normal") }
+}
+
+/// The option the open tool would run with. What was chosen for other files gives way to the first
+/// thing that these can have.
+priv fn job_option(s: State) -> str {
+    let id = open_id(s)
+    if !takes_many(id) {
+        return s.form.mode.clone()
+    }
+    let there = offers(s)
+    let (format, quality) = mega_parts(s.form.mode)
+    let wanted = if id == "mega" { format } else { s.form.mode.clone() }
+    let what = if there.contains(wanted) { wanted.clone() } else { there.get_cloned(0) ?? "" }
+    if id == "mega" { "$what:$quality" } else { what }
+}
+
+/// What the open tool is set to work on: its files, or its text if there are words in it.
+priv fn chosen_sources(s: State) -> Vec<str> {
+    if open_text_job(s) {
+        let text = s.form.input.text().to_owned()
+        if has_words(text) { [text] } else { [] }
+    } else {
+        s.form.files.clone()
+    }
+}
+
 /// Whether the open tool is one of those.
 priv fn open_file_tool(s: State) -> bool {
     s.tool < s.tools.len() && is_file_tool(s.tools[s.tool])
@@ -22,12 +81,21 @@ priv fn title_of(s: State, id: str) -> str {
             return t.title.clone()
         }
     }
-    id.clone()
+    if id == "export" { "Export" } else { id.clone() }
 }
 
 /// `value` as an option of the tool `t`, written as the engine reads it, or `.None` if the tool
 /// does not offer it.
 priv fn offered(t: traylit.core.Tool, value: str) -> Option<str> {
+    if t.id == "mega" {
+        let (format, quality) = mega_parts(value)
+        let known = quality == "small" || quality == "normal" || quality == "high"
+        return if known && traylit.engine.mega_formats([]).contains(format) { .Some(value.clone()) } else { .None }
+    }
+    if t.id == "paper" {
+        let known = traylit.engine.paper_actions([]).contains(value) || traylit.engine.paper_actions(["a.pdf"]).contains(value)
+        return if known { .Some(value.clone()) } else { .None }
+    }
     if number_range(t) is .Some((least, most)) {
         let .Some(x) = traylit.core.parse_number(value) else { return .None }
         if x < least || x > most || (!takes_fractions(t) && x != std.f64.round(x)) {
@@ -45,7 +113,9 @@ priv fn offered(t: traylit.core.Tool, value: str) -> Option<str> {
 
 /// Whether the open form still shows the file and the option that `job` was made from.
 priv fn is_choice_of(s: State, job: traylit.engine.Job) -> bool {
-    s.form.files == [job.source.clone()] && s.form.mode == job.option
+    let sources: Vec<str> = [job.source.clone()]
+    sources.append_move(job.more.clone())
+    chosen_sources(s) == sources && job_option(s) == job.option
 }
 
 /// Whether the end of a job belongs on the open form. A result carries its own name, so it can
@@ -54,11 +124,20 @@ priv fn stands(s: State, done: Finished) -> bool {
     done.outcome is .Done(_) || is_choice_of(s, done.job)
 }
 
+/// Puts back what a tool was set to work on.
+priv fn choose_again(mut s: State, sources: Vec<str>) {
+    if open_text_job(s) {
+        s.form.input.set(sources.get_cloned(0) ?? "")
+    } else {
+        s.form.files = sources.clone()
+    }
+}
+
 /// Gives the form of the file tool just opened the option it had last. Its running job, or one
 /// that ended while the tool was not on screen, brings back the file chosen for it, and how the
 /// job ended.
 priv fn set_up_file_tool(mut s: State) {
-    if !open_file_tool(s) {
+    if !open_file_tool(s) && !open_text_job(s) {
         return
     }
     let id = open_id(s)
@@ -66,9 +145,9 @@ priv fn set_up_file_tool(mut s: State) {
     s.form.mode = offered(s.tools[s.tool], kept) ?? s.tools[s.tool].opt.clone()
     let ended = s.finished.remove(id)
     if s.running is .Some(run) && run.job.kind == id {
-        s.form.files = run.files.clone()
+        choose_again(mut s, run.files)
     } else if ended is .Some(done) {
-        s.form.files = done.files.clone()
+        choose_again(mut s, done.files)
         if stands(s, done) {
             s.form.outcome = .Some(done.outcome.clone())
         }
@@ -78,27 +157,29 @@ priv fn set_up_file_tool(mut s: State) {
 /// Keeps what the open tool now has chosen for its next run, if its job is running.
 priv fn keep_choice(mut s: State) {
     let .Some(run) = std.mem.replace(mut s.running, .None) else { return }
-    let files = if run.job.kind == open_id(s) { s.form.files.clone() } else { run.files.clone() }
+    let files = if run.job.kind == open_id(s) { chosen_sources(s) } else { run.files.clone() }
     s.running = .Some(Running { job: run.job.clone(), stopping: run.stopping, files })
 }
 
-/// Takes the first of `paths` as the open tool's file. None at all changes nothing.
-priv fn take_files(mut s: State, move paths: Vec<str>) {
-    let .Some(first) = paths.get_cloned(0) else { return }
-    s.form.files = [move first]
+/// Takes `paths` as the open tool's files, or the first of them if it takes only one. None at all
+/// changes nothing.
+priv fn take_files(mut s: State, move paths: Vec<str>) -> Vec<Ask> {
+    let .Some(first) = paths.get_cloned(0) else { return [] }
+    let too_many = paths.len() > 1 && !takes_many(open_id(s))
+    let asks = if open_photo_tool(s) { open_photo(mut s, first) } else { [] }
+    s.form.files = if too_many { [move first] } else { move paths }
     s.form.outcome = .None
-    s.notice = if paths.len() > 1 { .Some(one_file_notice(s.prefs.en)) } else { .None }
+    s.notice = if too_many { .Some(one_file_notice(s.prefs.en)) } else { .None }
     keep_choice(mut s)
+    asks
 }
 
-priv fn drop_files(mut s: State, move paths: Vec<str>) {
-    if s.page == .Tool && open_file_tool(s) {
-        take_files(mut s, move paths)
-    }
+priv fn drop_files(mut s: State, move paths: Vec<str>) -> Vec<Ask> {
+    if takes_file(s) { take_files(mut s, move paths) } else { [] }
 }
 
 priv fn pick(mut s: State) -> Vec<Ask> {
-    if s.page != .Tool || !open_file_tool(s) || s.dialog.is_some() {
+    if !takes_file(s) || s.dialog.is_some() {
         return []
     }
     s.dialog = .Some(.File(open_id(s)))
@@ -106,19 +187,18 @@ priv fn pick(mut s: State) -> Vec<Ask> {
 }
 
 /// The answer of the file dialog. It counts only if the tool that asked is still on screen.
-priv fn picked(mut s: State, move paths: Vec<str>) {
+priv fn picked(mut s: State, move paths: Vec<str>) -> Vec<Ask> {
     if !(s.dialog is .Some(.File(_))) {
-        return
+        return []
     }
     let wanted = s.dialog == .Some(Dialog.File(open_id(s))) && s.page == .Tool
     s.dialog = .None
-    if wanted {
-        take_files(mut s, move paths)
-    }
+    if wanted { take_files(mut s, move paths) } else { [] }
 }
 
 priv fn remove_file(mut s: State) {
     s.form.files = []
+    s.form.look = new_look(0)
     s.form.outcome = .None
     s.notice = .None
     keep_choice(mut s)
@@ -139,15 +219,17 @@ priv fn set_option(mut s: State, value: str) -> Vec<Ask> {
     [.SavePrefs]
 }
 
-/// Starts the open tool on its file, unless a job runs already.
+/// Starts the open tool on its files or its text, unless a job runs already.
 priv fn start_job(mut s: State) -> Vec<Ask> {
     let id = open_id(s)
-    if s.page != .Tool || !open_file_tool(s) || s.running.is_some() {
+    if s.page != .Tool || !(open_file_tool(s) || open_text_job(s)) || s.running.is_some() || nothing_in_common(s) {
         return []
     }
-    let .Some(source) = s.form.files.get_cloned(0) else { return [] }
-    let job = traylit.engine.Job { kind: id, source: move source, option: s.form.mode.clone(), en: s.prefs.en }
-    s.running = .Some(Running { job: job.clone(), stopping: false, files: s.form.files.clone() })
+    let sources = chosen_sources(s)
+    let .Some(source) = sources.get_cloned(0) else { return [] }
+    let more: Vec<str> = [sources[i].clone() for i in 1..sources.len()]
+    let job = traylit.engine.Job { kind: id, source: move source, option: job_option(s), en: s.prefs.en, more }
+    s.running = .Some(Running { job: job.clone(), stopping: false, files: sources })
     s.form.typed = .None
     s.form.outcome = .None
     s.notice = .None
@@ -186,22 +268,44 @@ priv fn tell_on_page(mut s: State, move done: Finished) {
 priv fn job_ended(mut s: State, move outcome: Outcome) -> Vec<Ask> {
     let .Some(run) = std.mem.replace(mut s.running, .None) else { return [] }
     let asks: Vec<Ask> = []
-    if s.prefs.reveal_result && outcome is .Done(path) {
-        asks.push(.Reveal(path.clone()))
+    if s.prefs.reveal_result && made_by(outcome).get_cloned(0) is .Some(first) {
+        asks.push(.Reveal(first))
     }
     let done = Finished { job: run.job.clone(), outcome: move outcome, files: run.files.clone() }
     if s.page == .Tool && open_id(s) == run.job.kind {
         tell_on_page(mut s, move done)
     } else {
         s.notice = .Some(job_notice(s, done))
-        s.finished.insert(run.job.kind.clone(), move done)
+        // An export has no page to be told on.
+        if run.job.kind == "export" {
+            s.told = .Some(move done)
+        } else {
+            s.finished.insert(run.job.kind.clone(), move done)
+        }
     }
     // The banner of the running job goes, and one of its end may come.
     forget_cards(mut s)
+    if s.page == .Library {
+        asks.append_move(load_library(mut s))
+    }
     asks
 }
 
-/// The button of a result.
-priv fn show_result(s: State) -> Vec<Ask> {
-    if s.form.outcome is .Some(.Done(path)) { [.Reveal(path.clone())] } else { [] }
+/// Where the results of `outcome` are.
+priv fn made_by(outcome: Outcome) -> Vec<str> {
+    match outcome {
+        .Done(made) | .Partly(made, _) => made.clone(),
+        .Failed(_) => [],
+    }
+}
+
+/// What went wrong in a job for several files, each file by its name.
+priv fn failures(failed: Vec<(str, traylit.engine.Error)>, en: bool) -> str {
+    std.text.join(["${one.0}: ${traylit.engine.message(one.1, en)}" for one in failed], "; ")
+}
+
+/// The button of the open tool's result at this index.
+priv fn show_result(s: State, result: u64) -> Vec<Ask> {
+    let .Some(outcome) = s.form.outcome else { return [] }
+    if made_by(outcome).get_cloned(result) is .Some(path) { [.Reveal(path)] } else { [] }
 }

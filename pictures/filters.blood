@@ -1,0 +1,307 @@
+namespace traylit.pictures
+
+// What the picture tools do to a picture. The options and the numbers are QUANT's.
+
+/// The tool has no such option.
+@derive(Copy)
+pub struct BadOption {}
+
+/// `img` as the tool `kind` with `option` makes it. The tools that only write another format leave
+/// it alone.
+pub fn apply(kind: str, option: str, move img: image.Image) -> image.Image fails { Error, BadOption } {
+    match kind {
+        "crop" => {
+            let (wide, high) = shape(option)?
+            middle(img, wide, high)
+        }
+        "effects" => recolored(move img, option)?,
+        "blur" => blurred(img, one_of(option, [2, 5, 10])?.to_f64()),
+        "sharpen" => sharpened(move img, one_of(option, [1, 2, 4])?.to_f64()),
+        "pixel" => pixelated(img, one_of(option, [6, 12, 24])?.to_u32())?,
+        "avatar" => avatar(img, one_of(option, [128, 256, 512])?.to_u32())?,
+        "border" => bordered(img, one_of(option, [8, 16, 32])?),
+        "rotate" => {
+            let orientation: u32 = match option {
+                "left" => 8,
+                "right" => 6,
+                "half" => 3,
+                "mirror" => 2,
+                _ => fail BadOption {},
+            }
+            turned(move img, orientation)
+        }
+        "resize" => {
+            let edge = (try std.num.parse_u64(option)).ok() ?? 0
+            if edge < 16 || edge > 16384 {
+                fail BadOption {}
+            }
+            resized(move img, edge)?
+        }
+        _ => img,
+    }
+}
+
+priv fn one_of(option: str, allowed: Vec<u64>) -> u64 fails { BadOption } {
+    let parsed = (try std.num.parse_u64(option)).ok()
+    if parsed is .Some(n) && allowed.contains(n) { n } else { fail BadOption {} }
+}
+
+priv fn shape(option: str) -> (u64, u64) fails { BadOption } {
+    match option {
+        "square" => (1, 1),
+        "wide" => (16, 9),
+        "tall" => (9, 16),
+        "post" => (4, 5),
+        _ => fail BadOption {},
+    }
+}
+
+/// `img` in another size.
+priv fn scaled(img: image.Image, w: u32, h: u32, filter: image.Filter) -> image.Image fails { Error } {
+    try {
+        image.resample(img, w, h, filter)?
+    } catch {
+        _ => fail .TooLarge,
+    }
+}
+
+/// The largest piece in the middle of `img` that is `wide` to `high`.
+priv fn middle(img: image.Image, wide: u64, high: u64) -> image.Image {
+    let (w, h) = (img.w.to_u64(), img.h.to_u64())
+    let across = std.num.clamp(h * wide / high, 1, w)
+    let down = std.num.clamp(w * high / wide, 1, h)
+    let (left, top) = ((w - across) / 2, (h - down) / 2)
+    let pixels = Vec.with_capacity<u8>(across * down * 4)
+    let from = img.pixels.view_of()
+    for y in top..top + down {
+        let at = (y * w + left) * 4
+        pixels.push_bytes(from[at..at + across * 4])
+    }
+    image.Image { w: across.to_u32(), h: down.to_u32(), pixels }
+}
+
+/// `img` with its longest edge at most `edge` long.
+priv fn resized(move img: image.Image, edge: u64) -> image.Image fails { Error } {
+    let (w, h) = (img.w.to_u64(), img.h.to_u64())
+    let longest = if w > h { w } else { h }
+    if longest <= edge {
+        return img
+    }
+    scaled(img, shrunk(w, longest, edge), shrunk(h, longest, edge), .Lanczos)?
+}
+
+/// How long a side of `length` gets when the longest one becomes `edge`.
+priv fn shrunk(length: u64, longest: u64, edge: u64) -> u32 {
+    std.num.clamp<u64>((length * edge + longest / 2) / longest, 1, edge).to_u32()
+}
+
+/// `img` in blocks of `block` pixels.
+priv fn pixelated(img: image.Image, block: u32) -> image.Image fails { Error } {
+    let small = scaled(img, std.num.clamp(img.w / block, 1, img.w), std.num.clamp(img.h / block, 1, img.h), .Bilinear)?
+    scaled(small, img.w, img.h, .Nearest)?
+}
+
+/// A circle of `side` pixels out of the middle of `img`.
+priv fn avatar(img: image.Image, side: u32) -> image.Image fails { Error } {
+    let out = scaled(middle(img, 1, 1), side, side, .Lanczos)?
+    let half = side.to_f64() / 2.0
+    for y in 0..side.to_u64() {
+        for x in 0..side.to_u64() {
+            let (dx, dy) = (x.to_f64() + 0.5 - half, y.to_f64() + 0.5 - half)
+            let inside = std.f64.clamp(half + 0.5 - std.f64.sqrt(dx * dx + dy * dy), 0.0, 1.0)
+            let at = (y * side.to_u64() + x) * 4 + 3
+            out.pixels[at] = (out.pixels[at].to_f64() * inside).to_u64().to_u8()
+        }
+    }
+    out
+}
+
+/// `img` on white, with `edge` more white pixels on every side.
+priv fn bordered(img: image.Image, edge: u64) -> image.Image {
+    let (w, h) = (img.w.to_u64() + 2 * edge, img.h.to_u64() + 2 * edge)
+    let pixels = Vec.filled<u8>(w * h * 4, 255)
+    for y in 0..img.h.to_u64() {
+        let to = ((y + edge) * w + edge) * 4
+        let from = y * img.w.to_u64() * 4
+        for x in 0..img.w.to_u64() {
+            let alpha = img.pixels[from + x * 4 + 3].to_u32()
+            for c in 0..3 {
+                let value = img.pixels[from + x * 4 + c].to_u32()
+                pixels[to + x * 4 + c] = ((value * alpha + 255 * (255 - alpha) + 127) / 255).to_u8()
+            }
+        }
+    }
+    image.Image { w: w.to_u32(), h: h.to_u32(), pixels }
+}
+
+/// The nearest whole number a channel can hold that is not above `value`.
+priv fn channel(value: f64) -> u8 {
+    std.f64.clamp(value, 0.0, 255.0).to_u64().to_u8()
+}
+
+priv fn recolored(move img: image.Image, option: str) -> image.Image fails { BadOption } {
+    let out = move img
+    let count = out.pixels.len() / 4
+    match option {
+        "gray" => {
+            for i in 0..count {
+                let (r, g, b) = (out.pixels[i * 4].to_u32(), out.pixels[i * 4 + 1].to_u32(), out.pixels[i * 4 + 2].to_u32())
+                let level = ((2126 * r + 7152 * g + 722 * b) / 10000).to_u8()
+                for c in 0..3 {
+                    out.pixels[i * 4 + c] = level
+                }
+            }
+        }
+        "negative" => {
+            for i in 0..count {
+                for c in 0..3 {
+                    out.pixels[i * 4 + c] = 255 - out.pixels[i * 4 + c]
+                }
+            }
+        }
+        "warm" => {
+            let hue = hue_matrix(-12.0)
+            // The same for every pixel, so it is worked out once for each value.
+            let contrast: Vec<u8> = [channel(((v.to_f64() / 255.0 - 0.5) * 1.21 + 0.5) * 255.0) for v in 0u64..256]
+            for i in 0..count {
+                let (r, g, b) = (out.pixels[i * 4].to_f64(), out.pixels[i * 4 + 1].to_f64(), out.pixels[i * 4 + 2].to_f64())
+                for c in 0..3 {
+                    let turned = channel(hue[c * 3] * r + hue[c * 3 + 1] * g + hue[c * 3 + 2] * b)
+                    out.pixels[i * 4 + c] = contrast[turned.to_u64()]
+                }
+            }
+        }
+        _ => fail BadOption {},
+    }
+    out
+}
+
+/// The matrix of CSS's `hue-rotate`, row by row.
+priv fn hue_matrix(degrees: f64) -> [f64; 9] {
+    let turn = degrees * std.f64.PI / 180.0
+    let (c, s) = (std.f64.cos(turn), std.f64.sin(turn))
+    [
+        0.213 + c * 0.787 - s * 0.213, 0.715 - c * 0.715 - s * 0.715, 0.072 - c * 0.072 + s * 0.928,
+        0.213 - c * 0.213 + s * 0.143, 0.715 + c * 0.285 + s * 0.140, 0.072 - c * 0.072 - s * 0.283,
+        0.213 - c * 0.213 - s * 0.787, 0.715 - c * 0.715 + s * 0.715, 0.072 + c * 0.928 + s * 0.072,
+    ]
+}
+
+/// The weights of a pixel and of those 1, 2, .. away from it, which add up to one on both sides.
+priv fn bell(sigma: f64) -> Vec<f32> {
+    let reach = std.f64.ceil(3.0 * sigma).to_u64()
+    let weights: Vec<f64> = [std.f64.exp(-(i * i).to_f64() / (2.0 * sigma * sigma)) for i in 0..reach + 1]
+    let sum = -weights[0]
+    for w in weights {
+        sum += 2.0 * w
+    }
+    [(w / sum).to_f32() for w in weights]
+}
+
+priv fn clear(mut values: Vec<f32>) {
+    for value in mut values {
+        value = 0.0
+    }
+}
+
+/// Adds `weight` times each of `from` to `to`.
+priv fn add_scaled(mut to: [f32], from: [f32], weight: f32) {
+    let count = to.len()
+    let k = std.simd.f32x8.splat(weight)
+    let i: u64 = 0
+    while i + 8 <= count {
+        (std.simd.f32x8.load_slice(to, i) + std.simd.f32x8.load_slice(from, i) * k).store_slice(mut to, i)
+        i += 8
+    }
+    while i < count {
+        to[i] += from[i] * weight
+        i += 1
+    }
+}
+
+/// The row `y` of `img` blurred sideways, as colour times alpha and alpha. `line` is room to work in.
+priv fn blurred_row(img: image.Image, y: u64, weights: Vec<f32>, mut line: Vec<f32>, mut out: Vec<f32>) {
+    let w = img.w.to_u64()
+    let reach = weights.len() - 1
+    // The edge pixels go on past the edges.
+    for x in 0..w + 2 * reach {
+        let inside = std.num.clamp(x, reach, reach + w - 1) - reach
+        let at = (y * w + inside) * 4
+        let alpha = img.pixels[at + 3].to_f32()
+        for c in 0..3 {
+            line[x * 4 + c] = img.pixels[at + c].to_f32() * alpha
+        }
+        line[x * 4 + 3] = alpha
+    }
+    clear(mut out)
+    let size = w * 4
+    let from = line.view_of()
+    for i in 0..weights.len() {
+        let (left, right) = ((reach - i) * 4, (reach + i) * 4)
+        add_scaled(mut out.slice_mut(0, size), from[left..left + size], weights[i])
+        if i > 0 {
+            add_scaled(mut out.slice_mut(0, size), from[right..right + size], weights[i])
+        }
+    }
+}
+
+/// `img` through a Gauss filter. It works on colour times alpha, so that what cannot be seen gives no
+/// colour to what can.
+priv fn blurred(img: image.Image, sigma: f64) -> image.Image {
+    let weights = bell(sigma)
+    let reach = weights.len() - 1
+    let (w, h) = (img.w.to_u64(), img.h.to_u64())
+    let size = w * 4
+    let line = Vec.filled<f32>((w + 2 * reach) * 4, 0.0)
+    // The rows blurred sideways that the current one needs: row r is in the place r % rows.
+    let rows = 2 * reach + 1
+    let ring: Vec<Vec<f32>> = [Vec.filled<f32>(size, 0.0) for _ in 0..rows]
+    let ready: u64 = 0
+    let sum = Vec.filled<f32>(size, 0.0)
+    let pixels = Vec.with_capacity<u8>(size * h)
+    for y in 0..h {
+        while ready < h && ready <= y + reach {
+            blurred_row(img, ready, weights, mut line, mut ring[ready % rows])
+            ready += 1
+        }
+        clear(mut sum)
+        for i in 0..weights.len() {
+            let above = if y >= i { y - i } else { 0 }
+            add_scaled(mut sum.slice_mut(0, size), ring[above % rows].view_of(), weights[i])
+            if i > 0 {
+                let below = if y + i < h { y + i } else { h - 1 }
+                add_scaled(mut sum.slice_mut(0, size), ring[below % rows].view_of(), weights[i])
+            }
+        }
+        for x in 0..w {
+            let alpha = sum[x * 4 + 3]
+            for c in 0..3 {
+                let value = if alpha > 0.0 { sum[x * 4 + c] / alpha } else { 0.0 }
+                pixels.push(rounded(value))
+            }
+            pixels.push(rounded(alpha))
+        }
+    }
+    image.Image { w: img.w, h: img.h, pixels }
+}
+
+priv fn rounded(value: f32) -> u8 {
+    std.f32.clamp(value + 0.5, 0.0, 255.0).to_u32().to_u8()
+}
+
+/// `img` with what a blur takes away added once more, where that is more than a trace.
+priv fn sharpened(move img: image.Image, sigma: f64) -> image.Image {
+    let soft = blurred(img, sigma)
+    let out = move img
+    for i in 0..out.pixels.len() {
+        if i % 4 == 3 {
+            continue
+        }
+        let value = out.pixels[i].to_i32()
+        let more = value - soft.pixels[i].to_i32()
+        if more > 5 || more < -5 {
+            out.pixels[i] = std.num.clamp(value + more, 0, 255).to_u8()
+        }
+    }
+    out
+}

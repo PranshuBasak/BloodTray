@@ -1,0 +1,166 @@
+namespace traylit.pictures
+
+/// A picture whose pixels are opaque grays, given row by row.
+priv fn grays(w: u32, h: u32, levels: [u8]) -> image.Image {
+    let pixels: Vec<u8> = []
+    for level in levels {
+        pixels.append_move([level, level, level, 255])
+    }
+    image.Image { w, h, pixels }
+}
+
+/// The red channel of each pixel, row by row.
+priv fn reds(img: image.Image) -> Vec<u8> {
+    [img.pixels[i * 4] for i in 0..img.pixels.len() / 4]
+}
+
+priv fn push_u32(mut to: Vec<u8>, value: u64, big: bool) {
+    for i in 0..4 {
+        let shift = if big { 24 - 8 * i } else { 8 * i }
+        to.push(((value >> shift) & 255).to_u8())
+    }
+}
+
+priv fn push_u16(mut to: Vec<u8>, value: u64, big: bool) {
+    to.push((if big { value >> 8 } else { value & 255 }).to_u8())
+    to.push((if big { value & 255 } else { value >> 8 }).to_u8())
+}
+
+/// What cameras write: a list with the make, then the orientation.
+priv fn exif(turn: u64, big: bool) -> Vec<u8> {
+    let b: Vec<u8> = if big { ['M', 'M'] } else { ['I', 'I'] }
+    push_u16(mut b, 42, big)
+    push_u32(mut b, 8, big)
+    push_u16(mut b, 2, big)
+    push_u16(mut b, 0x010F, big)
+    push_u16(mut b, 2, big)
+    push_u32(mut b, 4, big)
+    b.append_move(['A', 'b', 'c', 0])
+    push_u16(mut b, 0x0112, big)
+    push_u16(mut b, 3, big)
+    push_u32(mut b, 1, big)
+    push_u16(mut b, turn, big)
+    push_u16(mut b, 0, big)
+    push_u32(mut b, 0, big)
+    b
+}
+
+/// A PNG with `block` as its eXIf chunk, right after the header. Readers skip its checksum.
+priv fn png_with(img: image.Image, block: [u8]) -> Vec<u8> fails { image.Error } {
+    let plain = image.png_encode(img)?
+    let out: Vec<u8> = []
+    // The signature and the header chunk.
+    out.push_bytes(plain.view_of()[..33])
+    push_u32(mut out, block.len(), true)
+    out.append_move(['e', 'X', 'I', 'f'])
+    out.push_bytes(block)
+    let sum: Vec<u8> = ['e', 'X', 'I', 'f']
+    sum.push_bytes(block)
+    push_u32(mut out, crc(sum), true)
+    out.push_bytes(plain.view_of()[33..])
+    out
+}
+
+/// The checksum of a PNG chunk.
+priv fn crc(bytes: Vec<u8>) -> u64 {
+    let c: u64 = 0xFFFFFFFF
+    for b in bytes {
+        c = c ^ b.to_u64()
+        for _ in 0..8 {
+            c = if c & 1 == 1 { (c >> 1) ^ 0xEDB88320 } else { c >> 1 }
+        }
+    }
+    c ^ 0xFFFFFFFF
+}
+
+/// A JPEG with `block` as its first segment.
+priv fn jpeg_with(img: image.Image, block: [u8]) -> Vec<u8> fails { image.Error } {
+    let plain = image.jpeg_encode(img, 95)?
+    let out: Vec<u8> = [0xFF, 0xD8, 0xFF, 0xE1]
+    push_u16(mut out, block.len() + 8, true)
+    out.append_move(['E', 'x', 'i', 'f', 0, 0])
+    out.push_bytes(block)
+    out.push_bytes(plain.view_of()[2..])
+    out
+}
+
+test "a picture that says it is turned opens upright" {
+    // The stored picture is
+    //   10 20 30
+    //   40 50 60
+    let stored = grays(3, 2, [10, 20, 30, 40, 50, 60])
+    let upright: [(u32, u32, [u8; 6]); 8] = [
+        (3, 2, [10, 20, 30, 40, 50, 60]),
+        (3, 2, [30, 20, 10, 60, 50, 40]),
+        (3, 2, [60, 50, 40, 30, 20, 10]),
+        (3, 2, [40, 50, 60, 10, 20, 30]),
+        (2, 3, [10, 40, 20, 50, 30, 60]),
+        (2, 3, [40, 10, 50, 20, 60, 30]),
+        (2, 3, [60, 30, 50, 20, 40, 10]),
+        (2, 3, [30, 60, 20, 50, 10, 40]),
+    ]
+    for turn in 1..9 {
+        let (w, h, pixels) = upright[turn - 1]
+        for big in [false, true] {
+            let img = read(png_with(stored, exif(turn, big).view_of())?.view_of(), MAX_PIXELS)?
+            assert img.w == w && img.h == h
+            let expected: Vec<u8> = [p for p in pixels]
+            assert reds(img) == expected
+            assert orientation(jpeg_with(stored, exif(turn, big).view_of())?.view_of()).to_u64() == turn
+        }
+    }
+}
+
+test "a picture without a turn, or with one that makes no sense, stays as it is" {
+    let stored = grays(3, 2, [10, 20, 30, 40, 50, 60])
+    assert orientation(image.png_encode(stored)?.view_of()) == 1
+    assert orientation(image.webp_encode(stored)?.view_of()) == 1
+    for turn in [0u64, 9, 60000] {
+        assert orientation(png_with(stored, exif(turn, true).view_of())?.view_of()) == 1
+    }
+    assert orientation([]) == 1
+}
+
+test "a WebP keeps its turn in a chunk of its own" {
+    let plain = image.webp_encode(grays(3, 2, [10, 20, 30, 40, 50, 60]))?
+    let block = exif(6, false)
+    for head in [false, true] {
+        let out = plain.clone()
+        out.append_move(['E', 'X', 'I', 'F'])
+        push_u32(mut out, block.len() + (if head { 6 } else { 0 }), false)
+        if head {
+            out.append_move(['E', 'x', 'i', 'f', 0, 0])
+        }
+        out.push_bytes(block.view_of())
+        assert orientation(out.view_of()) == 6
+    }
+}
+
+test "a damaged turn never does harm" (seed: u64) {
+    let rng = std.rand.seeded(seed)
+    let stored = grays(3, 2, [10, 20, 30, 40, 50, 60])
+    for big in [false, true] {
+        let whole = exif(6, big)
+        for cut in 0..whole.len() + 1 {
+            let turn = orientation(png_with(stored, whole.view_of()[..cut])?.view_of())
+            assert turn == 1 || turn == 6
+        }
+        for _ in 0..200 {
+            let bytes = if big { png_with(stored, whole.view_of())? } else { jpeg_with(stored, whole.view_of())? }
+            for _ in 0..3 {
+                bytes[rng.below(bytes.len())] = rng.below(256).to_u8()
+            }
+            let turn = orientation(bytes.view_of())
+            assert turn >= 1 && turn <= 8
+        }
+    }
+}
+
+test "too many pixels and no picture each have their own error" {
+    let png = image.png_encode(grays(3, 2, [10, 20, 30, 40, 50, 60]))?
+    assert (try read(png.view_of(), 6)).is_ok()
+    assert (try read(png.view_of(), 5)).err() == .Some(.TooLarge)
+    assert (try read(std.bytes.of_str("nope"), MAX_PIXELS)).err() == .Some(.Unreadable)
+    assert (try read([], MAX_PIXELS)).err() == .Some(.Unreadable)
+    assert (try read(png.view_of()[..40], MAX_PIXELS)).err() == .Some(.Unreadable)
+}

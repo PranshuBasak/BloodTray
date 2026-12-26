@@ -8,11 +8,16 @@ priv const TAB_GAP: f32 = 6.0
 /// The tabs of the groups, in as many rows as they need.
 priv fn draw_symbol_groups(s: State, mut v: ui.View<Msg>, width: f32) {
     let en = s.prefs.en
-    let font = bold(12.0)
     let names: Vec<str> = [tr(en, "Vše", "All")]
     for i in 0..s.form.groups.len() {
         names.push(tr(en, s.form.groups[i].1, s.form.groups[i].0))
     }
+    chips(mut v, "groups", names, s.form.symbol_group, width, { i => Msg.SymbolGroup(i) })
+}
+
+/// Small choices as wide as their words, one of them on, in as many rows as they need.
+priv fn chips(mut v: ui.View<Msg>, key: str, names: Vec<str>, chosen: u64, width: f32, pick: |u64| -> Msg) {
+    let font = bold(12.0)
     let widths: Vec<f32> = []
     for name in names {
         widths.push(std.f32.ceil(v.measure_text(name, font)) + 18.0)
@@ -27,16 +32,16 @@ priv fn draw_symbol_groups(s: State, mut v: ui.View<Msg>, width: f32) {
         }
         used += (if used > 0.0 { TAB_GAP } else { 0.0 }) + widths[i]
     }
-    v.col("groups", ui.Box { gap: TAB_GAP }) { mut v =>
+    v.col(key, ui.Box { gap: TAB_GAP }) { mut v =>
         for row in 0..starts.len() {
             let end = if row + 1 < starts.len() { starts[row + 1] } else { names.len() }
             v.row_ix(row, ui.Box { gap: TAB_GAP }) { mut v =>
                 for i in starts[row]..end {
-                    let on = i == s.form.symbol_group
+                    let on = i == chosen
                     let look = if on { framed(ink(), rgb(227, 227, 233), ink()) } else { framed(field_fill(), hover_fill(), line()) }
                     let st = text_style(mut v, font, if on { background() } else { ink() })
                     v.stack("$i", ui.Box { w: .Fixed(widths[i]), h: .Fixed(26.0) }) { mut v =>
-                        hit_area(mut v, names[i], look, .SymbolGroup(i))
+                        hit_area(mut v, names[i], look, pick(i))
                         v.describe(if on { ui.SELECTABLE | ui.SELECTED } else { ui.SELECTABLE }, "")
                         centred(mut v, names[i], st)
                     }

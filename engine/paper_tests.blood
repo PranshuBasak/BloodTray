@@ -1,0 +1,130 @@
+namespace traylit.engine
+
+/// A PDF with one line of text on each page.
+priv fn sample_pdf(texts: Vec<str>) -> str {
+    let kids = ""
+    for i in 0..texts.len() {
+        kids.push("${4 + i * 2} 0 R ")
+    }
+    let parts: Vec<str> = [
+        "<</Type/Catalog/Pages 2 0 R>>",
+        "<</Type/Pages/Count ${texts.len()}/Kids[$kids]>>",
+        "<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>",
+    ]
+    for i in 0..texts.len() {
+        let draw = "BT /F1 48 Tf 60 400 Td (${texts[i]}) Tj ET"
+        parts.push("<</Type/Page/Parent 2 0 R/MediaBox[0 0 595 842]/Resources<</Font<</F1 3 0 R>>>>/Contents ${5 + i * 2} 0 R>>")
+        parts.push("<</Length ${draw.len()}>>stream\n$draw\nendstream")
+    }
+    let out = "%PDF-1.4\n"
+    let table = ""
+    for i in 0..parts.len() {
+        table.push_u64_pad_start(out.len(), 10, std.text.Char('0'))
+        table.push(" 00000 n \n")
+        out.push("${i + 1} 0 obj\n${parts[i]}\nendobj\n")
+    }
+    let count = parts.len() + 1
+    let start = out.len()
+    out.push("xref\n0 $count\n0000000000 65535 f \n${table}trailer<</Size $count/Root 1 0 R>>\nstartxref\n$start\n%%EOF\n")
+    out
+}
+
+test "several documents can only have done what fits all of them" {
+    assert paper_actions(["a.pdf", "b.PDF"]) == ["pdf-png", "ocr-pdf", "compress-pdf"]
+    assert paper_actions(["a.docx", "b.png"]) == ["to-pdf"]
+    assert paper_actions(["a.pdf", "b.docx"]).is_empty()
+    assert paper_actions([]) == ["to-pdf"]
+}
+
+test "the pages of a PDF become pictures and text, in order" {
+    provide { std.sys.Host, traylit.vision.VisionSys } {
+        let temp = std.r#test.TempDir.with_prefix("traylit-pages")?
+        defer std.r#test.TempDir.close_quiet(move temp)
+        let root = std.r#test.TempDir.path(temp)
+        let out = inside(root, "out")
+        let source = inside(root, "žluť 100%d.pdf")
+        std.sys.write_text(source, sample_pdf(["Number ${1000 + i}" for i in 1u64..12]))?
+        let pages = run_job(job_for("paper", "pdf-png", source, true), out)?
+        assert pages.len() == 11
+        assert pages[0] == inside(inside(out, "Images"), "žluť 100%d - page-01.png")
+        assert pages[10] == inside(inside(out, "Images"), "žluť 100%d - page-11.png")
+        let texts = run_job(job_for("paper", "ocr-pdf", source, true), out)?
+        assert texts == [inside(inside(out, "Documents"), "žluť 100%d - OCR.txt")]
+        let text = std.sys.Fs.read_text(texts[0])?
+        assert text.starts_with("--- 1 ---\nNumber 1001\n\n--- 2 ---\nNumber 1002\n")
+        assert text.ends_with("--- 11 ---\nNumber 1011\n")
+    }
+}
+
+test "a picture becomes a PDF that Windows opens" {
+    provide { std.sys.Host, traylit.vision.VisionSys } {
+        let temp = std.r#test.TempDir.with_prefix("traylit-to-pdf")?
+        defer std.r#test.TempDir.close_quiet(move temp)
+        let root = std.r#test.TempDir.path(temp)
+        let source = inside(root, "a.png")
+        save_sample(source)?
+        let made = run_job(job_for("paper", "to-pdf", source, true), inside(root, "out"))?
+        assert made == [inside(inside(inside(root, "out"), "Documents"), "a.pdf")]
+        let pdf = traylit.vision.open_pdf(made[0])?
+        defer pdf.close()
+        assert pdf.pages() == 1
+    }
+}
+
+test "what cannot be done with a document has its reason" {
+    provide { std.sys.Host, traylit.vision.VisionSys } {
+        let temp = std.r#test.TempDir.with_prefix("traylit-papers")?
+        defer std.r#test.TempDir.close_quiet(move temp)
+        let root = std.r#test.TempDir.path(temp)
+        let out = inside(root, "out")
+        let (pdf, png, docx) = (inside(root, "a.pdf"), inside(root, "a.png"), inside(root, "a.docx"))
+        std.sys.write_text(pdf, "no pdf")?
+        std.sys.write_text(docx, "x")?
+        save_sample(png)?
+        let cases: [(str, str, Error); 7] = [
+            (pdf.clone(), "pdf-png", .PdfUnreadable),
+            (pdf.clone(), "ocr-pdf", .PdfUnreadable),
+            (pdf.clone(), "to-pdf", .WrongAction),
+            (png.clone(), "ocr-pdf", .WrongAction),
+            (png.clone(), "nothing", .WrongAction),
+            // None of the folders to look in is known here.
+            (docx.clone(), "to-pdf", .NeedsOffice),
+            (pdf.clone(), "compress-pdf", .NeedsGhostscript),
+        ]
+        for (source, option, error) in cases {
+            assert (try run_job(job_for("paper", option, source, true), out)).err() == .Some(error.clone())
+        }
+        assert names_in(out)?.is_empty()
+    }
+}
+
+test "LibreOffice and Ghostscript are found where they are installed" {
+    provide { std.sys.Host } {
+        let temp = std.r#test.TempDir.with_prefix("traylit-find")?
+        defer std.r#test.TempDir.close_quiet(move temp)
+        let root = std.r#test.TempDir.path(temp)
+        let programs = Programs { path: [inside(root, "path")], roots: [inside(root, "none"), inside(root, "Programs")] }
+        assert find_program("gswin64c.exe", programs).is_none() && find_program("soffice.exe", programs).is_none()
+        let bin = inside(inside(inside(inside(root, "Programs"), "gs"), "gs10.05.1"), "bin")
+        let office = inside(inside(inside(root, "Programs"), "LibreOffice"), "program")
+        for folder in [bin.clone(), office.clone(), inside(root, "path")] {
+            std.sys.Fs.make_dir_all(folder)?
+        }
+        std.sys.write_text(inside(bin, "gswin64c.exe"), "x")?
+        std.sys.write_text(inside(office, "soffice.exe"), "x")?
+        assert find_program("gswin64c.exe", programs) == .Some(inside(bin, "gswin64c.exe"))
+        assert find_program("soffice.exe", programs) == .Some(inside(office, "soffice.exe"))
+        // PATH comes first.
+        std.sys.write_text(inside(inside(root, "path"), "soffice.exe"), "x")?
+        assert find_program("soffice.exe", programs) == .Some(inside(inside(root, "path"), "soffice.exe"))
+    }
+}
+
+test "what LibreOffice and Ghostscript are told" {
+    assert file_url("C:\\a b\\ž") == "file:///C:/a%20b/%C5%BE"
+    assert file_url("\\\\server\\x") == "file:////server/x"
+    assert std.text.join(office_args("C:\\Účet 1.docx", "D:\\w", "C:\\t\\p"), "|")
+        == "-env:UserInstallation=file:///C:/t/p|--headless|--convert-to|pdf|--outdir|D:\\w|C:\\Účet 1.docx"
+    assert std.text.join(shrink_args("C:\\100%d.pdf"), "|")
+        == "-q|-sDEVICE=pdfwrite|-dPDFSETTINGS=/ebook|-dNOPAUSE|-dBATCH|-dSAFER|-sOutputFile=small.pdf|C:\\100%d.pdf"
+}

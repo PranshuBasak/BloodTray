@@ -1,0 +1,108 @@
+namespace traylit.vision
+
+/// A PDF with one line of text on each page.
+priv fn sample(texts: Vec<str>) -> str {
+    let kids = ""
+    for i in 0..texts.len() {
+        kids.push("${4 + i * 2} 0 R ")
+    }
+    let parts: Vec<str> = [
+        "<</Type/Catalog/Pages 2 0 R>>",
+        "<</Type/Pages/Count ${texts.len()}/Kids[$kids]>>",
+        "<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>",
+    ]
+    for i in 0..texts.len() {
+        let draw = "BT /F1 48 Tf 60 400 Td (${texts[i]}) Tj ET"
+        parts.push("<</Type/Page/Parent 2 0 R/MediaBox[0 0 595 842]/Resources<</Font<</F1 3 0 R>>>>/Contents ${5 + i * 2} 0 R>>")
+        parts.push("<</Length ${draw.len()}>>stream\n$draw\nendstream")
+    }
+    let out = "%PDF-1.4\n"
+    let table = ""
+    for i in 0..parts.len() {
+        table.push_u64_pad_start(out.len(), 10, std.text.Char('0'))
+        table.push(" 00000 n \n")
+        out.push("${i + 1} 0 obj\n${parts[i]}\nendobj\n")
+    }
+    let count = parts.len() + 1
+    let start = out.len()
+    out.push("xref\n0 $count\n0000000000 65535 f \n${table}trailer<</Size $count/Root 1 0 R>>\nstartxref\n$start\n%%EOF\n")
+    out
+}
+
+test "the pages of a PDF are drawn and read" {
+    provide { std.sys.Host, VisionSys } {
+        let temp = std.r#test.TempDir.with_prefix("traylit-pdf")?
+        defer std.r#test.TempDir.close_quiet(move temp)
+        let root = std.r#test.TempDir.path(temp)
+        let source = "$root\\žluť 100%d.pdf"
+        std.sys.write_text(source, sample(["Number 1001", "Number 1002"]))?
+        let pdf = open_pdf(source)?
+        defer pdf.close()
+        assert pdf.pages() == 2
+        let out = "$root\\první & 1.png"
+        pdf.draw(1, out)?
+        let head = image.inspect(std.sys.Fs.read(out)?.view_of(), image.Caps.default())?
+        assert head.h == 2400 && head.w > 1690 && head.w < 1700
+        assert pdf.text(0)?.contains("1001") && pdf.text(1)?.contains("1002")
+        // A file that is there is not written over, and there is no third page.
+        assert (try pdf.draw(0, out)).err() == .Some(.Failed)
+        assert (try pdf.text(2)).err() == .Some(.Failed)
+    }
+}
+
+test "what is no PDF cannot be opened" {
+    provide { std.sys.Host, VisionSys } {
+        let temp = std.r#test.TempDir.with_prefix("traylit-nopdf")?
+        defer std.r#test.TempDir.close_quiet(move temp)
+        let root = std.r#test.TempDir.path(temp)
+        std.sys.write_text("$root\\a.pdf", "no pdf")?
+        for path in ["$root\\a.pdf", "$root\\gone.pdf", "a.pdf", ""] {
+            let opened = try open_pdf(path)
+            match move opened {
+                .Ok(pdf) => {
+                    pdf.close()
+                    assert false
+                }
+                .Err(e) => assert e == .CannotOpen,
+            }
+        }
+    }
+}
+
+test "a model that is not there or damaged cannot be opened" {
+    provide { std.sys.Host, VisionSys } {
+        let temp = std.r#test.TempDir.with_prefix("traylit-model")?
+        defer std.r#test.TempDir.close_quiet(move temp)
+        let root = std.r#test.TempDir.path(temp)
+        std.sys.write_text("$root\\ž.onnx", "no model")?
+        for path in ["$root\\ž.onnx", "$root\\gone.onnx", ""] {
+            let opened = try open_model(path, root)
+            match move opened {
+                .Ok(model) => {
+                    model.close()
+                    assert false
+                }
+                .Err(e) => assert e == .BadModel,
+            }
+        }
+    }
+}
+
+test "a move never replaces a file" {
+    provide { std.sys.Host, VisionSys } {
+        let temp = std.r#test.TempDir.with_prefix("traylit-move")?
+        defer std.r#test.TempDir.close_quiet(move temp)
+        let root = std.r#test.TempDir.path(temp)
+        let (a, b) = ("$root\\žluť a.txt", "$root\\b & c.txt")
+        std.sys.write_text(a, "a")?
+        std.sys.write_text(b, "b")?
+        assert move_file(a, b) == .Taken
+        assert std.sys.Fs.read_text(a)? == "a" && std.sys.Fs.read_text(b)? == "b"
+        assert move_file(b, "$root\\d.txt") == .Moved && move_file(b, "$root\\e.txt") == .Failed
+        assert std.sys.Fs.read_text("$root\\d.txt")? == "b"
+        // Only the size of the letters changes.
+        assert move_file(a, "$root\\ŽLUŤ A.txt") == .Moved
+        // What is not there does not go to the Recycle Bin.
+        assert !trash(b) && !trash("") && !trash("$root\\gone\\x.txt")
+    }
+}

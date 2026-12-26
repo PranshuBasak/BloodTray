@@ -19,6 +19,9 @@ priv const TICK_MS: i64 = 32
 /// The side of the icons' bitmaps, at every scale.
 priv const ICON_SIDE: u32 = 48
 
+/// For how many turns of the loop a field may be missing whose text is to be selected.
+priv const SELECT_TRIES: u8 = 10
+
 /// The exit status when the window cannot be opened.
 priv const NO_WINDOW: u8 = 2
 
@@ -27,19 +30,32 @@ priv struct Program {
     priv state: State,
     priv driver: Driver,
     priv watched: Watched = Watched {},
+    /// What the uploaded picture of a photo tool was made from.
+    priv looked: Option<LookKey> = .None,
+    /// What the icons are drawn from, and the tool whose page icon is uploaded.
+    priv drawings: str,
+    priv iconed: str = "",
+    /// How many dots of the screen a point has.
+    priv dots: f32 = 1.0,
     /// The window's handle in the UI library, 0 until it is open.
     priv window: u64 = 0,
 }
 
 pub fn main() -> u8 {
-    provide { ui.WindowHost, traylit.host.HostSys, std.sys.Host, std.tasks.PoolTasks } {
-        launch(render_only(std.os.args()))
+    provide { ui.WindowHost, traylit.host.HostSys, traylit.vision.VisionSys, std.sys.Host, std.tasks.PoolTasks } {
+        let args = std.os.args()
+        if traylit.engine.is_work(args) {
+            // A child of this app that works on one file, and has no window.
+            traylit.engine.work(args)
+        } else {
+            launch(render_only(args))
+        }
     }
 }
 
 /// Starts the app and runs it to its end. `render` is a run that only saves a picture: it is not
 /// an instance of the app, so it takes no tray icon and writes no settings.
-priv fn launch(render: bool) -> u8 needs { ui.WindowHost, traylit.host.HostSys, std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Random, std.sys.Stdio, std.tasks.Tasks } {
+priv fn launch(render: bool) -> u8 needs { ui.WindowHost, traylit.host.HostSys, traylit.vision.VisionSys, std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Random, std.sys.Stdio, std.tasks.Tasks } {
     // Before anything that touches the settings.
     if !render && !traylit.host.first_instance() {
         return 0
@@ -71,29 +87,50 @@ priv fn launch(render: bool) -> u8 needs { ui.WindowHost, traylit.host.HostSys, 
     let bitmaps = load_icons(assets.icons, ICON_SIDE, icon_wishes(assets.english))
     let state = State.new(move prefs, assets.english.clone(), assets.czech.clone(), tray)
     state.default_folder = places.results.clone()
-    let program = Program { driver: new_driver(state.prefs), state: move state }
+    let program = Program { driver: new_driver(state.prefs), state: move state, drawings: assets.icons.clone() }
 
     let orders = std.sync.Channel.new<JobOrder>(0)
     let ended = std.sync.Channel.new<Outcome>(0)
+    let loads = std.sync.Channel.new<LoadOrder>(0)
+    let loaded = std.sync.Channel.new<Loaded>(0)
     let cancel: std.sync.Shared<std.sync.Atomic<u64>> = std.sync.Shared.new_atomic<u64>(0)
-    let tools = inside(beside, "tools")
+    let programs = traylit.engine.Programs {
+        tools_dir: inside(beside, "tools"),
+        worker: program_path,
+        models_dir: inside(beside, "models"),
+        downloads_dir: models_folder(places, std.sys.temp_dir()),
+        system_dir: inside(std.sys.Env.var("SystemRoot") ?? "C:\\Windows", "System32"),
+        path: whole_folders(std.sys.Env.var("PATH") ?? ""),
+        roots: whole_folders("${std.sys.Env.var("ProgramFiles") ?? ""};${std.sys.Env.var("ProgramFiles(x86)") ?? ""}"),
+        temp: std.sys.temp_dir(),
+    }
     // A picture is taken without touching anything.
     let tidied = if render { "" } else { results_folder(program.state) }
+    let quit: std.sync.Shared<std.sync.Atomic<u64>> = std.sync.Shared.new_atomic<u64>(0)
+    let places_of_loader = LoadPlaces {
+        programs: traylit.engine.Programs { tools_dir: programs.tools_dir.clone() },
+        thumbs: inside(if places.data.is_empty() { programs.temp.clone() } else { places.data.clone() }, "thumbs"),
+    }
     let now = std.sys.Clock.wall().ns
     let status = scope {
         let worker = fork {
             // On the worker, so that a slow drive does not hold up the start.
             let _ = remove_leftovers(tidied, now, cancel)
-            work(orders, ended, cancel, tools)
+            let _ = remove_leftovers(if render { "" } else { programs.downloads_dir.clone() }, now, cancel)
+            work(orders, ended, cancel, programs)
         }
-        let status = show(mut program, render, places.data, bitmaps, assets.mark, orders, ended, cancel)
+        let loader = fork { load(loads, loaded, places_of_loader, quit) }
+        let status = show(mut program, render, places.data, bitmaps, assets.mark, orders, ended, loads, loaded, cancel)
         stop_worker(orders, cancel)
+        ask_to_stop(quit)
+        std.sync.Channel.close(loads)
         // Before the worker is waited for: a drive that does not answer can hold it longer than an
         // ending Windows session waits.
         if !render {
             write_last(program.driver, program.state.prefs, places.data)
         }
         worker.join_ok()
+        loader.join_ok()
         status
     }
     // After the save, as this lets an ending session go on.
@@ -103,7 +140,10 @@ priv fn launch(render: bool) -> u8 needs { ui.WindowHost, traylit.host.HostSys, 
     }
     std.sync.Channel.release(move orders)
     std.sync.Channel.release(move ended)
+    std.sync.Channel.release(move loads)
+    std.sync.Channel.release(move loaded)
     std.sync.Shared.release_atomic(move cancel)
+    std.sync.Shared.release_atomic(move quit)
     status
 }
 
@@ -116,7 +156,7 @@ priv fn complain(words: str, render: bool) needs { traylit.host.HostSys, std.sys
 }
 
 /// The window, from its opening until the app is to quit.
-priv fn show(mut p: Program, render: bool, data: str, bitmaps: Vec<IconBitmap>, mark: Vec<u8>, orders: std.sync.Channel<JobOrder>, ended: std.sync.Channel<Outcome>, cancel: std.sync.Shared<std.sync.Atomic<u64>>) -> u8 needs { ui.WindowHost, traylit.host.HostSys, std.sys.Clock, std.sys.Fs, std.sys.Random } {
+priv fn show(mut p: Program, render: bool, data: str, bitmaps: Vec<IconBitmap>, mark: Vec<u8>, orders: std.sync.Channel<JobOrder>, ended: std.sync.Channel<Outcome>, loads: std.sync.Channel<LoadOrder>, loaded: std.sync.Channel<Loaded>, cancel: std.sync.Shared<std.sync.Atomic<u64>>) -> u8 needs { ui.WindowHost, traylit.host.HostSys, std.sys.Clock, std.sys.Fs, std.sys.Random } {
     let runner = ui.app.Runner.open<ui.app.Main, Msg>()
     defer runner.close()
     runner.set_quit_policy(.Explicit)
@@ -126,7 +166,7 @@ priv fn show(mut p: Program, render: bool, data: str, bitmaps: Vec<IconBitmap>, 
     let adopted = false
     let dressed = false
     while runner.next(mut p, declare, { _, p, mut v => draw(p.state, mut v) }, { mut p, move msg, mut commands =>
-        hear(mut p, move msg, mut commands, orders, cancel)
+        hear(mut p, move msg, mut commands, orders, loads, cancel)
     }) {
         let .Some(info) = runner.window(ui.app.MAIN) else { return NO_WINDOW }
         p.window = runner.window_handle(ui.app.MAIN)
@@ -144,14 +184,52 @@ priv fn show(mut p: Program, render: bool, data: str, bitmaps: Vec<IconBitmap>, 
         }
         // After the turn that gave the field the keyboard, which also put the caret there.
         if std.mem.replace(mut p.driver.select, .None) is .Some((field, length)) {
-            select_in(mut runner, field, length)
+            // A field that has only just come is drawn on the next turn, or the one after.
+            if !select_in(mut runner, field, length) && p.driver.select_tries < SELECT_TRIES {
+                p.driver.select = .Some((field, length))
+                p.driver.select_tries += 1
+            } else {
+                p.driver.select_tries = 0
+            }
         }
         if std.mem.replace(mut p.driver.pin, .None) is .Some(on) {
             let _ = runner.with_window(ui.app.MAIN, { mut sh =>
                 let _ = sh.set_window_level(if on { .Floating } else { .Normal })
             })
         }
+        loop {
+            let came = loaded.try_recv()
+            let .Ok(came) = move came else { break }
+            let window = p.window
+            let changed = match move came {
+                .Thumb { key, picture } => show_thumb(mut p, mut runner, key, picture),
+                other => hear_loaded(mut p.driver, mut p.state, move other, { act => outside(act, window, orders, loads, cancel) }),
+            }
+            if changed {
+                runner.invalidate(ui.app.MAIN)
+            }
+        }
+        p.state.size = (info.w, info.h)
+        p.dots = info.scale
+        if show_look(mut p) {
+            runner.invalidate(ui.app.MAIN)
+        }
+        for entry in wanted_thumbs(mut p.state) {
+            let _ = loads.try_send(LoadOrder.Thumb(entry.clone()))
+        }
+        let spare = spare_thumbs(mut p.state)
+        if !spare.is_empty() {
+            let _ = runner.with_window(ui.app.MAIN, { mut sh =>
+                for id in spare {
+                    sh.release_image(id)
+                }
+            })
+        }
         let news: Vec<Msg> = []
+        if p.state.page == .Library && p.state.shelf.turn == 0 {
+            // The app opened on this page.
+            news.push(.Library(.Refresh))
+        }
         loop {
             let event = traylit.host.next_event()
             let .Some(event) = event else { break }
@@ -172,12 +250,12 @@ priv fn show(mut p: Program, render: bool, data: str, bitmaps: Vec<IconBitmap>, 
         }
         for msg in news {
             let _ = runner.send(mut p, ui.app.MAIN, msg.clone(), { mut p, move msg, mut commands =>
-                hear(mut p, move msg, mut commands, orders, cancel)
+                hear(mut p, move msg, mut commands, orders, loads, cancel)
             })
         }
         if !p.driver.quit {
             let window = p.window
-            let ran_out = watch_countdown(mut p.driver, mut p.state, { act => outside(act, window, orders, cancel) })
+            let ran_out = watch_countdown(mut p.driver, mut p.state, { act => outside(act, window, orders, loads, cancel) })
             // A window out of sight shows how things stand when it comes back.
             if ran_out && in_sight(p.state) {
                 runner.invalidate(ui.app.MAIN)
@@ -187,15 +265,71 @@ priv fn show(mut p: Program, render: bool, data: str, bitmaps: Vec<IconBitmap>, 
     0
 }
 
-/// Selects the first `length` bytes of `field` in the window.
-priv fn select_in(mut runner: ui.app.Runner<ui.app.Main, Msg>, field: ui.Id, length: u64) {
-    let .Some(place) = runner.find_slot(ui.app.MAIN) else { return }
+/// Makes the uploaded picture of a photo tool anew if something else is to show. True if it did.
+/// `hear` calls this too, so that the frame after a drag has the picture in its new place at once.
+priv fn show_look(mut p: Program) -> bool needs { ui.WindowHost } {
+    let (width, height) = p.state.size
+    let key = look_key(p.state, width, height, p.dots)
+    if p.window == 0 || key == p.looked {
+        return false
+    }
+    let picture: Option<image.Image> = if key is .Some(wanted) { look_picture(p.state, wanted) } else { .None }
+    p.looked = key
+    // What `ui.Window` does for its images; a message handler has none.
+    let old = p.state.look_image.raw.to_u64()
+    if picture is .Some(img) {
+        let new = ui.WindowHost.image(p.window, old, img.pixels.view_of(), img.w.to_u64(), img.h.to_u64())
+        p.state.look_image = ui.ImageId { raw: new.to_u32() }
+    } else if !p.state.look_image.is_none() {
+        let _ = ui.WindowHost.release_image(p.window, old)
+        p.state.look_image = ui.ImageId.none()
+    }
+    true
+}
+
+/// Has the icon of the open tool there for the head of its page, in the place of the one before.
+priv fn show_page_icon(mut p: Program) needs { ui.WindowHost } {
+    let id = open_id(p.state)
+    if p.window == 0 || p.state.page != .Tool || id == p.iconed {
+        return
+    }
+    let old = p.state.icons.remove("page-${p.iconed}")
+    p.iconed = id.clone()
+    for icon in load_icons(p.drawings, ICON_SIDE, [page_wish(id)]) {
+        let side = icon.side.to_u64()
+        let place = if old is .Some(image) { image.raw.to_u64() } else { 0 }
+        let new = ui.WindowHost.image(p.window, place, icon.rgba.view_of(), side, side)
+        p.state.icons.insert(icon.key.clone(), ui.ImageId { raw: new.to_u32() })
+    }
+}
+
+/// Uploads the small picture of a file of the library. False if there is nothing new to show.
+priv fn show_thumb(mut p: Program, mut runner: ui.app.Runner<ui.app.Main, Msg>, key: str, picture: Option<image.Image>) -> bool needs { ui.WindowHost } {
+    let .Some(img) = picture else {
+        put_no_thumb(mut p.state, key)
+        return false
+    }
+    if !awaits_thumb(p.state, key) {
+        return false
+    }
+    let _ = runner.with_window(ui.app.MAIN, { mut sh =>
+        let id = sh.upload_image(img.pixels.view_of(), img.w.to_u64(), img.h.to_u64())
+        let _ = put_thumb(mut p.state, key, id, img.w, img.h)
+    })
+    true
+}
+
+/// Selects the first `length` bytes of `field` in the window. False if the field is not there yet.
+priv fn select_in(mut runner: ui.app.Runner<ui.app.Main, Msg>, field: ui.Id, length: u64) -> bool {
+    let .Some(place) = runner.find_slot(ui.app.MAIN) else { return false }
+    let done = false
     let taken = runner.take_slot(place)
     if move taken is .Some(slot) {
-        select_text(mut slot.session.scene, field, length)
+        done = select_text(mut slot.session.scene, field, length)
         slot.session.invalidate()
         runner.restore_slot(place, move slot)
     }
+    done
 }
 
 /// Declares the window and the timer for this turn.
@@ -216,9 +350,12 @@ priv fn declare(p: Program, mut sh: ui.app.Shell<ui.app.Main, Msg>) {
 }
 
 /// Handles one message, and what it leaves for the window's commands.
-priv fn hear(mut p: Program, move msg: Msg, mut commands: ui.Cmds<Msg>, orders: std.sync.Channel<JobOrder>, cancel: std.sync.Shared<std.sync.Atomic<u64>>) needs { ui.WindowHost, traylit.host.HostSys, std.sys.Clock, std.sys.Fs, std.sys.Random } {
+priv fn hear(mut p: Program, move msg: Msg, mut commands: ui.Cmds<Msg>, orders: std.sync.Channel<JobOrder>, loads: std.sync.Channel<LoadOrder>, cancel: std.sync.Shared<std.sync.Atomic<u64>>) needs { ui.WindowHost, traylit.host.HostSys, std.sys.Clock, std.sys.Fs, std.sys.Random } {
     let window = p.window
-    serve(mut p.driver, mut p.state, move msg, { act => outside(act, window, orders, cancel) })
+    p.state.held = traylit.host.held_keys()
+    serve(mut p.driver, mut p.state, move msg, { act => outside(act, window, orders, loads, cancel) })
+    let _ = show_look(mut p)
+    show_page_icon(mut p)
     if p.driver.quit {
         // At once: the window and the worker take a while to go, and a second start must not be
         // told to show a copy that will not.
@@ -229,10 +366,13 @@ priv fn hear(mut p: Program, move msg: Msg, mut commands: ui.Cmds<Msg>, orders: 
         p.driver.focus_search = false
         commands.focus(search_id())
     }
+    if std.mem.replace(mut p.driver.focus, .None) is .Some(field) {
+        commands.focus(field)
+    }
 }
 
 /// Does what `serve` asks of the outside.
-priv fn outside(act: Act, window: u64, orders: std.sync.Channel<JobOrder>, cancel: std.sync.Shared<std.sync.Atomic<u64>>) -> Answer needs { ui.WindowHost, traylit.host.HostSys } {
+priv fn outside(act: Act, window: u64, orders: std.sync.Channel<JobOrder>, loads: std.sync.Channel<LoadOrder>, cancel: std.sync.Shared<std.sync.Atomic<u64>>) -> Answer needs { ui.WindowHost, traylit.host.HostSys } {
     match act {
         .Copy(text) => answered(traylit.host.copy_text(text)),
         // What `ui.Window.clipboard_read` calls; a message handler has no `ui.Window`.
@@ -247,9 +387,12 @@ priv fn outside(act: Act, window: u64, orders: std.sync.Channel<JobOrder>, cance
         }
         .OpenFolder(path) => answered(traylit.host.open_folder(path)),
         .Reveal(path) => answered(traylit.host.reveal(path)),
-        .PickFiles(all_files) => answered(traylit.host.pick_files("", [], false, all_files)),
+        .PickFiles(all_files, many) => answered(traylit.host.pick_files("", [], many, all_files)),
         .PickFolder(start) => answered(traylit.host.pick_folder("", start)),
         .StartJob(order) => answered(hand_over(orders, cancel, order.clone())),
+        .Load(order) => answered(loads.try_send(order.clone()) is .Ok(_)),
+        .CopyFiles(paths) => answered(traylit.host.copy_files(paths)),
+        .OpenFile(path) => answered(traylit.host.open_file(path)),
         .CancelJob => {
             ask_to_stop(cancel)
             .Done

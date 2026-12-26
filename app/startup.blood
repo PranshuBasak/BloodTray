@@ -145,3 +145,21 @@ priv fn least_size(prefs: traylit.core.Prefs) -> (f32, f32) {
 priv fn render_only(args: Vec<str>) -> bool {
     args.contains("--headless-render")
 }
+
+/// The folders in `list`, which is written as `PATH` is. One that is no whole path depends on the
+/// current folder and is left out.
+priv fn whole_folders(list: str) -> Vec<str> {
+    let folders: Vec<str> = []
+    for part in list.split(";") {
+        let folder = std.text.replace(part.trim(), "\"", "")
+        if std.path.is_fully_qualified_win(folder) {
+            folders.push(folder)
+        }
+    }
+    folders
+}
+
+/// Where the models go that the app downloads: beside its settings, or else in `temp`.
+priv fn models_folder(places: Folders, temp: str) -> str {
+    inside(if places.data.is_empty() { temp.clone() } else { places.data.clone() }, "Models")
+}

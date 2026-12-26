@@ -2,7 +2,8 @@ namespace traylit.core
 
 priv const PORTED_IDS: str = r"count case lines json b64 urlencode password uuid color epoch units percent
     draw watch countdown contrast shades gradient symbols speed fps vsize turn vcrop repeat mp4
-    normalize denoise mono tempo bass fade silence volume extract frame gif mute compress"
+    normalize denoise mono tempo bass fade silence volume extract frame gif mute compress
+    crop effects blur jpeg pixel sharpen avatar border rotate convert resize qr mega paper fit reframe cutout voicesplit finder palette imageinfo"
 
 /// The shipped catalogue of one language. Tests run in the workspace's folder.
 priv fn asset_catalog(language: str) -> Vec<Tool> needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed, std.json.Bad } {
@@ -53,19 +54,19 @@ test "disabled tools are left out" {
 
 test "every ported tool is in the catalogue" {
     let listed = std.text.split_whitespace(PORTED_IDS)
-    assert listed.len() == 39
+    assert listed.len() == PORTED.len()
     let ids: Vec<str> = []
     provide { std.sys.SystemFs } {
         for t in asset_catalog("en")? {
             ids.push(t.id.clone())
         }
     }
-    for i in 0..39 {
+    for i in 0..PORTED.len() {
         assert PORTED[i] == listed[i]
         assert ids.contains(PORTED[i])
         assert is_ported(PORTED[i])
     }
-    assert !is_ported("mega")
+    assert !is_ported("capture")
     assert !is_ported("Count")
     assert !is_ported("")
 }

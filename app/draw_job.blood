@@ -20,14 +20,28 @@ priv fn draw_drop_area(s: State, mut v: ui.View<Msg>, compact: bool, width: f32)
     let height: f32 = if small { if bare { 127.0 } else { 74.0 } } else if bare { 240.0 } else { 166.0 }
     // A low one has its icon beside the words.
     let stacked = height > 99.0
-    let title = tr(s.prefs.en, "Vybrat nebo přetáhnout soubor", "Select or drop a file")
+    let title = if is_photo_tool(t) {
+        tr(s.prefs.en, "Vybrat nebo přetáhnout obrázek", "Select or drop an image")
+    } else if takes_many(t.id) {
+        tr(s.prefs.en, "Vybrat nebo přetáhnout soubory", "Select or drop files")
+    } else {
+        tr(s.prefs.en, "Vybrat nebo přetáhnout soubor", "Select or drop a file")
+    }
     let title_font = bold(if small { 13.0 } else { 17.0 })
     let about_font = regular(if small { 12.0 } else { 14.0 })
     let title_style = text_style(mut v, title_font, ink())
     let about_style = text_style(mut v, about_font, muted())
     let room = width - (if stacked { 20.0 } else { 54.0 })
     let words = fit(mut v, title, title_font, room)
-    let formats = fit(mut v, t.formats, about_font, room)
+    // The catalogue leaves out what Mega Converter and the photo tools take.
+    let kinds: str = if !t.formats.is_empty() {
+        t.formats.clone()
+    } else if is_photo_tool(t) {
+        "PNG, JPG, WebP, BMP, GIF"
+    } else {
+        tr(s.prefs.en, "Video, zvuk, obrázky, titulky", "Video, audio, images, subtitles")
+    }
+    let formats = fit(mut v, kinds, about_font, room)
     let edge = rgb(62, 63, 72)
     let look = ui.Style {
         bg: .Some(field_fill()),
@@ -41,7 +55,7 @@ priv fn draw_drop_area(s: State, mut v: ui.View<Msg>, compact: bool, width: f32)
     }
     v.stack("drop", ui.Box { h: .Fixed(height) }) { mut v =>
         hit_area(mut v, title, look, .Pick)
-        v.describe(0, t.formats)
+        v.describe(0, kinds)
         if stacked {
             v.col("face", ui.Box { h: .Fill, align: .Center, justify: .Center, gap: if small { 5.0 } else { 7.0 } }) { mut v =>
                 v.decorative()
@@ -72,7 +86,7 @@ priv fn draw_file(s: State, mut v: ui.View<Msg>, compact: bool, width: f32) {
     let path = s.form.files[0].clone()
     let name = Line {
         key: "words",
-        text: file_name(path),
+        text: if takes_many(open_id(s)) { "${s.form.files.len()}  ·  ${file_name(path)}" } else { file_name(path) },
         full: path,
         size: if compact { 13.0 } else { 15.0 },
         strong: true,
@@ -103,9 +117,54 @@ priv fn draw_file(s: State, mut v: ui.View<Msg>, compact: bool, width: f32) {
     }
 }
 
+/// What an action of Documents & PDF is called.
+priv fn paper_action_name(action: str, en: bool) -> str {
+    match action {
+        "pdf-png" => tr(en, "Stránky jako obrázky", "Pages to images"),
+        "ocr-pdf" => tr(en, "Přečíst text ze skenu", "Read text from a scan"),
+        "compress-pdf" => tr(en, "Zmenšit PDF", "Make the PDF smaller"),
+        _ => tr(en, "Převést do PDF", "Convert to PDF"),
+    }
+}
+
+/// What can be done with the chosen files, for the tools that take several.
+priv fn draw_offers(s: State, mut v: ui.View<Msg>, compact: bool, width: f32) {
+    if s.form.files.is_empty() {
+        return
+    }
+    let en = s.prefs.en
+    let label = text_style(mut v, bold(if compact { 13.0 } else { 14.0 }), ink())
+    let there = offers(s)
+    if there.is_empty() {
+        let st = text_style(mut v, regular(body_size(compact)), red())
+        v.text("mixed", tr(en, "Tyhle soubory nemají společnou akci. Vyber každý druh zvlášť.", "These files have no action in common. Select each kind separately."), st)
+        return
+    }
+    if open_id(s) == "paper" {
+        v.text("label", tr(en, "Akce", "Action"), label)
+        let names: Vec<str> = [paper_action_name(action, en) for action in there]
+        let chosen = there.find_index({ action => action == job_option(s) }) ?? 0
+        choices(mut v, names, chosen, compact, { i => Msg.SetOption(there[i].clone()) })
+        return
+    }
+    let (format, quality) = mega_parts(job_option(s))
+    v.text("label", tr(en, "Formát", "Format"), label)
+    let chosen = there.find_index({ one => one == format }) ?? 0
+    chips(mut v, "formats", there, chosen, width, { i => Msg.SetOption("${there[i]}:$quality") })
+    v.text("quality label", tr(en, "Kvalita", "Quality"), label)
+    let qualities: [str; 3] = ["small", "normal", "high"]
+    let names: Vec<str> = [tr(en, "Malý soubor", "Small file"), tr(en, "Běžná", "Normal"), tr(en, "Vysoká", "High")]
+    let level: u64 = if quality == "small" { 0 } else if quality == "high" { 2 } else { 1 }
+    choices(mut v, names, level, compact, { i => Msg.SetOption("$format:${qualities[i]}") })
+}
+
 /// The tool's choices or its number, if it has either.
 priv fn draw_option(s: State, mut v: ui.View<Msg>, compact: bool, width: f32) {
     let t = s.tools[s.tool]
+    if takes_many(t.id) {
+        draw_offers(s, mut v, compact, width)
+        return
+    }
     if !t.options.is_empty() {
         let st = text_style(mut v, bold(if compact { 13.0 } else { 14.0 }), ink())
         v.text("label", t.label, st)
@@ -118,12 +177,13 @@ priv fn draw_option(s: State, mut v: ui.View<Msg>, compact: bool, width: f32) {
             }
         }
         choices(mut v, names, chosen, compact, { i => Msg.SetOption(t.options[i].value.clone()) })
-    } else if t.number is .Some(range) {
+    } else if t.number.is_some() {
+        let (least, most) = slider_ends(s)
         let row = NumberRow {
             label: t.label.clone(),
             value: traylit.core.parse_number(s.form.mode) ?? 0.0,
-            least: range.min.to_f32(),
-            most: range.max.to_f32(),
+            least,
+            most,
             typed: s.form.typed.clone(),
         }
         number_row(mut v, row, width, compact, { x => Msg.Number(x.to_f64()) })
@@ -144,23 +204,34 @@ priv fn draw_start(s: State, mut v: ui.View<Msg>, compact: bool) {
         }
         return
     }
-    let ready = s.running.is_none() && !s.form.files.is_empty()
-    action(mut v, "start", t.action, .Primary, ready, height, compact, .Start)
+    let ready = s.running.is_none() && !chosen_sources(s).is_empty() && !nothing_in_common(s)
+    let words = if t.action.is_empty() { tr(en, "Převést", "Convert") } else { t.action.clone() }
+    action(mut v, "start", words, .Primary, ready, height, compact, .Start)
 }
 
-/// The result's name, as a button that shows it in its folder.
-priv fn draw_done(s: State, mut v: ui.View<Msg>, path: str, compact: bool, width: f32) {
+/// The results, each as a row.
+priv fn draw_results(s: State, mut v: ui.View<Msg>, made: Vec<str>, compact: bool, width: f32) {
+    if made.is_empty() {
+        return
+    }
     let label = tr(s.prefs.en, "Výsledek · kliknutím zobrazíš ve složce", "Result · click to show in folder")
     let green = text_style(mut v, regular(body_size(compact)), accent())
     v.text("done", label, green)
+    for i in 0..made.len() {
+        draw_done(s, mut v, i, made[i], compact, width)
+    }
+}
+
+/// The name of the result at `path`, as a button that shows it in its folder.
+priv fn draw_done(s: State, mut v: ui.View<Msg>, index: u64, path: str, compact: bool, width: f32) {
     let height: f32 = if compact { 38.0 } else { 50.0 }
     let font = bold(if compact { 13.0 } else { 14.0 })
     let st = text_style(mut v, font, ink())
     let name = file_name(path)
     let shown = cut_to(mut v, name, font, width - 78.0, compact)
-    v.stack("result", ui.Box { h: .Fixed(height) }) { mut v =>
+    v.stack("result $index", ui.Box { h: .Fixed(height) }) { mut v =>
         let over = v.is_hovered(v.scope_id().child("hit"))
-        hit_area(mut v, name, framed(field_fill(), line(), line()), .Reveal)
+        hit_area(mut v, name, framed(field_fill(), line(), line()), .Reveal(index))
         v.describe(0, path)
         let pad = ui.Insets { left: 11.0, top: 0.0, right: 12.0, bottom: 0.0 }
         v.row("face", ui.Box { h: .Fill, align: .Center, gap: 9.0, pad }) { mut v =>
@@ -186,7 +257,12 @@ priv fn draw_done(s: State, mut v: ui.View<Msg>, path: str, compact: bool, width
 priv fn draw_outcome(s: State, mut v: ui.View<Msg>, compact: bool, width: f32) {
     let .Some(outcome) = s.form.outcome else { return }
     match outcome {
-        .Done(path) => draw_done(s, mut v, path, compact, width),
+        .Done(made) => draw_results(s, mut v, made, compact, width),
+        .Partly(made, failed) => {
+            draw_results(s, mut v, made, compact, width)
+            let st = text_style(mut v, regular(body_size(compact)), red())
+            v.text("failed", failures(failed, s.prefs.en), st)
+        }
         .Failed(error) => {
             // A cancelled job did what it was told.
             let color = if error == .Cancelled { muted() } else { red() }
@@ -197,10 +273,18 @@ priv fn draw_outcome(s: State, mut v: ui.View<Msg>, compact: bool, width: f32) {
 }
 
 priv fn draw_job(s: State, mut v: ui.View<Msg>, compact: bool, width: f32) {
-    if s.form.files.is_empty() {
+    if open_text_job(s) {
+        let label = tr(s.prefs.en, "Text nebo odkaz", "Text or URL")
+        section(mut v, "label", label, compact)
+        text_area(mut v, .Input, label, s.form.input, label, false, width, input_height(compact), compact)
+    } else if s.form.files.is_empty() {
         draw_drop_area(s, mut v, compact, width)
     } else {
         draw_file(s, mut v, compact, width)
+    }
+    if shows_frame(s) {
+        let (w, h) = frame_room(s, v.width(), v.height())
+        draw_picture(s, mut v, s.form.look, false, w, h)
     }
     draw_option(s, mut v, compact, width)
     let t = s.tools[s.tool]

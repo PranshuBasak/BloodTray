@@ -83,6 +83,12 @@ pub enum Msg {
     HexText(str),
     Angle(u32),
     SymbolGroup(u64),
+    /// What the user does with the picture of a photo tool, which is in a box of this size.
+    Look(LookEdit, f32, f32),
+    /// What has been typed into the box for the chosen pixel's column, or for its row if true.
+    LookSpot(bool, str, f32, f32),
+    /// What the user does on the page of the library.
+    Library(ShelfEdit),
     /// Ask for the file of the open tool.
     Pick,
     /// The answer of `Ask.PickFiles`; none if the dialog was cancelled.
@@ -95,13 +101,17 @@ pub enum Msg {
     Start,
     /// Stop the running job.
     Cancel,
-    /// The running job put its result at this path.
-    JobDone(str),
+    /// The running job put its results at these paths.
+    JobDone(Vec<str>),
     JobFailed(traylit.engine.Error),
-    /// Show the open tool's result in its folder.
-    Reveal,
+    /// As `Outcome.Partly`.
+    JobPartly(Vec<str>, Vec<(str, traylit.engine.Error)>),
+    /// Show this one of the open tool's results in its folder.
+    Reveal(u64),
     /// What `Ask.Reveal` named could not be shown.
     RevealFailed,
+    /// The file that `Ask.OpenFile` named could not be opened.
+    OpenFailed,
     /// Nor could it, and it was the output folder.
     OutputFailed,
     /// Ask for the output folder.
@@ -128,7 +138,20 @@ pub enum Ask {
     Cut(AreaId, str),
     /// Show a notification with this title and text from the tray icon.
     Notify(str, str),
-    /// Let the user choose one file, and send `Msg.Picked`, also if no dialog opens.
+    /// Read the picture at this path and hand it to `take_loaded` with this number.
+    LoadPhoto(u64, str),
+    /// Read the frame of the video at this path and time, and its length if true, for `take_loaded`
+    /// with this number.
+    LoadFrame(u64, str, str, bool),
+    /// List the library, for the answer with this number.
+    LoadLibrary(u64),
+    RenameFile(traylit.engine.Entry, str),
+    RecycleFiles(Vec<traylit.engine.Entry>),
+    /// Put these files on the clipboard. If it refuses, send `Msg.CopyFailed`.
+    CopyFiles(Vec<str>),
+    /// Open the file with the user's program for it. If that fails, send `Msg.OpenFailed`.
+    OpenFile(str),
+    /// Let the user choose one file, or several where the open tool takes them, and send `Msg.Picked`, also if no dialog opens.
     PickFiles,
     /// Let the user choose the output folder, and send `Msg.FolderPicked`, also if no dialog
     /// opens.
@@ -145,6 +168,8 @@ pub enum Ask {
     Resize(f32, f32),
     /// Move keyboard focus to `search_id`.
     FocusSearch,
+    /// Move keyboard focus to this field.
+    Focus(ui.Id),
     /// Select the whole text of this field, which has the keyboard: this many bytes.
     SelectAll(ui.Id, u64),
     /// Send the text of the clipboard back as `Msg.Pasted` for this area.

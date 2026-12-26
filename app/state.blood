@@ -5,6 +5,7 @@ namespace traylit.app
 pub enum Page {
     Tools,
     Favorites,
+    Library,
     Tool,
     Settings,
 }
@@ -52,6 +53,13 @@ pub struct Form {
     /// The number box has just got the keyboard, and nothing has been typed or clicked there since.
     pub entering: bool,
     pub picker: Option<Picker>,
+    /// The picture of a photo tool, or the frame of the video at the time chosen.
+    pub look: Look,
+    /// The file and the time that frame is of, and when it is to be asked for.
+    pub frame: (str, str),
+    pub frame_due_ns: Option<u64>,
+    /// How many seconds the video lasts, once that is known.
+    pub length: Option<f64>,
 }
 
 /// An empty form.
@@ -74,6 +82,10 @@ pub fn Form.new() -> Form {
         typed: .None,
         entering: false,
         picker: .None,
+        look: new_look(0),
+        frame: ("", ""),
+        frame_due_ns: .None,
+        length: .None,
     }
 }
 
@@ -106,16 +118,20 @@ pub struct Running {
     pub job: traylit.engine.Job,
     /// Cancel has been asked for, and the job has not ended yet.
     pub stopping: bool,
-    /// What the job's tool has chosen for its next run.
+    /// What the job's tool has chosen for its next run: files, or the text of a tool without any.
     pub files: Vec<str>,
 }
 
 /// How a job ended.
 @derive(Eq)
 pub enum Outcome {
-    /// Where the result is.
-    Done(str),
+    /// Where the results are.
+    Done(Vec<str>),
+    /// The only file there was gave no result.
     Failed(traylit.engine.Error),
+    /// Of several files, some gave none: where the results are, and the names of the others with
+    /// why.
+    Partly(Vec<str>, Vec<(str, traylit.engine.Error)>),
 }
 
 /// A job that ended while its tool was not on screen, until the tool is opened again.
@@ -133,6 +149,8 @@ pub enum Dialog {
     File(str),
     /// The output folder.
     Folder,
+    /// Where to copy these files of the library.
+    Export(Vec<str>),
 }
 
 /// The menu of one tool's card, at the point of the window that was right clicked.
@@ -185,6 +203,15 @@ pub struct State {
     pub symbol_search: (str, u64),
     /// How many `Ask.RunText` there have been.
     pub runs: u64,
+    /// How many `Ask.LoadPhoto` there have been.
+    pub looks: u64,
+    /// The uploaded picture of the open photo tool. `main` keeps it in step with `look_key`.
+    pub look_image: ui.ImageId,
+    pub shelf: Shelf,
+    /// The size of the window, in points. `main` sets it on each turn.
+    pub size: (f32, f32),
+    /// Whether Ctrl and Shift are down. `main` sets it before each message.
+    pub held: (bool, bool),
     /// The catalogue in the other language.
     pub other_tools: Vec<traylit.core.Tool>,
     /// The uploaded icons, by the keys of `icon_wishes`, and the brand mark as "brand". One that is
@@ -201,14 +228,20 @@ pub struct State {
 }
 
 /// The state at start, in the language of `prefs`: the home page, or Favorites if the settings
-/// open on it. The original can also open on pages that are not here yet.
+/// or the library if the settings open on it. The original can also open on pages that are not here
+/// yet.
 pub fn State.new(move prefs: traylit.core.Prefs, move english: Vec<traylit.core.Tool>, move czech: Vec<traylit.core.Tool>, tray: bool) -> State {
     let tools = move english
     let other_tools = move czech
     if !prefs.en {
         std.mem.swap(mut tools, mut other_tools)
     }
-    let page: Page = if prefs.look.start == "favorites" { .Favorites } else { .Tools }
+    let page: Page = match prefs.look.start.clone() {
+        "favorites" => .Favorites,
+        "library" => .Library,
+        _ => .Tools,
+    }
+    let size = first_size(prefs)
     let state = State {
         prefs: move prefs,
         tools: move tools,
@@ -235,6 +268,11 @@ pub fn State.new(move prefs: traylit.core.Prefs, move english: Vec<traylit.core.
         copied: .None,
         symbol_search: ("", 0),
         runs: 0,
+        looks: 0,
+        look_image: ui.ImageId.none(),
+        shelf: new_shelf(),
+        size,
+        held: (false, false),
         other_tools: move other_tools,
         icons: Map.new(),
         hover: .None,

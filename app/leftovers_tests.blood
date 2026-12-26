@@ -41,9 +41,18 @@ test "only old work folders that the engine could have made are removed" {
         plant(root, ".traylit-1", [])?
         plant(root, ".traylit-2", ["stderr.log"])?
         plant(root, ".traylit-3", ["stderr.log", "song - hlasitost.mp3"])?
+        // And what the jobs with several steps leave.
+        plant(root, ".traylit-11", ["stderr.log", "input.f32", "a - Voice.flac", "a - Music.flac", "a - Effects.flac"])?
+        plant(root, ".traylit-11\\made", ["1.f32", "2.f32", "3.f32"])?
+        plant(root, ".traylit-12", ["stderr.log", "probe.txt", "fit-0.log", "fit-0.log.mbtree", "a - fit.mp4"])?
+        plant(root, ".traylit-13", ["stderr.log", "models.tar.bz2"])?
+        plant(root, ".traylit-13\\models", ["vocals.int8.onnx"])?
         // What it cannot.
+        plant(root, ".traylit-14", ["stderr.log"])?
+        plant(root, ".traylit-14\\made", [])?
+        plant(root, ".traylit-14\\made\\mine", ["note.txt"])?
         plant(root, ".traylit-4", ["a.txt", "b.txt"])?
-        plant(root, ".traylit-5", ["stderr.log", "a.mp3", "b.mp3"])?
+        plant(root, ".traylit-5", ["stderr.log", "a.mp3", "b.mp3", "c.mp3", "d.mp3"])?
         plant(root, ".traylit-6", ["stderr.log"])?
         plant(root, ".traylit-6\\inner", [])?
         plant(root, ".traylit-7x", ["stderr.log"])?
@@ -59,10 +68,11 @@ test "only old work folders that the engine could have made are removed" {
         let now = std.sys.Clock.wall().ns
         assert remove_leftovers(root, now + DAY_NS - 60_000_000_000, cancel) == 0
         assert names_left(root)? == all
-        assert remove_leftovers(root, now + DAY_NS + 60_000_000_000, cancel) == 3
-        assert names_left(root)? == [".traylit-10", ".traylit-4", ".traylit-5", ".traylit-6", ".traylit-7x", ".traylit-8", "deep", "mine"]
+        assert remove_leftovers(root, now + DAY_NS + 60_000_000_000, cancel) == 6
+        assert names_left(root)? == [".traylit-10", ".traylit-14", ".traylit-4", ".traylit-5", ".traylit-6", ".traylit-7x", ".traylit-8", "deep", "mine"]
         assert names_left("$root\\.traylit-4")? == ["a.txt", "b.txt"]
         assert names_left("$root\\.traylit-6")? == ["inner", "stderr.log"]
+        assert names_left("$root\\.traylit-14\\made\\mine")? == ["note.txt"]
         assert names_left("$root\\deep\\.traylit-9")? == ["stderr.log"]
         // A folder that is not there, not known, or not a whole path.
         for folder in ["$root\\none", "", "app"] {

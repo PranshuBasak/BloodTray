@@ -8,8 +8,15 @@ priv const LEFTOVER_NS: i64 = 86_400_000_000_000
 /// What the engine's work folders are called, before their number.
 priv const WORK_PREFIX: str = ".traylit-"
 
-/// What ffmpeg says goes into this file of the work folder.
+/// What the programs say goes into this file of the work folder.
 priv const WORK_LOG: str = "stderr.log"
+
+/// What the engine puts there on the way to a result, and into which folders.
+priv const WORK_FILES: str = "probe.txt page.jpg looks.gray pan.txt fit-0.log fit-0.log.mbtree small.pdf input.f32 models.tar.bz2"
+priv const WORK_FOLDERS: str = "made office models"
+
+/// The most results of one job right in its work folder: the tracks of Voice Split.
+priv const MOST_RESULTS: u64 = 3
 
 /// Removes the work folders in `folder` that are more than a day old at `now_ns`, the time since
 /// 1970, and returns how many went. A folder is only touched if the engine could have made it just
@@ -34,45 +41,83 @@ priv fn remove_leftovers(folder: str, now_ns: i64, cancel: std.sync.Shared<std.s
     gone
 }
 
-/// Removes the work folder `path` if it is old and holds what a job leaves in one: nothing, or
-/// ffmpeg's words and perhaps the result it was making. True if it went.
+/// Removes the work folder `path` if it is old and holds what a job leaves in one: nothing, or what
+/// the programs said and perhaps results and files that were needed on the way. True if it went.
 priv fn remove_leftover(path: str, now_ns: i64, cancel: std.sync.Shared<std.sync.Atomic<u64>>) -> bool needs { std.sys.Fs } fails { std.sys.IoError } {
     if asked_to_stop(cancel) || !is_old(std.sys.Fs.stat(path)?, now_ns) || asked_to_stop(cancel) {
         return false
     }
-    // A name that is not UTF-8 is something the engine did not put there.
-    let listing = std.sys.Fs.list_lossless(path)?
-    if !listing.invalid.is_empty() || listing.entries.len() > 2 {
+    let found = Leftover {}
+    if !look_into(path, true, now_ns, cancel, mut found)? {
         return false
     }
-    let logged = false
-    for entry in listing.entries {
-        let file = std.path.join_in(std.path.host_flavor(), path, entry.name)
-        if asked_to_stop(cancel) || !(entry.kind is .File) || !is_old(std.sys.Fs.stat(file)?, now_ns) {
+    if found.results > MOST_RESULTS || (!found.logged && !found.files.is_empty()) {
+        return false
+    }
+    // What the programs said goes last. A job that still runs holds its result, and that stops the
+    // removal before anything is lost.
+    let log = std.path.join_in(std.path.host_flavor(), path, WORK_LOG)
+    found.files.retain { file => file != log }
+    if found.logged {
+        found.files.push(log)
+    }
+    found.files.append_move(found.folders.clone())
+    found.files.push(path.clone())
+    for one in found.files {
+        if asked_to_stop(cancel) {
             return false
         }
-        logged = logged || entry.name == WORK_LOG
+        std.sys.Fs.remove(one)?
     }
-    if !listing.entries.is_empty() && !logged {
+    true
+}
+
+/// What is in a work folder.
+priv struct Leftover {
+    priv files: Vec<str> = [],
+    priv folders: Vec<str> = [],
+    /// How many of the files right in it are not ones that jobs need on the way.
+    priv results: u64 = 0,
+    priv logged: bool = false,
+}
+
+/// Notes what is in `folder`, the work folder itself if `top`. False if a job could not have left it
+/// so, or not long enough ago.
+priv fn look_into(folder: str, top: bool, now_ns: i64, cancel: std.sync.Shared<std.sync.Atomic<u64>>, mut found: Leftover) -> bool needs { std.sys.Fs } fails { std.sys.IoError } {
+    // A name that is not UTF-8 is something the engine did not put there.
+    let listing = std.sys.Fs.list_lossless(folder)?
+    if !listing.invalid.is_empty() {
         return false
     }
-    // ffmpeg's words go last. A job that still runs holds its result, and that stops the removal
-    // before anything is lost.
-    for log in [false, true] {
-        for entry in listing.entries {
-            if (entry.name == WORK_LOG) == log {
-                if asked_to_stop(cancel) {
+    for entry in listing.entries {
+        let path = std.path.join_in(std.path.host_flavor(), folder, entry.name)
+        if asked_to_stop(cancel) || !is_old(std.sys.Fs.stat(path)?, now_ns) {
+            return false
+        }
+        match entry.kind {
+            .File => {
+                found.files.push(path)
+                if top && entry.name == WORK_LOG {
+                    found.logged = true
+                } else if top && !is_one_of(entry.name, WORK_FILES) {
+                    found.results += 1
+                }
+            }
+            .Dir => {
+                if !top || !is_one_of(entry.name, WORK_FOLDERS) || asked_to_stop(cancel) || !look_into(path, false, now_ns, cancel, mut found)? {
                     return false
                 }
-                std.sys.Fs.remove(std.path.join_in(std.path.host_flavor(), path, entry.name))?
+                found.folders.push(path)
             }
+            // A link, say.
+            _ => return false,
         }
     }
-    if asked_to_stop(cancel) {
-        return false
-    }
-    std.sys.Fs.remove(path)?
     true
+}
+
+priv fn is_one_of(name: str, list: str) -> bool {
+    std.text.split_whitespace(list).contains(name)
 }
 
 /// Whether what `info` tells of was last changed more than a day before `now_ns`. Nothing is

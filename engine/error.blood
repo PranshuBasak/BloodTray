@@ -12,6 +12,43 @@ pub enum Error {
     MissingTrack,
     /// ffmpeg cannot make sense of the source.
     Unreadable,
+    PictureTooLarge,
+    PictureUnreadable,
+    TooLargeForWebp,
+    /// There is no text to make a QR code of.
+    NoText,
+    TextTooLong,
+    /// Word, Excel and PowerPoint files need LibreOffice.
+    NeedsOffice,
+    /// Making a PDF smaller needs Ghostscript.
+    NeedsGhostscript,
+    NoOcrLanguage,
+    PdfUnreadable,
+    PdfNotSmaller,
+    /// The tool cannot do this with a file of this kind.
+    WrongAction,
+    /// A video cannot be made as small as asked and still be worth looking at.
+    FitLimit,
+    /// The file does not say how long it lasts.
+    NoLength,
+    /// The picture is of nothing in particular.
+    NoSubject,
+    /// Windows has no ONNX Runtime that is new enough.
+    NoRuntime,
+    /// A model that belongs to the app is missing or damaged.
+    BadModel,
+    DownloadFailed,
+    /// What was downloaded is not what it should be.
+    BadDownload,
+    /// The name typed for a file is not one that Windows takes.
+    InvalidName,
+    NameTaken,
+    /// A file of the library is no longer what the list says.
+    FileChanged,
+    CannotMove,
+    CannotRecycle,
+    /// The child process ended without a word, as one does that finds no memory.
+    OutOfMemory,
     CantStart { name: str },
     Cancelled,
     EmptyResult,
@@ -35,6 +72,30 @@ pub fn message(e: Error, en: bool) -> str {
         .PastEnd => tr(en, "Čas je za koncem videa. Zvol dřívější snímek.", "The time is past the end. Choose an earlier frame."),
         .MissingTrack => tr(en, "Soubor neobsahuje požadovanou stopu.", "The file doesn't have the needed track."),
         .Unreadable => tr(en, "Soubor je poškozený, nebo to není video ani zvuk.", "This file is damaged, or it isn't a video or a sound."),
+        .PictureTooLarge => tr(en, "Vyber obrázek do 67 megapixelů.", "Choose an image up to 67 megapixels."),
+        .PictureUnreadable => tr(en, "Tento formát obrázku nelze otevřít.", "This image format can't be opened."),
+        .TooLargeForWebp => tr(en, "WebP má nejvýš 16384 pixelů na stranu. Zvol PNG nebo JPG.", "WebP allows at most 16384 pixels a side. Choose PNG or JPG."),
+        .NoText => tr(en, "Zadej odkaz nebo text.", "Enter a link or text."),
+        .TextTooLong => tr(en, "Text je pro QR kód příliš dlouhý.", "The text is too long for a QR code."),
+        .NeedsOffice => tr(en, "Tohle potřebuje LibreOffice. Je zdarma na libreoffice.org.", "This needs LibreOffice. Get it free at libreoffice.org."),
+        .NeedsGhostscript => tr(en, "Tohle potřebuje Ghostscript. Je zdarma na ghostscript.com.", "This needs Ghostscript. Get it free at ghostscript.com."),
+        .NoOcrLanguage => tr(en, "Ve Windows chybí jazyk pro čtení textu. Přidej ho v Nastavení > Čas a jazyk.", "Windows has no language for reading text. Add one in Settings > Time & language."),
+        .PdfUnreadable => tr(en, "PDF nejde otevřít. Může být poškozené nebo zamčené heslem.", "This PDF can't be opened. It may be damaged or have a password."),
+        .PdfNotSmaller => tr(en, "Tohle PDF už menší nebude.", "This PDF can't get any smaller."),
+        .WrongAction => tr(en, "Tahle akce pro tenhle soubor nejde.", "This action doesn't work with this file."),
+        .FitLimit => tr(en, "Na tak dlouhé video je limit příliš nízký. Zvyš počet MB.", "This video needs a higher size limit. Increase the MB value."),
+        .NoLength => tr(en, "U tohohle souboru nejde zjistit délka. Nejdřív video převeď do MP4.", "This file doesn't say how long it is. Convert the video to MP4 first."),
+        .NoSubject => tr(en, "Nedaří se rozpoznat popředí. Zkus výraznější objekt.", "Can't find the foreground. Try a more distinct subject."),
+        .NoRuntime => tr(en, "Chybí novější ONNX Runtime. Dej onnxruntime.dll do složky tools vedle Traylitu.", "This needs a newer ONNX Runtime. Put onnxruntime.dll into the tools folder beside Traylit."),
+        .BadModel => tr(en, "Soubor s modelem chybí nebo je poškozený. Nainstaluj Traylit znovu.", "A model file is missing or damaged. Install Traylit again."),
+        .DownloadFailed => tr(en, "Modely se nepodařilo stáhnout. Zkontroluj připojení.", "Couldn't download the models. Check your connection."),
+        .BadDownload => tr(en, "Stažené modely jsou poškozené. Zkus to znovu.", "The downloaded models are damaged. Try again."),
+        .InvalidName => tr(en, "Zadej platný název souboru.", "Enter a valid file name."),
+        .NameTaken => tr(en, "Tento název už existuje.", "This name is already taken."),
+        .FileChanged => tr(en, "Soubor se změnil. Obnov knihovnu.", "File changed or missing. Refresh the library."),
+        .CannotMove => tr(en, "Přejmenování selhalo. Zavři soubor a zkus to znovu.", "Couldn't rename. Close the file and try again."),
+        .CannotRecycle => tr(en, "Přesun do koše selhal. Zkus soubor zavřít.", "Can't recycle file. Close it and try again."),
+        .OutOfMemory => tr(en, "Soubor je na tento počítač příliš velký, nebo je poškozený.", "The file is too large for this PC, or it is damaged."),
         .CantStart { name } => "${tr(en, "Nelze spustit", "Can't start")} $name",
         .Cancelled => tr(en, "Zrušeno", "Cancelled"),
         .EmptyResult => tr(en, "Výsledek je prázdný.", "The result is empty."),
@@ -46,6 +107,82 @@ pub fn message(e: Error, en: bool) -> str {
             line.clone()
         },
         .Io { detail } => "${tr(en, "Zkontroluj cestu v nastavení.", "Check the output path in Settings.")} $detail",
+    }
+}
+
+/// The errors that carry nothing, with the words that stand for them between the app and its child.
+priv fn plain_errors() -> Vec<(str, Error)> {
+    [
+        ("missing-file", .MissingFile),
+        ("invalid-option", .InvalidOption),
+        ("invalid-format", .InvalidFormat),
+        ("invalid-volume", .InvalidVolume),
+        ("invalid-frame-time", .InvalidFrameTime),
+        ("past-end", .PastEnd),
+        ("missing-track", .MissingTrack),
+        ("unreadable", .Unreadable),
+        ("picture-too-large", .PictureTooLarge),
+        ("picture-unreadable", .PictureUnreadable),
+        ("too-large-for-webp", .TooLargeForWebp),
+        ("no-text", .NoText),
+        ("text-too-long", .TextTooLong),
+        ("needs-office", .NeedsOffice),
+        ("needs-ghostscript", .NeedsGhostscript),
+        ("no-ocr-language", .NoOcrLanguage),
+        ("pdf-unreadable", .PdfUnreadable),
+        ("pdf-not-smaller", .PdfNotSmaller),
+        ("wrong-action", .WrongAction),
+        ("fit-limit", .FitLimit),
+        ("no-length", .NoLength),
+        ("no-subject", .NoSubject),
+        ("no-runtime", .NoRuntime),
+        ("bad-model", .BadModel),
+        ("download-failed", .DownloadFailed),
+        ("bad-download", .BadDownload),
+        ("invalid-name", .InvalidName),
+        ("name-taken", .NameTaken),
+        ("file-changed", .FileChanged),
+        ("cannot-move", .CannotMove),
+        ("cannot-recycle", .CannotRecycle),
+        ("out-of-memory", .OutOfMemory),
+        ("cancelled", .Cancelled),
+        ("empty-result", .EmptyResult),
+        ("too-many-names", .TooManyNames),
+        ("unknown-tool", .UnknownTool),
+    ]
+}
+
+/// `e` in one line, which `error_from` turns back.
+priv fn error_code(e: Error) -> str {
+    match e {
+        .CantStart { name } => "cant-start:$name",
+        .Tool { line } => "tool:$line",
+        .Io { detail } => "io:$detail",
+        _ => {
+            for (code, error) in plain_errors() {
+                if error == e {
+                    return code.clone()
+                }
+            }
+            "tool:"
+        }
+    }
+}
+
+priv fn error_from(code: str) -> Option<Error> {
+    for (known, error) in plain_errors() {
+        if known == code {
+            return .Some(error.clone())
+        }
+    }
+    if code.starts_with("cant-start:") {
+        .Some(.CantStart { name: code["cant-start:".len()..].clone() })
+    } else if code.starts_with("tool:") {
+        .Some(.Tool { line: code["tool:".len()..].clone() })
+    } else if code.starts_with("io:") {
+        .Some(.Io { detail: code["io:".len()..].clone() })
+    } else {
+        .None
     }
 }
 

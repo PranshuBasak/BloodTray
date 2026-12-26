@@ -7,12 +7,64 @@ priv const MAX_STEM_CHARS: u64 = 80
 priv const REMOVE_TRIES: u64 = 40
 priv const REMOVE_PAUSE_NS: u64 = 50_000_000
 
-/// Runs `job` and publishes its result under the folder `output`, in the subfolder for its kind,
-/// and returns where it went. ffmpeg comes from `tools_dir` if it is there, else from `PATH`.
-/// Setting `cancel` stops the job; once the result is published it stands.
-pub fn process(job: Job, output: str, tools_dir: str, cancel: std.sync.Shared<std.sync.Atomic<u64>>) -> str needs { std.sys.Fs, std.sys.Process } fails { Error } {
+/// Where the programs are that the jobs need.
+pub struct Programs {
+    /// ffmpeg and others come from here if they are here, else from `PATH`.
+    pub tools_dir: str = "",
+    /// This app itself, which `--work` makes a child for work that a broken file could end. With
+    /// `""`, for tests, that work is done in this process.
+    pub worker: str = "",
+    /// Where the models are that come with the app.
+    pub models_dir: str = "",
+    /// Where the models go that are downloaded.
+    pub downloads_dir: str = "",
+    /// Where Windows has its own curl and tar.
+    pub system_dir: str = "",
+    /// The folders of `PATH`, and those of Windows for programs, where LibreOffice and Ghostscript
+    /// may be.
+    pub path: Vec<str> = [],
+    pub roots: Vec<str> = [],
+    /// Where files go that only this PC needs.
+    pub temp: str = "",
+}
+
+/// What came of a job for one or more files.
+pub struct Batch {
+    /// Where the results are.
+    pub made: Vec<str>,
+    /// The names of the files that gave none, and why.
+    pub failed: Vec<(str, Error)>,
+}
+
+/// Does `job` with its file and with each one in `more`. A file that fails does not keep the others
+/// from their results. A cancel ends it all.
+pub fn process_all(job: Job, output: str, programs: Programs, cancel: std.sync.Shared<std.sync.Atomic<u64>>) -> Batch needs { std.sys.Fs, std.sys.Process, traylit.vision.VisionSys } {
+    let batch = Batch { made: [], failed: [] }
+    let sources: Vec<str> = [job.source.clone()]
+    sources.append_move(job.more.clone())
+    for source in sources {
+        let one = Job { kind: job.kind.clone(), source: source.clone(), option: job.option.clone(), en: job.en }
+        let done = try process(one, output, programs, cancel)
+        match move done {
+            .Ok(made) => batch.made.append_move(move made),
+            .Err(error) => {
+                let stopped = error == .Cancelled
+                batch.failed.push((bare_name(source), error))
+                if stopped {
+                    break
+                }
+            }
+        }
+    }
+    batch
+}
+
+/// Does `job` with its one file and publishes the results under the folder `output`, in the
+/// subfolders for their kinds, and returns where they went. Setting `cancel` stops the job; once
+/// the results are published they stand.
+pub fn process(job: Job, output: str, programs: Programs, cancel: std.sync.Shared<std.sync.Atomic<u64>>) -> Vec<str> needs { std.sys.Fs, std.sys.Process, traylit.vision.VisionSys } fails { Error } {
     try {
-        process_in_work_folder(job, output, tools_dir, cancel)?
+        process_in_work_folder(job, output, programs, cancel)?
     } catch {
         std.sys.IoError { kind, path } => fail io_failed(kind, path),
         _ => ?,
@@ -21,30 +73,76 @@ pub fn process(job: Job, output: str, tools_dir: str, cancel: std.sync.Shared<st
 
 /// ffmpeg writes into a folder of the job's own inside `output`, so that nothing unfinished has a
 /// result's name. The folder goes when this returns, however it returns.
-priv fn process_in_work_folder(job: Job, output: str, tools_dir: str, cancel: std.sync.Shared<std.sync.Atomic<u64>>) -> str needs { std.sys.Fs, std.sys.Process } fails { std.sys.IoError, Error } {
+priv fn process_in_work_folder(job: Job, output: str, programs: Programs, cancel: std.sync.Shared<std.sync.Atomic<u64>>) -> Vec<str> needs { std.sys.Fs, std.sys.Process, traylit.vision.VisionSys } fails { std.sys.IoError, Error } {
     check_cancel(cancel)?
-    if !is_local_file(job.source) {
+    if job.kind == "export" {
+        // The one that puts the files themselves into the folder, as they are.
+        return [copy_out(job.source, output, cancel)?]
+    }
+    if job.kind != "qr" && !is_local_file(job.source) {
         fail .MissingFile
     }
-    let name = output_name(job.kind, job.option, result_stem(job.source), job.en)?
+    if family(job.kind) != .Picture && family(job.kind) != .Own {
+        // So that nothing is written for an option the tool lacks.
+        let _ = output_name(job.kind, job.option, "", job.en)?
+    }
     std.sys.Fs.make_dir_all(output)?
     // ffmpeg is given the whole path, so that nothing in `output` can read as an option.
     let root = if std.path.is_fully_qualified_win(output) { output.clone() } else { std.sys.Fs.resolve(output)? }
     let work = make_work_folder(root)?
     defer remove_work_folder(work)
 
-    let made = std.path.join_in(std.path.host_flavor(), work, name)
-    let log = std.path.join_in(std.path.host_flavor(), work, "stderr.log")
-    run_program(find_tool(tools_dir, "ffmpeg.exe"), ffmpeg_args(job, made)?, log, cancel)?
+    let results = make_results(job, work, programs, cancel)?
+    for made in results {
+        if std.sys.Fs.stat(made)?.len == 0 {
+            fail .EmptyResult
+        }
+    }
+    check_cancel(cancel)?
+    let published: Vec<str> = []
+    for made in results {
+        published.push(publish(made, join(root, subfolder(bare_name(made))))?)
+    }
+    if published.is_empty() {
+        fail .EmptyResult
+    }
+    published
+}
+
+/// Makes the results of `job` in the folder `work`, and returns where they are.
+priv fn make_results(job: Job, work: str, programs: Programs, cancel: std.sync.Shared<std.sync.Atomic<u64>>) -> Vec<str> needs { std.sys.Fs, std.sys.Process, traylit.vision.VisionSys } fails { std.sys.IoError, Error } {
+    if job.kind == "qr" {
+        return [make_code(job, work)?]
+    }
+    if job.kind == "mega" {
+        return [make_mega(job, work, programs, cancel)?]
+    }
+    if job.kind == "fit" || job.kind == "reframe" {
+        return [make_video(job, work, programs, cancel)?]
+    }
+    if job.kind == "voicesplit" {
+        return make_tracks(job, work, programs, cancel)?
+    }
+    if job.kind == "paper" {
+        return make_paper(job, work, programs, cancel)?
+    }
+    if family(job.kind) == .Picture || job.kind == "cutout" {
+        return make_apart(job, work, programs, cancel)?
+    }
+    let made = join(work, output_name(job.kind, job.option, result_stem(job.source), job.en)?)
+    run_program(find_tool(programs.tools_dir, "ffmpeg.exe"), ffmpeg_args(job, made)?, join(work, LOG_NAME), cancel)?
     // Asked for a frame past the end, ffmpeg writes nothing and calls that a success.
     if job.kind == "frame" && !std.sys.Fs.exists(made)? {
         fail .PastEnd
     }
-    if std.sys.Fs.stat(made)?.len == 0 {
-        fail .EmptyResult
-    }
-    check_cancel(cancel)?
-    publish(made, std.path.join_in(std.path.host_flavor(), root, subfolder(name)))?
+    [made]
+}
+
+/// What the programs a job runs say about their failure goes into this file.
+priv const LOG_NAME: str = "stderr.log"
+
+priv fn join(folder: str, name: str) -> str {
+    std.path.join_in(std.path.host_flavor(), folder, name)
 }
 
 /// Whether `path` is a whole path, drive or share included, to a file or a link to one.

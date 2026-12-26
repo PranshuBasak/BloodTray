@@ -22,11 +22,11 @@ priv fn make_clip(path: str, secs: u64) needs { std.sys.Process } fails { std.sy
 }
 
 /// Runs one tool with a flag nothing sets and the ffmpeg on `PATH`.
-priv fn run_tool(kind: str, source: str, option: str, output: str) -> str needs { std.sys.Fs, std.sys.Process } fails { Error } {
+priv fn run_tool(kind: str, source: str, option: str, output: str) -> str needs { std.sys.Fs, std.sys.Process, traylit.vision.VisionSys } fails { Error } {
     let cancel: std.sync.Shared<std.sync.Atomic<u64>> = std.sync.Shared.new_atomic<u64>(0)
     defer std.sync.Shared.release_atomic(move cancel)
     let job = Job { kind: kind.clone(), source: source.clone(), option: option.clone() }
-    process(job, output, "", cancel)?
+    process(job, output, Programs {}, cancel)?[0].clone()
 }
 
 /// What ffprobe says about a result: its length and the size of its picture, 0 where it has none.
@@ -58,7 +58,7 @@ priv fn probe(path: str) -> Probe needs { std.sys.Process } fails { std.sys.IoEr
 
 /// Runs a tool on the test clip and checks that the result holds something and lasts about
 /// `secs`. A `secs` of 0 is for a picture, which has no length to check.
-priv fn check_result(kind: str, option: str, source: str, output: str, secs: f64) -> Probe needs { std.sys.Fs, std.sys.Process } fails { std.sys.IoError, std.sys.Nonzero, Error } {
+priv fn check_result(kind: str, option: str, source: str, output: str, secs: f64) -> Probe needs { std.sys.Fs, std.sys.Process, traylit.vision.VisionSys } fails { std.sys.IoError, std.sys.Nonzero, Error } {
     let result = run_tool(kind, source, option, output)?
     assert std.sys.Fs.stat(result)?.len > 0
     let found = probe(result)?
@@ -70,7 +70,7 @@ priv fn check_result(kind: str, option: str, source: str, output: str, secs: f64
 }
 
 test "the video tools give a result of the right length and shape" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, traylit.vision.VisionSys } {
         let temp = std.r#test.TempDir.with_prefix("traylit-video")?
         defer std.r#test.TempDir.close_quiet(move temp)
         let root = std.r#test.TempDir.path(temp)
@@ -90,7 +90,7 @@ test "the video tools give a result of the right length and shape" {
 }
 
 test "the sound tools give a result of the right length" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, traylit.vision.VisionSys } {
         let temp = std.r#test.TempDir.with_prefix("traylit-sound")?
         defer std.r#test.TempDir.close_quiet(move temp)
         let root = std.r#test.TempDir.path(temp)
@@ -109,7 +109,7 @@ test "the sound tools give a result of the right length" {
 }
 
 test "the other tools give a result, each in its folder" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, traylit.vision.VisionSys } {
         let temp = std.r#test.TempDir.with_prefix("traylit-other")?
         defer std.r#test.TempDir.close_quiet(move temp)
         let root = std.r#test.TempDir.path(temp)
@@ -127,7 +127,7 @@ test "the other tools give a result, each in its folder" {
 }
 
 test "a name with accents, spaces and an ampersand keeps its name and the source stays as it was" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, traylit.vision.VisionSys } {
         let temp = std.r#test.TempDir.with_prefix("traylit-accents")?
         defer std.r#test.TempDir.close_quiet(move temp)
         let root = std.r#test.TempDir.path(temp)
@@ -146,7 +146,7 @@ test "a name with accents, spaces and an ampersand keeps its name and the source
 }
 
 test "a relative output folder still gives a whole path" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, traylit.vision.VisionSys } {
         let temp = std.r#test.TempDir.with_prefix("traylit-relative")?
         defer std.r#test.TempDir.close_quiet(move temp)
         let root = std.r#test.TempDir.path(temp)
@@ -161,7 +161,7 @@ test "a relative output folder still gives a whole path" {
 }
 
 test "a long name is cut to 80 characters, not bytes" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, traylit.vision.VisionSys } {
         let temp = std.r#test.TempDir.with_prefix("traylit-long")?
         defer std.r#test.TempDir.close_quiet(move temp)
         let root = std.r#test.TempDir.path(temp)
@@ -182,7 +182,7 @@ test "a long name is cut to 80 characters, not bytes" {
 }
 
 test "a time past the end and a missing track each have their own error" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, traylit.vision.VisionSys } {
         let temp = std.r#test.TempDir.with_prefix("traylit-errors")?
         defer std.r#test.TempDir.close_quiet(move temp)
         let root = std.r#test.TempDir.path(temp)
@@ -198,7 +198,7 @@ test "a time past the end and a missing track each have their own error" {
 }
 
 test "a file that is no video is called unreadable" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, traylit.vision.VisionSys } {
         let temp = std.r#test.TempDir.with_prefix("traylit-damaged")?
         defer std.r#test.TempDir.close_quiet(move temp)
         let root = std.r#test.TempDir.path(temp)
@@ -211,7 +211,7 @@ test "a file that is no video is called unreadable" {
 }
 
 test "a source that is relative, gone or a folder is missing" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, traylit.vision.VisionSys } {
         let temp = std.r#test.TempDir.with_prefix("traylit-missing")?
         defer std.r#test.TempDir.close_quiet(move temp)
         let root = std.r#test.TempDir.path(temp)
@@ -227,7 +227,7 @@ test "a source that is relative, gone or a folder is missing" {
 
 // The file dialog gives a path longer than 260 characters with `\\?\` before it.
 test "a source whose path is over 260 characters is read, and the result is named after it" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, traylit.vision.VisionSys } {
         let temp = std.r#test.TempDir.with_prefix("traylit-deep")?
         defer std.r#test.TempDir.close_quiet(move temp)
         let root = std.r#test.TempDir.path(temp)
@@ -253,7 +253,7 @@ test "a source whose path is over 260 characters is read, and the result is name
 
 // A drive that is not there, and a file where a folder would have to be: neither can be written to.
 test "an output folder that cannot be made is an Io error that says where to look" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, traylit.vision.VisionSys } {
         let temp = std.r#test.TempDir.with_prefix("traylit-nowhere")?
         defer std.r#test.TempDir.close_quiet(move temp)
         let root = std.r#test.TempDir.path(temp)
@@ -275,7 +275,7 @@ test "an output folder that cannot be made is an Io error that says where to loo
 }
 
 test "an option that is refused leaves no work folder" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, traylit.vision.VisionSys } {
         let temp = std.r#test.TempDir.with_prefix("traylit-refused")?
         defer std.r#test.TempDir.close_quiet(move temp)
         let root = std.r#test.TempDir.path(temp)
@@ -288,7 +288,7 @@ test "an option that is refused leaves no work folder" {
 }
 
 test "a bundled ffmpeg is used when it is there, and one that will not start is named" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, traylit.vision.VisionSys } {
         let temp = std.r#test.TempDir.with_prefix("traylit-bundled")?
         defer std.r#test.TempDir.close_quiet(move temp)
         let root = std.r#test.TempDir.path(temp)
@@ -305,14 +305,14 @@ test "a bundled ffmpeg is used when it is there, and one that will not start is 
         let cancel: std.sync.Shared<std.sync.Atomic<u64>> = std.sync.Shared.new_atomic<u64>(0)
         defer std.sync.Shared.release_atomic(move cancel)
         let job = Job { kind: "volume", source, option: "150" }
-        let failure = (try process(job, out, tools, cancel)).err()
+        let failure = (try process(job, out, Programs { tools_dir: tools.clone() }, cancel)).err()
         assert failure == .Some(.CantStart { name: "ffmpeg.exe" })
         assert names_in(out)?.is_empty()
     }
 }
 
 test "a program that is not there cannot start" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, traylit.vision.VisionSys } {
         let temp = std.r#test.TempDir.with_prefix("traylit-absent")?
         defer std.r#test.TempDir.close_quiet(move temp)
         let log = inside(std.r#test.TempDir.path(temp), "stderr.log")
@@ -324,7 +324,7 @@ test "a program that is not there cannot start" {
 }
 
 test "a flag set before the start stops the job before it touches anything" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, traylit.vision.VisionSys } {
         let temp = std.r#test.TempDir.with_prefix("traylit-early")?
         defer std.r#test.TempDir.close_quiet(move temp)
         let root = std.r#test.TempDir.path(temp)
@@ -332,7 +332,7 @@ test "a flag set before the start stops the job before it touches anything" {
         let cancel: std.sync.Shared<std.sync.Atomic<u64>> = std.sync.Shared.new_atomic<u64>(1)
         defer std.sync.Shared.release_atomic(move cancel)
         let job = Job { kind: "volume", source: inside(root, "gone.mp4"), option: "150" }
-        assert (try process(job, out, "", cancel)).err() == .Some(.Cancelled)
+        assert (try process(job, out, Programs {}, cancel)).err() == .Some(.Cancelled)
         assert !std.sys.Fs.exists(out)?
     }
 }
@@ -383,7 +383,7 @@ priv fn cancel_when_running(move cancel: std.sync.Shared<std.sync.Atomic<u64>>, 
 }
 
 test "cancelling a running job stops its ffmpeg and leaves nothing behind" {
-    provide { std.sys.Host, std.tasks.PoolTasks } {
+    provide { std.sys.Host, std.tasks.PoolTasks, traylit.vision.VisionSys } {
         let temp = std.r#test.TempDir.with_prefix("traylit-cancel")?
         defer std.r#test.TempDir.close_quiet(move temp)
         let root = std.r#test.TempDir.path(temp)
@@ -397,7 +397,7 @@ test "cancelling a running job stops its ffmpeg and leaves nothing behind" {
         let (failure, ended, stopped) = scope {
             let canceller = fork { cancel_when_running(cancel.share(), mark) }
             let job = Job { kind: "vsize", source: source.clone(), option: "1440" }
-            let failure = (try process(job, out, "", cancel)).err()
+            let failure = (try process(job, out, Programs {}, cancel)).err()
             let ended = std.sys.Clock.now()
             (failure, ended, canceller.join_ok())
         }
@@ -445,7 +445,7 @@ priv layer HeldOpen(held: u64, move tries: std.sync.Atomic<u64>): std.sys.Fs nee
 }
 
 test "a flag set after ffmpeg ended still keeps the result from being published" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, traylit.vision.VisionSys } {
         let temp = std.r#test.TempDir.with_prefix("traylit-late")?
         defer std.r#test.TempDir.close_quiet(move temp)
         let root = std.r#test.TempDir.path(temp)
@@ -456,14 +456,14 @@ test "a flag set after ffmpeg ended still keeps the result from being published"
         defer std.sync.Shared.release_atomic(move cancel)
         let job = Job { kind: "volume", source, option: "150" }
         provide { CancelledAtTheEnd(cancel.share()) } {
-            assert (try process(job, out, "", cancel)).err() == .Some(.Cancelled)
+            assert (try process(job, out, Programs {}, cancel)).err() == .Some(.Cancelled)
         }
         assert names_in(out)?.is_empty()
     }
 }
 
 test "an empty result is not published" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, traylit.vision.VisionSys } {
         let temp = std.r#test.TempDir.with_prefix("traylit-empty")?
         defer std.r#test.TempDir.close_quiet(move temp)
         let root = std.r#test.TempDir.path(temp)
@@ -478,7 +478,7 @@ test "an empty result is not published" {
 }
 
 test "a work folder that is held for a moment is removed on a later try" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, traylit.vision.VisionSys } {
         let temp = std.r#test.TempDir.with_prefix("traylit-held")?
         defer std.r#test.TempDir.close_quiet(move temp)
         let root = std.r#test.TempDir.path(temp)
@@ -493,7 +493,7 @@ test "a work folder that is held for a moment is removed on a later try" {
 }
 
 test "a work folder that cannot be removed hides neither the result nor the error" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, traylit.vision.VisionSys } {
         let temp = std.r#test.TempDir.with_prefix("traylit-stuck")?
         defer std.r#test.TempDir.close_quiet(move temp)
         let root = std.r#test.TempDir.path(temp)
@@ -543,7 +543,7 @@ test "a long line from ffmpeg is cut to 350 characters, never inside one" {
 }
 
 test "only the start of a log is read, and bytes that are not UTF-8 do no harm" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, traylit.vision.VisionSys } {
         let temp = std.r#test.TempDir.with_prefix("traylit-log")?
         defer std.r#test.TempDir.close_quiet(move temp)
         let root = std.r#test.TempDir.path(temp)
@@ -558,7 +558,7 @@ test "only the start of a log is read, and bytes that are not UTF-8 do no harm" 
 }
 
 test "a job in English gives its result an English name" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, traylit.vision.VisionSys } {
         let temp = std.r#test.TempDir.with_prefix("traylit-english")?
         defer std.r#test.TempDir.close_quiet(move temp)
         let root = std.r#test.TempDir.path(temp)
@@ -567,6 +567,6 @@ test "a job in English gives its result an English name" {
         let cancel: std.sync.Shared<std.sync.Atomic<u64>> = std.sync.Shared.new_atomic<u64>(0)
         defer std.sync.Shared.release_atomic(move cancel)
         let job = Job { kind: "volume", source: source.clone(), option: "150", en: true }
-        assert process(job, inside(root, "out"), "", cancel)? == inside(inside(inside(root, "out"), "Audio"), "clip - volume.mp3")
+        assert process(job, inside(root, "out"), Programs {}, cancel)? == [inside(inside(inside(root, "out"), "Audio"), "clip - volume.mp3")]
     }
 }

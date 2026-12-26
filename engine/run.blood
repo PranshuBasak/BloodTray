@@ -31,8 +31,17 @@ priv fn check_cancel(cancel: std.sync.Shared<std.sync.Atomic<u64>>) fails { Erro
 /// meanwhile. What it says on stderr goes to the file `log`, which becomes the error if it fails.
 /// However this returns, the program and everything it started have ended.
 priv fn run_program(program: str, move args: Vec<str>, log: str, cancel: std.sync.Shared<std.sync.Atomic<u64>>) needs { std.sys.Fs, std.sys.Process } fails { Error } {
+    if !ended_well(program, move args, log, "", cancel)? {
+        fail tool_error(read_log(log))
+    }
+}
+
+/// Runs `program` as `run_program` does, in the folder `folder` unless that is `""`. Whether it ended
+/// well.
+priv fn ended_well(program: str, move args: Vec<str>, log: str, folder: str, cancel: std.sync.Shared<std.sync.Atomic<u64>>) -> bool needs { std.sys.Process } fails { Error } {
     let command = std.sys.command(program)
     command.args = args
+    command.cwd = folder.clone()
     let options = std.sys.SpawnOptions {
         stdin: .Null,
         stdout: .Null,
@@ -50,9 +59,7 @@ priv fn run_program(program: str, move args: Vec<str>, log: str, cancel: std.syn
     // Kills the program if it is still running.
     child.abort()
     let exit = ended?
-    if !(exit is .Code { code } && code == 0) {
-        fail tool_error(read_log(log))
-    }
+    exit is .Code { code } && code == 0
 }
 
 priv fn wait_for_end(mut child: std.sys.IoChild, cancel: std.sync.Shared<std.sync.Atomic<u64>>) -> std.sys.Exit fails { Error } {

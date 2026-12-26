@@ -1,0 +1,184 @@
+namespace traylit.pictures
+
+/// Multiplies in the field QR codes calculate in, bit by bit.
+priv fn slow_product(a: u64, b: u64) -> u64 {
+    let (x, sum) = (a, 0u64)
+    for i in 0..8 {
+        if (b >> i) & 1 == 1 {
+            sum = sum ^ x
+        }
+        x = if x & 128 != 0 { (x << 1) ^ 0x11D } else { x << 1 }
+    }
+    sum
+}
+
+/// Reads a code back: undoes the mask, puts the blocks together, and checks that none has an error.
+priv fn read_back(m: Vec<Vec<bool>>) -> str {
+    let size = m.len()
+    let version = (size - 17) / 4
+    // The first copy of the format, without its fixed mask.
+    let format: u64 = 0
+    let places: [(u64, u64); 15] = [
+        (0, 8), (1, 8), (2, 8), (3, 8), (4, 8), (5, 8), (7, 8), (8, 8),
+        (8, 7), (8, 5), (8, 4), (8, 3), (8, 2), (8, 1), (8, 0),
+    ]
+    for i in 0..15 {
+        let (y, x) = places[i]
+        if m[y][x] {
+            format = format | (1 << i)
+        }
+    }
+    let known: [u64; 8] = [0x5412, 0x5125, 0x5E7C, 0x5B4B, 0x45F9, 0x40CE, 0x4F97, 0x4AA0]
+    let mask: u64 = 8
+    for i in 0..8 {
+        if known[i] == format {
+            mask = i
+        }
+    }
+    assert mask < 8
+
+    let fixed = fixed_modules(version)
+    let bits: Vec<bool> = []
+    let right = size.to_i64() - 1
+    let up = true
+    while right >= 1 {
+        if right == 6 {
+            right = 5
+        }
+        for step in 0..size {
+            let y = if up { size - 1 - step } else { step }
+            for side in 0..2 {
+                let x = right.to_u64() - side
+                if !fixed[y][x] {
+                    bits.push(m[y][x] != masked(mask, y, x))
+                }
+            }
+        }
+        up = !up
+        right -= 2
+    }
+    let words: Vec<u64> = []
+    for i in 0..bits.len() / 8 {
+        let word: u64 = 0
+        for k in 0..8 {
+            word = word * 2 + (if bits[i * 8 + k] { 1 } else { 0 })
+        }
+        words.push(word)
+    }
+
+    let blocks = BLOCKS[version - 1]
+    let check = CHECKS[version - 1]
+    let short = words.len() / blocks
+    let long_ones = words.len() % blocks
+    let split: Vec<Vec<u64>> = [[] for _ in 0..blocks]
+    let at: u64 = 0
+    for i in 0..short - check + 1 {
+        for b in 0..blocks {
+            if i < short - check || b >= blocks - long_ones {
+                split[b].push(words[at])
+                at += 1
+            }
+        }
+    }
+    let data: Vec<u64> = []
+    for b in split {
+        data.append_copy(b)
+    }
+    for _ in 0..check {
+        for b in 0..blocks {
+            split[b].push(words[at])
+            at += 1
+        }
+    }
+    for b in split {
+        let root: u64 = 1
+        for _ in 0..check {
+            let sum: u64 = 0
+            for word in b {
+                sum = slow_product(sum, root) ^ word
+            }
+            assert sum == 0
+            root = slow_product(root, 2)
+        }
+    }
+
+    // Byte mode, how many, then the bytes, all four bits off.
+    assert data[0] / 16 == 4
+    let nibbles: Vec<u64> = []
+    for word in data {
+        nibbles.push(word / 16)
+        nibbles.push(word % 16)
+    }
+    let from: u64 = 1
+    let count: u64 = 0
+    let digits: u64 = if version < 10 { 2 } else { 4 }
+    for _ in 0..digits {
+        count = count * 16 + nibbles[from]
+        from += 1
+    }
+    let bytes: Vec<u8> = []
+    for i in 0..count {
+        bytes.push((nibbles[from + 2 * i] * 16 + nibbles[from + 2 * i + 1]).to_u8())
+    }
+    std.text.from_utf8_lossy(bytes.view_of())
+}
+
+test "a code reads back as the text it was made from" (seed: u64) {
+    let rng = std.rand.seeded(seed)
+    assert read_back(qr_modules("příliš žluťoučký 👍")?) == "příliš žluťoučký 👍"
+    for _ in 0..12 {
+        let text: str = ""
+        let length = if rng.below(4) == 0 { rng.below(2332) } else { rng.below(200) }
+        for _ in 0..length {
+            text.push_scalar((32 + rng.below(95)).to_u32())
+        }
+        assert read_back(qr_modules(text)?) == text
+    }
+}
+
+test "a code grows with its text, up to the largest there is" {
+    assert qr_modules("a")?.len() == 21
+    let text: str = ""
+    for _ in 0..14 {
+        text.push("x")
+    }
+    assert qr_modules(text)?.len() == 21
+    text.push("x")
+    assert qr_modules(text)?.len() == 25
+    while text.len() < 2331 {
+        text.push("x")
+    }
+    assert qr_modules(text)?.len() == 177
+    text.push("x")
+    assert (try qr_modules(text)).is_err()
+}
+
+test "the picture is black on white with room around it" {
+    let img = qr_picture("https://example.com/?a=1&b=2")?
+    // 25 modules (up to 26 bytes) or 29, and 4 on each side.
+    assert img.w == img.h && img.w % 37 == 0 && img.w / 37 == 27
+    let scale: u64 = 27
+    for at in [0u64, scale * 4 - 1] {
+        assert pixel(img, at, at) == [255, 255, 255, 255]
+    }
+    assert pixel(img, scale * 4, scale * 4) == [0, 0, 0, 255]
+    assert pixel(img, scale * 5, scale * 5) == [255, 255, 255, 255]
+}
+
+test "a reader that is not ours reads the picture" {
+    provide { std.sys.Host } {
+        let temp = std.r#test.TempDir.with_prefix("traylit-qr")?
+        defer std.r#test.TempDir.close_quiet(move temp)
+        let file = "${std.r#test.TempDir.path(temp)}\\code.png"
+        let long: str = ""
+        for i in 0..60 {
+            long.push("part$i ")
+        }
+        for text in ["Traylit", "Žluťoučký kůň", long.trim_end().clone()] {
+            std.sys.Fs.write(file, save(qr_picture(text)?, "png", 100)?)?
+            let command = std.sys.command("ffmpeg.exe")
+            command.args = ["-hide_banner", "-nostdin", "-i", file.clone(), "-vf", "quirc", "-f", "null", "-"]
+            assert std.sys.Process.run(command)?.stderr.contains("payload: $text")
+        }
+    }
+}
