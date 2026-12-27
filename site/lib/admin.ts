@@ -56,13 +56,13 @@ export function bars(days: Report["days"]): { label: string; views: number; down
 let client: GoTrueClient | undefined;
 /** The sign-in, which this browser keeps. Only in a browser. */
 export const authClient = () =>
-  (client ??= new GoTrueClient({ url: `${BASE}/auth/v1`, headers: { apikey: KEY! }, storageKey: ADMIN, flowType: "pkce" }));
+  (client ??= new GoTrueClient({ url: `${BASE}/auth/v1`, headers: { apikey: KEY! }, storageKey: ADMIN, detectSessionInUrl: false }));
 
-/** Has the link sent. Whether the address may sign in is not said, as anybody can ask. */
-export async function askLink(email: string): Promise<"sent" | "wait" | "failed"> {
-  const { error } = await authClient().signInWithOtp({ email, options: { shouldCreateUser: false, emailRedirectTo: `${location.origin}/admin` } });
-  if (!error || error.code === "otp_disabled" || error.code === "signup_disabled" || error.code === "user_not_found") return "sent";
-  return error.code === "over_email_send_rate_limit" || error.code === "over_request_rate_limit" ? "wait" : "failed";
+export async function signIn(email: string, password: string): Promise<"in" | "wrong" | "wait" | "failed"> {
+  const { error } = await authClient().signInWithPassword({ email, password });
+  if (!error) return "in";
+  if (error.code === "invalid_credentials" || error.code === "email_not_confirmed") return "wrong";
+  return error.code === "over_request_rate_limit" ? "wait" : "failed";
 }
 
 export async function fetchReport(token: string, days: number | null): Promise<Report | "signed-out" | "not-admin" | "failed"> {

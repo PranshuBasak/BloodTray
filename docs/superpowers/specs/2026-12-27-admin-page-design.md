@@ -39,6 +39,10 @@ Sign-in is by a link in an email. A password could leak or be guessed, and GitHu
 - **A used or old link, no connection, too many emails:** each says what happened and what to do.
 - `/admin` is linked nowhere, has `noindex`, shows no footer, taskbar or cookie question, and is never counted.
 
+## Changed on 27 December 2026, after the first look
+
+Pranshu asked for an email and a password instead of the emailed link. What is said about the link above no longer holds. There is no sign-up: the one user is made in the Supabase dashboard.
+
 ## Who may read
 
 `private.admins` holds the user's id, in a schema that the API does not serve. `public.admin_report(days)` checks it and returns totals only. The public key cannot call it. Sign-ups are switched off.

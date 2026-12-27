@@ -113,7 +113,7 @@ test("the yes can be taken back on the cookies page, which forgets the visitor",
 
 test("the browser in which the admin is signed in is not counted, and neither is the admin page", async ({ page }) => {
   await visit(page, "/admin");
-  await expect(page.getByRole("button", { name: "Send me a link" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Sign in" })).toBeVisible();
   await page.evaluate(() => localStorage.setItem("tl_admin", "{}"));
   await page.goto("/about");
   await page.waitForTimeout(3500); // A page is counted within three seconds.
