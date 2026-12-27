@@ -16,10 +16,10 @@ export function Bars({ title, unit, bars }: { title: string; unit: string; bars:
   };
   return (
     <section role="group" aria-label={title} className="min-w-0">
-      <div className="flex items-baseline justify-between gap-4">
+      <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
         <h2 className="text-lg leading-tight tracking-[-0.01em]">{title}</h2>
-        <p aria-live="polite" className="text-sm text-muted-foreground tabular-nums">
-          {shown ? `${shown.label}: ${shown.value.toLocaleString("en")}` : top.value ? `Most: ${top.value.toLocaleString("en")} on ${top.label}` : "Nothing yet"}
+        <p aria-live="polite" className="text-sm text-muted-foreground">
+          {shown ? `${shown.label}: ${shown.value.toLocaleString("en")}` : top.value ? `Most: ${top.value.toLocaleString("en")} ${top.label.startsWith("week") ? "in the" : "on"} ${top.label}` : "Nothing yet"}
         </p>
       </div>
       <div

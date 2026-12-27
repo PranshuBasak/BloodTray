@@ -140,6 +140,17 @@ test("a chart can be read with the pointer, the keyboard and a screen reader", a
   await expect(chart.getByRole("row", { name: "26 Dec 10" })).toBeAttached();
 });
 
+test("a long time is drawn week by week", async ({ page }) => {
+  await signedIn(page);
+  const days = Array.from({ length: 70 }, (_, i) => ({ day: new Date(Date.UTC(2026, 9, 19) + i * 864e5).toISOString().slice(0, 10), views: i === 0 ? 9 : 1, downloads: 0 }));
+  await supabase(page, { report: { ...REPORT, days } });
+  await page.goto("/admin");
+  const chart = page.getByRole("group", { name: "Page views by week" });
+  await expect(chart).toContainText("Most: 15 in the week of 19 Oct");
+  await expect(chart.locator("[data-bar]")).toHaveCount(10);
+  await expect(page.getByRole("group", { name: "Download clicks by week" })).toContainText("Nothing yet");
+});
+
 test("a quiet time is zeros, and no broken number", async ({ page }) => {
   await signedIn(page);
   await supabase(page, { report: EMPTY });

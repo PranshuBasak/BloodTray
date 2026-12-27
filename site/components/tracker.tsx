@@ -3,7 +3,7 @@
 import { usePathname } from "next/navigation";
 import { useEffect, useRef } from "react";
 import { currentConsent, useConsent } from "@/components/consent";
-import { idCookies, idsFrom } from "@/lib/consent";
+import { ADMIN, idCookies, idsFrom } from "@/lib/consent";
 import { CLICKS, counts, detailsOf, type EventName, hit, labelOf, type Props, send } from "@/lib/track";
 
 function details() {
@@ -26,8 +26,17 @@ function details() {
   });
 }
 
+/** The person who runs the site, in the browser that is signed in to /admin. */
+function isAdmin(path: string): boolean {
+  try {
+    return path === "/admin" || localStorage.getItem(ADMIN) !== null;
+  } catch {
+    return false; // Some browsers keep nothing, and then no sign-in either.
+  }
+}
+
 function track(name: EventName, path: string, props?: Props) {
-  if (!counts || navigator.webdriver) return;
+  if (!counts || navigator.webdriver || isAdmin(path)) return;
   const source = name === "page_view" ? labelOf(location.href) : undefined;
   if (currentConsent() !== "all") return send(hit(name, path, null, undefined, undefined, source));
   const ids = idsFrom(document.cookie, () => crypto.randomUUID());

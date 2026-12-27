@@ -46,7 +46,7 @@ export function Numbers({ onSignedOut }: { onSignedOut: () => void }) {
         </h1>
         <div role="group" aria-label="Time" className="flex rounded-lg border bg-card p-1">
           {TIMES.map(([name, length]) => (
-            <Button key={name} variant="ghost" aria-pressed={days === length} onClick={() => setDays(length)} className="h-9 px-3.5 text-muted-foreground aria-pressed:bg-secondary aria-pressed:text-foreground">
+            <Button key={name} variant="ghost" aria-pressed={days === length} onClick={() => setDays(length)} className="h-9 px-3.5 text-muted-foreground aria-pressed:bg-secondary aria-pressed:text-foreground dark:aria-pressed:hover:bg-secondary">
               {name}
             </Button>
           ))}

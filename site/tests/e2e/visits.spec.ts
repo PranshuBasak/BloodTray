@@ -111,6 +111,18 @@ test("the yes can be taken back on the cookies page, which forgets the visitor",
   await expect.poll(() => hits.at(-1)).toEqual({ name: "page_view", path: "/about" });
 });
 
+test("the browser in which the admin is signed in is not counted, and neither is the admin page", async ({ page }) => {
+  await visit(page, "/admin");
+  await expect(page.getByRole("button", { name: "Send me a link" })).toBeVisible();
+  await page.evaluate(() => localStorage.setItem("tl_admin", "{}"));
+  await page.goto("/about");
+  await page.waitForTimeout(3500); // A page is counted within three seconds.
+  expect(hits).toEqual([]);
+  await page.evaluate(() => localStorage.removeItem("tl_admin"));
+  await page.goto("/about");
+  await expect.poll(() => hits).toEqual([{ name: "page_view", path: "/about" }]);
+});
+
 test("the question can be answered with the keyboard, and does not cover the bar", async ({ page }) => {
   await page.setViewportSize({ width: 375, height: 548 });
   await visit(page, "/");
