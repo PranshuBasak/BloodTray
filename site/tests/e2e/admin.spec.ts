@@ -10,11 +10,15 @@ const REPORT = {
   devices: [{ name: "Windows, Chrome", count: 2 }],
   versions: [{ name: "0.1.0-preview", count: 5 }],
 };
+type Asked = { url: string; body: unknown };
 const EMPTY = { now: { views: 0, downloads: 0, visitors: 0 }, before: null, days: REPORT.days.map((d) => ({ ...d, views: 0, downloads: 0 })), sources: [], pages: [], countries: [], devices: [], versions: [] };
 
+const SENT = "If that address may sign in, an email is on its way.";
+const STALE = "This link has been used, is too old or was asked for in another browser.";
+
 /** Plays Supabase. Nothing in these tests leaves the computer. */
-async function supabase(page: Page, { report = REPORT as unknown, status = 200, refusal = null as null | { status: number; code: string } } = {}) {
-  const asked: { signIn: { url: string; body: unknown }[]; days: unknown[] } = { signIn: [], days: [] };
+async function supabase(page: Page, { report = REPORT as unknown, status = 200, refusal = null as null | { status: number; code: string }, passwordRefusal = "" } = {}) {
+  const asked: { signIn: Asked[]; mail: Asked[]; password: unknown[]; days: unknown[] } = { signIn: [], mail: [], password: [], days: [] };
   const answer = { report, status };
   const cors = { "access-control-allow-origin": "*", "access-control-allow-headers": "*", "access-control-expose-headers": "*" };
   await page.route("http://localhost:3109/**", async (route) => {
@@ -22,9 +26,18 @@ async function supabase(page: Page, { report = REPORT as unknown, status = 200, 
     const json = (code: number, body: unknown, headers = {}) => route.fulfill({ status: code, headers: { ...cors, ...headers }, contentType: "application/json", body: JSON.stringify(body) });
     if (request.method() === "OPTIONS") return route.fulfill({ status: 204, headers: cors });
     const { pathname } = new URL(request.url());
+    const no = () => json(refusal!.status, { code: refusal!.code, message: "no" }, { "x-supabase-api-version": "2024-01-01" });
+    if (pathname === "/auth/v1/otp" || pathname === "/auth/v1/recover") {
+      asked.mail.push({ url: request.url(), body: request.postDataJSON() });
+      return refusal ? no() : json(200, {});
+    }
+    if (pathname === "/auth/v1/user" && request.method() === "PUT") {
+      asked.password.push(request.postDataJSON().password);
+      return passwordRefusal ? json(422, { code: passwordRefusal, message: "no" }, { "x-supabase-api-version": "2024-01-01" }) : json(200, sessionNow().user);
+    }
     if (pathname === "/auth/v1/token") {
       asked.signIn.push({ url: request.url(), body: request.postDataJSON() });
-      return refusal ? json(refusal.status, { code: refusal.code, message: "no" }, { "x-supabase-api-version": "2024-01-01" }) : json(200, sessionNow());
+      return refusal ? no() : json(200, sessionNow());
     }
     if (pathname === "/rest/v1/rpc/admin_report") {
       expect(request.headers().authorization).toMatch(/^Bearer .+/);
@@ -39,7 +52,7 @@ async function supabase(page: Page, { report = REPORT as unknown, status = 200, 
 const part = (value: object) => Buffer.from(JSON.stringify(value)).toString("base64url");
 function sessionNow() {
   const until = Math.floor(Date.now() / 1000) + 3600;
-  const user = { id: "aaaaaaaa-1111-4111-8111-111111111111", aud: "authenticated", app_metadata: {}, user_metadata: {}, created_at: "2026-12-27T00:00:00Z" };
+  const user = { id: "aaaaaaaa-1111-4111-8111-111111111111", aud: "authenticated", email: "admin@example.com", app_metadata: {}, user_metadata: {}, created_at: "2026-12-27T00:00:00Z" };
   return { access_token: `${part({ alg: "HS256", typ: "JWT" })}.${part({ sub: user.id, exp: until })}.c2ln`, refresh_token: "r", token_type: "bearer", expires_in: 3600, expires_at: until, user };
 }
 async function signedIn(page: Page) {
@@ -48,7 +61,7 @@ async function signedIn(page: Page) {
     sessionStorage.setItem("seeded", "1");
   }, JSON.stringify(sessionNow()));
 }
-const form = (page: Page) => page.getByRole("button", { name: "Sign in" });
+const form = (page: Page) => page.getByRole("button", { name: "Sign in", exact: true });
 const figure = (page: Page, name: string) => page.locator("dl > div").filter({ has: page.locator("dt", { hasText: name }) });
 
 test.beforeEach(({}, info) => {
@@ -63,7 +76,7 @@ test("signed out, there is a form and nothing is asked for", async ({ page }) =>
   await expect(form(page)).toBeVisible();
   await expect(page.getByLabel("Email")).toHaveAttribute("autocomplete", "username");
   await expect(page.getByLabel("Password")).toHaveAttribute("type", "password");
-  await expect(page.locator("main")).not.toContainText(/sign up|create an account|link/i);
+  await expect(page.locator("main")).not.toContainText(/sign up|create an account/i);
   await expect(page.locator('meta[name="robots"]')).toHaveAttribute("content", /noindex/);
   for (const hidden of [page.locator("footer"), page.getByRole("navigation", { name: "Main" }), page.getByRole("region", { name: "Cookie choice" })]) await expect(hidden).toHaveCount(0);
   expect(asked.days).toEqual([]);
@@ -102,6 +115,95 @@ for (const [name, refusal, said] of [
     await expect(page.getByText(said)).toBeVisible();
     await expect(form(page)).toBeEnabled();
     await expect(page.getByLabel("Email")).toHaveValue("admin@example.com");
+  });
+}
+
+const LINK = "Email me a sign-in link";
+const FORGOT = "Forgot password?";
+
+test("a sign-in link is sent without a password, and opens the numbers", async ({ page }) => {
+  const { asked } = await supabase(page);
+  await page.goto("/admin");
+  await page.getByLabel("Email").fill("admin@example.com");
+  await page.getByRole("button", { name: LINK }).click();
+  await expect(page.getByText(SENT)).toBeVisible();
+  expect(asked.mail).toHaveLength(1);
+  expect(asked.mail[0]).toMatchObject({ url: expect.stringContaining("/auth/v1/otp"), body: { email: "admin@example.com", create_user: false, code_challenge: expect.any(String) } });
+  expect(new URL(asked.mail[0].url).searchParams.get("redirect_to")).toBe("http://localhost:3107/admin");
+  await page.goto("/admin?code=from-the-email");
+  await expect(figure(page, "Page views")).toContainText("28");
+  expect(new URL(page.url()).search).toBe("");
+});
+
+test("a forgotten password is replaced by a new one", async ({ page }) => {
+  const { asked } = await supabase(page);
+  await page.goto("/admin");
+  await page.getByLabel("Email").fill("admin@example.com");
+  await page.getByRole("button", { name: FORGOT }).click();
+  await expect(page.getByText(SENT)).toBeVisible();
+  expect(asked.mail[0]).toMatchObject({ url: expect.stringContaining("/auth/v1/recover"), body: { email: "admin@example.com" } });
+  expect(new URL(asked.mail[0].url).searchParams.get("redirect_to")).toBe("http://localhost:3107/admin");
+
+  await page.goto("/admin?code=from-the-email");
+  const fresh = page.getByLabel("New password");
+  await expect(fresh).toHaveAttribute("autocomplete", "new-password");
+  await expect(page.locator("main")).toContainText("admin@example.com");
+  await fresh.fill("short");
+  await page.keyboard.press("Enter");
+  expect(asked.password).toEqual([]);
+  await fresh.fill("a much longer one");
+  await page.getByRole("button", { name: "Save password" }).click();
+  await expect(figure(page, "Page views")).toContainText("28");
+  expect(asked.password).toEqual(["a much longer one"]);
+});
+
+for (const [code, said] of [
+  ["same_password", "That is the old password. Choose another one."],
+  ["weak_password", "That password is too easy to guess. Choose another one."],
+  ["unexpected_failure", "The password was not saved."],
+] as const) {
+  test(`a new password that is refused says why: ${code}`, async ({ page }) => {
+    await supabase(page, { passwordRefusal: code });
+    await page.goto("/admin");
+    await page.getByLabel("Email").fill("admin@example.com");
+    await page.getByRole("button", { name: FORGOT }).click();
+    await expect(page.getByText(SENT)).toBeVisible();
+    await page.goto("/admin?code=from-the-email");
+    await page.getByLabel("New password").fill("a much longer one");
+    await page.keyboard.press("Enter");
+    await expect(page.getByText(said)).toBeVisible();
+    await expect(page.getByRole("button", { name: "Save password" })).toBeEnabled();
+  });
+}
+
+for (const button of [LINK, FORGOT]) {
+  test(`${button} needs an address, and does not tell who the admin is`, async ({ page }) => {
+    const { asked } = await supabase(page, { refusal: { status: 422, code: "otp_disabled" } });
+    await page.goto("/admin");
+    await page.getByRole("button", { name: button }).click();
+    await expect(page.getByLabel("Email")).toBeFocused();
+    expect(asked.mail).toEqual([]);
+    await page.getByLabel("Email").fill("somebody@example.com");
+    await page.getByRole("button", { name: button }).click();
+    await expect(page.getByText(SENT)).toBeVisible();
+  });
+}
+
+test("a third email within the hour has to wait", async ({ page }) => {
+  await supabase(page, { refusal: { status: 429, code: "over_email_send_rate_limit" } });
+  await page.goto("/admin");
+  await page.getByLabel("Email").fill("admin@example.com");
+  await page.getByRole("button", { name: FORGOT }).click();
+  await expect(page.getByText("Supabase sends two emails an hour. Try again later.")).toBeVisible();
+});
+
+for (const query of ["?error=access_denied&error_code=otp_expired&error_description=x", "?code=made-in-another-browser"]) {
+  test(`a link that does not work says why: ${query.slice(0, 6)}`, async ({ page }) => {
+    await supabase(page);
+    await page.goto(`/admin${query}`);
+    await expect(page.getByText(STALE)).toBeVisible();
+    await expect(form(page)).toBeVisible();
+    expect(new URL(page.url()).search).toBe("");
   });
 }
 

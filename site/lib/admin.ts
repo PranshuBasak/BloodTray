@@ -56,13 +56,31 @@ export function bars(days: Report["days"]): { label: string; views: number; down
 let client: GoTrueClient | undefined;
 /** The sign-in, which this browser keeps. Only in a browser. */
 export const authClient = () =>
-  (client ??= new GoTrueClient({ url: `${BASE}/auth/v1`, headers: { apikey: KEY! }, storageKey: ADMIN, detectSessionInUrl: false }));
+  (client ??= new GoTrueClient({ url: `${BASE}/auth/v1`, headers: { apikey: KEY! }, storageKey: ADMIN, flowType: "pkce" }));
 
 export async function signIn(email: string, password: string): Promise<"in" | "wrong" | "wait" | "failed"> {
   const { error } = await authClient().signInWithPassword({ email, password });
   if (!error) return "in";
   if (error.code === "invalid_credentials" || error.code === "email_not_confirmed") return "wrong";
   return error.code === "over_request_rate_limit" ? "wait" : "failed";
+}
+
+/** Has an email sent, with a link that signs in or one that leads to a new password. Whether the address may sign
+ * in is not said, as anybody can ask. */
+export async function sendMail(what: "link" | "reset", email: string): Promise<"sent" | "limit" | "unsent"> {
+  const back = `${location.origin}/admin`;
+  const { error } =
+    what === "link"
+      ? await authClient().signInWithOtp({ email, options: { shouldCreateUser: false, emailRedirectTo: back } })
+      : await authClient().resetPasswordForEmail(email, { redirectTo: back });
+  if (!error || ["otp_disabled", "signup_disabled", "user_not_found"].includes(error.code ?? "")) return "sent";
+  return error.code === "over_email_send_rate_limit" || error.code === "over_request_rate_limit" ? "limit" : "unsent";
+}
+
+export async function savePassword(password: string): Promise<"saved" | "same" | "weak" | "failed"> {
+  const { error } = await authClient().updateUser({ password });
+  if (!error) return "saved";
+  return error.code === "same_password" ? "same" : error.code === "weak_password" ? "weak" : "failed";
 }
 
 export async function fetchReport(token: string, days: number | null): Promise<Report | "signed-out" | "not-admin" | "failed"> {

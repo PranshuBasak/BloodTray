@@ -41,7 +41,7 @@ Sign-in is by a link in an email. A password could leak or be guessed, and GitHu
 
 ## Changed on 27 December 2026, after the first look
 
-Pranshu asked for an email and a password instead of the emailed link. What is said about the link above no longer holds. There is no sign-up: the one user is made in the Supabase dashboard.
+Pranshu asked for an email and a password instead of the emailed link. The same day the link came back beside them, with a way to set a new password by email. What is said about the link above holds for both emails. There is no sign-up: the one user is made in the Supabase dashboard.
 
 ## Who may read
 
