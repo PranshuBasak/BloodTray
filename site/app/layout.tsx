@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from "next";
 import { Martian_Mono, Schibsted_Grotesk } from "next/font/google";
 import { ConsentNote } from "@/components/consent";
 import { Footer } from "@/components/footer";
+import { PublicOnly } from "@/components/public-only";
 import { Taskbar } from "@/components/taskbar";
 import { Tracker } from "@/components/tracker";
 import "./globals.css";
@@ -35,9 +36,11 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
       </head>
       <body>
         {children}
-        <Footer />
-        <Taskbar />
-        <ConsentNote />
+        <PublicOnly>
+          <Footer />
+          <Taskbar />
+          <ConsentNote />
+        </PublicOnly>
         <Tracker />
       </body>
     </html>

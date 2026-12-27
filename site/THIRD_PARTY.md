@@ -12,7 +12,7 @@
 | `components/ui/` button, input, switch, tooltip | [shadcn/ui](https://ui.shadcn.com) | MIT, © 2023 shadcn |
 
 Each of these files says what was changed. The packages in `package.json` keep their own licences:
-`border-beam`, `three`, `vgpu` and `next` are MIT, GSAP has its
+`border-beam`, `three`, `vgpu`, `next` and `@supabase/auth-js` are MIT, GSAP has its
 [standard no-charge licence](https://gsap.com/standard-license).
 
 MIT licence text, for the parts above that carry it:

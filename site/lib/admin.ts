@@ -1,4 +1,4 @@
-import { AuthClient } from "@supabase/auth-js";
+import { GoTrueClient } from "@supabase/auth-js";
 import { ADMIN } from "@/lib/consent";
 import { BASE, KEY } from "@/lib/track";
 
@@ -53,10 +53,10 @@ export function bars(days: Report["days"]): { label: string; views: number; down
 
 // ───────────── signing in, and asking ─────────────
 
-let client: AuthClient | undefined;
+let client: GoTrueClient | undefined;
 /** The sign-in, which this browser keeps. Only in a browser. */
 export const authClient = () =>
-  (client ??= new AuthClient({ url: `${BASE}/auth/v1`, headers: { apikey: KEY! }, storageKey: ADMIN, flowType: "pkce" }));
+  (client ??= new GoTrueClient({ url: `${BASE}/auth/v1`, headers: { apikey: KEY! }, storageKey: ADMIN, flowType: "pkce" }));
 
 /** Has the link sent. Whether the address may sign in is not said, as anybody can ask. */
 export async function askLink(email: string): Promise<"sent" | "wait" | "failed"> {
