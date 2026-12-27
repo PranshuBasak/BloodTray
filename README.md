@@ -1,6 +1,7 @@
 # Traylit
 
 [![Verified on Blood 0.0.25](https://awesome-blood.pages.dev/badges/PranshuBasak/Traylit.svg)](https://awesome-blood.pages.dev/projects/PranshuBasak/Traylit)
+[![Listed on BloodBank](https://bank.bloodpkgs.org/badge.svg)](https://bank.bloodpkgs.org/?q=traylit)
 
 A Windows tray app with many small tools, 60 of 103 so far.
 [traylit.pranshubasak.site](https://traylit.pranshubasak.site)
