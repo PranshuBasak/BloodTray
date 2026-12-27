@@ -4,6 +4,7 @@
 [![Listed on BloodBank](https://bank.bloodpkgs.org/badge.svg)](https://bank.bloodpkgs.org/?q=traylit)
 
 [![Traylit on Product Hunt](https://api.producthunt.com/widgets/embed-image/v1/featured.svg?post_id=1384097&theme=light)](https://www.producthunt.com/products/traylit)
+[![Traylit on BloodBank](https://bank.bloodpkgs.org/badge/apps/traylit.svg)](https://bank.bloodpkgs.org/)
 
 A Windows tray app with many small tools, 60 of 103 so far.
 [traylit.pranshubasak.site](https://traylit.pranshubasak.site)
