@@ -47,8 +47,11 @@ beforeAll(async () => {
   await db.exec(`
     create role anon; create role authenticated; create role service_role;
     create schema cron; create function cron.schedule(text, text, text) returns bigint language sql as 'select 1::bigint';
+    create schema auth; create table auth.users (id uuid primary key); grant usage on schema auth to anon, authenticated;
+    create function auth.uid() returns uuid language sql stable as $$ select nullif(current_setting('test.uid', true), '')::uuid $$;
     create schema storage; create table storage.buckets (id text primary key, name text, public boolean, file_size_limit bigint, allowed_mime_types text[]);
     alter default privileges in schema public grant all on tables to anon, authenticated;
+    alter default privileges in schema public grant execute on functions to anon, authenticated;
     grant usage on schema public to anon, authenticated;`);
   await db.exec(setup);
   await db.exec(`insert into public.releases (version, file_name, url, size_bytes, sha256, is_latest)
@@ -68,6 +71,17 @@ describe("what is kept", () => {
     await send({ name: "page_view", path: "/", details, props: { ip: "1.2.3.4" } });
     expect((await all("select props from public.events order by id desc limit 1"))[0].props).toEqual({});
     expect(await count("sessions")).toBe(0);
+  });
+
+  test("the label of the link is kept without a yes, for the page and as one word only", async () => {
+    await send(hit("page_view", "/", null, undefined, undefined, "LinkedIn"));
+    await send(hit("page_view", "/", null, undefined, undefined, "me@x.com"));
+    await send({ name: "copy_link", path: "/", source: "linkedin" });
+    expect(await all("select name, source, consented, visitor_id from (select * from public.events order by id desc limit 3) t order by id")).toEqual([
+      { name: "page_view", source: "linkedin", consented: false, visitor_id: null },
+      { name: "page_view", source: null, consented: false, visitor_id: null },
+      { name: "copy_link", source: null, consented: false, visitor_id: null },
+    ]);
   });
 
   test("with a yes: the visitor, the session with its details, address and country, and the event", async () => {

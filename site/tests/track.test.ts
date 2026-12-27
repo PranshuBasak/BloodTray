@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import { type Consent, consentCookie, consentOf, idCookies, idsFrom, readCookie } from "@/lib/consent";
-import { browserOf, detailsOf, type Glance, hit, systemOf } from "@/lib/track";
+import { browserOf, detailsOf, type Glance, hit, labelOf, systemOf } from "@/lib/track";
 
 const CHROME = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36";
 const glance: Glance = {
@@ -25,6 +25,25 @@ const S = "22222222-2222-4222-8222-222222222222";
 describe("without a yes", () => {
   test("a hit is the name of what happened and the page, and nothing else", () => {
     expect(hit("page_view", "/about", null, { label: "x" }, detailsOf(glance))).toEqual({ name: "page_view", path: "/about" });
+  });
+
+  test("the label of the link goes along, and nothing else does", () => {
+    expect(hit("page_view", "/", null, { label: "x" }, detailsOf(glance), "reddit")).toEqual({ name: "page_view", path: "/", source: "reddit" });
+  });
+});
+
+describe("the label of a link", () => {
+  test.each([
+    ["?utm_source=LinkedIn&utm_campaign=launch", "linkedin"],
+    ["?ref=producthunt", "producthunt"],
+    ["?utm_source=x&ref=producthunt", "x"],
+    ["?utm_source=me@mail.com", undefined],
+    [`?utm_source=${"a".repeat(41)}`, undefined],
+    ["", undefined],
+  ])("in %s", (query, label) => expect(labelOf(`https://traylit.pranshubasak.site/${query}`)).toBe(label));
+
+  test("a ref label is the session's source too, so that a visit is not counted twice", () => {
+    expect(detailsOf({ ...glance, url: "https://traylit.pranshubasak.site/?ref=producthunt" }).utm_source).toBe("producthunt");
   });
 });
 

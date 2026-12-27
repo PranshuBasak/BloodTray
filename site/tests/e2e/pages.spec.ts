@@ -56,6 +56,12 @@ test("a page that is not there says so, and leads back", async ({ page }) => {
   await expect(page.locator("main").getByRole("link", { name: "Back to Traylit" })).toHaveAttribute("href", "/");
 });
 
+test("the privacy page says that the label of a link is kept", async ({ page }) => {
+  await page.goto("/privacy");
+  await expect(page.locator("#without-yes")).toContainText("the label of the link that brought you");
+  await expect(page.locator("main")).toContainText("Last changed on 27 December 2026.");
+});
+
 test("the taskbar leads from another page to a section", async ({ page }, info) => {
   test.skip(info.project.name === "phone", "a phone shows only the mark, Download and the clock");
   await page.goto("/terms");

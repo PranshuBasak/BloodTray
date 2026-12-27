@@ -47,7 +47,7 @@ test.beforeEach(({}, info) => {
 test("before a choice only the page is counted, and no cookie is set", async ({ page }) => {
   await visit(page, "/?utm_source=reddit");
   await expect(note(page)).toBeVisible();
-  await expect.poll(() => hits).toEqual([{ name: "page_view", path: "/" }]);
+  await expect.poll(() => hits).toEqual([{ name: "page_view", path: "/", source: "reddit" }]);
   expect(await cookies(page)).toEqual([]);
   // No question before a request: each costs one trip.
   expect(new Set(asked)).toEqual(new Set(["POST"]));
@@ -72,6 +72,8 @@ test("after a yes the visit is one session, from page to page, with its download
   await expect.poll(names).toEqual(["page_view", "consent_given", "download_click", "page_leave", "page_view"]);
   expect(hits[3]).toMatchObject({ path: "/", props: { section: "download", scroll: expect.any(Number) } });
   expect(hits[4]).toMatchObject({ path: "/about", fresh: false });
+  // The label belongs to the first page only.
+  expect(hits.map((h) => h.source)).toEqual(["reddit", undefined, undefined, undefined, undefined]);
   expect(new Set(hits.slice(1).map((h) => `${h.visitor} ${h.session}`)).size).toBe(1);
   await expect(note(page)).toHaveCount(0);
 });

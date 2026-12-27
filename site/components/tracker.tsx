@@ -4,7 +4,7 @@ import { usePathname } from "next/navigation";
 import { useEffect, useRef } from "react";
 import { currentConsent, useConsent } from "@/components/consent";
 import { idCookies, idsFrom } from "@/lib/consent";
-import { CLICKS, counts, detailsOf, type EventName, hit, type Props, send } from "@/lib/track";
+import { CLICKS, counts, detailsOf, type EventName, hit, labelOf, type Props, send } from "@/lib/track";
 
 function details() {
   const nav = navigator as Navigator & { deviceMemory?: number; connection?: { effectiveType?: string } };
@@ -28,11 +28,12 @@ function details() {
 
 function track(name: EventName, path: string, props?: Props) {
   if (!counts || navigator.webdriver) return;
-  if (currentConsent() !== "all") return send(hit(name, path, null));
+  const source = name === "page_view" ? labelOf(location.href) : undefined;
+  if (currentConsent() !== "all") return send(hit(name, path, null, undefined, undefined, source));
   const ids = idsFrom(document.cookie, () => crypto.randomUUID());
   // Each hit gives the session another half an hour.
   for (const each of idCookies(ids, location.protocol === "https:")) document.cookie = each;
-  send(hit(name, path, ids, props, ids.fresh ? details() : undefined));
+  send(hit(name, path, ids, props, ids.fresh ? details() : undefined, source));
 }
 
 /** Tells the database about pages, clicks and, after a yes, how long and how far a page was read. */

@@ -17,8 +17,9 @@ const COUNTED: Section[] = [
       <>
         <p>
           Until you choose, or if you choose “Essential only”, the site keeps an anonymous count of pages opened, buttons
-          pressed and downloads. An entry holds the name of what happened, the page and the time. There is no IP address,
-          no device and no number in it, so it cannot be tied to you. For a download, the country is kept too.
+          pressed and downloads. An entry holds the name of what happened, the page, the time and, on the
+          first page of a visit, the label of the link that brought you, such as “linkedin”. There is no IP address, no
+          device and no number in it, so it cannot be tied to you. For a download, the country is kept too.
         </p>
         <p>A browser that sends Do Not Track or Global Privacy Control counts as “Essential only”, and is not asked.</p>
       </>
@@ -55,7 +56,7 @@ export default function Privacy() {
   return (
     <Doc
       title="Privacy"
-      updated={site.updated}
+      updated="27 December 2026"
       intro={<p>{counts ? "The app works on your PC and reports nothing. The website counts its visits, and records yours only if you say yes." : "The app works on your PC and reports nothing, and the website does not record visits."}</p>}
       sections={[
         {

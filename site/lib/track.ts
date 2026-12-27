@@ -60,6 +60,13 @@ function hostOf(address: string): string | undefined {
   }
 }
 
+/** The label of the link that brought a visit: ours, or the one that Product Hunt adds. One word, or nothing. */
+export function labelOf(address: string): string | undefined {
+  const given = new URL(address).searchParams;
+  const label = (given.get("utm_source") ?? given.get("ref") ?? "").toLowerCase();
+  return /^[a-z0-9][a-z0-9._-]{0,39}$/.test(label) ? label : undefined;
+}
+
 /** A visit, described once a session. Of the page's own address only the campaign labels are kept. */
 export function detailsOf(at: Glance): Details {
   const url = new URL(at.url);
@@ -71,6 +78,8 @@ export function detailsOf(at: Glance): Details {
     const value = url.searchParams.get(label);
     if (value) details[label] = value.slice(0, 100);
   }
+  const label = labelOf(at.url);
+  if (label) details.utm_source ??= label;
   return {
     ...details,
     browser: name,
@@ -91,10 +100,11 @@ export function detailsOf(at: Glance): Details {
   };
 }
 
-/** One message. Without numbers, which there are only after a yes, it holds what happened and where. */
-export function hit(name: EventName, path: string, ids: Ids | null, props?: Props, details?: Details) {
-  if (!ids) return { name, path };
-  return { name, path, ...ids, ...(props && { props }), ...(ids.fresh && details && { details }) };
+/** One message. Without numbers, which there are only after a yes, it holds what happened, where, and the link's label. */
+export function hit(name: EventName, path: string, ids: Ids | null, props?: Props, details?: Details, source?: string) {
+  const what = { name, path, ...(source && { source }) };
+  if (!ids) return what;
+  return { ...what, ...ids, ...(props && { props }), ...(ids.fresh && details && { details }) };
 }
 
 /** Where hits go. Both parts are public by design: the key can add a hit and read the releases. */
