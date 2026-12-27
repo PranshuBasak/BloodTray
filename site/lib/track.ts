@@ -108,8 +108,8 @@ export function hit(name: EventName, path: string, ids: Ids | null, props?: Prop
 }
 
 /** Where hits go. Both parts are public by design: the key can add a hit and read the releases. */
-const BASE = process.env.NEXT_PUBLIC_SUPABASE_URL;
-const KEY = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
+export const BASE = process.env.NEXT_PUBLIC_SUPABASE_URL;
+export const KEY = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
 export const counts = Boolean(BASE && KEY);
 
 export function send(message: ReturnType<typeof hit>): void {

@@ -6,6 +6,8 @@ export type Ids = { visitor: string; session: string; fresh: boolean };
 export const CONSENT = "tl_consent";
 export const VISITOR = "tl_vid";
 export const SESSION = "tl_sid";
+/** Where a browser keeps the sign-in of /admin. Here, so that the tracker can look without loading the rest. */
+export const ADMIN = "tl_admin";
 const YEAR = 60 * 60 * 24 * 365;
 const HALF_HOUR = 60 * 30;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
