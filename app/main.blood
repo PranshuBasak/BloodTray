@@ -169,7 +169,10 @@ priv fn launch(render: bool, args: Vec<str>) -> u8 needs { ui.WindowHost, trayli
     }
     match pictured {
         // Nothing it asks for is needed for a picture.
-        .Some(.Tool(tool)) => { let _ = open_tool(mut state, tool) }
+        .Some(.Tool(tool)) => {
+            let _ = open_tool(mut state, tool)
+            files_pictured(mut state)
+        }
         .Some(.Images) => { state.category = IMAGES }
         .None => {}
     }
