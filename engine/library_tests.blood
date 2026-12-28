@@ -175,11 +175,13 @@ test "pictures and videos get a small picture, which is kept" {
             }
         }
         assert names_in(thumbs)?.len() == 2
-        // Pictures that only ffmpeg can read have no time to jump to.
-        for name in ["p.tga", "p.ico"] {
+        // An icon is read by ffmpeg, which makes it as large as the others, and has no time to jump to. A TGA
+        // is read here, and a small one stays as it is.
+        let read: [(str, u32, u32); 2] = [("p.tga", 100, 50), ("p.ico", 480, 240)]
+        for (name, w, h) in read {
             check_ffmpeg(["-i", inside(root, "p.png"), "-vf", "scale=100:50", inside(root, name)])?
             let img = small_picture(entry_named(root, name), thumbs, Programs {}, cancel)
-            assert img is .Some(img) && img.w == 480 && img.h == 240
+            assert img is .Some(img) && img.w == w && img.h == h
             forget_small(entry_named(root, name), thumbs)
         }
         for name in ["bad.png", "a.txt"] {

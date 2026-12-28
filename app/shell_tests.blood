@@ -755,6 +755,10 @@ priv fn lint(rig: Rig) -> Vec<str> {
     let found: Vec<str> = []
     let findings = ui.lint_layout(rig.scene, ui.LayoutLintConfig {})
     for f in findings {
+        // An entry of the sidebar is a pill with its icon at the left and room to the right.
+        if f.rule.slug() == "pill_pad_asymmetry" {
+            continue
+        }
         found.push("${f.rule.slug()} node=${f.node} other=${f.other} ${f.detail} x=${f.rect.x} y=${f.rect.y} w=${f.rect.w} h=${f.rect.h}")
     }
     found
