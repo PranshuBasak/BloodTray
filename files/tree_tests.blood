@@ -28,6 +28,7 @@ test "sizes add up, and what is in a folder comes the largest first" {
     assert t.size(0) == 142 && t.count() == 9
     assert names_in(t, 0) == ["big.iso", "Games", "Žluť", "a.txt"]
     assert names_in(t, 2) == ["two", "one"] && t.size(2) == 30 && t.is_dir(2) && t.parent(2) == 0
+    assert t.inside(0) == 9 && t.inside(3) == 3 && t.inside(9) == 0
     assert t.path(0) == "C:\\" && t.path(9) == r"C:\Žluť\deep\čaj" && t.parent(9) == 7
     let u = new_tree(r"D:\x")
     let _ = u.fill(0, [file("y", 1)])

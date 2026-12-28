@@ -1,0 +1,340 @@
+namespace traylit.files
+
+// Finding files that are there twice: exact copies by their size and a checksum of all of them, and if the
+// user wants it, pictures and videos that look alike. Nothing is changed or removed.
+
+/// How much of a file is summed up first. Most files of the same size differ there already.
+priv const HEAD: u32 = 65_536
+
+/// How much is read between two looks at whether to stop.
+priv const CHUNK: u32 = 4_194_304
+
+/// The small gray picture that stands for a picture or a frame: each dot is compared with the one after it.
+priv const GRAY_W: u32 = 9
+priv const GRAY_H: u32 = 8
+
+/// How many of the 64 comparisons may differ, how far the shades may be apart on average, and the lengths of
+/// two videos in seconds.
+priv const MOST_BITS: u32 = 8
+priv const MOST_SHADE: u64 = 13
+priv const MOST_SECONDS: f64 = 0.6
+
+/// Files that are the same, or look the same.
+@derive(Eq)
+pub struct Twins {
+    pub exact: bool,
+    /// How large each of the copies is. Of those that only look alike, the first one.
+    pub size: u64,
+    pub paths: Vec<str>,
+}
+
+@derive(Eq)
+pub struct TwinReport {
+    pub groups: Vec<Twins> = [],
+    /// How many files were compared, and how many could not be or were kept online only.
+    pub checked: u64 = 0,
+    pub skipped: u64 = 0,
+}
+
+pub struct TwinProgress {
+    pub files: u64 = 0,
+    /// How many of them have been compared, once all are known.
+    pub done: Option<u64> = .None,
+    pub path: str = "",
+}
+
+/// A file that is looked at.
+priv struct Copy {
+    priv path: str,
+    priv size: u64,
+}
+
+/// The SHA-256 of the first `most` bytes of the file at `path`, or of all of it. None if it cannot be read, or
+/// `stop` said so.
+priv fn checksum(path: str, most: Option<u32>, stop: () -> bool) -> Option<[u8; 32]> needs { FilesSys } {
+    let sum = FilesSys.sum_open(std.bytes.of_str(path))
+    if sum == 0 {
+        return .None
+    }
+    let whole = false
+    let going = true
+    while going {
+        match FilesSys.sum_step(sum, most ?? CHUNK) {
+            0 => {
+                whole = true
+                going = false
+            }
+            1 => {
+                if most.is_some() {
+                    whole = true
+                    going = false
+                } else if stop() {
+                    going = false
+                }
+            }
+            _ => going = false,
+        }
+    }
+    let out: [u8; 32] = [0; 32]
+    let ended = FilesSys.sum_close(sum, mut out)
+    if whole && ended != 0 { .Some(out) } else { .None }
+}
+
+/// What a picture or a video looks like, in little.
+priv struct Print {
+    priv bits: Vec<u64>,
+    priv gray: Vec<u8>,
+    priv seconds: f64,
+}
+
+/// `img` as a gray picture of 9 × 8, row by row.
+priv fn tiny_gray(img: image.Image) -> Option<Vec<u8>> {
+    let .Some(small) = (try image.resample(img, GRAY_W, GRAY_H, .Bilinear)).ok() else { return .None }
+    let gray: Vec<u8> = []
+    for i in 0..small.pixels.len() / 4 {
+        let (r, g, b) = (small.pixels[4 * i].to_u32(), small.pixels[4 * i + 1].to_u32(), small.pixels[4 * i + 2].to_u32())
+        gray.push(((r * 2126 + g * 7152 + b * 722) / 10_000).to_u8())
+    }
+    if gray.len() == GRAY_W.to_u64() * GRAY_H.to_u64() { .Some(gray) } else { .None }
+}
+
+/// For each dot of a gray picture that has another one after it, whether it is lighter than that.
+priv fn edges(gray: [u8]) -> u64 {
+    let bits: u64 = 0
+    for y in 0..GRAY_H.to_u64() {
+        for x in 0..GRAY_W.to_u64() - 1 {
+            let at = y * GRAY_W.to_u64() + x
+            bits = (bits << 1) | (if gray[at] > gray[at + 1] { 1 } else { 0 })
+        }
+    }
+    bits
+}
+
+priv fn ones(x: u64) -> u32 {
+    let count: u32 = 0
+    let rest = x
+    while rest != 0 {
+        rest &= rest - 1
+        count += 1
+    }
+    count
+}
+
+priv fn alike(a: Print, b: Print) -> bool {
+    if a.bits.len() != b.bits.len() || std.f64.abs(a.seconds - b.seconds) > MOST_SECONDS {
+        return false
+    }
+    for i in 0..a.bits.len() {
+        if ones(a.bits[i] ^ b.bits[i]) > MOST_BITS {
+            return false
+        }
+    }
+    let apart: u64 = 0
+    for i in 0..a.gray.len() {
+        let (x, y) = (a.gray[i].to_u64(), b.gray[i].to_u64())
+        apart += if x > y { x - y } else { y - x }
+    }
+    apart <= a.gray.len() * MOST_SHADE
+}
+
+@derive(Copy, Eq)
+priv enum Seeable {
+    Picture,
+    Video,
+    Neither,
+}
+
+priv fn seeable(path: str) -> Seeable {
+    let ext = ending_of((try std.path.file_name_in(std.path.PathFlavor.Windows, path)).ok() ?? "")
+    if is_one_of(ext, ["jpg", "jpeg", "png", "webp", "bmp"]) {
+        .Picture
+    } else if is_one_of(ext, ["mp4", "mkv", "mov", "webm", "avi", "m4v"]) {
+        .Video
+    } else {
+        .Neither
+    }
+}
+
+/// What the picture or the video at `path` looks like. None if it cannot be read. `folder` is for frames.
+priv fn print_of(path: str, folder: str, programs: traylit.engine.Programs, halt: std.sync.Shared<std.sync.Atomic<u64>>) -> Option<Print> needs { std.sys.Fs, std.sys.Process } {
+    let shots: Vec<image.Image> = []
+    let seconds: f64 = 0.0
+    if seeable(path) == .Picture {
+        let .Some(bytes) = (try std.sys.Fs.read(path)).ok() else { return .None }
+        let .Some(img) = (try traylit.pictures.read(bytes.view_of(), traylit.pictures.MAX_PIXELS)).ok() else { return .None }
+        shots.push(move img)
+    } else {
+        let .Some(length) = traylit.engine.video_length(path, folder, programs, halt) else { return .None }
+        seconds = length
+        for share in [0.16f64, 0.5, 0.84] {
+            let at = ""
+            at.push_f64(length * share, 3)
+            let .Some(img) = traylit.engine.small_frame(path, at, folder, programs, halt) else { return .None }
+            shots.push(move img)
+        }
+    }
+    let print = Print { bits: [], gray: [], seconds }
+    for shot in shots {
+        let .Some(gray) = tiny_gray(shot) else { return .None }
+        print.bits.push(edges(gray.view_of()))
+        print.gray.append_copy(gray)
+    }
+    .Some(print)
+}
+
+/// Every file in `root` and the folders in it that has something in it, and how many were left out.
+priv fn all_files(root: str, stop: () -> bool, tell: (TwinProgress) -> ()) -> (Vec<Copy>, u64) needs { FilesSys, std.sys.Clock } fails { WalkError } {
+    let folders: Vec<str> = [root.clone()]
+    let files: Vec<Copy> = []
+    let skipped: u64 = 0
+    let told = std.sys.Clock.now()
+    walk(root, { move came =>
+        let next: Vec<(u64, str)> = []
+        if came is .Some(listed) {
+            let home = folders[listed.id].clone()
+            if !listed.whole {
+                skipped += 1
+            }
+            for one in listed.entries {
+                if one.name.is_empty() || one.attributes & (LINK | OFFLINE | FETCHED) != 0 {
+                    skipped += 1
+                } else if one.attributes & DIRECTORY != 0 {
+                    let path = within(home, one.name)
+                    next.push((folders.len(), path.clone()))
+                    folders.push(path)
+                } else if one.size > 0 {
+                    files.push(Copy { path: within(home, one.name), size: one.size })
+                }
+            }
+            .Some(next)
+        } else {
+            let now = std.sys.Clock.now()
+            if now >= told + TELL_NS {
+                told = now
+                tell(TwinProgress { files: files.len(), path: folders[folders.len() - 1].clone() })
+            }
+            if stop() { .None } else { .Some(next) }
+        }
+    })?
+    (move files, skipped)
+}
+
+/// Parts `files`, which are of one size, by a checksum of their first `most` bytes or of all. One that cannot
+/// be read goes to none, and is counted in `skipped`.
+priv fn part(files: Vec<u64>, all: Vec<Copy>, most: Option<u32>, mut skipped: u64, stop: () -> bool) -> Vec<Vec<u64>> needs { FilesSys } fails { WalkError } {
+    let parts: Vec<Vec<u64>> = []
+    let places: Map<str, u64> = Map.new()
+    for file in files {
+        if stop() {
+            fail .Cancelled
+        }
+        let sum = checksum(all[file].path, most, stop)
+        if sum is .Some(known) {
+            let key = std.enc.hex_32(known)
+            if places.lookup(key) is .Some(at) {
+                parts[at].push(file)
+            } else {
+                places.insert(key, parts.len())
+                parts.push([file])
+            }
+        } else if stop() {
+            fail .Cancelled
+        } else {
+            skipped += 1
+        }
+    }
+    parts
+}
+
+/// Compares every file in the folder `root` and the folders in it. With `near`, pictures and videos that only
+/// look alike are found too. The copies come first, the largest at the top. `halt` is set to give up.
+pub fn find_twins(root: str, near: bool, programs: traylit.engine.Programs, halt: std.sync.Shared<std.sync.Atomic<u64>>, tell: (TwinProgress) -> ()) -> TwinReport needs { FilesSys, std.sys.Clock, std.sys.Fs, std.sys.Process } fails { WalkError } {
+    let (files, skipped) = all_files(root, { => is_set(halt) }, tell)?
+    let report = TwinReport { checked: files.len(), skipped }
+    let order: Vec<u64> = [i for i in 0..files.len()]
+    order.sort_by { a, b =>
+        let size = files[b].size.cmp(files[a].size)
+        if size is .Equal { std.text.cmp(files[a].path, files[b].path) } else { size }
+    }
+    // One of each that there is, in the order of their sizes.
+    let single: Vec<u64> = []
+    let told = std.sys.Clock.now()
+    let from: u64 = 0
+    while from < order.len() {
+        let to = from + 1
+        while to < order.len() && files[order[to]].size == files[order[from]].size {
+            to += 1
+        }
+        let now = std.sys.Clock.now()
+        if now >= told + TELL_NS {
+            told = now
+            tell(TwinProgress { files: files.len(), done: .Some(from), path: files[order[from]].path.clone() })
+        }
+        if to - from == 1 {
+            single.push(order[from])
+        } else {
+            let size = files[order[from]].size
+            for same in part(order.slice(from, to), files, .Some(HEAD), mut report.skipped, { => is_set(halt) })? {
+                let parts: Vec<Vec<u64>> = if same.len() == 1 || size <= HEAD.to_u64() {
+                    [same.clone()]
+                } else {
+                    part(same, files, .None, mut report.skipped, { => is_set(halt) })?
+                }
+                for twins in parts {
+                    single.push(twins[0])
+                    if twins.len() > 1 {
+                        report.groups.push(Twins { exact: true, size, paths: [files[one].path.clone() for one in twins] })
+                    }
+                }
+            }
+        }
+        from = to
+    }
+    if near {
+        let looks = find_alike(files, single, programs, halt, mut report.skipped, tell)?
+        report.groups.append_move(looks)
+    }
+    if is_set(halt) {
+        fail .Cancelled
+    }
+    report
+}
+
+priv fn is_set(halt: std.sync.Shared<std.sync.Atomic<u64>>) -> bool {
+    halt.with { a => a.load(.Acquire) } != 0
+}
+
+/// Those of the files `single` that look alike.
+priv fn find_alike(files: Vec<Copy>, single: Vec<u64>, programs: traylit.engine.Programs, halt: std.sync.Shared<std.sync.Atomic<u64>>, mut skipped: u64, tell: (TwinProgress) -> ()) -> Vec<Twins> needs { std.sys.Clock, std.sys.Fs, std.sys.Process } fails { WalkError } {
+    let (process, random) = std.sys.Fs.temp_seed(programs.temp)
+    let folder = within(programs.temp, "traylit-twins-$process-${random % 1_000_000_000}")
+    if (try std.sys.Fs.make_dir_all(folder)).is_err() {
+        return []
+    }
+    let seen: Vec<(Print, Vec<u64>)> = []
+    let shown = [i for i in single if seeable(files[i].path) != .Neither]
+    for n in 0..shown.len() {
+        if is_set(halt) {
+            break
+        }
+        let file = shown[n]
+        tell(TwinProgress { files: shown.len(), done: .Some(n), path: files[file].path.clone() })
+        let print = print_of(files[file].path, folder, programs, halt)
+        if print is .Some(new) {
+            let place = seen.find_index { one => alike(one.0, new) }
+            if place is .Some(at) {
+                seen[at].1.push(file)
+            } else {
+                seen.push((Print { bits: new.bits.clone(), gray: new.gray.clone(), seconds: new.seconds }, [file]))
+            }
+        } else {
+            skipped += 1
+        }
+    }
+    // Only frames of its own are in it.
+    let _ = (try std.sys.Fs.remove_tree(folder)).is_ok()
+    if is_set(halt) {
+        fail .Cancelled
+    }
+    [Twins { exact: false, size: files[one.1[0]].size, paths: [files[i].path.clone() for i in one.1] } for one in seen if one.1.len() > 1]
+}

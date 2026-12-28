@@ -58,3 +58,15 @@ test "there is an end to the number of rectangles" {
     assert t.finish({ => false })
     assert t.tiles(0, Sight { w: 1600.0, h: 1000.0 }).len() <= 2 * MOST_TILES
 }
+
+test "the map comes closer to the pointer, and never leaves its window" {
+    let s = Sight { w: 100.0, h: 80.0 }
+    let close = s.closer(4.0, 75.0, 40.0)
+    assert close.zoom == 4.0 && close.x == -75.0 && close.y == 0.0
+    // What was under the pointer still is.
+    let spot = Spot { x: 75.0, y: 40.0, w: 1.0, h: 1.0 }.seen(s, close)
+    assert near(spot.x, 75.0) && near(spot.y, 40.0) && near(spot.w, 4.0)
+    assert close.dragged(1000.0, -1000.0) == Sight { x: 150.0, y: -120.0, ..close }
+    assert close.closer(0.01, 0.0, 0.0) == s && s.dragged(5.0, 5.0) == s && s.closer(1000.0, 50.0, 40.0).zoom == 128.0
+    assert near(spot.seen(close, s).x, 75.0)
+}

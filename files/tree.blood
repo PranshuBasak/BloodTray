@@ -145,6 +145,21 @@ pub fn Tree.children(t: Tree, id: u64) -> [u32] {
     t.order.view_of()[node.first.to_u64()..node.first.to_u64() + node.count.to_u64()]
 }
 
+/// How many files and folders are in the folder `id` and in those in it.
+pub fn Tree.inside(t: Tree, id: u64) -> u64 {
+    let count: u64 = 0
+    let folders: Vec<u64> = [id]
+    while (try folders.pop()).ok() is .Some(one) {
+        for child in t.children(one) {
+            count += 1
+            if t.nodes[child.to_u64()].dir {
+                folders.push(child.to_u64())
+            }
+        }
+    }
+    count
+}
+
 pub fn Tree.path(t: Tree, id: u64) -> str {
     let way: Vec<u64> = []
     let at = id

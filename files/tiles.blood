@@ -59,6 +59,33 @@ pub fn Sight.canvas(s: Sight) -> Spot {
     Spot { x: (s.w - w) / 2.0 + s.x, y: (s.h - h) / 2.0 + s.y, w, h }
 }
 
+/// How close the map can be looked at.
+priv const MOST_ZOOM: f32 = 128.0
+
+/// Kept so that the map fills its window.
+priv fn kept(s: Sight) -> Sight {
+    let (x, y) = (s.w * (s.zoom - 1.0) / 2.0, s.h * (s.zoom - 1.0) / 2.0)
+    Sight { x: std.f32.clamp(s.x, -x, x), y: std.f32.clamp(s.y, -y, y), ..s }
+}
+
+/// `factor` times as close, with the place of the map at `x`, `y` of the window staying there.
+pub fn Sight.closer(s: Sight, factor: f32, x: f32, y: f32) -> Sight {
+    let zoom = std.f32.clamp(s.zoom * factor, 1.0, MOST_ZOOM)
+    let (dx, dy) = (x - s.w / 2.0, y - s.h / 2.0)
+    kept(Sight { zoom, x: dx - (dx - s.x) * zoom / s.zoom, y: dy - (dy - s.y) * zoom / s.zoom, ..s })
+}
+
+pub fn Sight.dragged(s: Sight, dx: f32, dy: f32) -> Sight {
+    kept(Sight { x: s.x + dx, y: s.y + dy, ..s })
+}
+
+/// Where a place of the map as `from` sees it is as `to` does.
+pub fn Spot.seen(at: Spot, from: Sight, to: Sight) -> Spot {
+    let (a, b) = (from.canvas(), to.canvas())
+    let (sx, sy) = (b.w / a.w, b.h / a.h)
+    Spot { x: b.x + (at.x - a.x) * sx, y: b.y + (at.y - a.y) * sy, w: at.w * sx, h: at.h * sy }
+}
+
 /// The least part of a folder that lies in the line with its name.
 priv fn header(w: f32) -> f32 {
     if w > 148.0 { 24.0 } else { 19.0 }
