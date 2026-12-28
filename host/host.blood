@@ -34,6 +34,10 @@ pub extern service HostSys {
     fn language() -> u32 = "traylit_host_language"
     fn notify(title: [u8], text: [u8]) -> u32 = "traylit_host_notify"
     fn held_keys() -> u32 = "traylit_host_held_keys"
+    fn prepare(x: i32, y: i32, flags: u32) = "traylit_host_prepare"
+    fn corner() -> u64 = "traylit_host_corner"
+    fn autostart(key: [u8], mut line: [u8]) -> u64 = "traylit_host_autostart"
+    fn set_autostart(key: [u8], line: [u8]) -> u32 = "traylit_host_set_autostart"
     fn wheel(delta: i32, lines: u32, page: u32) -> i32 = "traylit_host_wheel"
 }
 
@@ -429,4 +433,43 @@ priv fn shape_of(packed: u64) -> Shape {
     }
     let side: u64 = 0xFF_FFFF
     Shape { placement, width: ((packed >> 24) & side).to_f32(), height: (packed & side).to_f32() }
+}
+
+/// Before the window opens: where its corner was last, in dots of the screens, and whether it is to stay
+/// hidden. Nobody sees the window before `adopt` has put it there. A place that is on no screen any more
+/// is passed over.
+pub fn prepare_window(corner: Option<(i32, i32)>, hidden: bool) needs { HostSys } {
+    let (x, y) = corner ?? (0, 0)
+    HostSys.prepare(x, y, (if corner.is_some() { 1 } else { 0 }) + (if hidden { 2 } else { 0 }))
+}
+
+/// Where the corner of the window is, while it is shown and neither maximized nor minimized.
+pub fn window_corner() -> Option<(i32, i32)> needs { HostSys } {
+    corner_of(HostSys.corner())
+}
+
+/// The corner that the shim packs into one number: x above y, each as it is in memory.
+priv fn corner_of(packed: u64) -> Option<(i32, i32)> {
+    let corner = (signed(packed >> 32), signed(packed & 0xFFFFFFFF))
+    if corner == (std.i32.MIN, std.i32.MIN) { .None } else { .Some(corner) }
+}
+
+priv fn signed(bits: u64) -> i32 {
+    let n = bits.to_i64()
+    (if n >= 0x80000000 { n - 0x100000000 } else { n }).to_i32()
+}
+
+/// Where Windows keeps what starts when the user signs in.
+pub const RUN_KEY: str = r"Software\Microsoft\Windows\CurrentVersion\Run"
+
+/// The command line with which Traylit starts, kept under `key`: `RUN_KEY`, or another one in tests.
+pub fn autostart_line(key: str) -> Option<str> needs { HostSys } {
+    let buffer = Vec.filled<u8>(LINE_BYTES * 2, 0)
+    let length = HostSys.autostart(std.bytes.of_str(key), mut buffer)
+    if length == 0 || length > buffer.len() { .None } else { .Some(text_of(buffer.view_of()[..length])) }
+}
+
+/// Has Traylit start with this command line, or not at all with `""`. False if Windows refused.
+pub fn set_autostart_line(key: str, line: str) -> bool needs { HostSys } {
+    HostSys.set_autostart(std.bytes.of_str(key), std.bytes.of_str(line)) != 0
 }

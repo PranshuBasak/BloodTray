@@ -21,6 +21,9 @@ bool wait_serving_sent(HANDLE handle, DWORD ms);
 // The window taken by adopt(), or nullptr.
 HWND main_window();
 
+// Puts the main window where traylit_host_prepare wants it.
+void settle(HWND window);
+
 // Asks an open dialog to close. cancel_dialog returns at once; close_dialog also waits until the
 // dialog has sent its answer.
 void cancel_dialog();

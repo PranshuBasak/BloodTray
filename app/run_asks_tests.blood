@@ -512,3 +512,20 @@ test "a countdown that ends in sight notifies nobody, and another message can fi
         assert done_so_far(mut t) == [.Notify("Countdown", "Time's up")]
     }
 }
+
+test "the start with Windows is asked for with the program's own path, and a refusal comes back" {
+    provide { std.sys.SystemFs, std.sys.Clock.Fixed, std.sys.Random.Fixed } {
+        let s = state_in(true, true)?
+        s.program = r"C:\T\Traylit.exe"
+        let d = new_driver(s.prefs)
+        let asked: Vec<str> = []
+        serve(mut d, mut s, .SetAutostart(true), { act =>
+            if act is .Autostart(line) {
+                asked.push(line.clone())
+            }
+            .Refused
+        })
+        assert asked == ["\"C:\\T\\Traylit.exe\" --autostart"]
+        assert !s.autostart && s.notice.is_some()
+    }
+}

@@ -139,6 +139,8 @@ Section "Uninstall"
   Delete "$SMPROGRAMS\Traylit.lnk"
   Delete "$DESKTOP\Traylit.lnk"
   DeleteRegKey HKCU "${KEY}"
+  ; What the settings page writes for "Start with Windows".
+  DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "Traylit"
   MessageBox MB_YESNO|MB_ICONQUESTION|MB_DEFBUTTON2 "$(FORGET)" /SD IDNO IDNO +2
   RMDir /r "$APPDATA\Traylit"
 SectionEnd
