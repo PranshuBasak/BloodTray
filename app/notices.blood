@@ -51,6 +51,10 @@ priv fn open_failed_notice(en: bool) -> Notice {
     Notice { text: tr(en, "Soubor se nepodařilo otevřít", "Can't open file"), tone: .Bad }
 }
 
+priv fn autostart_failed_notice(en: bool) -> Notice {
+    Notice { text: tr(en, "Windows změnu spouštění nepřijal.", "Windows didn't accept the change to the start with Windows."), tone: .Bad }
+}
+
 /// What is said when the clipboard does not take a copy, in the original's words.
 priv fn copy_failed_notice(en: bool) -> Notice {
     Notice { text: tr(en, "Schránka je obsazená. Zkus to znovu.", "Clipboard busy. Try again."), tone: .Bad }

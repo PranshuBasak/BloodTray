@@ -214,3 +214,26 @@ priv fn whole_folders(list: str) -> Vec<str> {
 priv fn models_folder(places: Folders, temp: str) -> str {
     inside(if places.data.is_empty() { temp.clone() } else { places.data.clone() }, "Models")
 }
+
+/// What Windows adds when it starts Traylit at sign-in.
+priv const AUTOSTART: str = "--autostart"
+
+/// Whether Windows started this run at sign-in. The window then waits hidden beside the clock.
+priv fn started_by_windows(args: Vec<str>) -> bool {
+    args.contains(AUTOSTART)
+}
+
+/// The command line that starts the program at `path` at sign-in.
+priv fn autostart_command(path: str) -> str {
+    "\"$path\" $AUTOSTART"
+}
+
+/// The program in such a command line, or `""` if it is not one of ours.
+priv fn autostart_program(line: str) -> str {
+    let tail = "\" $AUTOSTART"
+    if line.starts_with("\"") && line.ends_with(tail) && line.len() > tail.len() {
+        line[1..line.len() - tail.len()].clone()
+    } else {
+        ""
+    }
+}

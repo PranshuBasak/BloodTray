@@ -28,6 +28,8 @@ priv enum Act {
     CancelJob,
     /// Show a notification with this title and text.
     Notify(str, str),
+    /// Have Windows run this line at sign-in, or nothing for `""`.
+    Autostart(str),
     Online(OnlineOrder),
     Files(FilesOrder),
     Desk(DeskOrder),
@@ -239,6 +241,10 @@ priv fn carry_out(mut d: Driver, s: State, ask: Ask, outside: |Act| -> Answer) -
             .Text(text) => if text.is_empty() { .None } else { .Some(.Pasted(area, text.clone())) },
             .Done | .Refused => .None,
         },
+        .Autostart(on) => {
+            let line = if on { autostart_command(s.program) } else { "" }
+            if outside(.Autostart(line)) == .Refused { .Some(.AutostartFailed(!on)) } else { .None }
+        }
         // Refused only once the window is gone.
         .Online(order) => {
             let _ = outside(.Online(order.clone()))

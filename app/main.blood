@@ -97,6 +97,7 @@ priv struct Program {
     priv state: State,
     priv driver: Driver,
     priv watched: Watched = Watched {},
+    priv cornered: Cornered = Cornered {},
     /// What the uploaded picture of a photo tool was made from.
     priv looked: Option<LookKey> = .None,
     /// What the icons are drawn from, and the tool whose page icon is uploaded.
@@ -159,6 +160,13 @@ priv fn launch(render: bool, args: Vec<str>) -> u8 needs { ui.WindowHost, trayli
     let pictured = pictured_page(args, assets.english)
     let state = State.new(if pictured.is_some() { picture_prefs() } else { move prefs }, assets.english.clone(), assets.czech.clone(), tray)
     state.default_folder = places.results.clone()
+    if !render {
+        state.program = program_path.clone()
+        state.autostart = keep_autostart(program_path)
+        // Without a tray icon there would be no way to a hidden window.
+        state.visible = !(tray && started_by_windows(args))
+        traylit.host.prepare_window(state.prefs.corner, !state.visible)
+    }
     match pictured {
         // Nothing it asks for is needed for a picture.
         .Some(.Tool(tool)) => { let _ = open_tool(mut state, tool) }
@@ -282,6 +290,18 @@ priv fn launch(render: bool, args: Vec<str>) -> u8 needs { ui.WindowHost, trayli
     status
 }
 
+/// Whether Windows starts Traylit at sign-in. An entry whose program is gone, as after the folder was
+/// moved, is given this one.
+priv fn keep_autostart(program: str) -> bool needs { traylit.host.HostSys, std.sys.Fs } {
+    let .Some(line) = traylit.host.autostart_line(traylit.host.RUN_KEY) else { return false }
+    let there = autostart_program(line)
+    let gone = there.is_empty() || (try std.sys.Fs.exists(there)).ok() == .Some(false)
+    if gone && !program.is_empty() {
+        let _ = traylit.host.set_autostart_line(traylit.host.RUN_KEY, autostart_command(program))
+    }
+    true
+}
+
 /// Says why the app cannot run: on stderr and, unless this run only renders, in a message box.
 priv fn complain(words: str, render: bool) needs { traylit.host.HostSys, std.sys.Stdio } {
     std.sys.Stdio.eprintln(words)
@@ -387,6 +407,9 @@ priv fn show(mut p: Program, render: bool, data: str, bitmaps: Vec<IconBitmap>, 
         news.append_move(area_news(mut p.state, lines))
         news.append_move(watch_window(mut p.watched, mut p.state, traylit.host.window_shape(), std.sys.Clock.now()))
         if !render {
+            if watch_corner(mut p.cornered, traylit.host.window_corner(), std.sys.Clock.now()) is .Some(moved) {
+                news.push(moved.clone())
+            }
             // The icon can come after the start.
             p.state.tray = traylit.host.has_tray()
             if write_prefs(mut p.driver, p.state.prefs, data, std.sys.Clock.now()) is .Some(failure) {
@@ -543,6 +566,7 @@ priv fn outside(act: Act, window: u64, orders: std.sync.Channel<JobOrder>, loads
             .Done
         }
         .Notify(title, text) => answered(traylit.host.notify(title, text)),
+        .Autostart(line) => answered(traylit.host.set_autostart_line(traylit.host.RUN_KEY, line)),
         .Online(order) => answered(lines.online.try_send(order.clone()) is .Ok(_)),
         .Files(order) => answered(lines.files.try_send(order.clone()) is .Ok(_)),
         .Desk(order) => answered(lines.desk.try_send(order.clone()) is .Ok(_)),
