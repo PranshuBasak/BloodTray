@@ -1,0 +1,195 @@
+namespace traylit.online
+
+// The transfers against a small server of the test's own on 127.0.0.1, which answers one connection after
+// another. `/file` is a file of a million bytes, `/busy` wants no more tests, `/slow` never ends.
+
+priv const FILE_BYTES: u64 = 1_000_000
+
+/// The path of a request and how long its body is, from its head.
+priv fn asked_for(head: str) -> (str, u64) {
+    let length: u64 = 0
+    for line in head.lines() {
+        let low = std.text.ascii_lower_str(line)
+        if low.starts_with("content-length:") {
+            length = (try std.num.parse_u64(low["content-length:".len()..].trim())).ok() ?? 0
+        }
+    }
+    let parts = head.split(" ")
+    (if parts.len() > 1 { parts[1].clone() } else { "" }, length)
+}
+
+/// Answers the requests of one connection until the other side has had enough.
+priv fn serve(fd: std.os.Fd, sent: std.sync.Shared<std.sync.Atomic<u64>>) needs { std.sys.Net } fails { std.sys.IoError } {
+    let got = std.bytes.Bytes.new()
+    let block = std.text.from_utf8_lossy(Vec.filled<u8>(50_000, 'x').view_of())
+    loop {
+        let at = (try std.text.find(std.text.from_utf8_lossy(got.view_of()), "\r\n\r\n")).ok()
+        let .Some(at) = at else {
+            if std.sys.Net.recv_upto(fd, mut got, 65536)? == 0 {
+                return
+            }
+            continue
+        }
+        let head = std.text.from_utf8_lossy(got.view_of()[..at])
+        let (path, length) = asked_for(head)
+        let have = got.len() - at - 4
+        while have < length {
+            let piece = std.bytes.Bytes.new()
+            let count = std.sys.Net.recv_upto(fd, mut piece, 65536)?
+            if count == 0 {
+                return
+            }
+            have += count
+        }
+        sent.with { all => { let _ = all.fetch_add(length, .AcqRel) } }
+        got.clear()
+        let ranged = std.text.ascii_lower_str(head).contains("range: bytes=0-0")
+        if path == "/busy" {
+            std.sys.Net.send(fd, "HTTP/1.1 429 Too Many Requests\r\nContent-Length: 0\r\n\r\n")?
+        } else if ranged && path.starts_with("/file") {
+            std.sys.Net.send(fd, "HTTP/1.1 206 Partial Content\r\nContent-Range: bytes 0-0/$FILE_BYTES\r\nContent-Length: 1\r\n\r\nx")?
+        } else if path.starts_with("/file") {
+            std.sys.Net.send(fd, "HTTP/1.1 200 OK\r\nContent-Length: $FILE_BYTES\r\n\r\n")?
+            for _ in 0..FILE_BYTES / 50_000 {
+                std.sys.Net.send(fd, block)?
+            }
+        } else if path == "/slow" {
+            std.sys.Net.send(fd, "HTTP/1.1 200 OK\r\nContent-Length: 900000000\r\n\r\n")?
+            loop {
+                std.sys.Net.send(fd, block)?
+            }
+        } else {
+            std.sys.Net.send(fd, "HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n")?
+        }
+    }
+}
+
+/// Serves until `done` is set and one more connection comes.
+priv fn serve_all(listener: std.os.Fd, sent: std.sync.Shared<std.sync.Atomic<u64>>, done: std.sync.Shared<std.sync.Atomic<u64>>) needs { std.sys.Net } {
+    loop {
+        let came = (try std.sys.Net.accept(listener)).ok()
+        let .Some(fd) = move came else { return }
+        if done.with({ flag => flag.load(.Acquire) }) == 0 {
+            // A connection that breaks off is how the tests end most of them.
+            let _ = (try serve(fd, sent)).is_ok()
+        }
+        std.sys.close_quiet(move fd)
+        if done.with({ flag => flag.load(.Acquire) }) != 0 {
+            return
+        }
+    }
+}
+
+/// Runs `body` with the address of the server, and gives it the bytes that were sent there.
+priv fn with_server(body: (str, std.sync.Shared<std.sync.Atomic<u64>>) -> ()) needs { OnlineSys, std.sys.Net, std.tasks.Tasks } fails { std.sys.IoError } {
+    let home = std.sys.SocketAddr.V4 { ip: std.sys.Ipv4Addr.new(127, 0, 0, 1), port: 0 }
+    let listener = std.sys.Net.listen(home, std.sys.ListenOptions {})?
+    let port = std.sys.Net.local_port(listener)?
+    let sent: std.sync.Shared<std.sync.Atomic<u64>> = std.sync.Shared.new_atomic<u64>(0)
+    let done: std.sync.Shared<std.sync.Atomic<u64>> = std.sync.Shared.new_atomic<u64>(0)
+    scope {
+        let server = fork { serve_all(listener, sent, done) }
+        body("http://127.0.0.1:$port", sent)
+        done.with { flag => flag.store(1, .Release) }
+        let last = OnlineSys.line_start("http://127.0.0.1:$port/", 1, 0)
+        server.join_ok()
+        OnlineSys.line_stop(last)
+    }
+    std.sys.close_quiet(move listener)
+    std.sync.Shared.release_atomic(move sent)
+    std.sync.Shared.release_atomic(move done)
+}
+
+/// How the transfer ends, within ten seconds.
+priv fn ended(line: u64) -> Reading needs { OnlineSys, std.tasks.Tasks } {
+    let limit = now() + 10_000_000_000
+    while !read_line(line).ended && now() < limit {
+        let _ = try std.tasks.sleep(std.time.millis(5))
+    }
+    let seen = read_line(line)
+    OnlineSys.line_stop(line)
+    seen
+}
+
+test "a transfer counts what comes, what goes and how long an answer takes" {
+    provide { std.sys.Host, std.tasks.PoolTasks, OnlineSys } {
+        with_server({ home, sent =>
+            let down = ended(OnlineSys.line_start("$home/file?x=1", 1, 0))
+            assert down.well && down.bytes == FILE_BYTES && down.code == 200
+            let up = ended(OnlineSys.line_start("$home/up", 2, 700_001))
+            assert up.well && up.bytes == 700_001 && sent.with({ all => all.load(.Acquire) }) == 700_001
+            let probe = ended(OnlineSys.line_start("$home/file", 0, 3))
+            assert probe.well && probe.waited > 0 && probe.code == 206 && probe.bytes == 0
+            // Only the most that is wanted, give or take one piece.
+            let part = ended(OnlineSys.line_start("$home/slow", 1, 300_000))
+            assert part.well && part.bytes >= 300_000 && part.bytes < 400_000
+        })?
+    }
+}
+
+test "a transfer that is refused, unreachable or no address fails with its number" {
+    provide { std.sys.Host, std.tasks.PoolTasks, OnlineSys } {
+        with_server({ home, _ =>
+            let busy = ended(OnlineSys.line_start("$home/busy", 1, 0))
+            assert !busy.well && busy.code == 429
+            let asked = ended(OnlineSys.line_start("$home/busy", 0, 3))
+            assert !asked.well && asked.waited == 0
+            // Nothing listens on port 1.
+            let gone = ended(OnlineSys.line_start("http://127.0.0.1:1/", 1, 0))
+            assert !gone.well && gone.code != 0 && gone.bytes == 0
+            assert !ended(OnlineSys.line_start("no address", 1, 0)).well
+            assert OnlineSys.line_start("", 1, 0) == 0 && !read_line(0).well && read_line(0).ended
+        })?
+    }
+}
+
+test "stopping a transfer does not wait for it" {
+    provide { std.sys.Host, std.tasks.PoolTasks, OnlineSys } {
+        with_server({ home, _ =>
+            let line = OnlineSys.line_start("$home/slow", 1, 0)
+            let limit = now() + 5_000_000_000
+            while read_line(line).bytes == 0 && now() < limit {
+                let _ = try std.tasks.sleep(std.time.millis(5))
+            }
+            assert read_line(line).bytes > 0
+            let before = now()
+            OnlineSys.line_stop(line)
+            assert now() - before < 50_000_000
+        })?
+    }
+}
+
+/// Runs `c` to its end as the app does, 20 times a second, and says how often it had something new.
+priv fn run_check(mut c: Check) -> u64 needs { OnlineSys, std.tasks.Tasks } {
+    let news: u64 = 0
+    let limit = now() + 40_000_000_000
+    while c.running() && now() < limit {
+        if c.turn() {
+            news += 1
+        }
+        let _ = try std.tasks.sleep(std.time.millis(50))
+    }
+    news
+}
+
+test "a whole test measures all three against a server" {
+    provide { std.sys.Host, std.tasks.PoolTasks, OnlineSys } {
+        with_server({ home, _ =>
+            let c = new_check(Places { ping: "$home/ping", files: ["$home/file"], spare: "$home/busy", upload: "$home/up" })
+            assert run_check(mut c) > 2
+            assert c.trouble.is_none() && (c.ping ?? 0.0) > 0.0
+            // Only what the transfers say of themselves: how fast this PC is does not matter.
+            assert (c.up ?? 0.0) > 0.0 && !c.ups.is_empty() && c.lines.is_empty()
+        })?
+    }
+}
+
+test "a test without a network says so" {
+    provide { std.sys.Host, std.tasks.PoolTasks, OnlineSys } {
+        let c = new_check(Places { ping: "http://127.0.0.1:1/", files: ["http://127.0.0.1:1/"], spare: "http://127.0.0.1:1/", upload: "http://127.0.0.1:1/" })
+        let _ = run_check(mut c)
+        assert c.trouble == .Some(.NoInternet) && c.ping.is_none() && c.lines.is_empty()
+        // One that is ended has nothing more to say.
+        assert !c.turn()
+    }
+}

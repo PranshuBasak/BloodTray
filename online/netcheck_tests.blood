@@ -1,0 +1,126 @@
+namespace traylit.online
+
+priv const SECOND: u64 = 1_000_000_000
+
+priv fn some_places() -> Places {
+    Places { ping: "https://ping", files: ["https://a.hetzner", "https://b.hetzner", "https://c.ovh"], spare: "https://spare", upload: "https://up" }
+}
+
+priv fn probed(waited: u64, code: u32) -> Reading {
+    Reading { ended: true, well: waited > 0, waited, code }
+}
+
+priv fn moving(bytes: u64) -> Reading {
+    Reading { ended: false, well: false, bytes, code: 200 }
+}
+
+priv const FAILED: Reading = Reading { ended: true, well: false, code: 503 }
+
+/// The addresses of the transfers that are to start.
+priv fn started(next: Next) -> Vec<str> {
+    if next is .Start(lines) { [one.address.clone() for one in lines] } else { [] }
+}
+
+/// A test after its pings, in which all three servers answered.
+priv fn downloading() -> (Check, Next) {
+    let c = new_check(some_places())
+    let _ = c.step(SECOND, [])
+    let next = c.step(2 * SECOND, [probed(18_000, 200), probed(30_000, 206), probed(20_000, 206), probed(40_000, 206)])
+    (c, next)
+}
+
+/// Lets `rate` bytes a second come for `length` seconds from `from`, a look every tenth of one.
+priv fn flow(mut c: Check, from: u64, rate: u64, length: u64) -> Next {
+    for i in 1..=length * 10 {
+        let next = c.step(from + i * SECOND / 10, [moving(rate * i / 10)])
+        if !(next is .Wait) {
+            return next
+        }
+    }
+    .Wait
+}
+
+test "the ping comes from its own server, and the download from the closest of each company" {
+    let c = new_check(some_places())
+    assert started(c.step(SECOND, [])) == ["https://ping", "https://a.hetzner", "https://b.hetzner", "https://c.ovh"]
+    // As long as one has not answered it waits, but not for ever.
+    let slow = [probed(18_000, 200), probed(30_000, 206), probed(20_000, 206), Reading { ended: false, well: false }]
+    let seen: Vec<Reading> = [one for one in slow]
+    assert c.step(2 * SECOND, seen) == .Wait
+    assert started(c.step(8 * SECOND, seen)) == ["https://b.hetzner", "https://b.hetzner", "https://b.hetzner", "https://b.hetzner"]
+    let (c, next) = downloading()
+    assert c.ping == .Some(18.0) && c.phase == .Download
+    assert started(next) == ["https://c.ovh", "https://b.hetzner", "https://c.ovh", "https://b.hetzner"]
+}
+
+test "without its own server the closest one gives the ping, and without any there is no internet" {
+    let c = new_check(some_places())
+    let _ = c.step(SECOND, [])
+    // One that does not know ranges sends whole files and is not used.
+    let next = c.step(2 * SECOND, [FAILED, probed(9_000, 200), probed(20_000, 206), FAILED])
+    assert c.ping == .Some(20.0) && started(next)[0] == "https://b.hetzner"
+    let c = new_check(some_places())
+    let _ = c.step(SECOND, [])
+    assert c.step(2 * SECOND, [FAILED, FAILED, FAILED, FAILED]) == .End
+    assert c.trouble == .Some(.NoInternet) && !c.running()
+    let c = new_check(some_places())
+    let _ = c.step(SECOND, [])
+    assert c.step(2 * SECOND, [Reading { code: 429, ..FAILED }, FAILED, FAILED, FAILED]) == .End && c.trouble == .Some(.Busy)
+}
+
+test "each direction is measured for seven seconds, without its start" {
+    let (c, _) = downloading()
+    // 10 MB a second are 80 Mb/s.
+    let next = flow(mut c, 2 * SECOND, 10_000_000, 9)
+    assert started(next) == ["https://up"] && c.phase == .Upload
+    assert (c.down ?? 0.0) > 79.0 && (c.down ?? 0.0) < 81.0 && c.downs.len() > 60 && c.live() == 0.0
+    assert flow(mut c, 20 * SECOND, 1_000_000, 9) == .End
+    assert (c.up ?? 0.0) > 7.9 && (c.up ?? 0.0) < 8.1 && c.trouble.is_none() && !c.running()
+}
+
+test "no more is transferred than the page says" {
+    let (c, _) = downloading()
+    let next = flow(mut c, 2 * SECOND, 100_000_000, 9)
+    // 150 MB are there after a second and a half.
+    assert started(next) == ["https://up"] && c.downs.len() < 16
+    assert flow(mut c, 20 * SECOND, 100_000_000, 9) == .End && c.ups.len() < 7
+}
+
+test "servers that fail give way to others, and at last to the spare one" {
+    let (c, _) = downloading()
+    let seen: Vec<Reading> = [FAILED, FAILED, FAILED, FAILED]
+    assert started(c.step(3 * SECOND, seen)) == ["https://a.hetzner", "https://a.hetzner", "https://a.hetzner", "https://a.hetzner"]
+    assert started(c.step(4 * SECOND, seen)) == ["https://spare"]
+    // The upload is tried all the same.
+    assert started(c.step(5 * SECOND, [Reading { code: 429, ..FAILED }])) == ["https://up"]
+    assert c.trouble == .Some(.Busy) && c.down.is_none()
+    assert c.step(6 * SECOND, [FAILED]) == .End && c.trouble == .Some(.Part)
+    // One that never sends anything is given up too.
+    let (c, _) = downloading()
+    assert flow(mut c, 2 * SECOND, 0, 7) == .Wait
+    assert started(c.step(10 * SECOND, [moving(0)])).len() == 4
+}
+
+test "averages leave out the first second" {
+    let marks: Vec<(f64, u64)> = [(i.to_f64() / 10.0, if i < 10 { i * 100_000 } else { (i - 9) * 1_000_000 }) for i in 0u64..=40]
+    assert std.f64.round(average(marks) ?? 0.0) == 80.0
+    assert average([(0.0, 5)]).is_none() && average([]).is_none()
+}
+
+test "the dial gives slow and fast lines both room" {
+    assert on_dial(0.0) == 0.0 && on_dial(50.0) == 0.5 && on_dial(1000.0) == 1.0 && on_dial(9000.0) == 1.0
+    for i in 1..DIAL.len() {
+        assert on_dial(DIAL[i - 1]) < on_dial(DIAL[i])
+    }
+}
+
+test "the public servers are asked over https only" {
+    let places = public_places()
+    let all: Vec<str> = [places.ping.clone(), places.spare.clone(), places.upload.clone()]
+    all.append_move(places.files.clone())
+    assert all.len() == 12
+    for one in all {
+        assert one.starts_with("https://")
+    }
+    assert mix(places.files).len() == 4
+}
