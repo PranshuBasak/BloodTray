@@ -229,6 +229,10 @@ pub struct State {
     pub hover: Option<u64>,
     /// Whether there is a tray icon to hide to.
     pub tray: bool,
+    /// Whether Windows starts Traylit when the user signs in. `main` sets it at the start.
+    pub autostart: bool = false,
+    /// The path of the program itself, for that. `main` sets it.
+    pub program: str = "",
     /// What the list of cards showed last, and how many different things it has shown. The number
     /// names the list's scroll view, so a list of something else starts at its top.
     pub list: str,

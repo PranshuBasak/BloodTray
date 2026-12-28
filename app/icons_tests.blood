@@ -212,7 +212,7 @@ test "the brand mark is drawn in ink at the side asked for" {
         assert found.is_some()
         if found is .Some(mark) {
             assert mark.key == "brand"
-            assert sound(mark, 42, traylit.core.Rgb { r: 247, g: 247, b: 250 })
+            assert sound(mark, 42, traylit.core.Rgb { r: 255, g: 66, b: 88 })
             // The middle of its cross of arrows, and the corner outside it.
             assert mark.rgba[(21 * 42 + 21) * 4 + 3] == 255
             assert mark.rgba[3] == 0

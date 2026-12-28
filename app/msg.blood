@@ -125,6 +125,12 @@ pub enum Msg {
     SetOrder(traylit.core.Order),
     SetReveal(bool),
     SetPinned(bool),
+    /// Start with Windows, or no more.
+    SetAutostart(bool),
+    /// Windows refused that. The value is what holds.
+    AutostartFailed(bool),
+    /// The window has stayed with its corner here, in dots of the screens.
+    Moved(i32, i32),
     Online(OnlineMsg),
     Files(FilesMsg),
     Desk(DeskMsg),
@@ -185,6 +191,9 @@ pub enum Ask {
     /// Call `traylit.core.transform_live` with these and send what it gives back as
     /// `Msg.TextDone` with this `id`.
     RunText { id: u64, tool: str, input: str, mode: str, n: f64, en: bool },
+    /// Have Windows start Traylit when the user signs in, or no more. If that fails, send
+    /// `Msg.AutostartFailed`.
+    Autostart(bool),
     /// Work for the worker of an area.
     Online(OnlineOrder),
     Files(FilesOrder),

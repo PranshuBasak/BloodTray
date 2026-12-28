@@ -37,6 +37,14 @@ priv fn set_pinned(mut s: State, on: bool) -> Vec<Ask> {
     [.Pin(on), .SavePrefs]
 }
 
+priv fn set_autostart(mut s: State, on: bool) -> Vec<Ask> {
+    if on == s.autostart {
+        return []
+    }
+    s.autostart = on
+    [.Autostart(on)]
+}
+
 priv fn pick_folder(mut s: State) -> Vec<Ask> {
     if s.running.is_some() {
         s.notice = .Some(busy_notice(s.prefs.en))

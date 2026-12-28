@@ -152,7 +152,7 @@ pub fn load_icons(json: str, side: u32, wishes: Vec<IconWish>) -> Vec<IconBitmap
 }
 
 /// The brand mark, `side` pixels square, from `png`, the bytes of `assets/mark.png`. Its shape is
-/// drawn in the ink of the text, as the original tints it. `.None` if there is no picture to show.
+/// drawn in the accent, the red of Blood. `.None` if there is no picture to show.
 pub fn load_mark(png: [u8], side: u32) -> Option<IconBitmap> {
     if side == 0 {
         return .None
@@ -163,5 +163,5 @@ pub fn load_mark(png: [u8], side: u32) -> Option<IconBitmap> {
     if alpha.is_empty() {
         return .None
     }
-    .Some(IconBitmap { key: "brand", side, rgba: painted(alpha, INK) })
+    .Some(IconBitmap { key: "brand", side, rgba: painted(alpha, ACCENT) })
 }

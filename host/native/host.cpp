@@ -620,6 +620,7 @@ extern "C" uint32_t traylit_host_adopt(const uint8_t* title, size_t title_len) {
             g_main, WM_SETICON, ICON_BIG, reinterpret_cast<LPARAM>(g_main_big.handle)));
         g_old_small = reinterpret_cast<HICON>(SendMessageW(
             g_main, WM_SETICON, ICON_SMALL, reinterpret_cast<LPARAM>(g_main_small.handle)));
+        settle(g_main);
         return 1;
     } catch (...) {
         return 0;

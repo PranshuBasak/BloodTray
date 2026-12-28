@@ -175,6 +175,19 @@ priv fn apply(mut s: State, move msg: Msg) -> Vec<Ask> {
         .SetOrder(order) => set_order(mut s, order),
         .SetReveal(on) => set_reveal(mut s, on),
         .SetPinned(on) => set_pinned(mut s, on),
+        .SetAutostart(on) => set_autostart(mut s, on),
+        .AutostartFailed(on) => {
+            s.autostart = on
+            s.notice = .Some(autostart_failed_notice(s.prefs.en))
+            forget_cards(mut s)
+            []
+        }
+        .Moved(x, y) => if s.prefs.corner == .Some((x, y)) {
+            []
+        } else {
+            s.prefs.corner = .Some((x, y))
+            [.SavePrefs]
+        },
         .Online(news) => update_online(mut s, move news),
         .Files(news) => update_files(mut s, move news),
         .Desk(news) => update_desk(mut s, move news),
