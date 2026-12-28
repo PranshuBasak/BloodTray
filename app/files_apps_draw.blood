@@ -1,0 +1,174 @@
+namespace traylit.app
+
+// How the uninstaller looks.
+
+priv fn draw_apps(s: State, mut v: ui.View<Msg>, compact: bool, width: f32) {
+    let a = s.files.apps
+    if a.review is .Some(review) && a.removed is .Some(program) {
+        draw_review(s, mut v, review, program, compact, width)
+    } else if a.open is .Some(open) {
+        draw_program(s, mut v, open, compact, width)
+    } else {
+        draw_programs(s, mut v, compact, width)
+    }
+}
+
+priv fn draw_apps_trouble(s: State, mut v: ui.View<Msg>, compact: bool) {
+    let en = s.prefs.en
+    let .Some(trouble) = s.files.apps.trouble else { return }
+    let words = match trouble {
+        .Changed => tr(en, "Windows teď tenhle program uvádí jinak. Seznam je obnovený, vyber ho znovu.", "Windows lists this program differently now. The list is refreshed, choose it again."),
+        .CannotStart => tr(en, "Spuštění se nezdařilo. Zkus Nastavení Windows > Aplikace.", "Couldn't start it. Try Windows Settings > Apps."),
+        .Kept(why) => kept_in_words(why, en),
+    }
+    say(mut v, "trouble", words, alarm(), compact)
+}
+
+/// How much a program says it takes.
+priv fn program_size(one: traylit.files.Program) -> str {
+    if one.size > 0 { "~${size_in_words(one.size)}" } else { "" }
+}
+
+priv fn draw_programs(s: State, mut v: ui.View<Msg>, compact: bool, width: f32) {
+    let en = s.prefs.en
+    let a = s.files.apps
+    draw_apps_trouble(s, mut v, compact)
+    if a.removed is .Some(program) {
+        action(mut v, "review", "${tr(en, "Zkontrolovat zbytky", "Check for leftovers")}: ${program.name}", .Primary, true, button_height(compact), compact, .Files(.Apps(.Review)))
+    }
+    search_line(mut v, a.query, en, compact, { move text => Msg.Files(.Apps(.Query(move text))) })
+    let .Some(list) = a.list else {
+        draw_busy(s, mut v, tr(en, "Načítám programy…", "Reading the list of programs…"), compact)
+        return
+    }
+    let places = found_programs(a)
+    let side: f32 = if compact { 104.0 } else { 130.0 }
+    v.row("tools", ui.Box { align: .Center, gap: 8.0 }) { mut v =>
+        small_button(mut v, "sort", if a.by_size { tr(en, "Podle velikosti", "By size") } else { "A – Z" }, tr(en, "Změnit řazení", "Change the order"), side, compact, .Files(.Apps(.Sort)))
+        small_button(mut v, "refresh", tr(en, "Obnovit", "Refresh"), tr(en, "Obnovit seznam", "Refresh the list"), side, compact, .Files(.Apps(.Refresh)))
+        v.col("count", ui.Box {}) { mut v =>
+            remark(mut v, "words", "${tr(en, "Programů", "Programs")}: ${places.len()}", compact)
+        }
+    }
+    if places.is_empty() {
+        say(mut v, "none", tr(en, "Žádné výsledky.", "Nothing found."), muted(), compact)
+    }
+    let shown = std.num.min(a.lines, places.len())
+    v.col("lines", ui.Box { gap: 4.0 }) { mut v =>
+        for i in 0..shown {
+            let one = list[places[i]]
+            list_line(mut v, one.id, one.name, program_size(one), compact, width, .Files(.Apps(.Open(one.id.clone()))))
+        }
+    }
+    more_lines(mut v, shown, places.len(), en, compact, .Files(.Apps(.More)))
+    remark(mut v, "hint", tr(en, "Velikosti jsou odhady, které programy samy udávají. Aplikace z Microsoft Store najdeš v Nastavení Windows.", "Sizes are estimates by the programs themselves. Apps from the Microsoft Store are in Windows Settings."), compact)
+    action(mut v, "windows", tr(en, "Všechny aplikace ve Windows", "All apps in Windows"), .Plain, true, button_height(compact), compact, .Files(.Apps(.WindowsPage)))
+}
+
+/// One program, and the question before its uninstaller starts.
+priv fn draw_program(s: State, mut v: ui.View<Msg>, open: OpenProgram, compact: bool, width: f32) {
+    let en = s.prefs.en
+    let one = open.program
+    let height = button_height(compact)
+    let font = bold(if compact { 16.0 } else { 20.0 })
+    let st = text_style(mut v, font, ink())
+    v.text("name", one.name, st)
+    let about: Vec<str> = [part.clone() for part in [one.publisher.clone(), one.version.clone(), program_size(one)] if !part.is_empty()]
+    if !about.is_empty() {
+        say(mut v, "about", std.text.join(about, "  ·  "), muted(), compact)
+    }
+    draw_apps_trouble(s, mut v, compact)
+    if open.starting {
+        draw_busy(s, mut v, tr(en, "Spouštím odinstalaci…", "Starting the uninstaller…"), compact)
+        return
+    }
+    if open.sure && open.way is .Some(way) {
+        draw_way(s, mut v, way, compact, width)
+        return
+    }
+    if !one.folder.is_empty() {
+        draw_path(mut v, "folder", one.folder, compact, width)
+    }
+    action(mut v, "uninstall", tr(en, "Odinstalovat…", "Uninstall…"), .Primary, open.way.is_some(), height, compact, .Files(.Apps(.Ask)))
+    if !one.folder.is_empty() {
+        action(mut v, "measure", tr(en, "Změřit složku na mapě", "Scan its folder on the map"), .Plain, true, height, compact, .Files(.Apps(.Measure)))
+    }
+    action(mut v, "leave", tr(en, "← Zpět", "← Back"), .Plain, true, height, compact, .Files(.Apps(.Leave)))
+}
+
+/// What is about to be started.
+priv fn draw_way(s: State, mut v: ui.View<Msg>, way: traylit.files.WayOut, compact: bool, width: f32) {
+    let en = s.prefs.en
+    if way == .Settings {
+        say(mut v, "sure", tr(en, "Ve Windows vyhledej název výše a zvol Odinstalovat. Pak se vrať ke kontrole zbytků.", "Find the name above in Windows and choose Uninstall. Then come back to check for leftovers."), ink(), compact)
+        action(mut v, "copy", tr(en, "Kopírovat název", "Copy name"), .Plain, true, button_height(compact), compact, .Files(.Apps(.CopyName)))
+    } else {
+        say(mut v, "sure", tr(en, "Spustit odinstalační program? Může odebrat i tvoje data z programu. Nejdřív si ulož práci.", "Start the uninstaller? It may also remove your data in the program. Save your work first."), ink(), compact)
+        match way {
+            .Own(path) => draw_path(mut v, "starts", path, compact, width),
+            _ => remark(mut v, "starts", tr(en, "Odinstaluje ho Windows Installer.", "Windows Installer removes it."), compact),
+        }
+    }
+    let go = if way == .Settings { tr(en, "Otevřít nastavení Windows", "Open Windows Settings") } else { tr(en, "Spustit odinstalaci", "Start uninstaller") }
+    answers(mut v, tr(en, "Zrušit", "Cancel"), go, true, compact, .Files(.Apps(.Leave)), .Files(.Apps(.Start)))
+    draw_copied(s, mut v, compact)
+}
+
+/// The folders that a program may have left.
+priv fn draw_review(s: State, mut v: ui.View<Msg>, review: Review, program: traylit.files.Program, compact: bool, width: f32) {
+    let en = s.prefs.en
+    let height = button_height(compact)
+    let st = text_style(mut v, bold(if compact { 16.0 } else { 20.0 }), ink())
+    v.text("name", program.name, st)
+    draw_apps_trouble(s, mut v, compact)
+    let .Some((listed, found)) = review.found else {
+        draw_busy(s, mut v, tr(en, "Hledám zbytky…", "Looking for leftovers…"), compact)
+        return
+    }
+    if review.sure is .Some(place) && place < found.len() {
+        let left = found[place]
+        draw_path(mut v, "path", left.path, compact, width)
+        say(mut v, "size", "${size_in_words(left.size)}  ·  ${tr(en, "položek uvnitř", "entries inside")}: ${grouped(left.inside)}", muted(), compact)
+        if review.moving {
+            draw_busy(s, mut v, tr(en, "Přesouvám do koše…", "Moving to the Recycle Bin…"), compact)
+            return
+        }
+        say(mut v, "sure", tr(en, "Do koše půjde celá složka včetně nastavení a případných uložených her. Nejdřív se do ní podívej.", "The whole folder goes to the Recycle Bin, with settings and any saved games. Look inside first."), ink(), compact)
+        action(mut v, "show", tr(en, "Prohlédnout složku", "Look at the folder"), .Plain, true, height, compact, .Files(.Apps(.ShowLeftover(place))))
+        answers(mut v, tr(en, "Zrušit", "Cancel"), tr(en, "Do koše", "Move to bin"), true, compact, .Files(.Apps(.Leave)), .Files(.Apps(.Drop)))
+        return
+    }
+    if listed {
+        say(mut v, "listed", tr(en, "Windows program stále uvádí. Dokonči odinstalaci a zkontroluj to znovu.", "Windows still lists this program. Finish uninstalling it, then check again."), ink(), compact)
+    } else if found.is_empty() {
+        say(mut v, "clean", tr(en, "Na obvyklých místech po něm nic nezůstalo.", "Nothing is left of it in the usual places."), good(), compact)
+    } else {
+        say(mut v, "found", tr(en, "Tyhle složky mají jeho název. Než něco odebereš, podívej se dovnitř.", "These folders have its name. Look inside before you remove one."), ink(), compact)
+        for i in 0..found.len() {
+            draw_leftover(mut v, found[i], i, en, compact, width)
+        }
+    }
+    action(mut v, "again", tr(en, "Zkontrolovat znovu", "Check again"), if listed { .Primary } else { .Plain }, true, height, compact, .Files(.Apps(.CheckAgain)))
+    v.row("ends", ui.Box { gap: BUTTON_GAP }) { mut v =>
+        action(mut v, "leave", tr(en, "← Zpět", "← Back"), .Plain, true, height, compact, .Files(.Apps(.Leave)))
+        action(mut v, "done", tr(en, "Hotovo", "Done"), .Plain, true, height, compact, .Files(.Apps(.Done)))
+    }
+}
+
+priv fn draw_leftover(mut v: ui.View<Msg>, left: Leftover, place: u64, en: bool, compact: bool, width: f32) {
+    let box = v.style(ui.Style { bg: .Some(field_fill()), border_w: 1.0, border: .Some(line()), radius: 9.0 })
+    let pad: f32 = if compact { 8.0 } else { 12.0 }
+    v.col_ix(place, ui.Box { gap: 6.0, pad: ui.Insets.all(pad), style: box }) { mut v =>
+        draw_path(mut v, "path", left.path, compact, width - 2.0 * pad)
+        remark(mut v, "size", "${size_in_words(left.size)}  ·  ${tr(en, "položek uvnitř", "entries inside")}: ${grouped(left.inside)}", compact)
+        if left.stamp.is_none() {
+            remark(mut v, "fixed", tr(en, "Tady Traylit nic nepřesouvá. Smaž ji sám, pokud ji nepotřebuješ.", "Traylit moves nothing here. Remove it yourself if you don't need it."), compact)
+        }
+        v.row("buttons", ui.Box { gap: BUTTON_GAP }) { mut v =>
+            action(mut v, "show", tr(en, "Prohlédnout složku", "Look at the folder"), .Plain, true, list_height(compact), compact, .Files(.Apps(.ShowLeftover(place))))
+            if left.stamp.is_some() {
+                action(mut v, "drop", tr(en, "Přesunout do koše…", "Move to Recycle Bin…"), .Plain, true, list_height(compact), compact, .Files(.Apps(.AskDrop(place))))
+            }
+        }
+    }
+}

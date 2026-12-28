@@ -1,0 +1,189 @@
+namespace traylit.app
+
+// What the pages of the area "files" share: lines of text, long lists, paths, and rows of buttons.
+
+/// How many more lines of a long list one press shows.
+priv const LIST_STEP: u64 = 100
+
+/// The height of a line of a list.
+priv fn list_height(compact: bool) -> f32 {
+    if compact { 30.0 } else { 38.0 }
+}
+
+/// A paragraph.
+priv fn say(mut v: ui.View<Msg>, key: str, words: str, color: ui.Color, compact: bool) {
+    let st = text_style(mut v, regular(body_size(compact)), color)
+    v.text(key, words, st)
+}
+
+/// A smaller one, in the background.
+priv fn remark(mut v: ui.View<Msg>, key: str, words: str, compact: bool) {
+    let st = text_style(mut v, regular(if compact { 12.0 } else { 13.0 }), muted())
+    v.text(key, words, st)
+}
+
+/// `path` cut into lines that are at most `room` wide, after a stroke where that is possible. A path that
+/// something is to be done with is shown whole.
+priv fn path_lines(mut v: ui.View<Msg>, path: str, font: ui.Font, room: f32) -> Vec<str> {
+    let lines: Vec<str> = []
+    let row = ""
+    let parts = path.split("\\")
+    for i in 0..parts.len() {
+        let part = if i + 1 < parts.len() { "${parts[i]}\\" } else { parts[i].clone() }
+        if v.measure_text("$row$part", font) <= room {
+            row.push(part)
+            continue
+        }
+        if !row.is_empty() {
+            lines.push(row)
+            row = ""
+        }
+        // A name can be wider than the page by itself.
+        for c in part.chars() {
+            let longer = row.clone()
+            longer.push_char(c)
+            if !row.is_empty() && v.measure_text(longer, font) > room {
+                lines.push(row)
+                longer = ""
+                longer.push_char(c)
+            }
+            row = longer
+        }
+    }
+    if !row.is_empty() {
+        lines.push(row)
+    }
+    lines
+}
+
+/// The whole of `path`, in as many lines as it needs. Screen readers hear it in one.
+priv fn draw_path(mut v: ui.View<Msg>, key: str, path: str, compact: bool, width: f32) {
+    let font = bold(if compact { 12.5 } else { 14.0 })
+    let st = text_style(mut v, font, ink())
+    let lines = path_lines(mut v, path, font, width - 2.0)
+    let high = 1.45 * font.size_pt
+    let unseen = v.style(ui.Style { font: ui.Font.sized(0.0, ui.FACE_REGULAR), color: .Some(ui.Color.clear()) })
+    v.stack(key, ui.Box { h: .Fixed(high * lines.len().to_f32()) }) { mut v =>
+        v.text("whole", path, unseen)
+        v.col("lines", ui.Box {}) { mut v =>
+            v.decorative()
+            for i in 0..lines.len() {
+                v.row_ix(i, ui.Box { h: .Fixed(high), align: .Center }) { mut v =>
+                    v.text("words", lines[i], st)
+                }
+            }
+        }
+    }
+}
+
+/// A line of a list: `name`, and `value` at its end. All of it is one button.
+priv fn list_line(mut v: ui.View<Msg>, key: str, name: str, value: str, compact: bool, width: f32, move msg: Msg) {
+    let font = regular(body_size(compact))
+    let small = regular(if compact { 12.0 } else { 13.0 })
+    let st = text_style(mut v, font, ink())
+    let quiet = text_style(mut v, small, muted())
+    let end = std.f32.ceil(v.measure_text(value, small))
+    let words = fit(mut v, name, font, width - end - 34.0)
+    v.stack(key, ui.Box { h: .Fixed(list_height(compact)) }) { mut v =>
+        hit_area(mut v, if value.is_empty() { name.clone() } else { "$name, $value" }, framed(panel(), hover_fill(), line()), move msg)
+        v.row("face", ui.Box { h: .Fill, align: .Center, gap: 10.0, pad: ui.Insets.xy(10.0, 0.0) }) { mut v =>
+            v.decorative()
+            v.col("name", ui.Box {}) { mut v =>
+                v.text("words", words, st)
+            }
+            if !value.is_empty() {
+                v.col("value", ui.Box { w: .Fixed(end + 2.0) }) { mut v =>
+                    v.text("words", value, quiet)
+                }
+            }
+        }
+    }
+}
+
+/// Under a list that goes on: how much of it shows, and a button for more.
+priv fn more_lines(mut v: ui.View<Msg>, shown: u64, all: u64, en: bool, compact: bool, move msg: Msg) {
+    if shown < all {
+        action(mut v, "more", "${tr(en, "Zobrazit další", "Show more")} ($shown / $all)", .Plain, true, list_height(compact), compact, move msg)
+    }
+}
+
+/// Two buttons side by side: the way back, and the one that does it.
+priv fn answers(mut v: ui.View<Msg>, no: str, yes: str, ready: bool, compact: bool, move back: Msg, move go: Msg) {
+    v.row("answers", ui.Box { gap: BUTTON_GAP }) { mut v =>
+        action(mut v, "no", no, .Plain, true, button_height(compact), compact, move back)
+        action(mut v, "yes", yes, .Primary, ready, button_height(compact), compact, move go)
+    }
+}
+
+/// A narrow button of a row.
+priv fn small_button(mut v: ui.View<Msg>, key: str, words: str, name: str, width: f32, compact: bool, move msg: Msg) {
+    let st = text_style(mut v, bold(if compact { 12.0 } else { 13.0 }), ink())
+    v.stack(key, ui.Box { w: .Fixed(width), h: .Fixed(list_height(compact)) }) { mut v =>
+        hit_area(mut v, name, framed(field_fill(), hover_fill(), line()), move msg)
+        centred(mut v, words, st)
+    }
+}
+
+/// The field that a list is searched with.
+priv fn search_line(mut v: ui.View<Msg>, query: str, en: bool, compact: bool, send: |move str| -> Msg) {
+    line_field(mut v, "query", tr(en, "Hledat…", "Search…"), query, compact, false, .Left, send)
+}
+
+/// What a worker is doing, with an arc that turns. `more` is what it is at.
+priv fn draw_busy(s: State, mut v: ui.View<Msg>, words: str, compact: bool) {
+    let st = text_style(mut v, bold(if compact { 14.0 } else { 16.0 }), ink())
+    v.row("busy", ui.Box { h: .Fixed(28.0), align: .Center, gap: 10.0 }) { mut v =>
+        v.col("spin", ui.Box { w: .Fixed(16.0) }) { mut v =>
+            if in_sight(s) {
+                ui.kit.spinner(mut v, "arc", 16.0, ink())
+            }
+        }
+        v.text("words", words, st)
+    }
+}
+
+/// Numbers with what they count under them, side by side.
+priv fn draw_facts(mut v: ui.View<Msg>, facts: Vec<(str, str)>, compact: bool) {
+    let big = text_style(mut v, bold(if compact { 16.0 } else { 19.0 }), ink())
+    let small = text_style(mut v, regular(12.0), muted())
+    let box = v.style(ui.Style { bg: .Some(field_fill()), border_w: 1.0, border: .Some(line()), radius: 9.0 })
+    v.row("facts", ui.Box { gap: 8.0, pad: ui.Insets.all(if compact { 8.0 } else { 12.0 }), style: box }) { mut v =>
+        for i in 0..facts.len() {
+            v.col_ix(i, ui.Box { gap: 2.0 }) { mut v =>
+                v.text("about", facts[i].0, small)
+                v.text("number", facts[i].1, big)
+            }
+        }
+    }
+}
+
+/// `1 234 567` in groups of three.
+priv fn grouped(n: u64) -> str {
+    let digits = "$n"
+    let out = ""
+    for i in 0..digits.len() {
+        if i > 0 && (digits.len() - i) % 3 == 0 {
+            out.push(" ")
+        }
+        out.push(digits[i..i + 1])
+    }
+    out
+}
+
+/// Minutes and seconds since `since_ns`.
+priv fn since_in_words(s: State, since_ns: u64) -> str {
+    let seconds = std.u64.saturating_sub(s.now_ns, since_ns) / 1_000_000_000
+    let rest = seconds % 60
+    "${seconds / 60}:${if rest < 10 { "0" } else { "" }}$rest"
+}
+
+/// Why something is still where it was, and what to do.
+priv fn kept_in_words(why: traylit.files.Kept, en: bool) -> str {
+    match why {
+        .Protected => tr(en, "Tohle patří Windows, programu nebo jinému uživateli. Traylit to nepřesune.", "This belongs to Windows, a program or another user. Traylit won't move it."),
+        .Changed => tr(en, "Mezitím se to změnilo. Obnov seznam a zkus to znovu.", "This has changed in the meantime. Refresh and try again."),
+        .NoBin => tr(en, "Tahle jednotka nemá koš, soubory by zmizely natrvalo. Nic se nepřesunulo.", "This drive has no Recycle Bin, so it would be gone for good. Nothing was moved."),
+        .TooLarge => tr(en, "Tohle je větší než koš a zmizelo by natrvalo. Nic se nepřesunulo.", "This is larger than the Recycle Bin and would be gone for good. Nothing was moved."),
+        .Failed => tr(en, "Přesun do koše selhal. Zavři programy, které to používají, a zkus to znovu.", "Couldn't move it to the Recycle Bin. Close the programs that use it and try again."),
+    }
+}

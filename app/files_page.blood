@@ -1,87 +1,141 @@
 namespace traylit.app
 
-// The pages of the area "files": the disk map, the uninstaller, duplicates, restoring and the sorter. `areas.blood` calls what is here.
+// The pages of the area "files": the disk map, the uninstaller, duplicates, restoring and the sorter.
+// `areas.blood` calls what is here, and here it is passed on to the file of each tool.
 
 /// What the pages of this area keep. It stays while other pages show.
 pub struct FilesState {
-    pub idle: bool = true,
+    /// How many orders have been given that have an answer. An answer to an older one is not shown.
+    pub turn: u64 = 0,
+    /// The drives of this PC, once they are known.
+    pub drives: Option<Vec<traylit.files.Drive>> = .None,
+    pub disk: DiskState = DiskState {},
+    pub apps: AppsState = AppsState {},
+    pub twins: TwinsState = TwinsState {},
+    pub rescue: RescueState = RescueState {},
+    pub sorter: SorterState,
 }
 
 pub fn new_files() -> FilesState {
-    FilesState {}
+    FilesState { sorter: new_sorter() }
 }
 
 /// What the user did on a page of this area, or what `files_work` or `files_turn` has to tell.
 pub enum FilesMsg {
-    Nothing,
+    Drives(Vec<traylit.files.Drive>),
+    Disk(DiskEdit),
+    DiskNews(DiskNews),
+    Apps(AppsEdit),
+    AppsNews(AppsNews),
+    Twins(TwinsEdit),
+    TwinsNews(TwinsNews),
+    Rescue(RescueEdit),
+    RescueNews(RescueNews),
+    Sorter(SorterEdit),
+    SorterNews(SorterNews),
 }
 
-/// What `files_work` is to do, on its own thread.
+/// What `files_work` is to do, on its own threads.
 @derive(Eq)
 pub enum FilesOrder {
-    Nothing,
+    Drives,
+    Disk(DiskOrder),
+    Apps(AppsOrder),
+    Twins(TwinsOrder),
+    Rescue(RescueOrder),
+    Sorter(SorterOrder),
 }
 
-/// The tool `id` of this area has been opened.
+/// Whether the tool `id` works with files that are named in a question, which has to be asked anew when
+/// the page comes back.
 priv fn files_opened(mut s: State, id: str) -> Vec<Ask> {
-    let _ = id
-    s.files.idle = true
-    []
+    match id.clone() {
+        "disk" => disk_opened(mut s),
+        "uninstall" => apps_opened(mut s),
+        "restore" => rescue_opened(mut s),
+        "sorter" => sorter_opened(mut s),
+        _ => [],
+    }
 }
 
 priv fn update_files(mut s: State, move msg: FilesMsg) -> Vec<Ask> {
     match move msg {
-        .Nothing => {
-            s.files.idle = true
+        .Drives(drives) => {
+            s.files.drives = .Some(move drives)
+            choose_rescue_drives(mut s)
             []
         }
+        .Disk(edit) => edit_disk(mut s, move edit),
+        .DiskNews(news) => disk_came(mut s, move news),
+        .Apps(edit) => edit_apps(mut s, move edit),
+        .AppsNews(news) => apps_came(mut s, move news),
+        .Twins(edit) => edit_twins(mut s, move edit),
+        .TwinsNews(news) => twins_came(mut s, move news),
+        .Rescue(edit) => edit_rescue(mut s, move edit),
+        .RescueNews(news) => rescue_came(mut s, move news),
+        .Sorter(edit) => edit_sorter(mut s, move edit),
+        .SorterNews(news) => sorter_came(mut s, move news),
     }
 }
 
-/// Files or folders were dropped on the page of the tool `id`.
+/// Files or folders were dropped on the page of the tool `id`. The first folder among them is the one to
+/// look at; nothing starts by a drop but looking.
 priv fn files_dropped(mut s: State, id: str, move paths: Vec<str>) -> Vec<Ask> {
-    let _ = (id.len(), paths.len())
-    s.files.idle = true
-    []
+    if paths.is_empty() {
+        return []
+    }
+    folder_chosen(mut s, id, paths[0].clone())
+}
+
+/// The user chose `path` for the tool `id`, in the dialog or by a drop.
+priv fn folder_chosen(mut s: State, id: str, path: str) -> Vec<Ask> {
+    match id.clone() {
+        "disk" => start_scan(mut s, path),
+        "duplicate" => choose_twins(mut s, path),
+        "sorter" => choose_sorted(mut s, path),
+        _ => [],
+    }
+}
+
+/// Lets the user choose a folder for the open tool.
+priv fn pick_files_folder(mut s: State) -> Vec<Ask> {
+    if s.dialog.is_some() {
+        return []
+    }
+    s.dialog = .Some(.Files(open_id(s)))
+    [.PickFolder]
 }
 
 /// Whether the page of `id` moves by itself, so that the window is drawn anew with each tick.
 priv fn files_ticks(s: State, id: str) -> bool {
-    let _ = id
-    !s.files.idle
+    match id.clone() {
+        // Their clocks run on.
+        "disk" => s.files.disk.scan.is_some(),
+        "duplicate" => s.files.twins.running.is_some(),
+        _ => false,
+    }
 }
 
 priv fn files_page(s: State, mut v: ui.View<Msg>, id: str, compact: bool, width: f32) {
-    let _ = (id.len(), width)
-    let st = text_style(mut v, regular(body_size(compact)), muted())
-    v.text("later", tr(s.prefs.en, "Přijde v některé z dalších verzí", "Coming in a later version"), st)
+    match id.clone() {
+        "disk" => draw_disk(s, mut v, compact, width),
+        "uninstall" => draw_apps(s, mut v, compact, width),
+        "duplicate" => draw_twins(s, mut v, compact, width),
+        "restore" => draw_rescue(s, mut v, compact, width),
+        "sorter" => draw_sorter(s, mut v, compact, width),
+        _ => {}
+    }
 }
 
 /// On the window's thread, on every turn of the loop (20 times a second), so it has to be quick.
 priv fn files_turn(mut s: State) -> Vec<Msg> needs { traylit.files.FilesSys } {
-    let _ = s.files.idle
-    []
+    // The window may have another size since the map was drawn.
+    if disk_is_stale(s) { [.Files(.Disk(.Resized))] } else { [] }
 }
 
-/// The worker of this area: does one order after another until `orders` is closed. It gives up what
-/// it is doing once `quit` is set. `news` go to `update_files`.
-priv fn files_work(orders: std.sync.Channel<FilesOrder>, news: std.sync.Channel<FilesMsg>, programs: traylit.engine.Programs, quit: std.sync.Shared<std.sync.Atomic<u64>>) needs { traylit.files.FilesSys, std.sys.Clock, std.sys.Fs, std.sys.Process } {
-    let _ = programs.temp.len()
-    loop {
-        let next = try orders.recv()
-        let .Ok(order) = next else { return }
-        if asked_to_stop(quit) {
-            return
-        }
-        match order {
-            .Nothing => {
-                let _ = news.try_send(.Nothing)
-            }
-        }
-    }
-}
-
-/// The app ends: gives back everything that was changed in Windows. On the window's thread.
+/// The app ends. Nothing in Windows was changed that would have to be put back: the workers stop by
+/// themselves, and what the sorter has moved is written down.
 priv fn files_closed(mut s: State) needs { traylit.files.FilesSys } {
-    s.files.idle = true
+    s.files.disk.scan = .None
+    s.files.twins.running = .None
 }
