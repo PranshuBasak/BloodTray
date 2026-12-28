@@ -205,3 +205,13 @@ test "the folders of PATH come apart, without those that are no whole paths" {
     assert whole_folders("C:\\a;;\"D:\\b c\\\"; E:\\d ;bin;.") == ["C:\\a", "D:\\b c\\", "E:\\d"]
     assert whole_folders("").is_empty()
 }
+
+test "the command line for the start with Windows gives its program back" {
+    let path = r"C:\Dílna & spol\Traylit.exe"
+    assert autostart_command(path) == "\"C:\\Dílna & spol\\Traylit.exe\" --autostart"
+    assert autostart_program(autostart_command(path)) == path
+    for strange in ["", "\"", "Traylit.exe --autostart", "\"C:\\a.exe\"", "\" --autostart"] {
+        assert autostart_program(strange) == ""
+    }
+    assert started_by_windows(["--autostart"]) && !started_by_windows(["--headless-render", "a.png"])
+}

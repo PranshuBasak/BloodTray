@@ -83,3 +83,31 @@ priv fn maximizable(prefs: traylit.core.Prefs) -> bool {
 priv fn mark_side(scale: f32) -> u32 {
     std.f32.round(27.0 * scale).to_f64().to_u64().to_u32()
 }
+
+/// What was last seen of the window's corner.
+@derive(Copy)
+priv struct Cornered {
+    priv corner: Option<(i32, i32)> = .None,
+    /// When it last changed, while that has not been reported.
+    priv since_ns: Option<u64> = .None,
+}
+
+/// Takes in where the window's corner is now. `Msg.Moved` follows once it has stayed for a while: a
+/// drag across the screen is one move. Where the window opened is no news.
+priv fn watch_corner(mut c: Cornered, seen: Option<(i32, i32)>, now_ns: u64) -> Option<Msg> {
+    let .Some((x, y)) = seen else {
+        c.since_ns = .None
+        return .None
+    }
+    let first = c.corner.is_none()
+    if c.corner != seen {
+        c.corner = seen
+        c.since_ns = if first { .None } else { .Some(now_ns) }
+        return .None
+    }
+    if c.since_ns is .Some(since) && now_ns >= std.u64.saturating_add(since, SETTLE_NS) {
+        c.since_ns = .None
+        return .Some(.Moved(x, y))
+    }
+    .None
+}

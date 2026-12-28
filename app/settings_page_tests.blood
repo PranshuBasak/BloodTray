@@ -196,3 +196,27 @@ test "the controls of the settings page have names and are reached with Tab" {
         ])
     }
 }
+
+test "the start with Windows is switched on the settings page, and goes back if Windows refuses" {
+    provide { std.sys.SystemFs } {
+        let rig = settings_page()?
+        assert !rig.app.state.autostart
+        activate(mut rig, "Start with Windows")
+        assert rig.app.state.autostart && taken(mut rig) == [Ask.Autostart(true)]
+        deliver(mut rig, .AutostartFailed(false))
+        assert !rig.app.state.autostart && taken(mut rig).is_empty()
+        assert shows(rig, "Windows didn't accept the change to the start with Windows.")
+        deliver(mut rig, .SetAutostart(false))
+        assert taken(mut rig).is_empty()
+    }
+}
+
+test "a moved window is remembered once" {
+    provide { std.sys.SystemFs } {
+        let rig = settings_page()?
+        deliver(mut rig, .Moved(-1900, 40))
+        assert rig.app.state.prefs.corner == .Some((-1900, 40)) && taken(mut rig) == [Ask.SavePrefs]
+        deliver(mut rig, .Moved(-1900, 40))
+        assert taken(mut rig).is_empty()
+    }
+}
