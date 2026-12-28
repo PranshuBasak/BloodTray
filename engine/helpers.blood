@@ -30,8 +30,6 @@ pub struct Helper {
 priv const YTDLP: str = "yt-dlp.exe"
 priv const NODE: str = "node.exe"
 
-
-
 /// yt-dlp, whose digest is in the `SHA2-256SUMS` of its release.
 priv fn ytdlp() -> Helper {
     let version = "2026.12.12"

@@ -1,87 +1,209 @@
 namespace traylit.app
 
-// The pages of the area "online": the downloads, the speed test and the limiter. `areas.blood` calls what is here.
+// The pages of the area "online": the downloads, the speed test and the limiter. `areas.blood` calls what
+// is here. The downloads are jobs like those of the file tools; their page is `online_download.blood`.
 
 /// What the pages of this area keep. It stays while other pages show.
 pub struct OnlineState {
-    pub idle: bool = true,
+    /// What a tool still needs from the internet before it can work, once that has been looked for.
+    pub missing: Option<(str, Vec<traylit.engine.Helper>)> = .None,
+    /// The speed test, and whether it is to go on. The turn of the loop starts and ends it.
+    pub check: traylit.online.Check,
+    pub checking: bool = false,
+    /// Where the needle of its dial is, which follows the speed.
+    pub needle: f32 = 0.0,
+    pub limiter: LimiterState,
 }
 
 pub fn new_online() -> OnlineState {
-    OnlineState {}
+    OnlineState { check: traylit.online.no_check(), limiter: new_limiter() }
 }
 
 /// What the user did on a page of this area, or what `online_work` or `online_turn` has to tell.
 pub enum OnlineMsg {
-    Nothing,
+    /// Something on the open page has changed, so it is drawn anew.
+    Moved,
+    /// What the tool with this id still needs from the internet.
+    Missing(str, Vec<traylit.engine.Helper>),
+    /// The user agrees that the open tool gets what it needs.
+    FetchHelpers,
+    /// Put the address in the clipboard into the empty field.
+    PasteAddress,
+    StartCheck,
+    StopCheck,
+    Limiter(LimiterMsg),
 }
 
 /// What `online_work` is to do, on its own thread.
 @derive(Eq)
 pub enum OnlineOrder {
-    Nothing,
+    /// See what this tool still needs from the internet.
+    LookFor(str),
+    /// Limit this, or this one process. Windows asks the user, and the worker waits for that.
+    StartLimit(traylit.online.Limit, Option<traylit.online.Target>),
+    /// Measure what each process receives. Windows asks as well.
+    StartMeasuring,
+    /// Find out which process this name and number stand for.
+    FindTarget(str, u32),
+}
+
+/// Whether the tool's page can show what it needs from the internet.
+priv fn needs_helpers(id: str) -> bool {
+    !traylit.engine.helpers_for(id).is_empty()
 }
 
 /// The tool `id` of this area has been opened.
 priv fn online_opened(mut s: State, id: str) -> Vec<Ask> {
-    let _ = id
-    s.online.idle = true
-    []
+    if id == "limiter" {
+        load_limit(mut s)
+    }
+    if !needs_helpers(id) {
+        return []
+    }
+    s.online.missing = .None
+    [.Online(.LookFor(id.clone()))]
 }
 
 priv fn update_online(mut s: State, move msg: OnlineMsg) -> Vec<Ask> {
     match move msg {
-        .Nothing => {
-            s.online.idle = true
+        .Moved => [],
+        .Missing(id, helpers) => {
+            s.online.missing = .Some((id, helpers))
             []
         }
+        .FetchHelpers => fetch_missing(mut s),
+        .PasteAddress => if open_address_job(s) && s.form.input.text().is_empty() { [.Paste(.Input)] } else { [] },
+        .StartCheck => {
+            if s.page == .Tool && open_id(s) == "netcheck" && !s.online.checking {
+                s.online.check = traylit.online.new_check(traylit.online.public_places())
+                s.online.checking = true
+            }
+            []
+        }
+        .StopCheck => {
+            s.online.checking = false
+            []
+        }
+        .Limiter(edit) => update_limiter(mut s, move edit),
     }
 }
 
-/// Files or folders were dropped on the page of the tool `id`.
+/// What the open tool still needs from the internet, as far as that is known.
+priv fn missing_now(s: State) -> Vec<traylit.engine.Helper> {
+    if s.online.missing is .Some((id, helpers)) && id == open_id(s) { helpers.clone() } else { [] }
+}
+
+/// Starts the job that fetches what the open tool needs, unless a job runs already.
+priv fn fetch_missing(mut s: State) -> Vec<Ask> {
+    if s.page != .Tool || s.running.is_some() || missing_now(s).is_empty() {
+        return []
+    }
+    let job = traylit.engine.Job { kind: traylit.engine.HELPERS, source: "", option: open_id(s), en: s.prefs.en }
+    s.running = .Some(Running { job: job.clone(), stopping: false, files: [] })
+    s.notice = .None
+    // The banner of the running job pushes the cards down.
+    forget_cards(mut s)
+    [.StartJob(move job)]
+}
+
+/// A job of the tool `kind` has ended. What the open tool needs may now be there, or be gone.
+priv fn helpers_ended(mut s: State, kind: str) -> Vec<Ask> {
+    let id = open_id(s)
+    let about = kind == traylit.engine.HELPERS || kind == id
+    if s.page == .Tool && about && area_of(id) == .Some(.Online) && needs_helpers(id) { [.Online(.LookFor(id))] } else { [] }
+}
+
+/// Files or folders were dropped on the page of the tool `id`. None of these takes any.
 priv fn online_dropped(mut s: State, id: str, move paths: Vec<str>) -> Vec<Ask> {
-    let _ = (id.len(), paths.len())
-    s.online.idle = true
+    let _ = (id.len(), paths.len(), s.online.checking)
     []
 }
 
-/// Whether the page of `id` moves by itself, so that the window is drawn anew with each tick.
+/// Whether the page of `id` moves by itself, so that the window is drawn anew with each tick. Here
+/// `online_turn` says when there is something new.
 priv fn online_ticks(s: State, id: str) -> bool {
-    let _ = id
-    !s.online.idle
+    let _ = (id.len(), s.online.checking)
+    false
 }
 
 priv fn online_page(s: State, mut v: ui.View<Msg>, id: str, compact: bool, width: f32) {
-    let _ = (id.len(), width)
-    let st = text_style(mut v, regular(body_size(compact)), muted())
-    v.text("later", tr(s.prefs.en, "Přijde v některé z dalších verzí", "Coming in a later version"), st)
+    match id.clone() {
+        "netcheck" => draw_check_page(s, mut v, compact, width),
+        "limiter" => draw_limiter(s, mut v, compact, width),
+        _ => draw_download(s, mut v, compact, width),
+    }
 }
+
+/// The part of the way to the speed that the needle goes in each turn.
+priv const NEEDLE_STEP: f32 = 0.3
 
 /// On the window's thread, on every turn of the loop (20 times a second), so it has to be quick.
 priv fn online_turn(mut s: State) -> Vec<Msg> needs { traylit.online.OnlineSys } {
-    let _ = s.online.idle
-    []
+    let checked = turn_check(mut s)
+    let limited = turn_limiter(mut s)
+    if checked || limited { [.Online(.Moved)] } else { [] }
+}
+
+/// Moves the speed test on. True if its page has something new to show.
+priv fn turn_check(mut s: State) -> bool needs { traylit.online.OnlineSys } {
+    let here = s.page == .Tool && open_id(s) == "netcheck"
+    // It costs up to 200 MB, so it does not go on where nobody sees it.
+    if !here {
+        s.online.checking = false
+    }
+    if s.online.checking {
+        let _ = s.online.check.turn()
+        s.online.checking = s.online.check.running()
+    } else if s.online.check.running() {
+        s.online.check.stop()
+    }
+    let target = dial_target(s)
+    let off = target - s.online.needle
+    if off == 0.0 {
+        return here && s.online.checking
+    }
+    s.online.needle = if std.f32.abs(off) < 0.05 { target } else { s.online.needle + off * NEEDLE_STEP }
+    here
 }
 
 /// The worker of this area: does one order after another until `orders` is closed. It gives up what
 /// it is doing once `quit` is set. `news` go to `update_online`.
 priv fn online_work(orders: std.sync.Channel<OnlineOrder>, news: std.sync.Channel<OnlineMsg>, programs: traylit.engine.Programs, quit: std.sync.Shared<std.sync.Atomic<u64>>) needs { traylit.online.OnlineSys, std.sys.Clock, std.sys.Fs, std.sys.Process } {
-    let _ = programs.temp.len()
     loop {
         let next = try orders.recv()
         let .Ok(order) = next else { return }
         if asked_to_stop(quit) {
             return
         }
-        match order {
-            .Nothing => {
-                let _ = news.try_send(.Nothing)
+        let answer: OnlineMsg = match order {
+            .LookFor(id) => .Missing(id.clone(), traylit.engine.missing_helpers(id, programs)),
+            .StartLimit(limit, target) => {
+                if target is .Some(one) && !one.lives() {
+                    .Limiter(.Gone)
+                } else {
+                    .Limiter(.Started(traylit.online.start_limit(limit, target, traylit.engine.driver_folder(programs))))
+                }
             }
+            .StartMeasuring => .Limiter(.Measuring(traylit.online.start_measuring())),
+            .FindTarget(name, pid) => .Limiter(.Found(traylit.online.target_of(name, pid))),
         }
+        if asked_to_stop(quit) {
+            // Nobody is left to end what Windows has just allowed.
+            if answer is .Limiter(.Started(handle)) {
+                traylit.online.stop_limit(handle)
+            }
+            if answer is .Limiter(.Measuring(handle)) {
+                traylit.online.stop_limit(handle)
+            }
+            return
+        }
+        // Refused only once the window is gone.
+        let _ = news.try_send(answer)
     }
 }
 
 /// The app ends: gives back everything that was changed in Windows. On the window's thread.
 priv fn online_closed(mut s: State) needs { traylit.online.OnlineSys } {
-    s.online.idle = true
+    s.online.check.stop()
+    end_limits(mut s)
 }

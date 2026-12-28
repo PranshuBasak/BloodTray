@@ -1,7 +1,8 @@
 namespace traylit.online
 
-test "the C++ side answers" {
+test "the clock goes on" {
     provide { OnlineSys } {
-        assert ready()
+        let first = now()
+        assert first > 0 && now() >= first
     }
 }

@@ -163,6 +163,10 @@ pub struct Graph {
     priv last: Option<(u64, Vec<(u64, u64)>)> = .None,
 }
 
+pub fn new_graph() -> Graph {
+    Graph {}
+}
+
 /// Whether it is time to read the counters again.
 pub fn Graph.due(g: Graph, now: u64) -> bool {
     if g.last is .Some(last) { std.u64.saturating_sub(now, last.0) >= POINT_NS } else { true }
@@ -322,8 +326,8 @@ pub fn limit_apart(args: Vec<str>, files: Vec<(str, str)>) -> u8 needs { OnlineS
     }
     let (_, random) = std.sys.Fs.temp_seed(safe)
     let folder = std.path.join_in(std.path.host_flavor(), safe, "Traylit-Limiter-${random % 1_000_000_000}")
-    let copied = try copy_checked(args[2], folder, files)
-    let status: u8 = if copied is .Ok(dll) { OnlineSys.limiter_work(args[1], dll).to_u8() } else { 1 }
+    let copied: Option<str> = try copy_checked(args[2], folder, files)
+    let status: u8 = if copied is .Some(dll) { OnlineSys.limiter_work(args[1], dll).to_u8() } else { 1 }
     // Windows still uses the driver's file for a moment, and one that stays does no harm.
     for (name, _) in files {
         let _ = (try std.sys.Fs.remove(std.path.join_in(std.path.host_flavor(), folder, name))).is_ok()

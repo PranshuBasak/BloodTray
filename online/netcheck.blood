@@ -130,6 +130,11 @@ pub fn new_check(move places: Places) -> Check {
     Check { phase: .Ping, places: move places }
 }
 
+/// The state before the first test: nothing measured, and nothing to do.
+pub fn no_check() -> Check {
+    Check { phase: .Over, places: Places { ping: "", files: [], spare: "", upload: "" } }
+}
+
 pub fn Check.running(c: Check) -> bool {
     c.phase != .Over
 }

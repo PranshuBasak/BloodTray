@@ -119,6 +119,9 @@ pub fn main() -> u8 {
         if traylit.engine.is_work(args) {
             // A child of this app that works on one file, and has no window.
             traylit.engine.work(args)
+        } else if traylit.online.is_limiter(args) {
+            // A copy with administrator rights that only limits or measures, and has no window.
+            traylit.online.limit_apart(args, traylit.engine.driver_files())
         } else {
             launch(render_only(args), args)
         }
