@@ -1,0 +1,7 @@
+namespace traylit.sound
+
+test "the C++ side answers" {
+    provide { SoundSys } {
+        assert ready()
+    }
+}

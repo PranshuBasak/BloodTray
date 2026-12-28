@@ -41,8 +41,8 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
   let backtrace = clamp(p - sample_velocity(p) / 60.0, 0.5 / vec2f(grid.dye_size), 1.0 - 0.5 / vec2f(grid.dye_size));
   var color = 0.989 * sample_dye(backtrace);
 
-  color += vec4f(0.26, 1.15, 0.68, 1.0) * emitter_weight(p, input.idle_a, aspect) * 0.05;
-  color += vec4f(0.04, 0.42, 0.34, 1.0) * emitter_weight(p, input.idle_b, aspect) * 0.05;
+  color += vec4f(1.15, 0.20, 0.28, 1.0) * emitter_weight(p, input.idle_a, aspect) * 0.05;
+  color += vec4f(0.46, 0.04, 0.12, 1.0) * emitter_weight(p, input.idle_b, aspect) * 0.05;
   if (input.pointer_active > 0.0) {
     let weight = segment_weight(p, input.pointer_from, input.pointer_to, 0.002, aspect);
     color += input.pointer_color * weight * 0.10;

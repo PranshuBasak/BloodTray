@@ -1,0 +1,87 @@
+namespace traylit.app
+
+// The pages of the area "files": the disk map, the uninstaller, duplicates, restoring and the sorter. `areas.blood` calls what is here.
+
+/// What the pages of this area keep. It stays while other pages show.
+pub struct FilesState {
+    pub idle: bool = true,
+}
+
+pub fn new_files() -> FilesState {
+    FilesState {}
+}
+
+/// What the user did on a page of this area, or what `files_work` or `files_turn` has to tell.
+pub enum FilesMsg {
+    Nothing,
+}
+
+/// What `files_work` is to do, on its own thread.
+@derive(Eq)
+pub enum FilesOrder {
+    Nothing,
+}
+
+/// The tool `id` of this area has been opened.
+priv fn files_opened(mut s: State, id: str) -> Vec<Ask> {
+    let _ = id
+    s.files.idle = true
+    []
+}
+
+priv fn update_files(mut s: State, move msg: FilesMsg) -> Vec<Ask> {
+    match move msg {
+        .Nothing => {
+            s.files.idle = true
+            []
+        }
+    }
+}
+
+/// Files or folders were dropped on the page of the tool `id`.
+priv fn files_dropped(mut s: State, id: str, move paths: Vec<str>) -> Vec<Ask> {
+    let _ = (id.len(), paths.len())
+    s.files.idle = true
+    []
+}
+
+/// Whether the page of `id` moves by itself, so that the window is drawn anew with each tick.
+priv fn files_ticks(s: State, id: str) -> bool {
+    let _ = id
+    !s.files.idle
+}
+
+priv fn files_page(s: State, mut v: ui.View<Msg>, id: str, compact: bool, width: f32) {
+    let _ = (id.len(), width)
+    let st = text_style(mut v, regular(body_size(compact)), muted())
+    v.text("later", tr(s.prefs.en, "Přijde v některé z dalších verzí", "Coming in a later version"), st)
+}
+
+/// On the window's thread, on every turn of the loop (20 times a second), so it has to be quick.
+priv fn files_turn(mut s: State) -> Vec<Msg> needs { traylit.files.FilesSys } {
+    let _ = s.files.idle
+    []
+}
+
+/// The worker of this area: does one order after another until `orders` is closed. It gives up what
+/// it is doing once `quit` is set. `news` go to `update_files`.
+priv fn files_work(orders: std.sync.Channel<FilesOrder>, news: std.sync.Channel<FilesMsg>, programs: traylit.engine.Programs, quit: std.sync.Shared<std.sync.Atomic<u64>>) needs { traylit.files.FilesSys, std.sys.Clock, std.sys.Fs, std.sys.Process } {
+    let _ = programs.temp.len()
+    loop {
+        let next = try orders.recv()
+        let .Ok(order) = next else { return }
+        if asked_to_stop(quit) {
+            return
+        }
+        match order {
+            .Nothing => {
+                let _ = news.try_send(.Nothing)
+            }
+        }
+    }
+}
+
+/// The app ends: gives back everything that was changed in Windows. On the window's thread.
+priv fn files_closed(mut s: State) needs { traylit.files.FilesSys } {
+    s.files.idle = true
+}

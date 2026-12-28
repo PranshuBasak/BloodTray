@@ -175,7 +175,14 @@ priv fn take_files(mut s: State, move paths: Vec<str>) -> Vec<Ask> {
 }
 
 priv fn drop_files(mut s: State, move paths: Vec<str>) -> Vec<Ask> {
-    if takes_file(s) { take_files(mut s, move paths) } else { [] }
+    if takes_file(s) {
+        return take_files(mut s, move paths)
+    }
+    if s.page != .Tool {
+        return []
+    }
+    let id = open_id(s)
+    area_dropped(mut s, id, move paths)
 }
 
 priv fn pick(mut s: State) -> Vec<Ask> {

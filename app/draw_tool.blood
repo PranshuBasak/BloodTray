@@ -49,7 +49,7 @@ priv fn draw_page(mut v: ui.View<Msg>, page: str, compact: bool, room: f32, gap:
 /// The icon and the description at the head of a tool's page, which only the wide layout has.
 priv fn draw_tool_head(s: State, mut v: ui.View<Msg>, width: f32) {
     let t = s.tools[s.tool]
-    let tile = v.style(ui.Style { bg: .Some(rgb(23, 47, 38)), radius: 8.0 })
+    let tile = v.style(ui.Style { bg: .Some(rgb(52, 22, 28)), radius: 8.0 })
     let about_font = bold(15.0)
     let about = text_style(mut v, about_font, muted())
     let words = fit(mut v, t.sub, about_font, width - 44.0)
@@ -95,7 +95,9 @@ priv fn draw_tool(s: State, mut v: ui.View<Msg>, compact: bool, room: f32) {
                 "contrast" | "shades" | "gradient" => draw_studio(s, mut v, compact, width),
                 "symbols" => draw_symbols(s, mut v, compact, width),
                 "finder" | "palette" | "imageinfo" => draw_photo(s, mut v, compact, width),
-                _ => if is_file_tool(s.tools[s.tool]) || open_text_job(s) {
+                _ => if area_of(id).is_some() {
+                    draw_area_page(s, mut v, id, compact, width)
+                } else if is_file_tool(s.tools[s.tool]) || open_text_job(s) {
                     draw_job(s, mut v, compact, width)
                 } else {
                     draw_text_tool(s, mut v, compact, width)

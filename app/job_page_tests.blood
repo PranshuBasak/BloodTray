@@ -370,7 +370,7 @@ test "a failed job says why in red, and start works again" {
         deliver(mut rig, .JobFailed(.CantStart { name: "ffmpeg.exe" }))
         assert taken(mut rig).is_empty()
         assert shows(rig, "Can't start ffmpeg.exe")
-        assert ink_at(rig, "Can't start ffmpeg.exe") == .Some(red())
+        assert ink_at(rig, "Can't start ffmpeg.exe") == .Some(alarm())
         assert rig.app.state.notice.is_none()
         deliver(mut rig, .ToggleLanguage)
         assert shows(rig, "Nelze spustit ffmpeg.exe") && !shows(rig, "Can't start ffmpeg.exe")
@@ -792,7 +792,7 @@ test "another file or option chosen during a job takes its error away, not its r
         drop_on(mut rig, [r"C:\in\other.mp3"])
         drop_on(mut rig, [SONG])
         deliver(mut rig, .JobFailed(.EmptyResult))
-        assert ink_at(rig, "The result is empty.") == .Some(red())
+        assert ink_at(rig, "The result is empty.") == .Some(alarm())
     }
 }
 

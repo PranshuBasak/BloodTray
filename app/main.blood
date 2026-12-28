@@ -25,6 +25,73 @@ priv const SELECT_TRIES: u8 = 10
 /// The exit status when the window cannot be opened.
 priv const NO_WINDOW: u8 = 2
 
+/// The channels to and from the workers of the areas.
+priv struct Lines {
+    priv online: view std.sync.Channel<OnlineOrder>,
+    priv online_news: view std.sync.Channel<OnlineMsg>,
+    priv files: view std.sync.Channel<FilesOrder>,
+    priv files_news: view std.sync.Channel<FilesMsg>,
+    priv desk: view std.sync.Channel<DeskOrder>,
+    priv desk_news: view std.sync.Channel<DeskMsg>,
+    priv record: view std.sync.Channel<RecordOrder>,
+    priv record_news: view std.sync.Channel<RecordMsg>,
+    priv sound: view std.sync.Channel<SoundOrder>,
+    priv sound_news: view std.sync.Channel<SoundMsg>,
+    priv link: view std.sync.Channel<LinkOrder>,
+    priv link_news: view std.sync.Channel<LinkMsg>,
+}
+
+priv fn close_lines(lines: Lines) {
+    std.sync.Channel.close(lines.online)
+    std.sync.Channel.close(lines.files)
+    std.sync.Channel.close(lines.desk)
+    std.sync.Channel.close(lines.record)
+    std.sync.Channel.close(lines.sound)
+    std.sync.Channel.close(lines.link)
+}
+
+/// What the areas have to tell the pages, from their workers and from Windows.
+priv fn area_news(mut s: State, lines: Lines) -> Vec<Msg> needs { traylit.online.OnlineSys, traylit.files.FilesSys, traylit.desk.DeskSys, traylit.record.RecordSys, traylit.sound.SoundSys, traylit.link.LinkSys } {
+    let news: Vec<Msg> = []
+    news.append_move(online_turn(mut s))
+    loop {
+        let came = lines.online_news.try_recv()
+        let .Ok(came) = move came else { break }
+        news.push(.Online(move came))
+    }
+    news.append_move(files_turn(mut s))
+    loop {
+        let came = lines.files_news.try_recv()
+        let .Ok(came) = move came else { break }
+        news.push(.Files(move came))
+    }
+    news.append_move(desk_turn(mut s))
+    loop {
+        let came = lines.desk_news.try_recv()
+        let .Ok(came) = move came else { break }
+        news.push(.Desk(move came))
+    }
+    news.append_move(record_turn(mut s))
+    loop {
+        let came = lines.record_news.try_recv()
+        let .Ok(came) = move came else { break }
+        news.push(.Record(move came))
+    }
+    news.append_move(sound_turn(mut s))
+    loop {
+        let came = lines.sound_news.try_recv()
+        let .Ok(came) = move came else { break }
+        news.push(.Sound(move came))
+    }
+    news.append_move(link_turn(mut s))
+    loop {
+        let came = lines.link_news.try_recv()
+        let .Ok(came) = move came else { break }
+        news.push(.Link(move came))
+    }
+    news
+}
+
 /// What the loop keeps from turn to turn.
 priv struct Program {
     priv state: State,
@@ -46,7 +113,7 @@ priv struct Program {
 }
 
 pub fn main() -> u8 {
-    provide { ui.WindowHost, traylit.host.HostSys, traylit.vision.VisionSys, std.sys.Host, std.tasks.PoolTasks } {
+    provide { ui.WindowHost, traylit.host.HostSys, traylit.vision.VisionSys, traylit.online.OnlineSys, traylit.files.FilesSys, traylit.desk.DeskSys, traylit.record.RecordSys, traylit.sound.SoundSys, traylit.link.LinkSys, std.sys.Host, std.tasks.PoolTasks } {
         let args = std.os.args()
         if traylit.engine.is_work(args) {
             // A child of this app that works on one file, and has no window.
@@ -59,7 +126,7 @@ pub fn main() -> u8 {
 
 /// Starts the app and runs it to its end. `render` is a run that only saves a picture: it is not
 /// an instance of the app, so it takes no tray icon and writes no settings.
-priv fn launch(render: bool, args: Vec<str>) -> u8 needs { ui.WindowHost, traylit.host.HostSys, traylit.vision.VisionSys, std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Random, std.sys.Stdio, std.tasks.Tasks } {
+priv fn launch(render: bool, args: Vec<str>) -> u8 needs { ui.WindowHost, traylit.host.HostSys, traylit.vision.VisionSys, traylit.online.OnlineSys, traylit.files.FilesSys, traylit.desk.DeskSys, traylit.record.RecordSys, traylit.sound.SoundSys, traylit.link.LinkSys, std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Random, std.sys.Stdio, std.tasks.Tasks } {
     // Before anything that touches the settings.
     if !render && !traylit.host.first_instance() {
         return 0
@@ -118,6 +185,32 @@ priv fn launch(render: bool, args: Vec<str>) -> u8 needs { ui.WindowHost, trayli
     // A picture is taken without touching anything.
     let tidied = if render { "" } else { results_folder(program.state) }
     let quit: std.sync.Shared<std.sync.Atomic<u64>> = std.sync.Shared.new_atomic<u64>(0)
+    let online_orders = std.sync.Channel.new<OnlineOrder>(0)
+    let online_news = std.sync.Channel.new<OnlineMsg>(0)
+    let files_orders = std.sync.Channel.new<FilesOrder>(0)
+    let files_news = std.sync.Channel.new<FilesMsg>(0)
+    let desk_orders = std.sync.Channel.new<DeskOrder>(0)
+    let desk_news = std.sync.Channel.new<DeskMsg>(0)
+    let record_orders = std.sync.Channel.new<RecordOrder>(0)
+    let record_news = std.sync.Channel.new<RecordMsg>(0)
+    let sound_orders = std.sync.Channel.new<SoundOrder>(0)
+    let sound_news = std.sync.Channel.new<SoundMsg>(0)
+    let link_orders = std.sync.Channel.new<LinkOrder>(0)
+    let link_news = std.sync.Channel.new<LinkMsg>(0)
+    let lines = Lines {
+        online: online_orders,
+        online_news: online_news,
+        files: files_orders,
+        files_news: files_news,
+        desk: desk_orders,
+        desk_news: desk_news,
+        record: record_orders,
+        record_news: record_news,
+        sound: sound_orders,
+        sound_news: sound_news,
+        link: link_orders,
+        link_news: link_news,
+    }
     let places_of_loader = LoadPlaces {
         programs: traylit.engine.Programs { tools_dir: programs.tools_dir.clone() },
         thumbs: inside(if places.data.is_empty() { programs.temp.clone() } else { places.data.clone() }, "thumbs"),
@@ -131,10 +224,23 @@ priv fn launch(render: bool, args: Vec<str>) -> u8 needs { ui.WindowHost, trayli
             work(orders, ended, cancel, programs)
         }
         let loader = fork { load(loads, loaded, places_of_loader, quit) }
-        let status = show(mut program, render, places.data, bitmaps, assets.mark, orders, ended, loads, loaded, cancel)
+        let online = fork { online_work(online_orders, online_news, programs, quit) }
+        let files = fork { files_work(files_orders, files_news, programs, quit) }
+        let desk = fork { desk_work(desk_orders, desk_news, programs, quit) }
+        let record = fork { record_work(record_orders, record_news, programs, quit) }
+        let sound = fork { sound_work(sound_orders, sound_news, programs, quit) }
+        let link = fork { link_work(link_orders, link_news, programs, quit) }
+        let status = show(mut program, render, places.data, bitmaps, assets.mark, orders, ended, loads, loaded, lines, cancel)
         stop_worker(orders, cancel)
         ask_to_stop(quit)
         std.sync.Channel.close(loads)
+        close_lines(lines)
+        online_closed(mut program.state)
+        files_closed(mut program.state)
+        desk_closed(mut program.state)
+        record_closed(mut program.state)
+        sound_closed(mut program.state)
+        link_closed(mut program.state)
         // Before the worker is waited for: a drive that does not answer can hold it longer than an
         // ending Windows session waits.
         if !render {
@@ -142,6 +248,12 @@ priv fn launch(render: bool, args: Vec<str>) -> u8 needs { ui.WindowHost, trayli
         }
         worker.join_ok()
         loader.join_ok()
+        online.join_ok()
+        files.join_ok()
+        desk.join_ok()
+        record.join_ok()
+        sound.join_ok()
+        link.join_ok()
         status
     }
     // After the save, as this lets an ending session go on.
@@ -153,6 +265,18 @@ priv fn launch(render: bool, args: Vec<str>) -> u8 needs { ui.WindowHost, trayli
     std.sync.Channel.release(move ended)
     std.sync.Channel.release(move loads)
     std.sync.Channel.release(move loaded)
+    std.sync.Channel.release(move online_orders)
+    std.sync.Channel.release(move online_news)
+    std.sync.Channel.release(move files_orders)
+    std.sync.Channel.release(move files_news)
+    std.sync.Channel.release(move desk_orders)
+    std.sync.Channel.release(move desk_news)
+    std.sync.Channel.release(move record_orders)
+    std.sync.Channel.release(move record_news)
+    std.sync.Channel.release(move sound_orders)
+    std.sync.Channel.release(move sound_news)
+    std.sync.Channel.release(move link_orders)
+    std.sync.Channel.release(move link_news)
     std.sync.Shared.release_atomic(move cancel)
     std.sync.Shared.release_atomic(move quit)
     status
@@ -167,7 +291,7 @@ priv fn complain(words: str, render: bool) needs { traylit.host.HostSys, std.sys
 }
 
 /// The window, from its opening until the app is to quit.
-priv fn show(mut p: Program, render: bool, data: str, bitmaps: Vec<IconBitmap>, mark: Vec<u8>, orders: std.sync.Channel<JobOrder>, ended: std.sync.Channel<Outcome>, loads: std.sync.Channel<LoadOrder>, loaded: std.sync.Channel<Loaded>, cancel: std.sync.Shared<std.sync.Atomic<u64>>) -> u8 needs { ui.WindowHost, traylit.host.HostSys, std.sys.Clock, std.sys.Fs, std.sys.Random } {
+priv fn show(mut p: Program, render: bool, data: str, bitmaps: Vec<IconBitmap>, mark: Vec<u8>, orders: std.sync.Channel<JobOrder>, ended: std.sync.Channel<Outcome>, loads: std.sync.Channel<LoadOrder>, loaded: std.sync.Channel<Loaded>, lines: Lines, cancel: std.sync.Shared<std.sync.Atomic<u64>>) -> u8 needs { ui.WindowHost, traylit.host.HostSys, traylit.online.OnlineSys, traylit.files.FilesSys, traylit.desk.DeskSys, traylit.record.RecordSys, traylit.sound.SoundSys, traylit.link.LinkSys, std.sys.Clock, std.sys.Fs, std.sys.Random } {
     let runner = ui.app.Runner.open<ui.app.Main, Msg>()
     defer runner.close()
     runner.set_quit_policy(.Explicit)
@@ -178,7 +302,7 @@ priv fn show(mut p: Program, render: bool, data: str, bitmaps: Vec<IconBitmap>, 
     let dressed = false
     while runner.next(mut p, declare, { _, p, mut v => draw(p.state, mut v) }, { mut p, move msg, mut commands =>
         if !p.still || heard_still(msg) {
-            hear(mut p, move msg, mut commands, orders, loads, cancel)
+            hear(mut p, move msg, mut commands, orders, loads, lines, cancel)
         }
     }) {
         let .Some(info) = runner.window(ui.app.MAIN) else { return NO_WINDOW }
@@ -198,7 +322,7 @@ priv fn show(mut p: Program, render: bool, data: str, bitmaps: Vec<IconBitmap>, 
             if p.still && !p.given.is_empty() {
                 let given: Msg = if takes_file(p.state) { .Host(.Drop { paths: [p.given.clone()] }) } else { .Pasted(.Input, p.given.clone()) }
                 let window = p.window
-                serve(mut p.driver, mut p.state, move given, { act => outside(act, window, orders, loads, cancel) })
+                serve(mut p.driver, mut p.state, move given, { act => outside(act, window, orders, loads, lines, cancel) })
                 runner.invalidate(ui.app.MAIN)
             }
         }
@@ -223,7 +347,7 @@ priv fn show(mut p: Program, render: bool, data: str, bitmaps: Vec<IconBitmap>, 
             let window = p.window
             let changed = match move came {
                 .Thumb { key, picture } => show_thumb(mut p, mut runner, key, picture),
-                other => hear_loaded(mut p.driver, mut p.state, move other, { act => outside(act, window, orders, loads, cancel) }),
+                other => hear_loaded(mut p.driver, mut p.state, move other, { act => outside(act, window, orders, loads, lines, cancel) }),
             }
             if changed {
                 runner.invalidate(ui.app.MAIN)
@@ -260,6 +384,7 @@ priv fn show(mut p: Program, render: bool, data: str, bitmaps: Vec<IconBitmap>, 
             let .Ok(outcome) = outcome else { break }
             news.push(told_by(outcome))
         }
+        news.append_move(area_news(mut p.state, lines))
         news.append_move(watch_window(mut p.watched, mut p.state, traylit.host.window_shape(), std.sys.Clock.now()))
         if !render {
             // The icon can come after the start.
@@ -270,12 +395,12 @@ priv fn show(mut p: Program, render: bool, data: str, bitmaps: Vec<IconBitmap>, 
         }
         for msg in news {
             let _ = runner.send(mut p, ui.app.MAIN, msg.clone(), { mut p, move msg, mut commands =>
-                hear(mut p, move msg, mut commands, orders, loads, cancel)
+                hear(mut p, move msg, mut commands, orders, loads, lines, cancel)
             })
         }
         if !p.driver.quit {
             let window = p.window
-            let ran_out = watch_countdown(mut p.driver, mut p.state, { act => outside(act, window, orders, loads, cancel) })
+            let ran_out = watch_countdown(mut p.driver, mut p.state, { act => outside(act, window, orders, loads, lines, cancel) })
             // A window out of sight shows how things stand when it comes back.
             if ran_out && in_sight(p.state) {
                 runner.invalidate(ui.app.MAIN)
@@ -357,8 +482,8 @@ priv fn declare(p: Program, mut sh: ui.app.Shell<ui.app.Main, Msg>) {
     let (width, height) = first_size(p.state.prefs)
     let (least_width, least_height) = least_size(p.state.prefs)
     let kind: ui.app.WindowKind = .Standard {
-        initial_size: ui.app.Size { w: width, h: height },
-        min: .Some(ui.app.Size { w: least_width, h: least_height }),
+        initial_size: ui.Size { w: width, h: height },
+        min: .Some(ui.Size { w: least_width, h: least_height }),
         // Never `.Hide`, nor `visible: false`: a window the library hid comes back unpainted.
         close: .Ask,
     }
@@ -370,10 +495,10 @@ priv fn declare(p: Program, mut sh: ui.app.Shell<ui.app.Main, Msg>) {
 }
 
 /// Handles one message, and what it leaves for the window's commands.
-priv fn hear(mut p: Program, move msg: Msg, mut commands: ui.Cmds<Msg>, orders: std.sync.Channel<JobOrder>, loads: std.sync.Channel<LoadOrder>, cancel: std.sync.Shared<std.sync.Atomic<u64>>) needs { ui.WindowHost, traylit.host.HostSys, std.sys.Clock, std.sys.Fs, std.sys.Random } {
+priv fn hear(mut p: Program, move msg: Msg, mut commands: ui.Cmds<Msg>, orders: std.sync.Channel<JobOrder>, loads: std.sync.Channel<LoadOrder>, lines: Lines, cancel: std.sync.Shared<std.sync.Atomic<u64>>) needs { ui.WindowHost, traylit.host.HostSys, std.sys.Clock, std.sys.Fs, std.sys.Random } {
     let window = p.window
     p.state.held = traylit.host.held_keys()
-    serve(mut p.driver, mut p.state, move msg, { act => outside(act, window, orders, loads, cancel) })
+    serve(mut p.driver, mut p.state, move msg, { act => outside(act, window, orders, loads, lines, cancel) })
     let _ = show_look(mut p)
     show_page_icon(mut p)
     if p.driver.quit {
@@ -392,7 +517,7 @@ priv fn hear(mut p: Program, move msg: Msg, mut commands: ui.Cmds<Msg>, orders: 
 }
 
 /// Does what `serve` asks of the outside.
-priv fn outside(act: Act, window: u64, orders: std.sync.Channel<JobOrder>, loads: std.sync.Channel<LoadOrder>, cancel: std.sync.Shared<std.sync.Atomic<u64>>) -> Answer needs { ui.WindowHost, traylit.host.HostSys } {
+priv fn outside(act: Act, window: u64, orders: std.sync.Channel<JobOrder>, loads: std.sync.Channel<LoadOrder>, lines: Lines, cancel: std.sync.Shared<std.sync.Atomic<u64>>) -> Answer needs { ui.WindowHost, traylit.host.HostSys } {
     match act {
         .Copy(text) => answered(traylit.host.copy_text(text)),
         // What `ui.Window.clipboard_read` calls; a message handler has no `ui.Window`.
@@ -418,6 +543,12 @@ priv fn outside(act: Act, window: u64, orders: std.sync.Channel<JobOrder>, loads
             .Done
         }
         .Notify(title, text) => answered(traylit.host.notify(title, text)),
+        .Online(order) => answered(lines.online.try_send(order.clone()) is .Ok(_)),
+        .Files(order) => answered(lines.files.try_send(order.clone()) is .Ok(_)),
+        .Desk(order) => answered(lines.desk.try_send(order.clone()) is .Ok(_)),
+        .Record(order) => answered(lines.record.try_send(order.clone()) is .Ok(_)),
+        .Sound(order) => answered(lines.sound.try_send(order.clone()) is .Ok(_)),
+        .Link(order) => answered(lines.link.try_send(order.clone()) is .Ok(_)),
     }
 }
 

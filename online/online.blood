@@ -1,0 +1,12 @@
+namespace traylit.online
+
+// Without a window: the downloads, the speed test and the limiter.
+
+/// The C++ side, in `native/`, which `main` provides.
+pub shareable extern service OnlineSys {
+    fn ready() -> u32 = "traylit_online_ready"
+}
+
+pub fn ready() -> bool needs { OnlineSys } {
+    OnlineSys.ready() != 0
+}

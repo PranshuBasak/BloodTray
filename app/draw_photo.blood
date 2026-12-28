@@ -47,7 +47,7 @@ priv fn draw_photo(s: State, mut v: ui.View<Msg>, compact: bool, width: f32) {
     }
     draw_file(s, mut v, compact, width)
     if s.form.look.error is .Some(error) {
-        let st = text_style(mut v, regular(body_size(compact)), red())
+        let st = text_style(mut v, regular(body_size(compact)), alarm())
         v.text("error", traylit.engine.message(error, s.prefs.en), st)
         return
     }

@@ -59,7 +59,7 @@ pub fn icon_wishes(tools: Vec<traylit.core.Tool>) -> Vec<IconWish> {
         // The cross that clears the search, and the one that closes the banner.
         wish("hide", "hide", INK),
         wish("close", "hide", MUTED),
-        wish("check", "check", ACCENT),
+        wish("check", "check", GOOD),
         wish("star", "favorites", STAR),
         wish("star-over", "favorites", INK),
         wish("starred", "starred", STARRED),
@@ -73,7 +73,7 @@ pub fn icon_wishes(tools: Vec<traylit.core.Tool>) -> Vec<IconWish> {
         wish("rename", "rename", INK),
         wish("share", "share", INK),
         wish("download", "download", INK),
-        wish("trash", "trash", traylit.core.Rgb { r: 255, g: 116, b: 126 }),
+        wish("trash", "trash", traylit.core.Rgb { r: 255, g: 178, b: 84 }),
         wish("open", "open", INK),
         wish("picked", "check", BACKGROUND),
         wish("kind-audio", "audio", MUTED),

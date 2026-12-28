@@ -1,0 +1,87 @@
+namespace traylit.app
+
+// The pages of the area "sound": the mixer, the microphone and the voice. `areas.blood` calls what is here.
+
+/// What the pages of this area keep. It stays while other pages show.
+pub struct SoundState {
+    pub idle: bool = true,
+}
+
+pub fn new_sound() -> SoundState {
+    SoundState {}
+}
+
+/// What the user did on a page of this area, or what `sound_work` or `sound_turn` has to tell.
+pub enum SoundMsg {
+    Nothing,
+}
+
+/// What `sound_work` is to do, on its own thread.
+@derive(Eq)
+pub enum SoundOrder {
+    Nothing,
+}
+
+/// The tool `id` of this area has been opened.
+priv fn sound_opened(mut s: State, id: str) -> Vec<Ask> {
+    let _ = id
+    s.sound.idle = true
+    []
+}
+
+priv fn update_sound(mut s: State, move msg: SoundMsg) -> Vec<Ask> {
+    match move msg {
+        .Nothing => {
+            s.sound.idle = true
+            []
+        }
+    }
+}
+
+/// Files or folders were dropped on the page of the tool `id`.
+priv fn sound_dropped(mut s: State, id: str, move paths: Vec<str>) -> Vec<Ask> {
+    let _ = (id.len(), paths.len())
+    s.sound.idle = true
+    []
+}
+
+/// Whether the page of `id` moves by itself, so that the window is drawn anew with each tick.
+priv fn sound_ticks(s: State, id: str) -> bool {
+    let _ = id
+    !s.sound.idle
+}
+
+priv fn sound_page(s: State, mut v: ui.View<Msg>, id: str, compact: bool, width: f32) {
+    let _ = (id.len(), width)
+    let st = text_style(mut v, regular(body_size(compact)), muted())
+    v.text("later", tr(s.prefs.en, "Přijde v některé z dalších verzí", "Coming in a later version"), st)
+}
+
+/// On the window's thread, on every turn of the loop (20 times a second), so it has to be quick.
+priv fn sound_turn(mut s: State) -> Vec<Msg> needs { traylit.sound.SoundSys } {
+    let _ = s.sound.idle
+    []
+}
+
+/// The worker of this area: does one order after another until `orders` is closed. It gives up what
+/// it is doing once `quit` is set. `news` go to `update_sound`.
+priv fn sound_work(orders: std.sync.Channel<SoundOrder>, news: std.sync.Channel<SoundMsg>, programs: traylit.engine.Programs, quit: std.sync.Shared<std.sync.Atomic<u64>>) needs { traylit.sound.SoundSys, std.sys.Clock, std.sys.Fs, std.sys.Process } {
+    let _ = programs.temp.len()
+    loop {
+        let next = try orders.recv()
+        let .Ok(order) = next else { return }
+        if asked_to_stop(quit) {
+            return
+        }
+        match order {
+            .Nothing => {
+                let _ = news.try_send(.Nothing)
+            }
+        }
+    }
+}
+
+/// The app ends: gives back everything that was changed in Windows. On the window's thread.
+priv fn sound_closed(mut s: State) needs { traylit.sound.SoundSys } {
+    s.sound.idle = true
+}

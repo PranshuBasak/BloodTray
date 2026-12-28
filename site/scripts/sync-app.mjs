@@ -14,9 +14,10 @@ import { promisify } from "node:util";
 /** The ids of the tools that work, from the app's own list.
  * @param {string} source @returns {string[]} */
 export function portedIds(source) {
-  const list = source.match(/const PORTED: \[str; \d+\] = \[([^\]]*)\]/);
-  if (!list) throw new Error("core/catalog.blood has no PORTED list");
-  return [...list[1].matchAll(/"(\w+)"/g)].map((m) => m[1]);
+  // PORTED, and one list for each area with pages of its own: ONLINE_PORTED and so on.
+  const lists = [...source.matchAll(/const (?:[A-Z]+_)?PORTED: \[str; \d+\] = \[([^\]]*)\]/g)];
+  if (lists.length === 0) throw new Error("core/catalog.blood has no PORTED list");
+  return lists.flatMap((list) => [...list[1].matchAll(/"(\w+)"/g)].map((m) => m[1]));
 }
 
 /** What a tool works on. The app's own groups only colour its icons, and count four image tools and

@@ -1,0 +1,7 @@
+namespace traylit.files
+
+test "the C++ side answers" {
+    provide { FilesSys } {
+        assert ready()
+    }
+}

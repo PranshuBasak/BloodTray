@@ -1,0 +1,7 @@
+namespace traylit.desk
+
+test "the C++ side answers" {
+    provide { DeskSys } {
+        assert ready()
+    }
+}

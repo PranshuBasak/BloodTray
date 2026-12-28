@@ -43,7 +43,7 @@
   --card-foreground: #f7f7fa;
   --popover: #131316;
   --popover-foreground: #f7f7fa;
-  --primary: #60e5a0;
+  --primary: #ff4258;
   --primary-foreground: #0b0b0e;
   --secondary: #212126;
   --secondary-foreground: #f7f7fa;
@@ -51,17 +51,17 @@
   --muted-foreground: #b6b6bf;
   --accent: #212126;
   --accent-foreground: #f7f7fa;
-  --destructive: #ff747e;
+  --destructive: #ffb254;
   --border: #28282e;
   --input: #19191d;
-  --ring: #60e5a0;
+  --ring: #ff4258;
   --chart-1: #0b0b0e;
   --chart-2: #0b0b0e42;
   --radius: 8px;
   --group-video: #85bcff;
   --group-photo: #daa2f1;
   --group-audio: #f0b977;
-  --group-utils: #60e5a0;
+  --group-utils: #ff4258;
   --group-text: #bcb2ff;
   --group-time: #72d8e0;
   --bar: 56px;
@@ -226,7 +226,7 @@
     font-weight: 600;
   }
   .footer-glow {
-    background: radial-gradient(70vmax 34vmax at 50% 108%, #60e5a052, transparent 70%);
+    background: radial-gradient(70vmax 34vmax at 50% 108%, #ff425852, transparent 70%);
   }
   /* The name over the whole width, sunk into the taskbar like a light on the horizon. */
   .wordmark {
@@ -403,8 +403,8 @@
   /* The light with no canvas to draw it. It rises from the mark in the taskbar. */
   .glow {
     background:
-      radial-gradient(38vmax 30vmax at calc(100% - 130px) 104%, #60e5a0b0, transparent 70%),
-      radial-gradient(85vmax 58vmax at calc(100% - 180px) 112%, #2a8f6170, transparent 72%);
+      radial-gradient(38vmax 30vmax at calc(100% - 130px) 104%, #ff4258b0, transparent 70%),
+      radial-gradient(85vmax 58vmax at calc(100% - 180px) 112%, #8f1f3070, transparent 72%);
   }
 }
 

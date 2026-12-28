@@ -1,0 +1,12 @@
+namespace traylit.sound
+
+// Without a window: the mixer, the microphone and the voice.
+
+/// The C++ side, in `native/`, which `main` provides.
+pub shareable extern service SoundSys {
+    fn ready() -> u32 = "traylit_sound_ready"
+}
+
+pub fn ready() -> bool needs { SoundSys } {
+    SoundSys.ready() != 0
+}

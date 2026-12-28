@@ -175,7 +175,7 @@ priv fn draw_text_tool(s: State, mut v: ui.View<Msg>, compact: bool, width: f32)
         action(mut v, "run", words, .Primary, ready, button_height(compact), compact, .Run)
     }
     if s.form.failed {
-        let st = text_style(mut v, regular(body_size(compact)), red())
+        let st = text_style(mut v, regular(body_size(compact)), alarm())
         v.text("error", refusal(id, en), st)
     }
     if generator && s.form.output.text().is_empty() {

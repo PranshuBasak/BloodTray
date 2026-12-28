@@ -44,7 +44,7 @@ for (const [name, size] of Object.entries({
   });
 }
 
-test("the green section is not cut at its end", async ({ page }) => {
+test("the red section is not cut at its end", async ({ page }) => {
   await page.goto("/");
   await page.locator("#why").scrollIntoViewIfNeeded();
   await page.waitForTimeout(300);

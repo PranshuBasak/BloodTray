@@ -79,10 +79,10 @@ test("the site keeps its own look", async ({ page }) => {
       const s = getComputedStyle(document.querySelector(selector)!, part);
       return [s.backgroundColor, s.color];
     };
-    return { text: of("h1", "::selection"), green: of("#numbers h2", "::selection"), thumb: of("html", "::-webkit-scrollbar-thumb")[0], font: getComputedStyle(document.querySelector("h1")!).fontFamily };
+    return { text: of("h1", "::selection"), flood: of("#numbers h2", "::selection"), thumb: of("html", "::-webkit-scrollbar-thumb")[0], font: getComputedStyle(document.querySelector("h1")!).fontFamily };
   });
-  expect(look.text).toEqual(["rgb(96, 229, 160)", "rgb(11, 11, 14)"]);
-  expect(look.green).toEqual(["rgb(11, 11, 14)", "rgb(96, 229, 160)"]);
-  expect(look.thumb).toBe("rgb(96, 229, 160)");
+  expect(look.text).toEqual(["rgb(255, 66, 88)", "rgb(11, 11, 14)"]);
+  expect(look.flood).toEqual(["rgb(11, 11, 14)", "rgb(255, 66, 88)"]);
+  expect(look.thumb).toBe("rgb(255, 66, 88)");
   expect(look.font).toContain("Schibsted Grotesk");
 });

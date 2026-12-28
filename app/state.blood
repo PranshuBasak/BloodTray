@@ -208,6 +208,12 @@ pub struct State {
     /// The uploaded picture of the open photo tool. `main` keeps it in step with `look_key`.
     pub look_image: ui.ImageId,
     pub shelf: Shelf,
+    pub online: OnlineState,
+    pub files: FilesState,
+    pub desk: DeskState,
+    pub record: RecordState,
+    pub sound: SoundState,
+    pub link: LinkState,
     /// The size of the window, in points. `main` sets it on each turn.
     pub size: (f32, f32),
     /// Whether Ctrl and Shift are down. `main` sets it before each message.
@@ -271,6 +277,12 @@ pub fn State.new(move prefs: traylit.core.Prefs, move english: Vec<traylit.core.
         looks: 0,
         look_image: ui.ImageId.none(),
         shelf: new_shelf(),
+        online: new_online(),
+        files: new_files(),
+        desk: new_desk(),
+        record: new_record(),
+        sound: new_sound(),
+        link: new_link(),
         size,
         held: (false, false),
         other_tools: move other_tools,

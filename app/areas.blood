@@ -1,0 +1,85 @@
+namespace traylit.app
+
+// The areas that have pages, a worker and a package of their own. This file only passes things on.
+
+@derive(Copy, Eq)
+priv enum Area {
+    Online,
+    Files,
+    Desk,
+    Record,
+    Sound,
+    Link,
+}
+
+/// The area of the tool `id`, if it is a tool of one and works.
+priv fn area_of(id: str) -> Option<Area> {
+    if traylit.core.in_online(id) {
+        return .Some(.Online)
+    }
+    if traylit.core.in_files(id) {
+        return .Some(.Files)
+    }
+    if traylit.core.in_desk(id) {
+        return .Some(.Desk)
+    }
+    if traylit.core.in_record(id) {
+        return .Some(.Record)
+    }
+    if traylit.core.in_sound(id) {
+        return .Some(.Sound)
+    }
+    if traylit.core.in_link(id) {
+        return .Some(.Link)
+    }
+    .None
+}
+
+priv fn area_opened(mut s: State, id: str) -> Vec<Ask> {
+    let .Some(area) = area_of(id) else { return [] }
+    match area {
+        .Online => online_opened(mut s, id),
+        .Files => files_opened(mut s, id),
+        .Desk => desk_opened(mut s, id),
+        .Record => record_opened(mut s, id),
+        .Sound => sound_opened(mut s, id),
+        .Link => link_opened(mut s, id),
+    }
+}
+
+priv fn area_dropped(mut s: State, id: str, move paths: Vec<str>) -> Vec<Ask> {
+    let .Some(area) = area_of(id) else { return [] }
+    match area {
+        .Online => online_dropped(mut s, id, move paths),
+        .Files => files_dropped(mut s, id, move paths),
+        .Desk => desk_dropped(mut s, id, move paths),
+        .Record => record_dropped(mut s, id, move paths),
+        .Sound => sound_dropped(mut s, id, move paths),
+        .Link => link_dropped(mut s, id, move paths),
+    }
+}
+
+/// Whether the page of the open tool `id` moves by itself.
+priv fn area_ticks(s: State, id: str) -> bool {
+    let .Some(area) = area_of(id) else { return false }
+    match area {
+        .Online => online_ticks(s, id),
+        .Files => files_ticks(s, id),
+        .Desk => desk_ticks(s, id),
+        .Record => record_ticks(s, id),
+        .Sound => sound_ticks(s, id),
+        .Link => link_ticks(s, id),
+    }
+}
+
+priv fn draw_area_page(s: State, mut v: ui.View<Msg>, id: str, compact: bool, width: f32) {
+    let .Some(area) = area_of(id) else { return }
+    match area {
+        .Online => online_page(s, mut v, id, compact, width),
+        .Files => files_page(s, mut v, id, compact, width),
+        .Desk => desk_page(s, mut v, id, compact, width),
+        .Record => record_page(s, mut v, id, compact, width),
+        .Sound => sound_page(s, mut v, id, compact, width),
+        .Link => link_page(s, mut v, id, compact, width),
+    }
+}

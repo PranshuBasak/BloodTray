@@ -85,7 +85,7 @@ priv fn draw_folder(s: State, mut v: ui.View<Msg>, compact: bool, width: f32) {
 /// The track and the knob of a switch, lighter with the pointer `over` it.
 priv fn switch_face(mut v: ui.View<Msg>, on: bool, over: bool) {
     let fill = if on {
-        if over { rgb(126, 236, 178) } else { accent() }
+        if over { accent_lit() } else { accent() }
     } else {
         if over { rgb(89, 89, 99) } else { rgb(65, 65, 73) }
     }

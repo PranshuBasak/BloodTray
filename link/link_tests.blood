@@ -1,0 +1,7 @@
+namespace traylit.link
+
+test "the C++ side answers" {
+    provide { LinkSys } {
+        assert ready()
+    }
+}

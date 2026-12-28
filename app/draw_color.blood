@@ -156,7 +156,7 @@ priv fn draw_colors(s: State, mut v: ui.View<Msg>, compact: bool) {
 /// Says what was last copied, for a moment.
 priv fn draw_copied(s: State, mut v: ui.View<Msg>, compact: bool) {
     if s.copied is .Some(copied) && !copied.text.is_empty() {
-        let st = text_style(mut v, regular(body_size(compact)), accent())
+        let st = text_style(mut v, regular(body_size(compact)), good())
         v.text("copied", "${tr(s.prefs.en, "Zkopírováno", "Copied")}  ·  ${copied.text}", st)
     }
 }

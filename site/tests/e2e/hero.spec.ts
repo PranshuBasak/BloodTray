@@ -16,7 +16,7 @@ async function lightColour(png: Buffer) {
   return channels.map((c) => c.mean);
 }
 
-test("green light rises beside the clock", async ({ page }, info) => {
+test("red light rises beside the clock", async ({ page }, info) => {
   test.skip(info.project.name === "still", "no canvas with reduced motion");
   await page.goto("/");
   const stage = page.locator("#top [data-stage]");
@@ -26,9 +26,9 @@ test("green light rises beside the clock", async ({ page }, info) => {
   const first = await canvas.screenshot();
   const [r, g, b] = await lightColour(first);
   // The background alone is 11.
-  expect(g).toBeGreaterThan(20);
-  expect(g).toBeGreaterThan(r * 1.2);
-  expect(g).toBeGreaterThan(b);
+  expect(r).toBeGreaterThan(20);
+  expect(r).toBeGreaterThan(g * 1.2);
+  expect(r).toBeGreaterThan(b);
   await page.waitForTimeout(400);
   expect((await canvas.screenshot()).equals(first)).toBe(false);
 });
@@ -53,7 +53,7 @@ test("without WebGPU the still light shows, and nothing fails", async ({ page })
   await page.waitForTimeout(1500);
   await expect(page.locator("#top [data-stage]")).toHaveAttribute("data-stage", "still");
   const [r, g] = await lightColour(await page.locator("#top").screenshot());
-  expect(g).toBeGreaterThan(r * 1.2);
+  expect(r).toBeGreaterThan(g * 1.2);
   expect(errors).toEqual([]);
 });
 

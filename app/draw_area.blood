@@ -401,11 +401,8 @@ priv fn text_area(mut v: ui.View<Msg>, id: AreaId, label: str, a: TextArea, hint
     v.stack(key, ui.Box { w: .Fixed(width), h: .Fixed(height), style: frame }) { mut v =>
         let text = a.text()
         let spoken = text[..text.floor_char_boundary(std.num.min<u64>(text.len(), SPOKEN_BYTES))].clone()
-        let selection = ui.FieldSelection {
-            anchor: std.num.min<u64>(sight.anchor, spoken.len()),
-            caret: std.num.min<u64>(sight.caret, spoken.len()),
-        }
-        v.platform_field("field", label, spoken, selection, rev_of(a), true, ui.FieldSpec { w: .Fixed(width), h: .Fixed(height), style: unseen })
+        let (anchor, caret) = (std.num.min<u64>(sight.anchor, spoken.len()), std.num.min<u64>(sight.caret, spoken.len()))
+        v.platform_field("field", label, spoken, .{ anchor, caret }, rev_of(a), true, ui.FieldSpec { w: .Fixed(width), h: .Fixed(height), style: unseen })
         v.on_input({ move event => respond(reach, event) })
         if read_only {
             v.describe(ui.READ_ONLY, spoken)

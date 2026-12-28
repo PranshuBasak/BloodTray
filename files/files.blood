@@ -1,0 +1,12 @@
+namespace traylit.files
+
+// Without a window: the disk map, the uninstaller, duplicates, restoring and the sorter.
+
+/// The C++ side, in `native/`, which `main` provides.
+pub shareable extern service FilesSys {
+    fn ready() -> u32 = "traylit_files_ready"
+}
+
+pub fn ready() -> bool needs { FilesSys } {
+    FilesSys.ready() != 0
+}

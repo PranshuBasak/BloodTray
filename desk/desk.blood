@@ -1,0 +1,12 @@
+namespace traylit.desk
+
+// Without a window: the display, the clicker, the cover, the screenshot and what reads the screen.
+
+/// The C++ side, in `native/`, which `main` provides.
+pub shareable extern service DeskSys {
+    fn ready() -> u32 = "traylit_desk_ready"
+}
+
+pub fn ready() -> bool needs { DeskSys } {
+    DeskSys.ready() != 0
+}

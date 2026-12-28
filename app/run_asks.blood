@@ -28,6 +28,12 @@ priv enum Act {
     CancelJob,
     /// Show a notification with this title and text.
     Notify(str, str),
+    Online(OnlineOrder),
+    Files(FilesOrder),
+    Desk(DeskOrder),
+    Record(RecordOrder),
+    Sound(SoundOrder),
+    Link(LinkOrder),
 }
 
 /// How an `Act` went.
@@ -233,6 +239,31 @@ priv fn carry_out(mut d: Driver, s: State, ask: Ask, outside: |Act| -> Answer) -
             .Text(text) => if text.is_empty() { .None } else { .Some(.Pasted(area, text.clone())) },
             .Done | .Refused => .None,
         },
+        // Refused only once the window is gone.
+        .Online(order) => {
+            let _ = outside(.Online(order.clone()))
+            .None
+        }
+        .Files(order) => {
+            let _ = outside(.Files(order.clone()))
+            .None
+        }
+        .Desk(order) => {
+            let _ = outside(.Desk(order.clone()))
+            .None
+        }
+        .Record(order) => {
+            let _ = outside(.Record(order.clone()))
+            .None
+        }
+        .Sound(order) => {
+            let _ = outside(.Sound(order.clone()))
+            .None
+        }
+        .Link(order) => {
+            let _ = outside(.Link(order.clone()))
+            .None
+        }
         .RunText { id, tool, input, mode, n, en } => {
             .Some(.TextDone(id, traylit.core.transform_live(tool, input, mode, n, en)))
         }

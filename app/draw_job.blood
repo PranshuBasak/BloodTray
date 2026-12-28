@@ -136,7 +136,7 @@ priv fn draw_offers(s: State, mut v: ui.View<Msg>, compact: bool, width: f32) {
     let label = text_style(mut v, bold(if compact { 13.0 } else { 14.0 }), ink())
     let there = offers(s)
     if there.is_empty() {
-        let st = text_style(mut v, regular(body_size(compact)), red())
+        let st = text_style(mut v, regular(body_size(compact)), alarm())
         v.text("mixed", tr(en, "Tyhle soubory nemají společnou akci. Vyber každý druh zvlášť.", "These files have no action in common. Select each kind separately."), st)
         return
     }
@@ -215,8 +215,8 @@ priv fn draw_results(s: State, mut v: ui.View<Msg>, made: Vec<str>, compact: boo
         return
     }
     let label = tr(s.prefs.en, "Výsledek · kliknutím zobrazíš ve složce", "Result · click to show in folder")
-    let green = text_style(mut v, regular(body_size(compact)), accent())
-    v.text("done", label, green)
+    let well = text_style(mut v, regular(body_size(compact)), good())
+    v.text("done", label, well)
     for i in 0..made.len() {
         draw_done(s, mut v, i, made[i], compact, width)
     }
@@ -260,12 +260,12 @@ priv fn draw_outcome(s: State, mut v: ui.View<Msg>, compact: bool, width: f32) {
         .Done(made) => draw_results(s, mut v, made, compact, width),
         .Partly(made, failed) => {
             draw_results(s, mut v, made, compact, width)
-            let st = text_style(mut v, regular(body_size(compact)), red())
+            let st = text_style(mut v, regular(body_size(compact)), alarm())
             v.text("failed", failures(failed, s.prefs.en), st)
         }
         .Failed(error) => {
             // A cancelled job did what it was told.
-            let color = if error == .Cancelled { muted() } else { red() }
+            let color = if error == .Cancelled { muted() } else { alarm() }
             let st = text_style(mut v, regular(body_size(compact)), color)
             v.text("failed", traylit.engine.message(error, s.prefs.en), st)
         }

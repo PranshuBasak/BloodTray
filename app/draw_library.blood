@@ -447,7 +447,7 @@ priv fn draw_question(s: State, mut v: ui.View<Msg>, q: Question, compact: bool,
     let name_font = bold(if compact { 15.0 } else { 18.0 })
     let strong = text_style(mut v, name_font, ink())
     let quiet = text_style(mut v, regular(body_size(compact)), muted())
-    let bad = text_style(mut v, regular(body_size(compact)), red())
+    let bad = text_style(mut v, regular(body_size(compact)), alarm())
     let heading = if q.name.is_some() {
         tr(en, "Přejmenovat soubor", "Rename file")
     } else if many > 1 {
@@ -507,7 +507,7 @@ priv fn draw_view(s: State, mut v: ui.View<Msg>, path: str, compact: bool, width
         step_button(mut v, "after", "›", tr(en, "Další", "Next"), side, picture_on(s, 1).is_some(), 1)
     }
     if s.shelf.look.error is .Some(error) {
-        let bad = text_style(mut v, regular(body_size(compact)), red())
+        let bad = text_style(mut v, regular(body_size(compact)), alarm())
         v.text("error", traylit.engine.message(error, en), bad)
     } else {
         let (w, h) = view_room(s)

@@ -63,9 +63,9 @@ priv fn draw_notice(s: State, mut v: ui.View<Msg>, compact: bool, room: f32) {
     let en = s.prefs.en
     let tone = notice.tone
     let tint = match tone {
-        .Good => accent(),
+        .Good => good(),
         .Neutral => muted(),
-        .Bad => red(),
+        .Bad => alarm(),
     }
     let banner = banner_style(mut v, tint, 0.055, 0.12)
     let mark = text_style(mut v, bold(body_size(compact)), tint)

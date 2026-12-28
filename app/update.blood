@@ -169,6 +169,12 @@ priv fn apply(mut s: State, move msg: Msg) -> Vec<Ask> {
         .SetOrder(order) => set_order(mut s, order),
         .SetReveal(on) => set_reveal(mut s, on),
         .SetPinned(on) => set_pinned(mut s, on),
+        .Online(news) => update_online(mut s, move news),
+        .Files(news) => update_files(mut s, move news),
+        .Desk(news) => update_desk(mut s, move news),
+        .Record(news) => update_record(mut s, move news),
+        .Sound(news) => update_sound(mut s, move news),
+        .Link(news) => update_link(mut s, move news),
     }
 }
 
@@ -263,6 +269,8 @@ priv fn open_tool(mut s: State, tool: u64) -> Vec<Ask> {
     let asks: Vec<Ask> = [.SavePrefs]
     asks.append_move(set_up_tool(mut s))
     set_up_file_tool(mut s)
+    let opened = open_id(s)
+    asks.append_move(area_opened(mut s, opened))
     asks
 }
 

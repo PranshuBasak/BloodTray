@@ -1,0 +1,12 @@
+namespace traylit.link
+
+// Without a window: what joins the PC and a phone.
+
+/// The C++ side, in `native/`, which `main` provides.
+pub shareable extern service LinkSys {
+    fn ready() -> u32 = "traylit_link_ready"
+}
+
+pub fn ready() -> bool needs { LinkSys } {
+    LinkSys.ready() != 0
+}

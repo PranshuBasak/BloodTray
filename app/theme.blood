@@ -1,6 +1,6 @@
 namespace traylit.app
 
-// The look of the original: its colours, its fonts and the sizes of both layouts.
+// The look of the original, its fonts and the sizes of both layouts, in the red of Blood.
 
 /// Below this width the window shows the compact layout.
 priv const NARROW: f32 = 580.0
@@ -13,7 +13,10 @@ priv const BACKGROUND: traylit.core.Rgb = traylit.core.Rgb { r: 11, g: 11, b: 14
 priv const FIELD_RGB: traylit.core.Rgb = traylit.core.Rgb { r: 25, g: 25, b: 29 }
 priv const INK: traylit.core.Rgb = traylit.core.Rgb { r: 247, g: 247, b: 250 }
 priv const MUTED: traylit.core.Rgb = traylit.core.Rgb { r: 182, g: 182, b: 191 }
-priv const ACCENT: traylit.core.Rgb = traylit.core.Rgb { r: 96, g: 229, b: 160 }
+/// The bright one of Blood's two reds, as dark words are easy to read on it.
+priv const ACCENT: traylit.core.Rgb = traylit.core.Rgb { r: 255, g: 66, b: 88 }
+/// What went well. The accent would look like a failure.
+priv const GOOD: traylit.core.Rgb = traylit.core.Rgb { r: 126, g: 211, b: 162 }
 /// An entry of the sidebar that is not selected, and a tab that is not chosen.
 priv const NAV_INK: traylit.core.Rgb = traylit.core.Rgb { r: 205, g: 205, b: 214 }
 /// A button of the header, without a frame and in one.
@@ -59,8 +62,18 @@ priv fn accent() -> ui.Color {
     paint(ACCENT)
 }
 
-priv fn red() -> ui.Color {
-    rgb(255, 116, 126)
+/// The accent under the pointer.
+priv fn accent_lit() -> ui.Color {
+    rgb(255, 104, 121)
+}
+
+priv fn good() -> ui.Color {
+    paint(GOOD)
+}
+
+/// What went wrong: amber, as red is the colour of the app itself.
+priv fn alarm() -> ui.Color {
+    rgb(255, 178, 84)
 }
 
 priv fn sidebar_fill() -> ui.Color {

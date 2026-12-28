@@ -15,6 +15,12 @@ Package {
         Dep { name: "traylit.engine", allow_ffi: true }
         Dep { name: "traylit.vision", allow_ffi: true }
         Dep { name: "traylit.host", allow_ffi: true }
+        Dep { name: "traylit.online", allow_ffi: true }
+        Dep { name: "traylit.files", allow_ffi: true }
+        Dep { name: "traylit.desk", allow_ffi: true }
+        Dep { name: "traylit.record", allow_ffi: true }
+        Dep { name: "traylit.sound", allow_ffi: true }
+        Dep { name: "traylit.link", allow_ffi: true }
     ]
     // No console window beside the app.
     ffi: .Some { value: Ffi { windows: Link { ld_flags: ["-Wl,/SUBSYSTEM:WINDOWS"] } } }

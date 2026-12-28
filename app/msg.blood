@@ -123,6 +123,12 @@ pub enum Msg {
     SetOrder(traylit.core.Order),
     SetReveal(bool),
     SetPinned(bool),
+    Online(OnlineMsg),
+    Files(FilesMsg),
+    Desk(DeskMsg),
+    Record(RecordMsg),
+    Sound(SoundMsg),
+    Link(LinkMsg),
 }
 
 /// What `update` wants done outside itself.
@@ -177,4 +183,11 @@ pub enum Ask {
     /// Call `traylit.core.transform_live` with these and send what it gives back as
     /// `Msg.TextDone` with this `id`.
     RunText { id: u64, tool: str, input: str, mode: str, n: f64, en: bool },
+    /// Work for the worker of an area.
+    Online(OnlineOrder),
+    Files(FilesOrder),
+    Desk(DeskOrder),
+    Record(RecordOrder),
+    Sound(SoundOrder),
+    Link(LinkOrder),
 }

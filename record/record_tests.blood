@@ -1,0 +1,7 @@
+namespace traylit.record
+
+test "the C++ side answers" {
+    provide { RecordSys } {
+        assert ready()
+    }
+}
