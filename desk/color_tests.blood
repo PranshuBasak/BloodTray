@@ -1,0 +1,113 @@
+namespace traylit.desk
+
+priv fn rising(r: Vec<u16>) -> bool {
+    for i in 1..256u64 {
+        if r[i - 1] > r[i] {
+            return false
+        }
+    }
+    true
+}
+
+priv fn near(a: Vec<f32>, b: Vec<f32>) -> bool {
+    for i in 0..a.len() {
+        if std.f32.abs(a[i] - b[i]) > 0.00001 {
+            return false
+        }
+    }
+    a.len() == b.len()
+}
+
+test "without a change the curve is straight" {
+    let straight = ramp(Color {})
+    assert straight.len() == RAMP
+    for i in 0..256u64 {
+        assert std.i64.abs(straight[i].to_i64() - (i * 257).to_i64()) <= 1
+    }
+    assert near(matrix(Color {}), identity()) && saturation_matrix(0) == identity()
+    assert is_neutral(Color { vibrance: 90, saturation: 20 }) && !is_neutral(Color { blacks: 1 })
+}
+
+test "every preset and every extreme keeps the order of the levels" {
+    for i in 0..PRESETS {
+        let r = ramp(preset(i))
+        assert rising(r) && r != ramp(Color {})
+    }
+    for shadows in [-100i64, 0i64, 100i64] {
+        for highlights in [-100i64, 0i64, 100i64] {
+            let r = ramp(Color { shadows, highlights })
+            assert rising(r) && r[0] == 0 && r[255] == 65535
+        }
+    }
+    // Out of range counts as the end of the range, and nothing traps.
+    assert ramp(Color { shadows: 5000, warmth: -999 }) == ramp(Color { shadows: 100, warmth: -100 })
+}
+
+test "the sliders go the way that they say" {
+    let base = ramp(Color {})
+    let lift = ramp(Color { shadows: 80, highlights: -80 })
+    assert lift[50] > base[50] && lift[210] < base[210]
+    assert ramp(preset(3))[12] > base[12]
+    let warm = ramp(Color { warmth: 60 })
+    assert warm[640] < warm[128]
+    let c = Color { red: Channel { brightness: 70 }, blue: Channel { gamma: 200 } }
+    let r = ramp(c)
+    assert r[128] > base[128] && r[512 + 64] > base[64] && r.slice(256, 512) == base.slice(256, 512)
+    let m = matrix(c)
+    assert m[20] > 0.0 && m[22] > 0.0 && std.f32.abs(m[21]) < 0.00001 && m[12] < 1.0
+}
+
+test "a saturation matrix keeps grey as it is" {
+    for amount in [-100i64, 0i64, 60i64] {
+        let m = saturation_matrix(amount)
+        for j in 0..3u64 {
+            assert std.f32.abs(m[j] + m[5 + j] + m[10 + j] - 1.0) < 0.0001
+        }
+    }
+    assert saturation_matrix(40)[0] > 1.0
+}
+
+test "all channels at once changes only what was changed" {
+    let c = Color { green: Channel { brightness: 62 }, blue: Channel { gamma: 154 } }
+    assert with_channel(c, 0, c.red) == c
+    let more = with_channel(c, 0, Channel { contrast: 67 })
+    assert more.red.contrast == 67 && more.green.contrast == 67 && more.blue.contrast == 67
+    assert more.green.brightness == 62 && more.blue.gamma == 154
+    assert with_channel(c, 2, Channel { gamma: 90 }) == Color { green: Channel { gamma: 90 }, blue: c.blue }
+    assert c.channel(1) == c.green
+}
+
+test "profiles are saved once under a name, and come back from the settings" {
+    let d = Displays {}
+    d.save("Game", preset(0))
+    d.save("Work", preset(1))
+    d.save("Game", preset(3))
+    assert d.profiles.len() == 2 && d.profile("Game") == .Some(preset(3)) && d.profile("Work") == .Some(preset(1))
+    d.displays.insert(r"\\.\DISPLAY1", preset(2))
+    assert displays_from(displays_text(d)) == d
+    d.remove("Game")
+    assert d.profile("Game").is_none() && d.profiles.len() == 1
+    // Older settings lack what was not there yet, and damaged ones are none.
+    let old = displays_from(r#"{"displays":{"A":{"shadows":12}}}"#)
+    assert old.displays.lookup("A") == .Some(Color { shadows: 12 })
+    for bad in ["", "null", "[1]", r#"{"profiles":7}"#] {
+        assert displays_from(bad) == Displays {}
+    }
+    for i in 0..60u64 {
+        d.save("$i", Color {})
+    }
+    assert d.profiles.len() == MAX_PROFILES
+}
+
+test "what a display cannot show is left out" {
+    let c = preset(1)
+    assert suited(c, true, true) == c
+    let plain = suited(c, false, false)
+    assert plain.vibrance == 50 && plain.saturation == 0 && plain.shadows == c.shadows
+}
+
+test "a curve that a driver has rounded is still the same" {
+    let r = ramp(preset(0))
+    let rounded: Vec<u16> = [(x / 256) * 256 for x in r]
+    assert same_ramp(r, rounded) && !same_ramp(r, ramp(Color {})) && !same_ramp(r, [])
+}
