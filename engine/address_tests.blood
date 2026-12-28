@@ -1,0 +1,73 @@
+namespace traylit.engine
+
+/// `kind` makes `wanted` of `typed`, for the video and for the sound. `""` is for a refusal.
+priv fn check_address(platform: str, typed: str, wanted: str) {
+    for what in ["video", "audio"] {
+        let got = media_address("$platform$what", typed) ?? ""
+        if got != wanted {
+            assert "$platform$what $typed: $got" == wanted
+        }
+    }
+}
+
+test "addresses of one YouTube video are taken, however they are written" {
+    let video = "https://www.youtube.com/watch?v=abc-EFG_ijk"
+    for typed in [
+        "https://www.youtube.com/watch?v=abc-EFG_ijk", "youtu.be/abc-EFG_ijk?si=test", "http://youtube.com/watch?list=PL1&v=abc-EFG_ijk&t=5",
+        "  https://m.youtube.com/shorts/abc-EFG_ijk?feature=share ", "music.youtube.com/watch?v=abc-EFG_ijk",
+        "https://www.youtube.com/live/abc-EFG_ijk", "youtube.com/embed/abc-EFG_ijk", "HTTPS://WWW.YouTube.com/watch?v=abc-EFG_ijk",
+    ] {
+        check_address("yt", typed, video)
+    }
+    for typed in [
+        "", "youtube.com", "https://www.youtube.com/@someone", "https://www.youtube.com/playlist?list=PL1", "youtube.com/watch?v=short",
+        "youtube.com/watch?v=abcdefghijkl", "youtube.com/watch?v=abc%20efg_ij", "youtube.com.example.org/watch?v=abc-EFG_ijk",
+        "https://youtube.com@example.org/watch?v=abc-EFG_ijk", "https://youtube.com:8080/watch?v=abc-EFG_ijk", "file:///C:/abc-EFG_ijk",
+        "ftp://youtube.com/watch?v=abc-EFG_ijk", "--exec=calc", "https://youtube.com/watch?v=abc-EFG_ijk\n--exec", "youtube.com/shorts",
+    ] {
+        check_address("yt", typed, "")
+    }
+}
+
+test "addresses of the other platforms are taken as QUANT takes them" {
+    check_address("tiktok", "https://www.tiktok.com/@demo.name/video/7212345678901234567?share=test", "https://www.tiktok.com/@demo.name/video/7212345678901234567")
+    check_address("tiktok", "vm.tiktok.com/ZM123456/", "https://vm.tiktok.com/ZM123456/")
+    check_address("tiktok", "https://vt.tiktok.com/ZM123456/", "https://vt.tiktok.com/ZM123456/")
+    check_address("tiktok", "www.tiktok.com/t/ZM123456/", "https://www.tiktok.com/t/ZM123456/")
+    check_address("twitch", "https://www.twitch.tv/videos/123?t=12", "https://www.twitch.tv/videos/123")
+    check_address("twitch", "clips.twitch.tv/GoodClip", "https://clips.twitch.tv/GoodClip")
+    check_address("twitch", "www.twitch.tv/name/clip/ABC-def", "https://www.twitch.tv/name/clip/ABC-def")
+    check_address("kick", "https://kick.com/name/videos/af637784-47c6-40c3-9bc5-be2fc0776bba", "https://kick.com/name/videos/af637784-47c6-40c3-9bc5-be2fc0776bba")
+    check_address("kick", "kick.com/name?clip=clip_01HNVPCGM8YK6Y0B4ARPF5VHS3", "https://kick.com/name/clips/clip_01HNVPCGM8YK6Y0B4ARPF5VHS3")
+    check_address("kick", "kick.com/name/clips/clip_123", "https://kick.com/name/clips/clip_123")
+    check_address("instagram", "instagram.com/demo/reels/A_B-12/?igsh=abc", "https://www.instagram.com/reel/A_B-12/")
+    check_address("instagram", "https://www.instagram.com/p/ABC123/", "https://www.instagram.com/p/ABC123/")
+    check_address("streamable", "streamable.com/e/dnd1?ref=test", "https://streamable.com/dnd1")
+    check_address("streamable", "streamable.com/123", "https://streamable.com/123")
+    check_address("dailymotion", "dai.ly/x5e9eog", "https://www.dailymotion.com/video/x5e9eog")
+    check_address("dailymotion", "dailymotion.com/video/x123_test", "https://www.dailymotion.com/video/x123")
+    check_address("twitter", "x.com/Example/status/123456?s=20", "https://twitter.com/Example/status/123456")
+    check_address("twitter", "https://x.com/Example/status/123456/video/2", "https://twitter.com/Example/status/123456/video/2")
+    check_address("twitter", "x.com/Example/status/123456/photo/1", "https://twitter.com/Example/status/123456")
+    check_address("twitter", "twitter.com/i/status/123", "https://twitter.com/i/status/123")
+}
+
+test "addresses of something else are refused by every platform" {
+    for typed in [
+        "https://www.tiktok.com/@demo", "https://vm.tiktok.com.example.com/abcdef", "https://www.tiktok.com/@demo/live",
+        "https://www.tiktok.com/@de%20mo/video/7212345678901234567", "https://kick.com.evil.example/name/clips/clip_123", "https://kick.com/name",
+        "kick.com/name/clips/123", "kick.com/name/videos/123", "file:///tmp/test", "instagram.com/demo/", "instagram.com.example.org/p/abc",
+        "instagram.com/p/a%2Fb", "streamable.com/user/test", "streamable.com.evil.example/123", "x.com/test", "x.com/test/status/test",
+        "x.com/test/status/123/video/x", "x.com/test/status/123/likes/1", "x.com/test/status/123/video", "dai.ly/a%2Fb",
+        "dailymotion.com/playlist/x123", "https://x.com@evil.example/user/status/123", "twitch.tv/name", "twitch.tv/videos/abc", "https://", "a b", "//",
+    ] {
+        for kind in DOWNLOADS {
+            assert media_address(kind, typed).is_none()
+        }
+    }
+    // Good ones, but of another platform.
+    assert media_address("twitchaudio", "https://kick.com/name/clips/clip_123").is_none()
+    assert media_address("kickvideo", "clips.twitch.tv/GoodClip").is_none()
+    assert media_address("volume", "youtu.be/abc-EFG_ijk").is_none()
+    assert media_address("ytvideo", "youtu.be/abc-EFG_ijk?${"a".repeat(2000)}").is_none()
+}

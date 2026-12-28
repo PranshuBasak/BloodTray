@@ -150,6 +150,12 @@ priv fn apply(mut s: State, move msg: Msg) -> Vec<Ask> {
         .SetOption(value) => set_option(mut s, value),
         .Start => start_job(mut s),
         .Cancel => cancel_job(mut s),
+        .JobPercent(percent) => {
+            if std.mem.replace(mut s.running, .None) is .Some(run) {
+                s.running = .Some(Running { job: run.job.clone(), stopping: run.stopping, files: run.files.clone(), percent: .Some(percent) })
+            }
+            []
+        }
         .JobDone(path) => job_ended(mut s, .Done(move path)),
         .JobFailed(error) => job_ended(mut s, .Failed(move error)),
         .JobPartly(made, failed) => job_ended(mut s, .Partly(move made, move failed)),

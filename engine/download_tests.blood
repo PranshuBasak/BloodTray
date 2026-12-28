@@ -1,0 +1,275 @@
+namespace traylit.engine
+
+// The downloads, with a stand-in for yt-dlp that never goes online: it does what the file `plan.txt`
+// beside it says, one line for each time it is started, and notes how it was started.
+
+priv const STAND_IN: str = r#"
+#include <windows.h>
+#include <stdio.h>
+#include <wchar.h>
+int wmain(int argc, wchar_t** argv) {
+    wchar_t here[1024], path[1200], line[2048], temp[1024] = L"";
+    GetModuleFileNameW(NULL, here, 1024);
+    *wcsrchr(here, L'\\') = 0;
+    swprintf(path, 1200, L"%ls\\args.txt", here);
+    FILE* args = _wfopen(path, L"a, ccs=UTF-8");
+    for (int i = 1; i < argc; ++i) fwprintf(args, L"%ls\n", argv[i]);
+    GetEnvironmentVariableW(L"TEMP", temp, 1024);
+    fwprintf(args, L"TEMP=%ls\n=\n", temp);
+    fclose(args);
+    swprintf(path, 1200, L"%ls\\turn.txt", here);
+    int turn = 0;
+    FILE* f = _wfopen(path, L"r");
+    if (f) { fwscanf(f, L"%d", &turn); fclose(f); }
+    f = _wfopen(path, L"w"); fwprintf(f, L"%d", turn + 1); fclose(f);
+    swprintf(path, 1200, L"%ls\\plan.txt", here);
+    f = _wfopen(path, L"r, ccs=UTF-8");
+    for (int i = 0; i <= turn; ++i) if (!fgetws(line, 2048, f)) return 9;
+    fclose(f);
+    line[wcscspn(line, L"\r\n")] = 0;
+    printf("[download] Destination: x\nTRAYLIT:   0.0%%\nTRAYLIT:  41.6%%\n"); fflush(stdout);
+    if (!wcsncmp(line, L"say ", 4)) { fwprintf(stderr, L"%ls\n", line + 4); return 1; }
+    if (!wcsncmp(line, L"part ", 5)) { f = fopen("clip.mp4", "w"); fputs("part", f); fclose(f); fwprintf(stderr, L"%ls\n", line + 5); return 1; }
+    if (!wcscmp(line, L"skip")) return 0;
+    if (!wcscmp(line, L"hang")) { Sleep(60000); return 0; }
+    Sleep(300);
+    wchar_t* name = wcsrchr(line, L'\\') + 1;
+    printf("TRAYLIT: 100.0%%\n"); fflush(stdout);
+    Sleep(300);
+    return CopyFileW(line, name, TRUE) ? 0 : 8;
+}
+"#
+
+/// Builds the stand-in where yt-dlp would be, with the compiler that builds Traylit.
+priv fn stand_in(root: str) -> Programs needs { std.sys.Env, std.sys.Fs, std.sys.Process } fails { std.sys.IoError, std.sys.Nonzero } {
+    let programs = fetching_into(root)
+    programs.env = ["TEMP=C:\\nowhere", "Tmp=C:\\nowhere", "SystemRoot=${std.sys.Env.var("SystemRoot") ?? ""}", "PATH=${std.sys.Env.var("PATH") ?? ""}"]
+    let home = join(helpers_folder(programs), ytdlp().folder)
+    std.sys.Fs.make_dir_all(home)?
+    let code = inside(root, "stand_in.c")
+    std.sys.write_text(code, STAND_IN)?
+    let clang = std.sys.command("clang.exe")
+    clang.args = ["-w", "-municode", "-o", inside(home, YTDLP), code]
+    let _ = std.sys.Process.run(clang)?
+    programs
+}
+
+/// What came of one download: the file or the error, the per cent told, and how often yt-dlp ran.
+priv struct Tried {
+    file: str = "",
+    error: Option<Error> = .None,
+    told: Vec<u64> = [],
+    runs: u64 = 0,
+}
+
+/// Lets the stand-in follow `plan` for a job of this kind.
+priv fn try_plan(root: str, programs: Programs, plan: str, kind: str, option: str, typed: str) -> Tried needs { std.sys.Fs, std.sys.Process } fails { std.sys.IoError } {
+    let home = join(helpers_folder(programs), ytdlp().folder)
+    std.sys.write_text(inside(home, "plan.txt"), plan)?
+    for old in ["turn.txt", "args.txt"] {
+        if std.sys.Fs.exists(inside(home, old))? {
+            std.sys.Fs.remove(inside(home, old))?
+        }
+    }
+    let work = make_work_folder(root)?
+    let cancel = stop_flag()
+    defer std.sync.Shared.release_atomic(move cancel)
+    let told: Vec<u64> = []
+    let job = Job { kind: kind.clone(), source: typed.clone(), option: option.clone() }
+    let tried = try {
+        Tried { file: make_download(job, work, programs, cancel, { percent => told.push(percent) })? }
+    } catch {
+        std.sys.IoError { kind, path } => Tried { error: .Some(io_failed(kind, path)) },
+        e => Tried { error: .Some(e) },
+    }
+    tried.told = told
+    let runs = (try std.sys.Fs.read_text(inside(home, "turn.txt"))).ok() ?? "0"
+    tried.runs = (try std.num.parse_u64(runs.trim())).ok() ?? 0
+    tried
+}
+
+priv const VIDEO: str = "youtu.be/abc-EFG_ijk"
+
+test "a download goes on to another way when one fails, and what that left is gone" {
+    provide { std.sys.Host } {
+        let temp = std.r#test.TempDir.with_prefix("traylit download ž")?
+        defer std.r#test.TempDir.close_quiet(move temp)
+        let root = std.r#test.TempDir.path(temp)
+        let programs = stand_in(root)?
+        let clip = inside(root, "Žluť [abc-EFG_ijk].mp4")
+        make_clip(clip, 1)?
+        let first = try_plan(root, programs, "$clip\n", "ytvideo", "1080", VIDEO)?
+        assert first.error.is_none() && first.runs == 1
+        assert bare_name(first.file) == "Žluť [abc-EFG_ijk].mp4" && std.sys.Fs.read(first.file)? == std.sys.Fs.read(clip)?
+        assert first.told.contains(42) && first.told.contains(100)
+
+        let third = try_plan(root, programs, "part ERROR: HTTP Error 503\nsay ERROR: [youtube] x: $NO_FORMAT\n$clip\n", "ytvideo", "1080", VIDEO)?
+        assert third.error.is_none() && third.runs == 3 && names_in((try std.path.parent_in(std.path.host_flavor(), third.file)).ok() ?? "")?.contains("Žluť [abc-EFG_ijk].mp4")
+        assert !std.sys.Fs.exists(inside((try std.path.parent_in(std.path.host_flavor(), third.file)).ok() ?? "", "clip.mp4"))?
+
+        // How it was started: temporary files go into the folder of the try, and the address is last.
+        let said = std.sys.Fs.read_text(inside(helpers_folder(programs), "yt-dlp-2026.12.12\\args.txt"))?.replace("\r\n", "\n")
+        assert said.contains("--ignore-config") && !said.contains("C:\\nowhere") && said.contains("\\download\n")
+        assert said.contains("--\nhttps://www.youtube.com/watch?v=abc-EFG_ijk\nTEMP=")
+    }
+}
+
+test "a video above the height asked for is made lower, and a sound has to be one" {
+    provide { std.sys.Host } {
+        let temp = std.r#test.TempDir.with_prefix("traylit-lower")?
+        defer std.r#test.TempDir.close_quiet(move temp)
+        let root = std.r#test.TempDir.path(temp)
+        let programs = stand_in(root)?
+        let clip = inside(root, "clip.mp4")
+        check_ffmpeg(["-f", "lavfi", "-i", "testsrc2=size=640x480:rate=10:duration=1", "-c:v", "libx264", "-preset", "ultrafast", clip.clone()])?
+        let made = try_plan(root, programs, "$clip\n", "streamablevideo", "360", "streamable.com/123")?
+        assert made.error.is_none() && probe(made.file)?.height == 360 && bare_name(made.file) == "clip.mp4"
+        let kept = try_plan(root, programs, "$clip\n", "streamablevideo", "720", "streamable.com/123")?
+        assert kept.error.is_none() && probe(kept.file)?.height == 480
+
+        let song = inside(root, "song.mp3")
+        check_ffmpeg(["-f", "lavfi", "-i", "sine=duration=1", song.clone()])?
+        assert try_plan(root, programs, "$song\n", "streamableaudio", "192", "streamable.com/123")?.error.is_none()
+        // A picture is no sound, and nothing is no file.
+        let mute = inside(root, "mute.mp3")
+        std.sys.write_text(mute, "nothing to hear")?
+        assert try_plan(root, programs, "$mute\n$mute\n$mute\n", "streamableaudio", "192", "streamable.com/123")?.error == .Some(.MissingTrack)
+        let live = try_plan(root, programs, "skip\n", "twitchvideo", "720", "twitch.tv/videos/123")?
+        assert live.error == .Some(.NoVideo) && live.runs == 1
+    }
+}
+
+test "what a platform says decides whether another way is tried, and what the user reads" {
+    provide { std.sys.Host } {
+        let temp = std.r#test.TempDir.with_prefix("traylit-says")?
+        defer std.r#test.TempDir.close_quiet(move temp)
+        let root = std.r#test.TempDir.path(temp)
+        let programs = stand_in(root)?
+        let cases: Vec<(str, Error, u64)> = [
+            ("ERROR: [youtube] abc: Private video. Sign in if you've been granted access", .NeedsSignIn, 1),
+            ("ERROR: [youtube] abc: Video unavailable. This video is unavailable", .VideoUnavailable, 1),
+            ("ERROR: unable to download: HTTP Error 429: Too Many Requests", .TooManyRequests, 1),
+            ("ERROR: unable to write data: [Errno 28] No space left on device", .DiskFull, 1),
+            ("ERROR: Unable to download webpage: [Errno 11001] getaddrinfo failed", .Offline, 1),
+            ("ERROR: [generic] This video is DRM protected", .Tool { line: "ERROR: [generic] This video is DRM protected" }, 1),
+            ("ERROR: The read operation timed out", .Tool { line: "ERROR: The read operation timed out" }, 3),
+        ]
+        for (says, error, runs) in cases {
+            let tried = try_plan(root, programs, "say $says\n".repeat(3), "kickvideo", "720", "kick.com/name/clips/clip_1")?
+            assert tried.error == .Some(error.clone()) && tried.runs == runs
+        }
+        let marked = "say ERROR: [TikTok] 1: $NO_FORMAT. Use --list-formats\n".repeat(3)
+        let video = "https://www.tiktok.com/@demo/video/7212345678901234567"
+        assert try_plan(root, programs, marked, "tiktokvideo", "clean", video)?.error == .Some(.OnlyMarked)
+        assert try_plan(root, programs, marked, "tiktokvideo", "auto", video)?.error is .Some(.Tool { .. })
+    }
+}
+
+test "a cancelled download ends within a second and leaves nothing running" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let temp = std.r#test.TempDir.with_prefix("traylit-stop")?
+        defer std.r#test.TempDir.close_quiet(move temp)
+        let root = std.r#test.TempDir.path(temp)
+        let programs = stand_in(root)?
+        let home = join(helpers_folder(programs), ytdlp().folder)
+        std.sys.write_text(inside(home, "plan.txt"), "hang\n")?
+        let work = make_work_folder(root)?
+        let cancel = stop_flag()
+        defer std.sync.Shared.release_atomic(move cancel)
+        let job = Job { kind: "ytaudio", source: VIDEO, option: "192" }
+        let stopped: u64 = 0
+        let error: Option<Error> = try {
+            // The first per cent says that it runs.
+            let _ = make_download(job, work, programs, cancel, { _ =>
+                if stopped == 0 {
+                    stopped = std.sys.Clock.now()
+                    cancel.with { flag => flag.store(1, .Release) }
+                }
+            })?
+            .None
+        } catch {
+            std.sys.IoError { .. } => .None,
+            e => .Some(e),
+        }
+        assert error == .Some(.Cancelled) && stopped > 0 && std.sys.Clock.now() - stopped < 1_000_000_000
+        // Windows would not let go of the files of a program that still runs.
+        remove_work_folder(work)
+        assert !std.sys.Fs.exists(work)?
+        std.sys.Fs.remove(inside(home, YTDLP))?
+    }
+}
+
+/// Why the job for a YouTube video cannot be done.
+priv fn why_refused(typed: str, option: str, out: str, programs: Programs) -> Option<Error> needs { std.sys.Fs, std.sys.Process, traylit.vision.VisionSys } {
+    let cancel = stop_flag()
+    defer std.sync.Shared.release_atomic(move cancel)
+    (try process(Job { kind: "ytvideo", source: typed.clone(), option: option.clone() }, out, programs, cancel)).err()
+}
+
+test "a job for a download is refused before anything starts" {
+    provide { std.sys.Host, traylit.vision.VisionSys } {
+        let temp = std.r#test.TempDir.with_prefix("traylit-refused-download")?
+        defer std.r#test.TempDir.close_quiet(move temp)
+        let root = std.r#test.TempDir.path(temp)
+        let out = inside(root, "out")
+        let cancel = stop_flag()
+        defer std.sync.Shared.release_atomic(move cancel)
+        let programs = fetching_into(root)
+        assert why_refused("https://example.org/abc", "1080", out, programs) == .Some(.BadAddress)
+        assert why_refused(VIDEO, "999", out, programs) == .Some(.InvalidOption)
+        assert why_refused(VIDEO, "1080", out, programs) == .Some(.NeedsHelpers)
+        // Something else in the place of yt-dlp is not started.
+        let home = join(helpers_folder(programs), ytdlp().folder)
+        std.sys.Fs.make_dir_all(home)?
+        std.sys.write_text(inside(home, YTDLP), "not yt-dlp")?
+        assert why_refused(VIDEO, "1080", out, programs) == .Some(.NeedsHelpers)
+        assert !std.sys.Fs.exists(out)?
+        let helpers = Job { kind: HELPERS, source: "", option: "volume" }
+        assert process(helpers, out, programs, cancel)?.is_empty() && !std.sys.Fs.exists(out)?
+    }
+}
+
+test "the three ways ask for the same height, kind and version" {
+    for kind in DOWNLOADS {
+        let picture = wants_picture(kind)
+        let option = if !picture { "192" } else if kind == "tiktokvideo" { "clean" } else if kind == "instagramvideo" { "" } else { "720" }
+        let seen: Vec<str> = []
+        for way in [Way.Preferred, .Combined, .Checked] {
+            let args = selection(kind, option, way)?
+            let what = args[(args.find_index { one => one == "-f" } ?? 0) + 1].clone()
+            assert !seen.contains(what) && args.contains("--check-formats") == (way == .Checked)
+            if has_heights(kind) {
+                assert what.contains("[height<=720]") && what.ends_with(if way == .Combined { "/b" } else { "+ba/b" })
+            }
+            if option == "clean" {
+                for part in what.split("/") {
+                    assert part.contains("[format_note!*=?watermarked]")
+                }
+            }
+            assert args.contains(if picture { "mp4" } else { "mp3" }) && (picture || args.contains("192K"))
+            seen.push(what)
+        }
+    }
+    assert selection("ytvideo", "2160", .Preferred)? == ["-t", "mp4", "-f", "bv*[height<=2160]+ba/b[height<=2160]/bv*+ba/b"]
+    for (kind, option) in [("ytvideo", "best"), ("ytaudio", "720"), ("tiktokvideo", ""), ("ytaudio", "-x")] {
+        assert (try selection(kind, option, .Preferred)).err() == .Some(.InvalidOption)
+    }
+}
+
+test "yt-dlp gets no settings, cookies or plugins, and a runtime only for YouTube" {
+    let job = Job { kind: "instagramvideo", source: "instagram.com/p/ABC", option: "" }
+    let args = ytdlp_args(job, .Preferred, "ffmpeg.exe", "")?
+    for one in ["--ignore-config", "--no-plugin-dirs", "--no-remote-components", "--no-cookies", "--no-cookies-from-browser", "--no-js-runtimes", "--playlist-items"] {
+        assert args.contains(one)
+    }
+    assert !args.contains("--js-runtimes") && !args.contains("--ffmpeg-location")
+    assert args[args.len() - 2] == "--" && args[args.len() - 1] == "https://www.instagram.com/p/ABC/"
+    let video = ytdlp_args(Job { kind: "ytvideo", source: VIDEO, option: "720" }, .Preferred, r"C:\a b\ffmpeg.exe", r"C:\a b\node.exe")?
+    assert video.contains(r"node:C:\a b\node.exe") && video.contains(r"C:\a b\ffmpeg.exe") && !video.contains("--playlist-items")
+}
+
+test "the per cent of a download are read from whole lines only" {
+    assert last_percent("TRAYLIT:  24.7%\r\n") == .Some(25) && last_percent("TRAYLIT:  3.0%\nTRAYLIT:  9.9%\nTRAYLIT: 5") == .Some(10)
+    assert last_percent("TRAYLIT:  N/A\nother 23%\n").is_none() && last_percent("TRAYLIT:  50%").is_none()
+    assert last_percent("TRAYLIT: 250%\nTRAYLIT:nan%\nTRAYLIT:%\n").is_none() && last_percent("").is_none()
+}

@@ -1,0 +1,133 @@
+namespace traylit.engine
+
+/// A helper that is one file, `content`, fetched from the disk.
+priv fn small_helper(root: str, content: str) -> Helper needs { std.sys.Fs } fails { std.sys.IoError } {
+    let there = inside(root, "small.exe")
+    std.sys.write_text(there, content)?
+    let digest = digest_of(there)?
+    Helper {
+        name: "Small 1",
+        site: "example.org",
+        size: content.len(),
+        folder: "small-1",
+        address: file_url(there),
+        protocols: "=file",
+        packed: false,
+        files: [("small.exe", digest.clone())],
+        digest,
+    }
+}
+
+/// One of the two files of a ZIP archive, fetched from the disk.
+priv fn zipped_helper(root: str, programs: Programs) -> Helper needs { std.sys.Fs, std.sys.Process } fails { std.sys.IoError, std.sys.Nonzero } {
+    std.sys.Fs.make_dir_all(inside(inside(root, "pack-1"), "x64"))?
+    std.sys.write_text(inside(root, "pack-1\\x64\\tool.dll"), "A")?
+    std.sys.write_text(inside(root, "pack-1\\more.txt"), "B")?
+    let tar = std.sys.command(join(programs.system_dir, "tar.exe"))
+    tar.args = ["-a", "-cf", "pack.zip", "pack-1"]
+    tar.cwd = root.clone()
+    let _ = std.sys.Process.run(tar)?
+    let there = inside(root, "pack.zip")
+    Helper {
+        name: "Pack 1",
+        site: "example.org",
+        size: std.sys.Fs.stat(there)?.len,
+        folder: "pack-1",
+        address: file_url(there),
+        protocols: "=file",
+        digest: digest_of(there)?,
+        packed: true,
+        files: [("pack-1/x64/tool.dll", "559aead08264d5795d3909718cdd05abd49572e84fe55590eef31a88a08fdffd")],
+    }
+}
+
+/// How fetching `helpers` ends, and the per cent that were told.
+priv fn fetching(helpers: Vec<Helper>, programs: Programs, stop: bool) -> (Option<Error>, Vec<u64>) needs { std.sys.Fs, std.sys.Process } {
+    let cancel = stop_flag()
+    defer std.sync.Shared.release_atomic(move cancel)
+    if stop {
+        cancel.with { flag => flag.store(1, .Release) }
+    }
+    let told: Vec<u64> = []
+    let ended: Option<Error> = try {
+        fetch_helpers(helpers, programs, cancel, { percent => told.push(percent) })?
+        .None
+    } catch {
+        std.sys.IoError { kind, path } => .Some(io_failed(kind, path)),
+        e => .Some(e),
+    }
+    (ended, told)
+}
+
+test "helpers are fetched into the folder Tools beside the models, and only when they are not right" {
+    provide { std.sys.Host } {
+        let temp = std.r#test.TempDir.with_prefix("traylit helpers ž")?
+        defer std.r#test.TempDir.close_quiet(move temp)
+        let root = std.r#test.TempDir.path(temp)
+        let programs = fetching_into(root)
+        let both: Vec<Helper> = [small_helper(root, "a program")?, zipped_helper(root, programs)?]
+        assert !is_there(both[0], programs) && !is_there(both[1], programs)
+        assert fetching(both, programs, false).0.is_none()
+        assert is_there(both[0], programs) && is_there(both[1], programs)
+        assert helpers_folder(programs) == inside(root, "Tools")
+        assert std.sys.Fs.read_text(inside(root, "Tools\\small-1\\small.exe"))? == "a program"
+        // Only what is needed is unpacked, and nothing is left in the folder of the models.
+        assert names_in(inside(root, "Tools\\pack-1"))? == ["tool.dll"]
+        assert names_in(inside(root, "Models"))?.is_empty()
+
+        // A changed one does not count, and is replaced.
+        std.sys.write_text(inside(root, "Tools\\small-1\\small.exe"), "a pr0gram")?
+        assert !is_there(both[0], programs)
+        assert fetching(both, programs, false).0.is_none() && is_there(both[0], programs)
+        // With both there, nothing is looked for.
+        std.sys.Fs.remove(inside(root, "small.exe"))?
+        std.sys.Fs.remove(inside(root, "pack.zip"))?
+        assert fetching(both, programs, false).0.is_none()
+    }
+}
+
+test "a helper that is missing, wrong, too large or cancelled is not kept" {
+    provide { std.sys.Host } {
+        let temp = std.r#test.TempDir.with_prefix("traylit-no-helper")?
+        defer std.r#test.TempDir.close_quiet(move temp)
+        let root = std.r#test.TempDir.path(temp)
+        let programs = fetching_into(root)
+        let good_one = small_helper(root, "a program")?
+        let gone = Helper { address: "${good_one.address}x", ..good_one.clone() }
+        assert fetching([gone], programs, false).0 == .Some(.HelpersFailed)
+        // The product allows https and nothing else.
+        let plain = Helper { protocols: "=https", ..good_one.clone() }
+        assert fetching([plain], programs, false).0 == .Some(.HelpersFailed)
+        let wrong = Helper { digest: "00", ..good_one.clone() }
+        assert fetching([wrong], programs, false).0 == .Some(.BadHelpers)
+        let large = Helper { size: 4, ..good_one.clone() }
+        assert fetching([large], programs, false).0 == .Some(.HelpersFailed)
+        let inner = zipped_helper(root, programs)?
+        let other = Helper { files: [("pack-1/x64/tool.dll", "00")], ..inner.clone() }
+        assert fetching([other], programs, false).0 == .Some(.BadHelpers)
+        let absent = Helper { files: [("pack-1/x64/none.dll", "00")], ..inner.clone() }
+        assert fetching([absent], programs, false).0 == .Some(.BadHelpers)
+        assert fetching([good_one.clone()], programs, true).0 == .Some(.Cancelled)
+        assert !std.sys.Fs.exists(inside(root, "Tools"))? && names_in(inside(root, "Models"))?.is_empty()
+        assert fetching([good_one], Programs {}, false).0 == .Some(.HelpersFailed)
+    }
+}
+
+priv fn names_for(kind: str) -> str {
+    std.text.join([one.name.clone() for one in helpers_for(kind)], ", ")
+}
+
+test "each tool asks only for the helpers it needs, over https, at a fixed version" {
+    assert names_for("ytvideo") == "yt-dlp 2026.12.12, Node.js v26.15.1" && names_for("ytaudio") == names_for("ytvideo")
+    assert names_for("tiktokvideo") == "yt-dlp 2026.12.12" && names_for("twitteraudio") == "yt-dlp 2026.12.12"
+    assert names_for("limiter") == "WinDivert 2.2.2" && names_for("volume") == ""
+    for kind in ["ytvideo", "limiter"] {
+        for one in helpers_for(kind) {
+            assert one.address.starts_with("https://${one.site.split("/")[0]}/") && one.protocols == "=https"
+            assert !one.address.contains("latest") && one.digest.len() == 64 && one.size > 0
+            for (_, digest) in one.files {
+                assert digest.len() == 64 && std.text.ascii_lower_str(digest) == digest
+            }
+        }
+    }
+}

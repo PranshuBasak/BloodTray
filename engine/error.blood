@@ -37,6 +37,25 @@ pub enum Error {
     NoRuntime,
     /// A model that belongs to the app is missing or damaged.
     BadModel,
+    /// What was typed is not the address of one video of the tool's platform.
+    BadAddress,
+    /// The programs that a download needs are not there yet.
+    NeedsHelpers,
+    /// They could not be fetched, or are not what they should be.
+    HelpersFailed,
+    BadHelpers,
+    /// The platform cannot be reached.
+    Offline,
+    /// It has no such video, or not for everybody.
+    VideoUnavailable,
+    NeedsSignIn,
+    /// The platform has had enough of requests for now.
+    TooManyRequests,
+    /// The download ended without a video, as one of a live broadcast does.
+    NoVideo,
+    /// TikTok gives this video only with its mark.
+    OnlyMarked,
+    DiskFull,
     DownloadFailed,
     /// What was downloaded is not what it should be.
     BadDownload,
@@ -88,6 +107,17 @@ pub fn message(e: Error, en: bool) -> str {
         .NoSubject => tr(en, "Nedaří se rozpoznat popředí. Zkus výraznější objekt.", "Can't find the foreground. Try a more distinct subject."),
         .NoRuntime => tr(en, "Chybí novější ONNX Runtime. Dej onnxruntime.dll do složky tools vedle Traylitu.", "This needs a newer ONNX Runtime. Put onnxruntime.dll into the tools folder beside Traylit."),
         .BadModel => tr(en, "Soubor s modelem chybí nebo je poškozený. Nainstaluj Traylit znovu.", "A model file is missing or damaged. Install Traylit again."),
+        .BadAddress => tr(en, "Zkontroluj odkaz a vybranou službu.", "Check the link and selected platform."),
+        .NeedsHelpers => tr(en, "Nejdřív stáhni pomocné programy tlačítkem na stránce nástroje.", "Get the helper programs first, with the button on the tool's page."),
+        .HelpersFailed => tr(en, "Pomocné programy se nepodařilo stáhnout. Zkontroluj připojení a místo na disku.", "Couldn't get the helper programs. Check your connection and disk space."),
+        .BadHelpers => tr(en, "Stažený pomocný program není ten pravý, proto ho Traylit nepoužije. Zkus to znovu.", "The downloaded helper program isn't the right one, so Traylit won't use it. Try again."),
+        .Offline => tr(en, "Služba neodpovídá. Zkontroluj připojení k internetu.", "Can't reach the service. Check your internet connection."),
+        .VideoUnavailable => tr(en, "Video není dostupné. Zkus jiné veřejné video.", "This video is unavailable. Try another public video."),
+        .NeedsSignIn => tr(en, "Služba vyžaduje přihlášení. Zkus jiné veřejné video.", "The service wants a sign-in. Try another public video."),
+        .TooManyRequests => tr(en, "Služba má teď moc požadavků. Zkus to za chvíli.", "The service has too many requests right now. Try again in a while."),
+        .NoVideo => tr(en, "Soubor se nepodařilo získat. Zkontroluj, zda je video veřejné a nejde o živý přenos.", "Couldn't get the file. Check that the video is public and not live."),
+        .OnlyMarked => tr(en, "Verze bez vodoznaku není dostupná. Zkus Nejlepší dostupné.", "No watermark-free version is available. Try Best available."),
+        .DiskFull => tr(en, "Na disku není dost místa.", "There isn't enough free disk space."),
         .DownloadFailed => tr(en, "Modely se nepodařilo stáhnout. Zkontroluj připojení.", "Couldn't download the models. Check your connection."),
         .BadDownload => tr(en, "Stažené modely jsou poškozené. Zkus to znovu.", "The downloaded models are damaged. Try again."),
         .InvalidName => tr(en, "Zadej platný název souboru.", "Enter a valid file name."),
@@ -137,6 +167,17 @@ priv fn plain_errors() -> Vec<(str, Error)> {
         ("no-subject", .NoSubject),
         ("no-runtime", .NoRuntime),
         ("bad-model", .BadModel),
+        ("bad-address", .BadAddress),
+        ("needs-helpers", .NeedsHelpers),
+        ("helpers-failed", .HelpersFailed),
+        ("bad-helpers", .BadHelpers),
+        ("offline", .Offline),
+        ("video-unavailable", .VideoUnavailable),
+        ("needs-sign-in", .NeedsSignIn),
+        ("too-many-requests", .TooManyRequests),
+        ("no-video", .NoVideo),
+        ("only-marked", .OnlyMarked),
+        ("disk-full", .DiskFull),
         ("download-failed", .DownloadFailed),
         ("bad-download", .BadDownload),
         ("invalid-name", .InvalidName),

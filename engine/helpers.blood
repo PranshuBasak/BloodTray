@@ -1,0 +1,196 @@
+namespace traylit.engine
+
+// The programs of others that some tools need and that do not come with the app. Each is fetched once,
+// after the user has agreed on the tool's page, from its makers' own release, always the same version,
+// and is only used while it is byte for byte that one.
+
+/// The kind of the job that fetches the programs for the tool that is its option.
+pub const HELPERS: str = "helpers"
+
+/// A program that a tool needs from the internet.
+@derive(Eq)
+pub struct Helper {
+    /// Its name and version, and where it comes from, as the user reads them.
+    pub name: str,
+    pub site: str,
+    /// How many bytes are fetched.
+    pub size: u64,
+    /// The folder it goes to.
+    folder: str,
+    address: str,
+    /// What curl may use for it.
+    protocols: str = "=https",
+    digest: str,
+    /// Whether the files are in a ZIP archive. If not, the one file is what is fetched.
+    packed: bool,
+    /// The files that are needed, as the archive has them, with their digests.
+    files: Vec<(str, str)>,
+}
+
+priv const YTDLP: str = "yt-dlp.exe"
+priv const NODE: str = "node.exe"
+
+
+
+/// yt-dlp, whose digest is in the `SHA2-256SUMS` of its release.
+priv fn ytdlp() -> Helper {
+    let version = "2026.12.12"
+    let digest = "4ecf269cf8d492df9a1e5c8b52658a2b531bb18cb7739045229707fa3d8c76b6"
+    Helper {
+        name: "yt-dlp $version",
+        site: "github.com/yt-dlp/yt-dlp",
+        size: 23_676_803,
+        folder: "yt-dlp-$version",
+        address: "https://github.com/yt-dlp/yt-dlp/releases/download/$version/yt-dlp.exe",
+        packed: false,
+        files: [(YTDLP, digest.clone())],
+        digest,
+    }
+}
+
+/// Node.js, which yt-dlp runs a little of YouTube's own code with. Both digests are in the
+/// `SHASUMS256.txt` of its release.
+priv fn node() -> Helper {
+    let version = "v26.15.1"
+    let name = "node-$version-win-x64"
+    Helper {
+        name: "Node.js $version",
+        site: "nodejs.org",
+        size: 41_382_715,
+        folder: name,
+        address: "https://nodejs.org/dist/$version/$name.zip",
+        digest: "d2547f11d5f9b9d227c73ae32ce7c47ea9acfdf1fe77421268909c5e0c37de1e",
+        packed: true,
+        files: [("$name/$NODE", "b1ace379282a421fdd144e7b4b6870bec23daba268f8919e3405b307d7c5500e")],
+    }
+}
+
+/// WinDivert, the driver that lets the limiter hold packets back. The digests are QUANT's.
+priv fn windivert() -> Helper {
+    let inner = "WinDivert-2.2.2-A"
+    Helper {
+        name: "WinDivert 2.2.2",
+        site: "github.com/basil00/WinDivert",
+        size: 405_137,
+        folder: "WinDivert-2.2.2",
+        address: "https://github.com/basil00/WinDivert/releases/download/v2.2.2/$inner.zip",
+        digest: "63cb41763bb4b20f600b6de04e991a9c2be73279e317d4d82f237b150c5f3f15",
+        packed: true,
+        files: [
+            ("$inner/x64/WinDivert.dll", "c1e060ee19444a259b2162f8af0f3fe8c4428a1c6f694dce20de194ac8d7d9a2"),
+            ("$inner/x64/WinDivert64.sys", "8da085332782708d8767bcace5327a6ec7283c17cfb85e40b03cd2323a90ddc2"),
+        ],
+    }
+}
+
+/// What the tool `kind` needs from the internet before it can work. Only YouTube needs Node.js.
+pub fn helpers_for(kind: str) -> Vec<Helper> {
+    if kind == "limiter" {
+        [windivert()]
+    } else if kind.starts_with("yt") && is_download(kind) {
+        [ytdlp(), node()]
+    } else if is_download(kind) {
+        [ytdlp()]
+    } else {
+        []
+    }
+}
+
+/// Those of `helpers_for` that are not there, or are not what they should be.
+pub fn missing_helpers(kind: str, programs: Programs) -> Vec<Helper> needs { std.sys.Fs } {
+    [one.clone() for one in helpers_for(kind) if !is_there(one, programs)]
+}
+
+/// The folder for the programs that are fetched, beside the one for the models.
+pub fn helpers_folder(programs: Programs) -> str {
+    let beside = (try std.path.parent_in(std.path.host_flavor(), programs.downloads_dir)).ok() ?? ""
+    if beside.is_empty() { "" } else { join(beside, "Tools") }
+}
+
+priv fn home_of(helper: Helper, programs: Programs) -> str {
+    join(helpers_folder(programs), helper.folder)
+}
+
+/// The files that `helper` has in its folder, with their digests.
+priv fn kept_files(helper: Helper) -> Vec<(str, str)> {
+    [(bare_name(name.replace("/", "\\")), digest.clone()) for (name, digest) in helper.files]
+}
+
+priv fn is_there(helper: Helper, programs: Programs) -> bool needs { std.sys.Fs } {
+    !helpers_folder(programs).is_empty() && is_whole(home_of(helper, programs), kept_files(helper))
+}
+
+/// Fetches those of `helpers` that are missing, and tells `told` how many per cent have come.
+priv fn fetch_helpers(helpers: Vec<Helper>, programs: Programs, cancel: std.sync.Shared<std.sync.Atomic<u64>>, told: u64 -> ()) needs { std.sys.Fs, std.sys.Process } fails { std.sys.IoError, Error } {
+    if helpers_folder(programs).is_empty() {
+        fail .HelpersFailed
+    }
+    let missing: Vec<Helper> = [one.clone() for one in helpers if !is_there(one, programs)]
+    let all: u64 = 0
+    for one in missing {
+        all += one.size
+    }
+    let before: u64 = 0
+    for one in missing {
+        fetch_helper(one, programs, cancel, { bytes => told((before + std.num.min(bytes, one.size)) * 100 / all) })?
+        before += one.size
+    }
+}
+
+/// Fetches `helper` and puts its files where they belong, but only if they are the right ones. `came`
+/// hears again and again how many bytes there are.
+priv fn fetch_helper(helper: Helper, programs: Programs, cancel: std.sync.Shared<std.sync.Atomic<u64>>, came: u64 -> ()) needs { std.sys.Fs, std.sys.Process } fails { std.sys.IoError, Error } {
+    // In the folder of the models, where the app looks for what a crash has left.
+    std.sys.Fs.make_dir_all(programs.downloads_dir)?
+    let work = make_work_folder(programs.downloads_dir)?
+    defer remove_work_folder(work)
+    let (packed, log) = (join(work, "helper.zip"), join(work, LOG_NAME))
+    // `-q` leaves the user's own settings for curl out. A connection that stands still is given up.
+    let get: Vec<str> = ["-q", "--fail", "--silent", "--show-error", "--location", "--proto", helper.protocols.clone()]
+    get.append_move(["--proto-redir", helper.protocols.clone(), "--max-filesize", "${helper.size}"])
+    get.append_move(["--connect-timeout", "30", "--speed-limit", "1000", "--speed-time", "60", "--retry", "2"])
+    get.append_move(["-o", packed.clone(), helper.address.clone()])
+    let run = Run { program: join(programs.system_dir, "curl.exe"), args: move get, log: log.clone() }
+    let got = ran_well(run, cancel, { =>
+        let size = (try std.sys.Fs.stat(packed)).ok()
+        came(if size is .Some(info) { info.len } else { 0 })
+    })?
+    if !got {
+        fail .HelpersFailed
+    }
+    if digest_of(packed)? != helper.digest {
+        fail .BadHelpers
+    }
+    let unpacked = join(work, "models")
+    std.sys.Fs.make_dir_all(unpacked)?
+    let kept = kept_files(helper)
+    if helper.packed {
+        let unpack: Vec<str> = ["-xf", packed, "-C", unpacked.clone(), "--strip-components", "${helper.files[0].0.split("/").len() - 1}"]
+        for (name, _) in helper.files {
+            unpack.push(name.clone())
+        }
+        if !ended_well(join(programs.system_dir, "tar.exe"), move unpack, log, "", cancel)? {
+            fail .BadHelpers
+        }
+    } else {
+        std.sys.Fs.rename(packed, join(unpacked, kept[0].0))?
+    }
+    if !is_whole(unpacked, kept) {
+        fail .BadHelpers
+    }
+    let home = home_of(helper, programs)
+    std.sys.Fs.make_dir_all(home)?
+    for (name, _) in kept {
+        std.sys.Fs.rename(join(unpacked, name), join(home, name))?
+    }
+}
+
+/// Where the driver of the limiter is once it has been fetched.
+pub fn driver_folder(programs: Programs) -> str {
+    home_of(windivert(), programs)
+}
+
+/// The files of that driver with their digests, the DLL first.
+pub fn driver_files() -> Vec<(str, str)> {
+    kept_files(windivert())
+}

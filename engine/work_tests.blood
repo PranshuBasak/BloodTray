@@ -162,12 +162,12 @@ test "each file of several is worked on, and what goes wrong is told of the one 
         let cancel: std.sync.Shared<std.sync.Atomic<u64>> = std.sync.Shared.new_atomic<u64>(0)
         defer std.sync.Shared.release_atomic(move cancel)
         let job = Job { kind: "blur", source: a.clone(), option: "2", en: true, more: [b.clone(), c.clone()] }
-        let batch = process_all(job, out, Programs {}, cancel)
+        let batch = process_all(job, out, Programs {}, cancel, { _ => () })
         assert batch.made == [inside(inside(out, "Images"), "a - blur.png"), inside(inside(out, "Images"), "c - blur.png")]
         assert batch.failed.len() == 1 && batch.failed[0].0 == "b.png" && batch.failed[0].1 == .PictureUnreadable
         // A cancel ends it with the file it finds.
         cancel.with { flag => flag.store(1, .Release) }
-        let stopped = process_all(job, out, Programs {}, cancel)
+        let stopped = process_all(job, out, Programs {}, cancel, { _ => () })
         assert stopped.made.is_empty() && stopped.failed.len() == 1 && stopped.failed[0].1 == .Cancelled
     }
 }

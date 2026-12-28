@@ -168,6 +168,11 @@ priv fn input_changed(mut s: State) -> Vec<Ask> {
         return []
     }
     if open_text_job(s) {
+        if open_address_job(s) {
+            // A copied address often brings a space or a line break along.
+            let typed = s.form.input.text().to_owned()
+            s.form.input.set(typed.trim())
+        }
         s.form.outcome = .None
         keep_choice(mut s)
         return []

@@ -210,6 +210,20 @@ priv fn whole_folders(list: str) -> Vec<str> {
     folders
 }
 
+/// The environment of this app as `traylit.engine.Programs.env` has it. What is no text is left out.
+priv fn environment() -> Vec<str> needs { std.sys.Env } {
+    let all: Vec<str> = []
+    for entry in std.sys.Env.snapshot().entries_bytes() {
+        let name = (try entry.key.to_str()).ok()
+        let value = (try entry.value.to_str()).ok()
+        // Windows keeps the folder of each drive under names that start with `=`.
+        if name is .Some(name) && value is .Some(value) && !name.is_empty() && !name.starts_with("=") {
+            all.push("$name=$value")
+        }
+    }
+    all
+}
+
 /// Where the models go that the app downloads: beside its settings, or else in `temp`.
 priv fn models_folder(places: Folders, temp: str) -> str {
     inside(if places.data.is_empty() { temp.clone() } else { places.data.clone() }, "Models")

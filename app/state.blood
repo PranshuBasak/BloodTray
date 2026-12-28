@@ -120,6 +120,8 @@ pub struct Running {
     pub stopping: bool,
     /// What the job's tool has chosen for its next run: files, or the text of a tool without any.
     pub files: Vec<str>,
+    /// How many per cent of a download are done, once that is known.
+    pub percent: Option<u64> = .None,
 }
 
 /// How a job ended.

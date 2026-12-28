@@ -1,0 +1,348 @@
+namespace traylit.engine
+
+// The downloads. yt-dlp finds the video behind an address and fetches it, ffmpeg puts it together. It
+// is asked in up to three ways, as QUANT asks it, because what a platform offers is not always what it
+// then gives. Nothing of the user's browsers is read, and no settings, cookies or plugins of yt-dlp.
+
+/// How what is on offer is chosen from.
+@derive(Copy, Eq)
+priv enum Way {
+    /// The best picture and the best sound, which often are two files.
+    Preferred,
+    /// One file that has both.
+    Combined,
+    /// Only what can really be fetched, looked at one by one.
+    Checked,
+}
+
+/// What a line of yt-dlp's starts with that says how far it is.
+priv const PERCENT_MARK: str = "TRAYLIT:"
+
+/// The folder in the work folder for one try, which `leftovers.blood` knows.
+priv const TRY_FOLDER: str = "download"
+
+/// How many bytes from the end of what yt-dlp says are looked at for the last per cent.
+priv const TAIL_BYTES: u64 = 400
+
+/// The tools that let one choose how high the picture is at most.
+priv fn has_heights(kind: str) -> bool {
+    wants_picture(kind) && kind != "tiktokvideo" && kind != "instagramvideo"
+}
+
+/// Whether the job can be done, without anything that needs the internet.
+priv fn check_download(job: Job, programs: Programs) needs { std.sys.Fs } fails { Error } {
+    if media_address(job.kind, job.source).is_none() {
+        fail .BadAddress
+    }
+    let _ = selection(job.kind, job.option, .Preferred)?
+    if !missing_helpers(job.kind, programs).is_empty() {
+        fail .NeedsHelpers
+    }
+}
+
+/// The arguments that say what to choose of what is on offer, and what to make of it.
+priv fn selection(kind: str, option: str, way: Way) -> Vec<str> fails { Error } {
+    let args: Vec<str> = []
+    if way == .Checked {
+        // Whole files rather than those in many pieces.
+        args.append_move(["--check-formats", "-S", "proto:https,res,vcodec:h264,acodec:aac"])
+    }
+    if !wants_picture(kind) {
+        check_listed(option, ["128", "192", "320"])?
+        let what = match way {
+            .Preferred => "ba/b",
+            .Combined => "b",
+            .Checked => "ba[ext=m4a]/ba/b",
+        }
+        args.append_move(["-f", what, "-x", "--audio-format", "mp3", "--audio-quality", "${option}K"])
+        return args
+    }
+    let limit: str = ""
+    let kept: str = ""
+    if has_heights(kind) {
+        check_listed(option, ["360", "720", "1080", "2160"])?
+        limit = "[height<=$option]"
+    } else if kind == "tiktokvideo" {
+        check_listed(option, ["auto", "clean"])?
+        if option == "clean" {
+            kept = "[format_note!*=?watermarked]"
+        }
+    }
+    let what = pictures_up_to("$kept$limit", way)
+    if !limit.is_empty() {
+        // A platform with nothing that low gives what it has, which is made smaller here.
+        what.push("/")
+        what.push(pictures_up_to(kept, way))
+    }
+    args.append_move(["-t", "mp4", "-f", what])
+    args
+}
+
+priv fn pictures_up_to(rule: str, way: Way) -> str {
+    match way {
+        .Preferred => "bv*$rule+ba/b$rule",
+        .Combined => "b$rule",
+        .Checked => "bv$rule+ba/b$rule",
+    }
+}
+
+/// All arguments for yt-dlp, without the program's name. `ffmpeg` and `runtime` are whole paths, or
+/// `ffmpeg` is a name for yt-dlp to look up by itself. Without a runtime none is used.
+priv fn ytdlp_args(job: Job, way: Way, ffmpeg: str, runtime: str) -> Vec<str> fails { Error } {
+    let .Some(address) = media_address(job.kind, job.source) else { fail .BadAddress }
+    let args: Vec<str> = ["--ignore-config", "--no-plugin-dirs", "--no-remote-components", "--no-playlist", "--no-cookies"]
+    args.append_move(["--no-cookies-from-browser", "--no-cache-dir", "--newline", "--progress-delta", "0.5"])
+    args.append_move(["--progress-template", "download:$PERCENT_MARK%(progress._percent_str)s", "--color", "no_color"])
+    args.append_move(["--socket-timeout", "20", "--retries", "2", "--fragment-retries", "2", "--extractor-retries", "1"])
+    args.append_move(["--abort-on-unavailable-fragments", "--match-filter", "!is_live", "--windows-filenames"])
+    args.append_move(["-o", "%(title).85s [%(id)s].%(ext)s", "--no-js-runtimes"])
+    if !runtime.is_empty() {
+        args.append_move(["--js-runtimes", "node:$runtime"])
+    }
+    if std.path.is_fully_qualified_win(ffmpeg) {
+        args.append_move(["--ffmpeg-location", ffmpeg.clone()])
+    }
+    args.append_move(selection(job.kind, job.option, way)?)
+    if job.kind.starts_with("instagram") || job.kind.starts_with("twitter") {
+        // A post can have several.
+        args.append_move(["--playlist-items", "1"])
+    }
+    // What follows is no option, whatever it looks like.
+    args.append_move(["--", address])
+    args
+}
+
+/// Fetches what `job` names into the folder `work`, and returns where it is.
+priv fn make_download(job: Job, work: str, programs: Programs, cancel: std.sync.Shared<std.sync.Atomic<u64>>, told: u64 -> ()) -> str needs { std.sys.Fs, std.sys.Process } fails { std.sys.IoError, Error } {
+    // Before anything is fetched, so that nobody waits for a download only to hear that they are missing.
+    let log = join(work, LOG_NAME)
+    for name in ["ffmpeg.exe", "ffprobe.exe"] {
+        if !ended_well(find_tool(programs.tools_dir, name), ["-version"], log, "", cancel)? {
+            fail .CantStart { name: name.clone() }
+        }
+    }
+    try {
+        in_ways(work, cancel, { way, folder => try try_download(job, way, folder, programs, cancel, told) })?
+    } catch {
+        // Every version is a marked one.
+        Error.Tool { line } if job.option == "clean" && line.contains(NO_FORMAT) => fail .OnlyMarked,
+        _ => ?,
+    }
+}
+
+/// What yt-dlp says when nothing on offer is as it was asked for.
+priv const NO_FORMAT: str = "Requested format is not available"
+
+/// Lets `attempt` try one way after another, each in a folder of its own in `work`, until one gives a
+/// file. An error that another way would meet too ends it.
+priv fn in_ways(work: str, cancel: std.sync.Shared<std.sync.Atomic<u64>>, attempt: (Way, str) -> Result<str, Error>) -> str needs { std.sys.Fs } fails { std.sys.IoError, Error } {
+    let last: Error = .NoVideo
+    let tried = false
+    for way in [Way.Preferred, .Combined, .Checked] {
+        check_cancel(cancel)?
+        let folder = join(work, TRY_FOLDER)
+        std.sys.Fs.make_dir_all(folder)?
+        let got = attempt(way, folder)
+        check_cancel(cancel)?
+        match move got {
+            .Ok(file) => return file,
+            .Err(error) => {
+                if is_final(error) {
+                    fail error
+                }
+                // That there is no such format says less than what went wrong before.
+                if !tried || !(error is .Tool { line } && line.contains(NO_FORMAT)) {
+                    last = error
+                }
+                tried = true
+            }
+        }
+        remove_work_folder(folder)
+    }
+    fail last
+}
+
+/// Whether another way of asking would end the same.
+priv fn is_final(error: Error) -> bool {
+    match error {
+        .VideoUnavailable | .NeedsSignIn | .TooManyRequests | .DiskFull | .Offline | .Cancelled | .CantStart { .. } | .NoVideo | .Io { .. } => true,
+        .Tool { line } => {
+            let low = std.text.ascii_lower_str(line)
+            for sign in ["removed by", "copyright", "drm protected", "drm-protected", "unsupported url", "permission denied", "access is denied"] {
+                if low.contains(sign) {
+                    return true
+                }
+            }
+            false
+        }
+        _ => false,
+    }
+}
+
+/// One try of `make_download` in `folder`, which is empty.
+priv fn try_download(job: Job, way: Way, folder: str, programs: Programs, cancel: std.sync.Shared<std.sync.Atomic<u64>>, told: u64 -> ()) -> str needs { std.sys.Fs, std.sys.Process } fails { Error } {
+    let tools = helpers_folder(programs)
+    let runtime = if job.kind.starts_with("yt") { join(join(tools, node().folder), NODE) } else { "" }
+    let (log, out) = (join(folder, LOG_NAME), join(folder, "stdout.log"))
+    let run = Run {
+        program: join(join(tools, ytdlp().folder), YTDLP),
+        args: ytdlp_args(job, way, find_tool(programs.tools_dir, "ffmpeg.exe"), runtime)?,
+        log: log.clone(),
+        folder: folder.clone(),
+        out: out.clone(),
+        env: with_temp(programs.env, folder),
+    }
+    let well = ran_well(run, cancel, { =>
+        if last_percent(read_tail(out)) is .Some(percent) {
+            told(percent)
+        }
+    })?
+    if !well {
+        fail download_error(read_log(log))
+    }
+    let file = result_in(folder, if wants_picture(job.kind) { ".mp4" } else { ".mp3" })?
+    let height = check_track(file, wants_picture(job.kind), folder, programs, cancel)?
+    let most = if has_heights(job.kind) { (try std.num.parse_u64(job.option)).ok() ?? 0 } else { 0 }
+    if most > 0 && height > most { lowered(file, most, folder, programs, cancel)? } else { file }
+}
+
+/// The environment `env` with `folder` as the one for temporary files. yt-dlp unpacks itself there each
+/// time, and so what it leaves when it is stopped goes with the folder.
+priv fn with_temp(env: Vec<str>, folder: str) -> Vec<str> {
+    if env.is_empty() {
+        return []
+    }
+    let changed: Vec<str> = []
+    for one in env {
+        let low = std.text.ascii_lower_str(one)
+        if !low.starts_with("temp=") && !low.starts_with("tmp=") {
+            changed.push(one.clone())
+        }
+    }
+    changed.append_move(["TEMP=$folder", "TMP=$folder"])
+    changed
+}
+
+/// The end of the file `path`, or nothing if it cannot be read.
+priv fn read_tail(path: str) -> str needs { std.sys.Fs } {
+    let bytes = std.bytes.Bytes.new()
+    try {
+        let size = std.sys.Fs.stat(path)?.len
+        let fd = std.sys.Fs.open(path, .Read)?
+        defer std.sys.close_quiet(move fd)
+        let _ = std.sys.Fs.read_at(fd, std.u64.saturating_sub(size, TAIL_BYTES), TAIL_BYTES, mut bytes)?
+    } catch {
+        // It is looked at again in a moment.
+        std.sys.IoError { .. } => bytes.clear(),
+    }
+    std.text.from_utf8_lossy(bytes.view_of())
+}
+
+/// The per cent in the last whole line of `said` that has one.
+priv fn last_percent(said: str) -> Option<u64> {
+    let found: Option<u64> = .None
+    let whole = (try std.text.rfind(said, "\n")).ok() ?? 0
+    let lines = said[..whole].clone()
+    for line in lines.lines() {
+        if percent_in(line) is .Some(percent) {
+            found = .Some(percent)
+        }
+    }
+    found
+}
+
+priv fn percent_in(line: str) -> Option<u64> {
+    let text = line.trim()
+    if !text.starts_with(PERCENT_MARK) || !text.ends_with("%") {
+        return .None
+    }
+    let number = text[PERCENT_MARK.len()..text.len() - 1].trim()
+    let .Some(x) = (try std.num.parse_f64(number)).ok() else { return .None }
+    if x >= 0.0 && x <= 100.0 { .Some(std.f64.round(x).to_u64()) } else { .None }
+}
+
+/// The error that yt-dlp's own words in `log` stand for.
+priv fn download_error(log: str) -> Error {
+    let low = std.text.ascii_lower_str(log)
+    let known: [(str, Error); 18] = [
+        ("video is unavailable", .VideoUnavailable),
+        ("video unavailable", .VideoUnavailable),
+        ("not available in your country", .VideoUnavailable),
+        ("sign in", .NeedsSignIn),
+        ("private video", .NeedsSignIn),
+        ("video is private", .NeedsSignIn),
+        ("login required", .NeedsSignIn),
+        ("log in", .NeedsSignIn),
+        ("--cookies", .NeedsSignIn),
+        ("http error 429", .TooManyRequests),
+        ("too many requests", .TooManyRequests),
+        ("no space left", .DiskFull),
+        ("disk full", .DiskFull),
+        ("getaddrinfo failed", .Offline),
+        ("failed to resolve", .Offline),
+        ("network is unreachable", .Offline),
+        ("connection refused", .Offline),
+        ("matches no streams", .MissingTrack),
+    ]
+    for (sign, error) in known {
+        if low.contains(sign) {
+            return error.clone()
+        }
+    }
+    tool_error(log)
+}
+
+/// The file in `folder` that ends in `ending`. A live broadcast is passed over, which is no error to
+/// yt-dlp, and then there is none.
+priv fn result_in(folder: str, ending: str) -> str needs { std.sys.Fs } fails { Error } {
+    let there = try {
+        std.sys.Fs.list(folder)?
+    } catch {
+        std.sys.IoError { kind, path } => fail io_failed(kind, path),
+    }
+    for entry in there {
+        if entry.kind is .File && entry.name.ends_with(ending) {
+            return join(folder, entry.name)
+        }
+    }
+    fail .NoVideo
+}
+
+/// Makes sure that `file` has a picture, or sound if not `picture`, and returns how high the picture is.
+priv fn check_track(file: str, picture: bool, folder: str, programs: Programs, cancel: std.sync.Shared<std.sync.Atomic<u64>>) -> u64 needs { std.sys.Fs, std.sys.Process } fails { Error } {
+    let answer = join(folder, "probe.txt")
+    let args: Vec<str> = ["-v", "error", "-protocol_whitelist", "file,pipe", "-select_streams", if picture { "V:0" } else { "a:0" }]
+    args.append_move(["-show_entries", "stream=codec_type,height", "-of", "default=noprint_wrappers=1", "-o", answer.clone(), file.clone()])
+    if !ended_well(find_tool(programs.tools_dir, "ffprobe.exe"), move args, join(folder, LOG_NAME), "", cancel)? {
+        fail .MissingTrack
+    }
+    let (found, height) = (false, 0u64)
+    let said = read_log(answer)
+    for line in said.lines() {
+        if line.starts_with("codec_type=") {
+            found = true
+        } else if line.starts_with("height=") {
+            height = (try std.num.parse_u64(line["height=".len()..])).ok() ?? 0
+        }
+    }
+    if !found {
+        fail .MissingTrack
+    }
+    height
+}
+
+/// Makes the picture of `file` `most` high, and returns where the new file is.
+priv fn lowered(file: str, most: u64, folder: str, programs: Programs, cancel: std.sync.Shared<std.sync.Atomic<u64>>) -> str needs { std.sys.Fs, std.sys.Process } fails { Error } {
+    let inner = join(folder, "lowered")
+    try {
+        std.sys.Fs.make_dir_all(inner)?
+    } catch {
+        std.sys.IoError { kind, path } => fail io_failed(kind, path),
+    }
+    let made = join(inner, bare_name(file))
+    let args = reading(file)
+    args.append_move(["-map", "0:V:0", "-map", "0:a:0?", "-vf", "scale=-2:$most", "-c:v", "libx264", "-preset", "veryfast"])
+    args.append_move(["-threads", THREADS, "-crf", "19", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", made.clone()])
+    run_program(find_tool(programs.tools_dir, "ffmpeg.exe"), move args, join(folder, LOG_NAME), cancel)?
+    made
+}

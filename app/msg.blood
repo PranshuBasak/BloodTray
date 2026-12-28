@@ -101,6 +101,8 @@ pub enum Msg {
     Start,
     /// Stop the running job.
     Cancel,
+    /// So many per cent of what the running job downloads are done.
+    JobPercent(u64),
     /// The running job put its results at these paths.
     JobDone(Vec<str>),
     JobFailed(traylit.engine.Error),

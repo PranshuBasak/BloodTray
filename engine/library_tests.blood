@@ -141,7 +141,7 @@ test "an export copies files and replaces none" {
         let cancel = stop_flag()
         defer std.sync.Shared.release_atomic(move cancel)
         let job = Job { kind: "export", source: a.clone(), option: "", en: true, more: [inside(root, "gone.mp4"), b.clone()] }
-        let batch = process_all(job, to, Programs {}, cancel)
+        let batch = process_all(job, to, Programs {}, cancel, { _ => () })
         assert batch.made == [inside(to, "ž (2).mp4"), inside(to, "b.mp3")] && batch.failed == [("gone.mp4", Error.MissingFile)]
         assert std.sys.Fs.read_text(inside(to, "ž (2).mp4"))? == large && std.sys.Fs.read_text(inside(to, "ž.mp4"))? == "mine"
         assert std.sys.Fs.stat(batch.made[0])?.modified.ns == std.sys.Fs.stat(a)?.modified.ns
@@ -149,7 +149,7 @@ test "an export copies files and replaces none" {
         std.sys.Fs.write(batch.made[1], [1, 2])?
         assert std.sys.Fs.read_text(b)? == "b"
         cancel.with { flag => flag.store(1, .Release) }
-        assert process_all(job, to, Programs {}, cancel).made.is_empty()
+        assert process_all(job, to, Programs {}, cancel, { _ => () }).made.is_empty()
         assert names_in(to)? == ["b.mp3", "ž (2).mp4", "ž.mp4"]
     }
 }

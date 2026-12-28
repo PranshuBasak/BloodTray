@@ -168,7 +168,7 @@ priv fn launch(render: bool, args: Vec<str>) -> u8 needs { ui.WindowHost, trayli
     let program = Program { driver: new_driver(state.prefs), state: move state, drawings: assets.icons.clone(), still: pictured.is_some(), given: option_of(args, "--with") }
 
     let orders = std.sync.Channel.new<JobOrder>(0)
-    let ended = std.sync.Channel.new<Outcome>(0)
+    let ended = std.sync.Channel.new<JobNews>(0)
     let loads = std.sync.Channel.new<LoadOrder>(0)
     let loaded = std.sync.Channel.new<Loaded>(0)
     let cancel: std.sync.Shared<std.sync.Atomic<u64>> = std.sync.Shared.new_atomic<u64>(0)
@@ -181,6 +181,7 @@ priv fn launch(render: bool, args: Vec<str>) -> u8 needs { ui.WindowHost, trayli
         path: whole_folders(std.sys.Env.var("PATH") ?? ""),
         roots: whole_folders("${std.sys.Env.var("ProgramFiles") ?? ""};${std.sys.Env.var("ProgramFiles(x86)") ?? ""}"),
         temp: std.sys.temp_dir(),
+        env: environment(),
     }
     // A picture is taken without touching anything.
     let tidied = if render { "" } else { results_folder(program.state) }
@@ -291,7 +292,7 @@ priv fn complain(words: str, render: bool) needs { traylit.host.HostSys, std.sys
 }
 
 /// The window, from its opening until the app is to quit.
-priv fn show(mut p: Program, render: bool, data: str, bitmaps: Vec<IconBitmap>, mark: Vec<u8>, orders: std.sync.Channel<JobOrder>, ended: std.sync.Channel<Outcome>, loads: std.sync.Channel<LoadOrder>, loaded: std.sync.Channel<Loaded>, lines: Lines, cancel: std.sync.Shared<std.sync.Atomic<u64>>) -> u8 needs { ui.WindowHost, traylit.host.HostSys, traylit.online.OnlineSys, traylit.files.FilesSys, traylit.desk.DeskSys, traylit.record.RecordSys, traylit.sound.SoundSys, traylit.link.LinkSys, std.sys.Clock, std.sys.Fs, std.sys.Random } {
+priv fn show(mut p: Program, render: bool, data: str, bitmaps: Vec<IconBitmap>, mark: Vec<u8>, orders: std.sync.Channel<JobOrder>, ended: std.sync.Channel<JobNews>, loads: std.sync.Channel<LoadOrder>, loaded: std.sync.Channel<Loaded>, lines: Lines, cancel: std.sync.Shared<std.sync.Atomic<u64>>) -> u8 needs { ui.WindowHost, traylit.host.HostSys, traylit.online.OnlineSys, traylit.files.FilesSys, traylit.desk.DeskSys, traylit.record.RecordSys, traylit.sound.SoundSys, traylit.link.LinkSys, std.sys.Clock, std.sys.Fs, std.sys.Random } {
     let runner = ui.app.Runner.open<ui.app.Main, Msg>()
     defer runner.close()
     runner.set_quit_policy(.Explicit)

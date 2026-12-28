@@ -97,7 +97,7 @@ priv fn family(kind: str) -> Family {
         "crop" | "effects" | "blur" | "jpeg" | "pixel" | "sharpen" | "avatar" | "border" | "rotate"
         | "convert" | "resize" => .Picture,
         "qr" | "mega" | "paper" | "fit" | "reframe" | "cutout" | "voicesplit" => .Own,
-        _ => .Single,
+        _ => if is_download(kind) { .Own } else { .Single },
     }
 }
 
