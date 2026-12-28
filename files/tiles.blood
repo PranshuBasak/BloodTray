@@ -1,0 +1,158 @@
+namespace traylit.files
+
+// Where each file and folder lies on the disk map: a rectangle as large as its share of the folder it is
+// in. As in the original, the row of them is halved by size again and again, along the longer side.
+
+/// The most rectangles on a map.
+priv const MOST_TILES: u64 = 1500
+
+/// How deep folders are drawn in folders.
+priv const MOST_DEPTH: u32 = 32
+
+/// A folder at least this large shows what is in it.
+priv const SPLIT_W: f32 = 88.0
+priv const SPLIT_H: f32 = 61.0
+
+@derive(Copy, Eq)
+pub struct Spot {
+    pub x: f32,
+    pub y: f32,
+    pub w: f32,
+    pub h: f32,
+}
+
+pub fn Spot.holds(s: Spot, x: f32, y: f32) -> bool {
+    x >= s.x && y >= s.y && x < s.x + s.w && y < s.y + s.h
+}
+
+priv fn touches(a: Spot, b: Spot) -> bool {
+    a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h
+}
+
+/// One rectangle of the map. A folder comes before what is in it, and is under it.
+@derive(Eq)
+pub struct Tile {
+    pub id: u64,
+    pub at: Spot,
+    pub depth: u32,
+    pub name: str,
+    pub size: u64,
+    pub dir: bool,
+    /// What is in it lies on it, under the line with its name.
+    pub split: bool,
+}
+
+/// The part of the map that shows: a window of `w` × `h` points on a map that is `zoom` times as large, and
+/// whose middle lies `x`, `y` from the window's.
+@derive(Copy, Eq)
+pub struct Sight {
+    pub w: f32,
+    pub h: f32,
+    pub zoom: f32 = 1.0,
+    pub x: f32 = 0.0,
+    pub y: f32 = 0.0,
+}
+
+/// The whole map as `s` sees it.
+pub fn Sight.canvas(s: Sight) -> Spot {
+    let (w, h) = (s.w * s.zoom, s.h * s.zoom)
+    Spot { x: (s.w - w) / 2.0 + s.x, y: (s.h - h) / 2.0 + s.y, w, h }
+}
+
+/// The least part of a folder that lies in the line with its name.
+priv fn header(w: f32) -> f32 {
+    if w > 148.0 { 24.0 } else { 19.0 }
+}
+
+/// Gives the numbers `from..to`, whose sizes end at `sums[1]`, `sums[2]` and so on, their places in `whole`.
+/// What is too small or out of sight gets none.
+priv fn share_out(sums: Vec<f64>, whole: Spot, window: Spot, give: (u64, Spot) -> ()) {
+    let todo: Vec<(u64, u64, Spot)> = [(0, sums.len() - 1, whole)]
+    while (try todo.pop()).ok() is .Some((from, to, at)) {
+        if from >= to || at.w < 1.0 || at.h < 1.0 || !touches(at, window) {
+            continue
+        }
+        if to - from == 1 {
+            give(from, at)
+            continue
+        }
+        let total = sums[to] - sums[from]
+        if total <= 0.0 {
+            continue
+        }
+        // The first place at which half of the size is behind.
+        let low = from + 1
+        let high = to - 1
+        while low < high {
+            let middle = (low + high) / 2
+            if sums[middle] - sums[from] < total * 0.5 {
+                low = middle + 1
+            } else {
+                high = middle
+            }
+        }
+        let part = ((sums[low] - sums[from]) / total).to_f32()
+        let (a, b): (Spot, Spot) = if at.h > at.w {
+            (Spot { h: at.h * part, ..at }, Spot { y: at.y + at.h * part, h: at.h * (1.0 - part), ..at })
+        } else {
+            (Spot { w: at.w * part, ..at }, Spot { x: at.x + at.w * part, w: at.w * (1.0 - part), ..at })
+        }
+        // The first one is done first.
+        todo.push((low, to, b))
+        todo.push((from, low, a))
+    }
+}
+
+/// The rectangles of what is in the folder `here`, as `s` sees them.
+pub fn Tree.tiles(t: Tree, here: u64, s: Sight) -> Vec<Tile> {
+    let window = Spot { x: 0.0, y: 0.0, w: s.w, h: s.h }
+    let tiles: Vec<Tile> = []
+    lay_in(t, here, s.canvas(), window, 0, mut tiles)
+    let next: u64 = 0
+    // Folder after folder, so that when there are too many it is the deepest that are left out.
+    while next < tiles.len() && tiles.len() < MOST_TILES {
+        let tile = tiles[next].at
+        let wide = tile.w > SPLIT_W && tile.h > SPLIT_H
+        let depth = tiles[next].depth
+        let id = tiles[next].id
+        if tiles[next].dir && wide && depth < MOST_DEPTH && t.size(id) > 0 {
+            tiles[next].split = true
+            let top = header(tile.w)
+            let inside = Spot { x: tile.x + 2.0, y: tile.y + top, w: tile.w - 4.0, h: tile.h - top - 2.0 }
+            lay_in(t, id, inside, window, depth + 1, mut tiles)
+        }
+        next += 1
+    }
+    tiles
+}
+
+priv fn lay_in(t: Tree, folder: u64, whole: Spot, window: Spot, depth: u32, mut tiles: Vec<Tile>) {
+    let ids = t.children(folder)
+    let sums: Vec<f64> = [0.0]
+    let sum: f64 = 0.0
+    for id in ids {
+        let size = t.size(id.to_u64())
+        if size == 0 {
+            // The largest come first, so nothing follows that has a size.
+            break
+        }
+        sum += size.to_f64()
+        sums.push(sum)
+    }
+    share_out(sums, whole, window, { i, at =>
+        let id = ids[i].to_u64()
+        // A thin line of the ground stays between two of them.
+        let edge: f32 = if std.f32.min(at.w, at.h) < 6.0 { 0.15 } else { 1.0 }
+        if tiles.len() < 2 * MOST_TILES {
+            tiles.push(Tile {
+                id,
+                at: Spot { x: at.x + edge, y: at.y + edge, w: at.w - 2.0 * edge, h: at.h - 2.0 * edge },
+                depth,
+                name: t.name(id).to_owned(),
+                size: t.size(id),
+                dir: t.is_dir(id),
+                split: false,
+            })
+        }
+    })
+}

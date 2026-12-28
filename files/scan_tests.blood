@@ -1,0 +1,61 @@
+namespace traylit.files
+
+test "a scan has every file with its size, and does not follow a junction" {
+    provide { std.sys.Host, FilesSys } {
+        let temp = std.r#test.TempDir.with_prefix("traylit-scan")?
+        defer std.r#test.TempDir.close_quiet(move temp)
+        let root = std.r#test.TempDir.path(temp)
+        std.sys.Fs.make_dir_all("$root\\složka\\deep\\deeper")?
+        std.sys.Fs.make_dir_all("$root\\empty")?
+        std.sys.write_text("$root\\složka\\čaj 🐎.txt", "12345")?
+        std.sys.write_text("$root\\složka\\deep\\deeper\\x", "1234567")?
+        std.sys.write_text("$root\\tiny", "12")?
+        // Back into the folder it is in: whoever follows it never ends.
+        junction("$root\\složka\\round", root)?
+        let said: Vec<str> = []
+        let t = scan(root, { => false }, { p => said.push("${p.count} ${p.bytes} ${p.skipped} ${p.sorting}") })?
+        assert t.size(0) == 14 && t.count() == 7 && t.links == 1 && t.denied == 0
+        assert names_in(t, 0) == ["složka", "tiny", "empty"]
+        let (rows, count) = t.rows(0, true, "", 10)
+        assert count == 3 && t.path(rows[0].id) == "$root\\složka\\deep\\deeper\\x" && t.path(rows[1].id) == "$root\\složka\\čaj 🐎.txt"
+        assert said[said.len() - 1] == "7 14 1 true"
+        assert FilesSys.drop_empty_dir(std.bytes.of_str("$root\\složka\\round")) == 1
+    }
+}
+
+test "a scan can be stopped, and what is no folder cannot be scanned" {
+    provide { std.sys.Host, FilesSys } {
+        let temp = std.r#test.TempDir.with_prefix("traylit-noscan")?
+        defer std.r#test.TempDir.close_quiet(move temp)
+        let root = std.r#test.TempDir.path(temp)
+        std.sys.write_text("$root\\a", "12345")?
+        std.sys.Fs.make_dir_all("$root\\b")?
+        assert (try scan(root, { => true }, { _ => {} })).err() == .Some(.Cancelled)
+        junction("$root\\door", "$root\\b")?
+        for path in ["$root\\a", "$root\\gone", "$root\\door", "", "a"] {
+            assert (try scan(path, { => false }, { _ => {} })).err() == .Some(.Unreadable)
+        }
+        assert FilesSys.drop_empty_dir(std.bytes.of_str("$root\\door")) == 1
+    }
+}
+
+test "a folder whose list is longer than the room for it" {
+    provide { std.sys.Host, FilesSys } {
+        let temp = std.r#test.TempDir.with_prefix("traylit-many")?
+        defer std.r#test.TempDir.close_quiet(move temp)
+        let root = std.r#test.TempDir.path(temp)
+        for i in 0u64..12 {
+            std.sys.Fs.make_dir_all("$root\\d$i\\e")?
+        }
+        // Names long enough that one list does not fit where the others do.
+        let long = ""
+        for _ in 0..110 {
+            long.push("á")
+        }
+        for i in 0u64..330 {
+            std.sys.write_text("$root\\d0\\$long$i", "1")?
+        }
+        let t = scan(root, { => false }, { _ => {} })?
+        assert t.count() == 354 && t.size(0) == 330
+    }
+}

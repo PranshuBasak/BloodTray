@@ -1,0 +1,244 @@
+namespace traylit.files
+
+// The disk map in memory: every file and folder of a scan with its size. A drive can have millions, so
+// the names lie in one text, and what is in a folder lies side by side.
+
+/// How many of the largest files are kept ready.
+priv const MOST_LARGEST: u64 = 500
+
+/// How many of the folders that could not be read are named.
+priv const MOST_DENIED: u64 = 50
+
+@derive(Copy)
+priv struct Node {
+    /// Where its name starts. It ends where the next one starts.
+    priv name_at: u64,
+    /// Of a folder, all that is in it.
+    priv size: u64,
+    priv parent: u32,
+    /// Where what is in the folder starts in `Tree.order`, and how much there is.
+    priv first: u32 = 0,
+    priv count: u32 = 0,
+    priv dir: bool,
+}
+
+/// A file or a folder found in another one.
+pub struct Found {
+    pub name: str,
+    pub size: u64 = 0,
+    pub dir: bool = false,
+}
+
+pub struct Tree {
+    /// The folder of the scan, which has the number 0.
+    pub root: str,
+    priv nodes: Vec<Node>,
+    priv names: str = "",
+    /// What is in each folder, the largest first, by the numbers of `nodes`.
+    priv order: Vec<u32>,
+    /// The largest files of all.
+    priv largest: Vec<u32> = [],
+    /// How many folders and files could not be read, and some of their paths.
+    pub denied: u64 = 0,
+    pub denied_paths: Vec<str> = [],
+    /// How many links were left alone.
+    pub links: u64 = 0,
+    priv gone: u64 = 0,
+}
+
+pub fn new_tree(root: str) -> Tree {
+    Tree { root: root.clone(), nodes: [Node { name_at: 0, size: 0, parent: 0, dir: true }], order: [0] }
+}
+
+/// Puts one file or folder into the folder that `begin` was called for last, and returns its number.
+priv fn add(mut t: Tree, folder: u64, name: str, size: u64, dir: bool) -> u64 {
+    let id = t.nodes.len()
+    t.nodes.push(Node { name_at: t.names.len(), size: if dir { 0 } else { size }, parent: folder.to_u32(), dir })
+    t.names.push(name)
+    t.order.push(id.to_u32())
+    t.nodes[folder].count += 1
+    id
+}
+
+/// What is added next is in `folder`. Each folder is filled once.
+priv fn begin(mut t: Tree, folder: u64) {
+    t.nodes[folder].first = t.nodes.len().to_u32()
+}
+
+/// Fills a folder, and returns the number of the first of `found`. The others follow it.
+pub fn Tree.fill(mut t: Tree, folder: u64, found: Vec<Found>) -> u64 {
+    begin(mut t, folder)
+    let first = t.nodes.len()
+    for one in found {
+        let _ = add(mut t, folder, one.name, one.size, one.dir)
+    }
+    first
+}
+
+/// Sums up the folders and puts what is in them in order, once all of them are filled. False if `stop` said
+/// so before the end.
+pub fn Tree.finish(mut t: Tree, stop: () -> bool) -> bool {
+    let largest: Vec<u32> = []
+    let order = std.mem.replace(mut t.order, [])
+    let left = t.nodes.len()
+    // What is in a folder has higher numbers than the folder, so it is done by the time the folder is.
+    while left > 0 {
+        left -= 1
+        if left % 4096 == 0 && stop() {
+            return false
+        }
+        let node = t.nodes[left]
+        if node.dir {
+            if node.count > 1 {
+                let from = node.first.to_u64()
+                let inside = order.slice_mut(from, from + node.count.to_u64())
+                inside.sort_unstable_by { a, b => larger_first(t.nodes, a, b) }
+            }
+        } else if largest.len() < MOST_LARGEST || node.size > t.nodes[largest[largest.len() - 1].to_u64()].size {
+            largest.insert_top_k(left.to_u32(), MOST_LARGEST, { a, b => larger_first(t.nodes, a, b) is .Less })
+        }
+        if left > 0 {
+            let parent = node.parent.to_u64()
+            t.nodes[parent].size = std.u64.saturating_add(t.nodes[parent].size, node.size)
+        }
+    }
+    t.order = move order
+    t.largest = move largest
+    true
+}
+
+priv fn larger_first(nodes: Vec<Node>, a: u32, b: u32) -> Ordering {
+    let bySize = nodes[b.to_u64()].size.cmp(nodes[a.to_u64()].size)
+    if bySize is .Equal { a.cmp(b) } else { bySize }
+}
+
+/// How many files and folders there are, without the folder of the scan.
+pub fn Tree.count(t: Tree) -> u64 {
+    t.nodes.len() - 1 - t.gone
+}
+
+pub fn Tree.has(t: Tree, id: u64) -> bool {
+    id < t.nodes.len()
+}
+
+pub fn Tree.size(t: Tree, id: u64) -> u64 {
+    t.nodes[id].size
+}
+
+pub fn Tree.is_dir(t: Tree, id: u64) -> bool {
+    t.nodes[id].dir
+}
+
+/// The folder it is in. The folder of the scan is its own.
+pub fn Tree.parent(t: Tree, id: u64) -> u64 {
+    t.nodes[id].parent.to_u64()
+}
+
+pub fn Tree.name(t: Tree, id: u64) -> view str {
+    let end = if id + 1 < t.nodes.len() { t.nodes[id + 1].name_at } else { t.names.len() }
+    t.names[t.nodes[id].name_at..end]
+}
+
+/// What is in the folder `id`, the largest first.
+pub fn Tree.children(t: Tree, id: u64) -> [u32] {
+    let node = t.nodes[id]
+    t.order.view_of()[node.first.to_u64()..node.first.to_u64() + node.count.to_u64()]
+}
+
+pub fn Tree.path(t: Tree, id: u64) -> str {
+    let way: Vec<u64> = []
+    let at = id
+    while at != 0 {
+        way.push(at)
+        at = t.nodes[at].parent.to_u64()
+    }
+    way.reverse()
+    let path = t.root.clone()
+    for step in way {
+        if !path.ends_with("\\") {
+            path.push("\\")
+        }
+        path.push(t.name(step))
+    }
+    path
+}
+
+/// Notes that `path` could not be read.
+priv fn deny(mut t: Tree, path: str) {
+    t.denied += 1
+    if t.denied_paths.len() < MOST_DENIED {
+        t.denied_paths.push(path.clone())
+    }
+}
+
+/// Takes out what is not on the disk any more, and with a folder all that was in it.
+pub fn Tree.prune(mut t: Tree, id: u64) {
+    if id == 0 || id >= t.nodes.len() {
+        return
+    }
+    let size = t.nodes[id].size
+    let parent = t.nodes[id].parent.to_u64()
+    let first = t.nodes[parent].first.to_u64()
+    let count = t.nodes[parent].count.to_u64()
+    let at = first
+    while at < first + count && t.order[at] != id.to_u32() {
+        at += 1
+    }
+    if at == first + count {
+        // It has been taken out before.
+        return
+    }
+    for i in at..first + count - 1 {
+        t.order[i] = t.order[i + 1]
+    }
+    t.nodes[parent].count -= 1
+    loop {
+        t.nodes[parent].size = std.u64.saturating_sub(t.nodes[parent].size, size)
+        if parent == 0 {
+            break
+        }
+        parent = t.nodes[parent].parent.to_u64()
+    }
+    let inside: Vec<u64> = [id]
+    let gone: Set<u32> = Set.new()
+    while (try inside.pop()).ok() is .Some(one) {
+        t.gone += 1
+        if t.nodes[one].dir {
+            for child in t.children(one) {
+                inside.push(child.to_u64())
+            }
+        } else {
+            let _ = gone.insert(one.to_u32())
+        }
+        t.nodes[one].size = 0
+    }
+    t.largest.retain { file => !gone.contains(file) }
+}
+
+/// A line of the list.
+@derive(Eq)
+pub struct Row {
+    pub id: u64,
+    pub name: str,
+    pub size: u64,
+    pub dir: bool,
+}
+
+/// What is in the folder `here`, or the largest files of the scan, as far as the name has `query` in it: the
+/// first `most` of them, and how many there are.
+pub fn Tree.rows(t: Tree, here: u64, largest: bool, query: str, most: u64) -> (Vec<Row>, u64) {
+    let wanted = traylit.core.lower(query.trim())
+    let ids: [u32] = if largest { t.largest.view_of() } else { t.children(here) }
+    let rows: Vec<Row> = []
+    let count: u64 = 0
+    for one in ids {
+        let id = one.to_u64()
+        if wanted.is_empty() || traylit.core.lower(t.name(id)).contains(wanted) {
+            count += 1
+            if rows.len() < most {
+                rows.push(Row { id, name: t.name(id).to_owned(), size: t.nodes[id].size, dir: t.nodes[id].dir })
+            }
+        }
+    }
+    (move rows, count)
+}

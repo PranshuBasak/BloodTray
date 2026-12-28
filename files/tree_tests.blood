@@ -1,0 +1,94 @@
+namespace traylit.files
+
+priv fn file(name: str, size: u64) -> Found {
+    Found { name: name.clone(), size }
+}
+
+priv fn folder(name: str) -> Found {
+    Found { name: name.clone(), dir: true }
+}
+
+priv fn names_in(t: Tree, id: u64) -> Vec<str> {
+    [t.name(child.to_u64()).to_owned() for child in t.children(id)]
+}
+
+/// A small disk: `Games` with 30 bytes in it, `Žluť` with 7 in a folder of its own, and two files.
+priv fn small_tree() -> Tree {
+    let t = new_tree("C:\\")
+    let top = t.fill(0, [file("a.txt", 5), folder("Games"), folder("Žluť"), file("big.iso", 100)])
+    let _ = t.fill(top + 1, [file("one", 10), file("two", 20)])
+    let deep = t.fill(top + 2, [folder("deep"), folder("empty")])
+    let _ = t.fill(deep, [file("čaj", 7)])
+    assert t.finish({ => false })
+    t
+}
+
+test "sizes add up, and what is in a folder comes the largest first" {
+    let t = small_tree()
+    assert t.size(0) == 142 && t.count() == 9
+    assert names_in(t, 0) == ["big.iso", "Games", "Žluť", "a.txt"]
+    assert names_in(t, 2) == ["two", "one"] && t.size(2) == 30 && t.is_dir(2) && t.parent(2) == 0
+    assert t.path(0) == "C:\\" && t.path(9) == r"C:\Žluť\deep\čaj" && t.parent(9) == 7
+    let u = new_tree(r"D:\x")
+    let _ = u.fill(0, [file("y", 1)])
+    assert u.path(1) == r"D:\x\y"
+}
+
+test "the largest files are of all folders" {
+    let t = small_tree()
+    let (rows, count) = t.rows(0, true, "", 3)
+    assert count == 5 && [row.name.clone() for row in rows] == ["big.iso", "two", "one"]
+    let u = new_tree("C:\\")
+    let many: Vec<Found> = [file("$i", i) for i in 0u64..1200]
+    let _ = u.fill(0, many)
+    assert u.finish({ => false })
+    let (top, all) = u.rows(0, true, "", 1000)
+    assert all == 500 && top[0].name == "1199" && top[499].name == "700"
+}
+
+test "the list is searched by name, whatever the case" {
+    let t = small_tree()
+    let (rows, count) = t.rows(0, false, " ŽLU", 10)
+    assert count == 1 && rows == [Row { id: 3, name: "Žluť", size: 7, dir: true }]
+    let (few, all) = t.rows(0, false, "", 2)
+    assert all == 4 && few.len() == 2
+    let (none, nothing) = t.rows(0, false, "xyz", 2)
+    assert none.is_empty() && nothing == 0
+}
+
+test "summing up can be stopped" {
+    let t = new_tree("C:\\")
+    let _ = t.fill(0, [file("a", 1)])
+    assert !t.finish({ => true })
+}
+
+test "what went to the Recycle Bin goes from the map, once" {
+    let t = small_tree()
+    t.prune(2)
+    assert t.size(0) == 112 && names_in(t, 0) == ["big.iso", "Žluť", "a.txt"] && t.count() == 6
+    let (rows, _) = t.rows(0, true, "", 10)
+    assert [row.name.clone() for row in rows] == ["big.iso", "čaj", "a.txt"]
+    t.prune(2)
+    assert t.size(0) == 112 && t.count() == 6
+    // Deep down, the folders above get smaller too.
+    t.prune(9)
+    assert t.size(3) == 0 && t.size(0) == 105 && names_in(t, 7).is_empty()
+    // The folder of the scan stays, and so does what is not there.
+    t.prune(0)
+    t.prune(99)
+    assert t.size(0) == 105
+}
+
+test "a million files are summed up" {
+    let t = new_tree("C:/")
+    let top = t.fill(0, [folder("Demo"), folder("after")])
+    begin(mut t, top)
+    for _ in 0..1_000_000 {
+        let _ = add(mut t, top, "x", 1, false)
+    }
+    let last = t.fill(top + 1, [file("big.dat", 10_000_000)])
+    assert t.finish({ => false })
+    assert t.size(0) == 11_000_000 && t.name(last) == "big.dat"
+    let (rows, count) = t.rows(0, true, "", 1)
+    assert count == 500 && rows[0].id == last
+}

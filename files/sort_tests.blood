@@ -1,0 +1,154 @@
+namespace traylit.files
+
+/// A temporary PC with a folder to sort in it.
+priv struct Desk {
+    priv places: Places,
+    priv folder: str,
+    priv history: str,
+}
+
+priv fn desk_in(root: str) -> Desk needs { std.sys.Fs } fails { std.sys.IoError } {
+    let folder = "$root\\People\\me\\Desktop"
+    std.sys.Fs.make_dir_all(folder)?
+    Desk { places: made_up(root), folder, history: "$root\\People\\me\\AppData\\Roaming\\Traylit\\sorter-history.json" }
+}
+
+priv fn there(folder: str, name: str) -> bool needs { FilesSys } {
+    look(within(folder, name)) is .Some(seen) && !seen.is_dir()
+}
+
+test "files go where the rules say, and all the way back" {
+    provide { std.sys.Host, FilesSys } {
+        let temp = std.r#test.TempDir.with_prefix("traylit-sort")?
+        defer std.r#test.TempDir.close_quiet(move temp)
+        let desk = desk_in(resolve(std.r#test.TempDir.path(temp)))?
+        let root = desk.folder
+        let rules = default_rules(true)
+        let _ = try rules.insert(0, family_rule(true))
+        let _ = try rules.insert(0, Rule { ignore: true, ..new_rule("Private", "*", "private") })
+        for name in ["Babička.JPG", "private.jpg", "photo.png", "docs.pdf", "Editor.lnk", "Game.url", "data.unknown", "desktop.ini", "x.tmp"] {
+            std.sys.write_text("$root\\$name", if name.ends_with("url") { "[InternetShortcut]\r\nURL=steam://rungameid/100" } else { "ok" })?
+        }
+        std.sys.Fs.make_dir_all("$root\\Unrelated")?
+        let seen = preview(root, rules, desk.places, { => false })?
+        assert seen.root == root && seen.skipped == 3 && seen.items.len() == 7 && seen.taken.is_empty()
+        // Looking changes nothing.
+        assert look("$root\\Photos").is_none() && last_batch(desk.history)?.is_none()
+
+        let moves = moves_of(seen.items)
+        assert moves.len() == 5
+        let report = sort_files(root, move moves, desk.history, desk.places, { => false })?
+        assert report == Report { done: 5 }
+        for name in [r"Photos\Family\Babička.JPG", r"Photos\photo.png", r"Documents\docs.pdf", r"Apps\Editor.lnk", r"Games\Game.url", "private.jpg", "data.unknown", "desktop.ini", "x.tmp"] {
+            assert there(root, name)
+        }
+        assert last_batch(desk.history)? is .Some(batch) && batch.moves.len() == 5 && batch.root == root && batch.when.len() == 17
+
+        // Another file has the old name of one of them by now.
+        std.sys.write_text("$root\\photo.png", "new")?
+        assert undo_last(desk.history, desk.places, { => false })? == Report { done: 4, failed: ["photo.png"] }
+        assert std.sys.Fs.read_text("$root\\photo.png")? == "new" && std.sys.Fs.read_text("$root\\Photos\\photo.png")? == "ok"
+        assert move_file("$root\\photo.png", "$root\\new.png") == .Done
+        assert undo_last(desk.history, desk.places, { => false })? == Report { done: 1 }
+        assert look("$root\\Photos").is_none() && look("$root\\Games").is_none() && look("$root\\Unrelated").is_some()
+        assert last_batch(desk.history)?.is_none()
+        assert (try undo_last(desk.history, desk.places, { => false })).err() == .Some(.Nothing)
+    }
+}
+
+test "nothing is replaced, and a file that changed since the look stays" {
+    provide { std.sys.Host, FilesSys } {
+        let temp = std.r#test.TempDir.with_prefix("traylit-clobber")?
+        defer std.r#test.TempDir.close_quiet(move temp)
+        let desk = desk_in(resolve(std.r#test.TempDir.path(temp)))?
+        let root = desk.folder
+        std.sys.Fs.make_dir_all("$root\\Photos")?
+        std.sys.write_text("$root\\Photos\\A.jpg", "existing")?
+        std.sys.write_text("$root\\a.jpg", "new")?
+        std.sys.write_text("$root\\b.jpg", "new")?
+        let seen = preview(root, default_rules(true), desk.places, { => false })?
+        assert seen.taken == ["photos/a.jpg"] && item_key("Photos", "a.JPG") == "photos/a.jpg"
+        std.sys.write_text("$root\\b.jpg", "changed")?
+        let report = sort_files(root, moves_of(seen.items), desk.history, desk.places, { => false })?
+        assert report.done == 0 && report.failed == ["a.jpg", "b.jpg"]
+        assert std.sys.Fs.read_text("$root\\Photos\\A.jpg")? == "existing" && std.sys.Fs.read_text("$root\\a.jpg")? == "new" && std.sys.Fs.read_text("$root\\b.jpg")? == "changed"
+        assert last_batch(desk.history)?.is_none() && look("$root\\Photos").is_some()
+    }
+}
+
+test "no path out of the folder is taken, neither from the page nor from the history" {
+    provide { std.sys.Host, FilesSys } {
+        let temp = std.r#test.TempDir.with_prefix("traylit-escape")?
+        defer std.r#test.TempDir.close_quiet(move temp)
+        let base = resolve(std.r#test.TempDir.path(temp))
+        let desk = desk_in(base)?
+        let root = desk.folder
+        std.sys.write_text("$root\\a.txt", "x")?
+        std.sys.Fs.make_dir_all("$base\\outside")?
+        junction("$root\\Door", "$base\\outside")?
+        let .Some(stamp) = file_at("$root\\a.txt") else { assert false; return }
+        for folder in ["..", "../outside", "Door", "Door/in", r"C:\x", "", "a:b"] {
+            let report = sort_files(root, [Move { name: "a.txt", folder: folder.clone(), stamp }], desk.history, desk.places, { => false })?
+            assert report.done == 0 && there(root, "a.txt")
+        }
+        for name in ["..\\a.txt", "Door\\a.txt", "", "."] {
+            assert sort_files(root, [Move { name: name.clone(), folder: "In", stamp }], desk.history, desk.places, { => false })?.done == 0
+        }
+        // A folder that is not one to sort, now or since.
+        for bad in [desk.places.windows.clone(), desk.places.profile.clone(), "$root\\Door", "$base\\gone", ""] {
+            std.sys.Fs.make_dir_all(desk.places.windows)?
+            assert (try sort_files(bad, [Move { name: "a.txt", folder: "In", stamp }], desk.history, desk.places, { => false })).is_err()
+        }
+        // The history says to bring a file from outside.
+        std.sys.write_text("$base\\outside\\secret.txt", "s")?
+        let .Some(secret) = file_at("$base\\outside\\secret.txt") else { assert false; return }
+        for folder in ["Door", "../../../outside"] {
+            let history = History { batches: [Batch { root: root.clone(), when: "", moves: [Move { name: "secret.txt", folder: folder.clone(), stamp: secret }], created: ["Door", "../../../outside"] }] }
+            store_history(desk.history, history)?
+            assert undo_last(desk.history, desk.places, { => false })?.done == 0 && there("$base\\outside", "secret.txt")
+        }
+        assert look("$root\\Door").is_some()
+        assert FilesSys.drop_empty_dir(std.bytes.of_str("$root\\Door")) == 1
+    }
+}
+
+test "a sorting that was interrupted can be taken back" {
+    provide { std.sys.Host, FilesSys } {
+        let temp = std.r#test.TempDir.with_prefix("traylit-interrupted")?
+        defer std.r#test.TempDir.close_quiet(move temp)
+        let desk = desk_in(resolve(std.r#test.TempDir.path(temp)))?
+        let root = desk.folder
+        for name in ["a.txt", "b.txt", "c.txt"] {
+            std.sys.write_text("$root\\$name", name)?
+        }
+        let seen = preview(root, default_rules(true), desk.places, { => false })?
+        let moves = moves_of(seen.items)
+        // Stopped after the first one.
+        let asked: u64 = 0
+        let report = sort_files(root, moves.clone(), desk.history, desk.places, { => asked += 1; asked > 1 })?
+        assert report == Report { done: 1, failed: ["b.txt", "c.txt"] }
+        // As if the power had gone before the end was written: the file still names all three.
+        store_history(desk.history, History { batches: [Batch { root: root.clone(), when: "", moves }] })?
+        assert undo_last(desk.history, desk.places, { => false })? == Report { done: 1 }
+        assert there(root, "a.txt") && there(root, "b.txt") && there(root, "c.txt") && last_batch(desk.history)?.is_none()
+        assert (try preview(root, [], desk.places, { => true })).err() == .Some(.Cancelled)
+    }
+}
+
+test "without a history that can be written nothing is moved" {
+    provide { std.sys.Host, FilesSys } {
+        let temp = std.r#test.TempDir.with_prefix("traylit-history")?
+        defer std.r#test.TempDir.close_quiet(move temp)
+        let base = resolve(std.r#test.TempDir.path(temp))
+        let desk = desk_in(base)?
+        let root = desk.folder
+        std.sys.write_text("$root\\a.txt", "x")?
+        let moves = moves_of(preview(root, default_rules(true), desk.places, { => false })?.items)
+        std.sys.write_text("$base\\damaged.json", "{\"batches\":[{\"root\":")?
+        assert (try sort_files(root, moves.clone(), "$base\\damaged.json", desk.places, { => false })).err() == .Some(.BadHistory)
+        assert std.sys.Fs.read_text("$base\\damaged.json")? == "{\"batches\":[{\"root\":"
+        assert (try sort_files(root, moves.clone(), "$base\\damaged.json\\x.json", desk.places, { => false })).is_err()
+        assert there(root, "a.txt") && look("$root\\Documents").is_none()
+        assert (try sort_files(root, [], desk.history, desk.places, { => false })).err() == .Some(.Nothing)
+    }
+}
