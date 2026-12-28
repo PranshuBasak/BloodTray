@@ -65,6 +65,11 @@ priv fn folder_picked(mut s: State, move path: str) -> Vec<Ask> {
         s.dialog = .None
         return export_to(mut s, files, path)
     }
+    if s.dialog is .Some(.Files(id)) {
+        let tool = id.clone()
+        s.dialog = .None
+        return if path.is_empty() { [] } else { folder_chosen(mut s, tool, path) }
+    }
     if s.dialog != .Some(Dialog.Folder) {
         return []
     }

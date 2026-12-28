@@ -30,7 +30,7 @@ pub struct OpenProgram {
 /// What a removed program may have left.
 pub struct Review {
     /// Whether Windows still lists it, and the folders that were found. None while they are looked for.
-    pub found: Option<(bool, Vec<Leftover>)> = .None,
+    pub found: Option<(bool, Vec<Remains>)> = .None,
     /// The folder that the question is about, and whether it is on its way to the Recycle Bin.
     pub sure: Option<u64> = .None,
     pub moving: bool = false,
@@ -38,7 +38,7 @@ pub struct Review {
 
 /// A folder with the name of a program that is gone.
 @derive(Eq)
-pub struct Leftover {
+pub struct Remains {
     pub path: str,
     pub size: u64,
     pub inside: u64,
@@ -85,7 +85,7 @@ pub enum AppsOrder {
     Start(traylit.files.Program),
     Review(traylit.files.Program),
     /// Move a folder that this one left to the Recycle Bin.
-    Drop { program: traylit.files.Program, left: Leftover },
+    Drop { program: traylit.files.Program, left: Remains },
     WindowsPage,
 }
 
@@ -94,7 +94,7 @@ pub enum AppsNews {
     /// The way out of the program with this id.
     Way(str, traylit.files.WayOut),
     Started(Option<traylit.files.StartError>),
-    Reviewed { id: str, listed: bool, found: Vec<Leftover> },
+    Reviewed { id: str, listed: bool, found: Vec<Remains> },
     Dropped(Option<traylit.files.Kept>),
     PageFailed,
 }

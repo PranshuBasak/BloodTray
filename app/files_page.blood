@@ -46,8 +46,7 @@ pub enum FilesOrder {
     Sorter(SorterOrder),
 }
 
-/// Whether the tool `id` works with files that are named in a question, which has to be asked anew when
-/// the page comes back.
+/// The tool `id` of this area has been opened.
 priv fn files_opened(mut s: State, id: str) -> Vec<Ask> {
     match id.clone() {
         "disk" => disk_opened(mut s),

@@ -139,7 +139,7 @@ priv fn draw_place(s: State, mut v: ui.View<Msg>, view: DiskView, compact: bool,
 }
 
 /// `spot` as far as it is in the window of the map.
-priv fn cut_to(spot: traylit.files.Spot, w: f32, h: f32) -> Option<ui.Rect> {
+priv fn in_window(spot: traylit.files.Spot, w: f32, h: f32) -> Option<ui.Rect> {
     let (x, y) = (std.f32.max(spot.x, 0.0), std.f32.max(spot.y, 0.0))
     let (right, low) = (std.f32.min(spot.x + spot.w, w), std.f32.min(spot.y + spot.h, h))
     if right - x < 0.3 || low - y < 0.3 { .None } else { .Some(ui.Rect.new(x, y, right - x, low - y)) }
@@ -169,7 +169,7 @@ priv fn draw_map(s: State, mut v: ui.View<Msg>, view: DiskView, compact: bool) {
             if tile.depth > 0 || reached >= MOST_REACHED {
                 break
             }
-            let .Some(at) = cut_to(tile.at.seen(view.wish.sight, d.sight), w, h) else { continue }
+            let .Some(at) = in_window(tile.at.seen(view.wish.sight, d.sight), w, h) else { continue }
             if at.w < 14.0 || at.h < 14.0 {
                 continue
             }
@@ -213,7 +213,7 @@ priv fn map_input(e: ui.InputEvent, held: bool) -> ui.Reply<Msg> {
 }
 
 priv fn paint_tile(mut v: ui.View<Msg>, tile: traylit.files.Tile, spot: traylit.files.Spot, over: bool, w: f32, h: f32) {
-    let .Some(at) = cut_to(spot, w, h) else { return }
+    let .Some(at) = in_window(spot, w, h) else { return }
     let plain = tile_color(tile)
     let fill = if over { ui.Color.mix_srgb(plain, ink(), 0.14) } else { plain }
     let radius = std.f32.min(std.f32.min(at.w, at.h) / 3.0, 4.0)
