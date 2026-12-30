@@ -235,19 +235,31 @@ pub enum Standing {
     Waits,
 }
 
-/// Has Windows ask the user for administrator rights and starts to limit. It waits for the answer, so
-/// it is not for the window's thread. 0 if there is no limit.
-pub fn start_limit(l: Limit, target: Option<Target>, folder: str) -> u64 needs { OnlineSys } {
-    if target is .Some(one) {
+/// Has Windows ask the user for administrator rights and starts to limit. It waits for the answer until
+/// `gone` says that nobody wants it any more, so it is not for the window's thread. 0 if there is no limit.
+pub fn start_limit(l: Limit, target: Option<Target>, folder: str, gone: () -> bool) -> u64 needs { OnlineSys } {
+    let question = if target is .Some(one) {
         OnlineSys.limiter_start(one.name, folder, l.rate(), one.pid, one.created)
     } else {
         OnlineSys.limiter_start(l.image, folder, l.rate(), 0, 0)
     }
+    answer_to(question, gone)
 }
 
 /// The same, only to measure what each process receives.
-pub fn start_measuring() -> u64 needs { OnlineSys } {
-    OnlineSys.limiter_start("", "", -1, 0, 0)
+pub fn start_measuring(gone: () -> bool) -> u64 needs { OnlineSys } {
+    answer_to(OnlineSys.limiter_start("", "", -1, 0, 0), gone)
+}
+
+/// How long one look at the user's answer lasts.
+priv const ASK_MS: u32 = 100
+
+priv fn answer_to(question: u64, gone: () -> bool) -> u64 needs { OnlineSys } {
+    if question == 0 {
+        return 0
+    }
+    while OnlineSys.limiter_asks(question, ASK_MS) != 0 && !gone() {}
+    OnlineSys.limiter_take(question)
 }
 
 /// Sets the limit anew and says how it stands and how many bytes it has let through.
@@ -324,19 +336,48 @@ pub fn limit_apart(args: Vec<str>, files: Vec<(str, str)>) -> u8 needs { OnlineS
     if safe.is_empty() || !std.path.is_fully_qualified_win(args[2]) {
         return 1
     }
+    clear_old(safe, files)
     let (_, random) = std.sys.Fs.temp_seed(safe)
-    let folder = std.path.join_in(std.path.host_flavor(), safe, "Traylit-Limiter-${random % 1_000_000_000}")
+    let folder = std.path.join_in(std.path.host_flavor(), safe, "$SAFE_PREFIX${random % 1_000_000_000}")
     let copied: Option<str> = try copy_checked(args[2], folder, files)
     let status: u8 = if copied is .Some(dll) { OnlineSys.limiter_work(args[1], dll).to_u8() } else { 1 }
-    // Windows still uses the driver's file for a moment, and one that stays does no harm.
+    // Windows still uses the driver's file for a moment. One that stays goes the next time.
+    remove_safe(folder, files)
+    status
+}
+
+/// What the names of the folders for the driver start with.
+priv const SAFE_PREFIX: str = "Traylit-Limiter-"
+
+/// Removes `files` from `folder`, and the folder if nothing else is in it.
+priv fn remove_safe(folder: str, files: Vec<(str, str)>) needs { std.sys.Fs } {
     for (name, _) in files {
         let _ = (try std.sys.Fs.remove(std.path.join_in(std.path.host_flavor(), folder, name))).is_ok()
     }
     let _ = (try std.sys.Fs.remove(folder)).is_ok()
-    status
+}
+
+/// Removes from `safe` what earlier copies had to leave there. Windows keeps what is in use.
+priv fn clear_old(safe: str, files: Vec<(str, str)>) needs { std.sys.Fs } {
+    let there = (try std.sys.Fs.list(safe)).ok() ?? []
+    for entry in there {
+        if entry.kind is .Dir && entry.name.starts_with(SAFE_PREFIX) && is_digits(entry.name[SAFE_PREFIX.len()..]) {
+            remove_safe(std.path.join_in(std.path.host_flavor(), safe, entry.name), files)
+        }
+    }
+}
+
+priv fn is_digits(s: str) -> bool {
+    for i in 0..s.len() {
+        if !std.text.is_ascii_digit(s.byte(i)) {
+            return false
+        }
+    }
+    !s.is_empty()
 }
 
 /// The driver is not what it should be.
+@derive(Copy)
 priv struct WrongDriver {}
 
 /// Copies `files` from the folder `from` into the new folder `to`, if each has its digest. Returns the

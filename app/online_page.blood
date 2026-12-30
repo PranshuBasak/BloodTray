@@ -39,7 +39,7 @@ pub enum OnlineMsg {
 pub enum OnlineOrder {
     /// See what this tool still needs from the internet.
     LookFor(str),
-    /// Limit this, or this one process. Windows asks the user, and the worker waits for that.
+    /// Limit this, or this one process. Windows asks the user, and the worker waits for the answer.
     StartLimit(traylit.online.Limit, Option<traylit.online.Target>),
     /// Measure what each process receives. Windows asks as well.
     StartMeasuring,
@@ -181,10 +181,10 @@ priv fn online_work(orders: std.sync.Channel<OnlineOrder>, news: std.sync.Channe
                 if target is .Some(one) && !one.lives() {
                     .Limiter(.Gone)
                 } else {
-                    .Limiter(.Started(traylit.online.start_limit(limit, target, traylit.engine.driver_folder(programs))))
+                    .Limiter(.Started(traylit.online.start_limit(limit, target, traylit.engine.driver_folder(programs), { => asked_to_stop(quit) })))
                 }
             }
-            .StartMeasuring => .Limiter(.Measuring(traylit.online.start_measuring())),
+            .StartMeasuring => .Limiter(.Measuring(traylit.online.start_measuring({ => asked_to_stop(quit) }))),
             .FindTarget(name, pid) => .Limiter(.Found(traylit.online.target_of(name, pid))),
         }
         if asked_to_stop(quit) {

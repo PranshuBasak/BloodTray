@@ -17,6 +17,7 @@
 #include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <condition_variable>
 #include <cstdint>
 #include <string>
 #include <thread>
@@ -340,6 +341,37 @@ std::wstring new_key() {
     return key;
 }
 Session* of(uint64_t handle) {return reinterpret_cast<Session*>(handle);}
+
+// The question that Windows puts to the user. It waits for the answer on a thread of its own, so that
+// whoever asked can go: a copy that is allowed only then finds that nobody shares memory with it.
+struct Question {
+    std::wstring program, args;
+    std::unique_ptr<Session> session;
+    std::mutex lock;
+    std::condition_variable answered;
+    bool over=false;
+};
+void put(std::shared_ptr<Question> q) {
+    SHELLEXECUTEINFOW info{};
+    info.cbSize=sizeof(info);
+    info.fMask=SEE_MASK_NOCLOSEPROCESS|SEE_MASK_NOASYNC;
+    info.lpVerb=L"runas";
+    info.lpFile=q->program.c_str();
+    info.lpParameters=q->args.c_str();
+    info.nShow=SW_HIDE;
+    const bool com=SUCCEEDED(CoInitializeEx(nullptr,COINIT_APARTMENTTHREADED|COINIT_DISABLE_OLE1DDE));
+    const bool started=ShellExecuteExW(&info) && info.hProcess;
+    if (com) CoUninitialize();
+    std::lock_guard guard(q->lock);
+    if (started && q->session) q->session->process=info.hProcess;
+    else {
+        if (started) CloseHandle(info.hProcess);
+        q->session.reset();
+    }
+    q->over=true;
+    q->answered.notify_all();
+}
+std::shared_ptr<Question>& asked(uint64_t handle) {return *reinterpret_cast<std::shared_ptr<Question>*>(handle);}
 }
 
 // Read interface counters without starting WinDivert or an elevated trace: pairs of an adapter's id and
@@ -387,11 +419,13 @@ extern "C" uint64_t traylit_online_birth(uint32_t pid) {
 }
 
 // Asks the user, through Windows, for a copy of this program with administrator rights that limits, or
-// with a negative `rate` only measures. `folder` is where the driver was fetched to. 0 if refused.
+// with a negative `rate` only measures. `folder` is where the driver was fetched to. Returns the question,
+// which `traylit_online_limiter_take` ends, or 0 if it cannot be put.
 extern "C" uint64_t traylit_online_limiter_start(const uint8_t* image,uint64_t image_length,const uint8_t* folder,uint64_t folder_length,int64_t rate,uint32_t pid,uint64_t created) {
     const auto name=wide(image,image_length), from=wide(folder,folder_length), key=new_key();
-    // A quote ends an argument. No path has one.
-    if (key.empty() || name.size()>=MAX_PATH || from.find(L'"')!=std::wstring::npos || (rate>=0 && from.empty())) return 0;
+    // A quote ends an argument, and a backslash before the last one takes its meaning. No folder here has
+    // either.
+    if ((!from.empty() && from.back()==L'\\') || key.empty() || name.size()>=MAX_PATH || from.find(L'"')!=std::wstring::npos || (rate>=0 && from.empty())) return 0;
     auto s=std::make_unique<Session>();
     s->mapping=CreateFileMappingW(INVALID_HANDLE_VALUE,nullptr,PAGE_READWRITE,0,sizeof(Shared),channel(key.c_str()).c_str());
     if (!s->mapping || GetLastError()==ERROR_ALREADY_EXISTS) return 0;
@@ -403,22 +437,37 @@ extern "C" uint64_t traylit_online_limiter_start(const uint8_t* image,uint64_t i
     s->data->created=created;
     if (wcscpy_s(s->data->image,MAX_PATH,name.c_str())) return 0;
     std::vector<wchar_t> exe(32768);
-    if (!GetModuleFileNameW(nullptr,exe.data(),32768)) return 0;
-    std::wstring args=L"--limiter "+key;
-    args+=rate<0?L" monitor":L" \""+from+L"\"";
-    SHELLEXECUTEINFOW info{};
-    info.cbSize=sizeof(info);
-    info.fMask=SEE_MASK_NOCLOSEPROCESS|SEE_MASK_NOASYNC;
-    info.lpVerb=L"runas";
-    info.lpFile=exe.data();
-    info.lpParameters=args.c_str();
-    info.nShow=SW_HIDE;
-    const bool com=SUCCEEDED(CoInitializeEx(nullptr,COINIT_APARTMENTTHREADED|COINIT_DISABLE_OLE1DDE));
-    const bool started=ShellExecuteExW(&info) && info.hProcess;
-    if (com) CoUninitialize();
-    if (!started) return 0;
-    s->process=info.hProcess;
-    return reinterpret_cast<uint64_t>(s.release());
+    const DWORD length=GetModuleFileNameW(nullptr,exe.data(),32768);
+    if (!length || length>=32768) return 0;
+    auto q=std::make_shared<Question>();
+    q->program=exe.data();
+    q->args=L"--limiter "+key;
+    q->args+=rate<0?L" monitor":L" \""+from+L"\"";
+    q->session=std::move(s);
+    try {
+        auto handle=std::make_unique<std::shared_ptr<Question>>(q);
+        std::thread(put,q).detach();
+        return reinterpret_cast<uint64_t>(handle.release());
+    } catch (...) {
+        return 0;
+    }
+}
+
+// Waits up to `ms` for the user's answer. 0 once there is one.
+extern "C" uint32_t traylit_online_limiter_asks(uint64_t question,uint32_t ms) {
+    auto& q=*asked(question);
+    std::unique_lock guard(q.lock);
+    return q.answered.wait_for(guard,milliseconds(ms),[&]{return q.over;})?0:1;
+}
+
+// Ends the question. Returns the limit that was allowed, or 0 if it was refused or not answered.
+extern "C" uint64_t traylit_online_limiter_take(uint64_t question) {
+    auto q=asked(question);
+    delete &asked(question);
+    std::lock_guard guard(q->lock);
+    // Without an answer the memory is given back now, so that a copy that comes later ends at once.
+    auto session=std::move(q->session);
+    return q->over?reinterpret_cast<uint64_t>(session.release()):0;
 }
 
 // Sets the limit and says how things stand: -1 the copy has ended, 0 it starts, 1 it limits, 2 there is

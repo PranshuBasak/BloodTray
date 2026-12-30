@@ -15,6 +15,8 @@ pub shareable extern service OnlineSys {
     fn processes(mut out: [u8]) -> u64 = "traylit_online_processes"
     fn birth(pid: u32) -> u64 = "traylit_online_birth"
     fn limiter_start(image: [u8], folder: [u8], rate: i64, pid: u32, created: u64) -> u64 = "traylit_online_limiter_start"
+    fn limiter_asks(question: u64, ms: u32) -> u32 = "traylit_online_limiter_asks"
+    fn limiter_take(question: u64) -> u64 = "traylit_online_limiter_take"
     fn limiter_poll(limit: u64, rate: i64, mut total: i64) -> i32 = "traylit_online_limiter_poll"
     fn limiter_rates(limit: u64, mut out: [u8]) -> i32 = "traylit_online_limiter_rates"
     fn limiter_stop(limit: u64) = "traylit_online_limiter_stop"

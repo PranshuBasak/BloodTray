@@ -130,6 +130,7 @@ priv fn fetch_helpers(helpers: Vec<Helper>, programs: Programs, cancel: std.sync
     }
     let before: u64 = 0
     for one in missing {
+        check_cancel(cancel)?
         fetch_helper(one, programs, cancel, { bytes => told((before + std.num.min(bytes, one.size)) * 100 / all) })?
         before += one.size
     }
@@ -176,6 +177,8 @@ priv fn fetch_helper(helper: Helper, programs: Programs, cancel: std.sync.Shared
     if !is_whole(unpacked, kept) {
         fail .BadHelpers
     }
+    // A small one can have come before anybody looked at the flag.
+    check_cancel(cancel)?
     let home = home_of(helper, programs)
     std.sys.Fs.make_dir_all(home)?
     for (name, _) in kept {
