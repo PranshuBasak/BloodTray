@@ -199,6 +199,17 @@ pub fn owner_of(apps: Vec<Program>, path: str) -> Option<u64> {
     best
 }
 
+/// How many of `apps` have their folder in `path`.
+pub fn programs_in(apps: Vec<Program>, path: str) -> u64 {
+    let count: u64 = 0
+    for one in apps {
+        if is_within(one.folder, path) {
+            count += 1
+        }
+    }
+    count
+}
+
 /// Names that say nothing about whose folder it is.
 priv const COMMON_NAMES: [str; 29] = [
     "windows", "microsoft", "packages", "programs", "temp", "common files", "quant", "traylit", "users", "system", "nvidia",

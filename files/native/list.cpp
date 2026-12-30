@@ -57,7 +57,7 @@ std::string list_of(const Wanted& w) {
             const wchar_t* name = found.cFileName;
             if (name[0] == L'.' && (name[1] == 0 || (name[1] == L'.' && name[2] == 0))) continue;
             std::string text = narrow(name, wcslen(name));
-            put<uint32_t>(out, found.dwFileAttributes);
+            put<uint32_t>(out, told_attributes(found.dwFileAttributes, found.dwReserved0));
             put<uint64_t>(out, (static_cast<uint64_t>(found.nFileSizeHigh) << 32) | found.nFileSizeLow);
             put<uint32_t>(out, static_cast<uint32_t>(text.size()));
             out += text;

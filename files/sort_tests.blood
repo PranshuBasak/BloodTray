@@ -112,6 +112,37 @@ test "no path out of the folder is taken, neither from the page nor from the his
     }
 }
 
+test "files that are gone hold up the sortings before them only once" {
+    provide { std.sys.Host, FilesSys } {
+        let temp = std.r#test.TempDir.with_prefix("traylit-gone")?
+        defer std.r#test.TempDir.close_quiet(move temp)
+        let desk = desk_in(resolve(std.r#test.TempDir.path(temp)))?
+        let root = desk.folder
+        for name in ["a.txt", "b.jpg"] {
+            std.sys.write_text("$root\\$name", name)?
+            assert sort_files(root, moves_of(preview(root, default_rules(true), desk.places, { => false })?.items), desk.history, desk.places, { => false })?.done == 1
+        }
+        // The last one is away for a while: the first try keeps it, and it can come back.
+        assert move_file("$root\\Photos\\b.jpg", "$root\\kept.jpg") == .Done
+        assert undo_last(desk.history, desk.places, { => false })? == Report { failed: ["b.jpg"] }
+        assert last_batch(desk.history)? is .Some(batch) && batch.moves.len() == 1 && batch.tried
+        // Stopped, or in the way of another file, it is no try.
+        assert undo_last(desk.history, desk.places, { => true })?.done == 0 && last_batch(desk.history)? is .Some(batch) && batch.moves[0].name == "b.jpg"
+        std.sys.Fs.make_dir_all("$root\\Photos")?
+        assert move_file("$root\\kept.jpg", "$root\\Photos\\b.jpg") == .Done
+        std.sys.write_text("$root\\b.jpg", "other")?
+        assert undo_last(desk.history, desk.places, { => false })?.done == 0 && last_batch(desk.history)? is .Some(batch) && batch.moves[0].name == "b.jpg"
+        // Gone for good: the sorting before it is next.
+        assert move_file("$root\\Photos\\b.jpg", "$root\\elsewhere.jpg") == .Done
+        assert undo_last(desk.history, desk.places, { => false })? == Report { failed: ["b.jpg"] }
+        assert undo_last(desk.history, desk.places, { => false })? == Report { done: 1 } && there(root, "a.txt")
+        assert last_batch(desk.history)?.is_none() && std.sys.Fs.read_text("$root\\b.jpg")? == "other"
+        // A list written before there was a mark for a second try.
+        std.sys.write_text(desk.history, "{\"batches\":[{\"root\":\"C:\\\\x\",\"when\":\"\",\"moves\":[]}]}")?
+        assert last_batch(desk.history)? is .Some(batch) && !batch.tried
+    }
+}
+
 test "a sorting that was interrupted can be taken back" {
     provide { std.sys.Host, FilesSys } {
         let temp = std.r#test.TempDir.with_prefix("traylit-interrupted")?

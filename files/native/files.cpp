@@ -105,6 +105,9 @@ struct Sum {
 
 extern "C" uint32_t traylit_files_ready() { return 1; }
 
+// For tests: the attributes that Blood gets of a thing with these attributes and this tag.
+extern "C" uint32_t traylit_files_told(uint32_t attributes, uint32_t tag) { return told_attributes(attributes, tag); }
+
 // What is at `path`, without following a link there: attributes, size, when it was made and changed in
 // Windows' own time, and the drive's and the file's numbers. 1 if it could be read.
 extern "C" uint32_t traylit_files_look(const uint8_t* path, size_t len, uint64_t* out, size_t count) {
@@ -114,9 +117,14 @@ extern "C" uint32_t traylit_files_look(const uint8_t* path, size_t len, uint64_t
         if (h == INVALID_HANDLE_VALUE) return 0;
         BY_HANDLE_FILE_INFORMATION info;
         BOOL ok = GetFileInformationByHandle(h, &info);
+        FILE_ATTRIBUTE_TAG_INFO tag{};
+        if (ok && (info.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) &&
+            !GetFileInformationByHandleEx(h, FileAttributeTagInfo, &tag, sizeof tag)) {
+            tag.ReparseTag = 0;
+        }
         CloseHandle(h);
         if (!ok) return 0;
-        out[0] = info.dwFileAttributes;
+        out[0] = told_attributes(info.dwFileAttributes, tag.ReparseTag);
         out[1] = info.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY ? 0 : both(info.nFileSizeHigh, info.nFileSizeLow);
         out[2] = both(info.ftCreationTime.dwHighDateTime, info.ftCreationTime.dwLowDateTime);
         out[3] = both(info.ftLastWriteTime.dwHighDateTime, info.ftLastWriteTime.dwLowDateTime);

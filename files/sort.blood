@@ -41,8 +41,8 @@ pub enum SortError {
     Cancelled,
 }
 
-/// Whether the sorter touches a file with these attributes: one that is hidden, a link, or kept online is
-/// not for it.
+/// Whether the sorter touches a file with these attributes: one that is hidden, a link, or only online is
+/// not for it. One of OneDrive that is on this PC too is: Windows moves it in both places.
 priv fn is_usual(attributes: u64) -> bool {
     attributes & (HIDDEN | SYSTEM | LINK | OFFLINE | FETCHED) == 0
 }
@@ -195,6 +195,8 @@ pub struct Batch {
     pub moves: Vec<Move>,
     /// The subfolders that were made for it.
     pub created: Vec<str> = [],
+    /// It has been taken back before, but for these moves.
+    pub tried: bool = false,
 }
 
 @derive(std.Json)
@@ -347,7 +349,8 @@ pub fn sort_files(root: str, move moves: Vec<Move>, history: str, p: Places, sto
     report
 }
 
-/// Takes the last sorting back. What has changed since stays, and can be tried again.
+/// Takes the last sorting back. What has changed since stays, and can be tried again. Files that are gone
+/// are given up with the second try, or no earlier sorting could ever be taken back.
 pub fn undo_last(history: str, p: Places, stop: () -> bool) -> Report needs { FilesSys, std.sys.Fs } fails { SortError } {
     let all = load_history(history)?
     if all.batches.is_empty() {
@@ -358,6 +361,7 @@ pub fn undo_last(history: str, p: Places, stop: () -> bool) -> Report needs { Fi
     check_root(batch.root, p)?
     let none: Vec<str> = []
     let left: Vec<Move> = []
+    let gone = true
     let report = Report {}
     for one in batch.moves {
         // It never went, as the sorting was interrupted, or it is back already.
@@ -370,13 +374,15 @@ pub fn undo_last(history: str, p: Places, stop: () -> bool) -> Report needs { Fi
         } else {
             report.failed.push(one.name.clone())
             left.push(one.clone())
+            gone = gone && look(within(within(batch.root, one.folder.replace("/", "\\")), one.name)).is_none()
         }
     }
     drop_made(batch.root, batch.created)
-    if left.is_empty() {
+    if left.is_empty() || (batch.tried && gone && report.done == 0 && !stop()) {
         all.batches.truncate(at)
     } else {
         all.batches[at].moves = move left
+        all.batches[at].tried = true
     }
     let _ = try store_history(history, all)
     report

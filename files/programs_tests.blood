@@ -111,6 +111,7 @@ test "a path belongs to the program with the nearest folder, and to none if two 
     assert owner_of([a.clone()], path) == .Some(0) && owner_of([a.clone(), b.clone()], path) == .Some(1)
     assert owner_of([a.clone(), a.clone()], path) == .None && owner_of([a.clone(), a.clone(), b.clone()], path) == .Some(2)
     assert owner_of([a.clone(), Program {}], r"C:\Apps\Example2") == .None
+    assert programs_in([a.clone(), b.clone(), Program {}], r"C:\apps") == 2 && programs_in([a.clone(), b.clone()], b.folder) == 1 && programs_in([a, b], r"D:\") == 0
 }
 
 test "leftovers are folders with exactly the name of a program that is gone" {

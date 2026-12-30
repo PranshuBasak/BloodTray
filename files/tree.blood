@@ -43,6 +43,8 @@ pub struct Tree {
     pub denied_paths: Vec<str> = [],
     /// How many links were left alone.
     pub links: u64 = 0,
+    /// How many files and folders are only online. They are on the map with no size.
+    pub online: u64 = 0,
     priv gone: u64 = 0,
 }
 

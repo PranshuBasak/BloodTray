@@ -1,7 +1,7 @@
 namespace traylit.files
 
 // Walking through folders: a few threads of the C++ side list them, and what to do with what is in them is
-// decided here. A link or a junction is never followed.
+// decided here. A link or a junction is never followed, and nothing that is only online is fetched.
 
 /// How many folders are listed at once. More are not faster, and make a hard disk slower.
 priv const LISTERS: u32 = 6
@@ -137,6 +137,44 @@ pub fn scan(root: str, stop: () -> bool, tell: (Progress) -> ()) -> Tree needs {
     t
 }
 
+/// What is in a folder.
+@derive(Eq)
+pub struct Weight {
+    pub bytes: u64 = 0,
+    /// Something in it is kept online, or in step with an online storage.
+    pub online: bool = false,
+}
+
+/// How much is in the folder `root` now. It ends early with more than `most`, or with something online.
+pub fn weigh(root: str, most: u64, stop: () -> bool) -> Weight needs { FilesSys } fails { WalkError } {
+    let folders: Vec<str> = [root.clone()]
+    let found = Weight {}
+    let enough = false
+    let walked = try walk(root, { move came =>
+        let next: Vec<(u64, str)> = []
+        if came is .Some(listed) {
+            let home = folders[listed.id].clone()
+            for one in listed.entries {
+                if one.attributes & (ONLINE | OFFLINE | FETCHED) != 0 {
+                    found.online = true
+                } else if one.attributes & (LINK | DIRECTORY) == 0 {
+                    found.bytes = std.u64.saturating_add(found.bytes, one.size)
+                } else if one.attributes & LINK == 0 && !one.name.is_empty() {
+                    let path = within(home, one.name)
+                    next.push((folders.len(), path.clone()))
+                    folders.push(path)
+                }
+            }
+        }
+        enough = found.online || found.bytes > most
+        if enough || stop() { .None } else { .Some(next) }
+    })
+    if !enough {
+        walked?
+    }
+    found
+}
+
 /// Puts the list of the folder at `path` into the tree, and returns the numbers of the folders in it.
 priv fn take_in(mut t: Tree, path: str, listed: Listed, mut bytes: u64) -> Vec<u64> {
     if !listed.whole {
@@ -151,11 +189,16 @@ priv fn take_in(mut t: Tree, path: str, listed: Listed, mut bytes: u64) -> Vec<u
             deny(mut t, path)
         } else {
             let dir = one.attributes & DIRECTORY != 0
-            let id = add(mut t, listed.id, one.name, one.size, dir)
-            if dir {
+            // What is only online takes no space here, and listing such a folder would fetch it.
+            let away = one.attributes & (OFFLINE | FETCHED) != 0
+            let size = if away { 0 } else { one.size }
+            let id = add(mut t, listed.id, one.name, size, dir)
+            if away {
+                t.online += 1
+            } else if dir {
                 folders.push(id)
             } else {
-                bytes += one.size
+                bytes += size
             }
         }
     }

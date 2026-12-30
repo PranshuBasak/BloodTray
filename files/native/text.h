@@ -42,6 +42,17 @@ inline std::wstring any_length(const std::wstring& path) {
     return L"\\\\?\\" + path;
 }
 
+// Set beside the attributes of Windows for what OneDrive and its like keep in step with the internet. Windows
+// itself has no attribute there.
+constexpr uint32_t kOnline = 0x80000000u;
+
+// `attributes` of a thing with the reparse tag `tag`, told so that only what can lead somewhere else is still
+// a link. A folder of OneDrive has such a tag too, but it is the folder that it looks like.
+inline uint32_t told_attributes(uint32_t attributes, uint32_t tag) {
+    if (!(attributes & FILE_ATTRIBUTE_REPARSE_POINT) || (tag & 0xFFFF0FFFu) != 0x9000001Au) return attributes;
+    return (attributes & ~static_cast<uint32_t>(FILE_ATTRIBUTE_REPARSE_POINT)) | kOnline;
+}
+
 inline std::wstring long_path(const uint8_t* path, size_t len) { return any_length(wide(path, len)); }
 
 }  // namespace traylit_files

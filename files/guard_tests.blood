@@ -51,7 +51,7 @@ test "windows, programs, other users and the root of a drive are protected" {
         r"C:\Users\me\AppData\Local\Programs", r"C:\Users\me\AppData\Local\Programs\Traylit", r"C:\Users\me\AppData\Local\Programs\Traylit\Traylit.exe",
         r"C:\Users\me\AppData\Local\Programs\Traylit\models\u2netp.onnx",
         r"D:\$RECYCLE.BIN\S-1-5\x", r"D:\System Volume Information\x", r"D:\Windows\x", r"D:\Program Files\x", r"E:\WindowsApps",
-        r"C:\Recovery\x", r"C:\boot", r"D:\$Windows.~BT\Sources",
+        r"C:\Recovery\x", r"C:\boot", r"D:\$Windows.~BT\Sources", r"C:\Windows.old\Users\me\a.txt",
     ] {
         if !is_protected(path, p) {
             let _ = dbg(path.clone())
@@ -177,11 +177,68 @@ test "what changed since it was agreed to stays" {
         // Another file with the same name.
         assert move_file(path, "$root\\b.txt") == .Done
         std.sys.write_text(path, "two")?
-        assert recycle_checked(path, stamp, 3, p) == .Some(.Changed)
+        assert recycle_checked(path, stamp, 3, p, { => false }) == .Some(.Changed)
         assert std.sys.Fs.read_text(path)? == "two"
-        assert recycle_checked("$root\\gone.txt", stamp, 3, p) == .Some(.Changed)
+        assert recycle_checked("$root\\gone.txt", stamp, 3, p, { => false }) == .Some(.Changed)
         assert std.sys.Fs.read_text("$root\\b.txt")? == "one"
     }
+}
+
+/// Marks a file or a folder of the test's own as one that is only online.
+priv fn send_away(path: str) needs { std.sys.Process } fails { std.sys.IoError, std.sys.Nonzero } {
+    let command = std.sys.command("attrib.exe")
+    command.args = ["+O", path.clone()]
+    let _ = std.sys.Process.run(command)?
+}
+
+test "only what can lead somewhere else is a link, and a folder of OneDrive is not" {
+    provide { FilesSys } {
+        // A junction, a symbolic link and an app of the store.
+        for tag in [0xA000_0003u32, 0xA000_000Cu32, 0x8000_001Bu32, 0u32] {
+            assert FilesSys.told(0x410, tag).to_u64() == LINK | DIRECTORY
+        }
+        for tag in [0x9000_001Au32, 0x9000_601Au32, 0x9000_F01Au32] {
+            assert FilesSys.told(0x410, tag).to_u64() == ONLINE | DIRECTORY && is_usual(FilesSys.told(0x420, tag).to_u64())
+        }
+        assert FilesSys.told(0x20, 0x9000_001A) == 0x20 && !is_usual(FilesSys.told(0x40_1620, 0x9000_601A).to_u64())
+    }
+}
+
+test "what is online stays, and so does a folder with something online in it" {
+    provide { std.sys.Host, FilesSys } {
+        let temp = std.r#test.TempDir.with_prefix("traylit-online")?
+        defer std.r#test.TempDir.close_quiet(move temp)
+        let root = resolve(std.r#test.TempDir.path(temp))
+        let p = made_up(root)
+        std.sys.Fs.make_dir_all("$root\\mine\\in")?
+        std.sys.write_text("$root\\mine\\in\\a.txt", "12345")?
+        std.sys.write_text("$root\\mine\\b.txt", "12")?
+        let .Some(stamp) = recyclable("$root\\mine", p) else { assert false; return }
+        assert weigh("$root\\mine", 1000, { => false })? == Weight { bytes: 7 }
+        assert weigh("$root\\mine", 3, { => false })?.bytes > 3
+        assert (try weigh("$root\\mine", 1000, { => true })).err() == .Some(.Cancelled)
+        // Given up in the middle: nothing has moved.
+        assert recycle_checked("$root\\mine", stamp, 7, p, { => true }) is .Some(_) && look("$root\\mine\\in\\a.txt").is_some()
+        send_away("$root\\mine\\in\\a.txt")?
+        assert weigh("$root\\mine", 1000, { => false })?.online
+        assert why_not("$root\\mine\\in\\a.txt", p) == .Some(.Online) && recyclable("$root\\mine\\in\\a.txt", p).is_none()
+        if FilesSys.bin_room(std.bytes.of_str(root)) > 0 {
+            assert recycle_checked("$root\\mine", stamp, 7, p, { => false }) == .Some(.Online)
+        }
+        assert look("$root\\mine\\in\\a.txt").is_some() && why_not("$root\\mine\\b.txt", p).is_none()
+        assert why_not("$root\\gone", p) == .Some(.Changed) && why_not("$root\\Win", p) == .Some(.Changed) && why_not(p.exe, p) is .Some(_)
+        // It is on the map, and takes no space.
+        let t = scan("$root\\mine", { => false }, { _ => {} })?
+        assert t.size(0) == 2 && t.count() == 3 && t.online == 1 && t.links == 0
+        send_away("$root\\mine\\in")?
+        let t = scan("$root\\mine", { => false }, { _ => {} })?
+        assert t.count() == 2 && t.online == 1 && t.denied == 0
+    }
+}
+
+test "a folder that has grown much since it was shown stays" {
+    assert !has_grown(0, 0) && !has_grown(1000, 104_857_600) && !has_grown(10_000_000_000, 11_100_000_000)
+    assert has_grown(1000, 105_000_000) && has_grown(10_000_000_000, 11_200_000_000) && !has_grown(std.u64.MAX, std.u64.MAX)
 }
 
 test "what the Recycle Bin cannot hold stays" {

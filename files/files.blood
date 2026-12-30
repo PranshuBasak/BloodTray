@@ -7,6 +7,7 @@ namespace traylit.files
 /// the lister, which has a lock, and the checksum they are given, which has one owner.
 pub shareable extern service FilesSys {
     fn ready() -> u32 = "traylit_files_ready"
+    fn told(attributes: u32, tag: u32) -> u32 = "traylit_files_told"
     fn look(path: [u8], mut out: [u64]) -> u32 = "traylit_files_look"
     fn resolve(path: [u8], mut out: [u8]) -> u64 = "traylit_files_resolve"
     fn move_file(from: [u8], to: [u8]) -> u32 = "traylit_files_move"
@@ -40,6 +41,9 @@ priv const LINK: u64 = 0x400
 priv const OFFLINE: u64 = 0x1000
 /// A file kept online that Windows would fetch when it is opened or read.
 priv const FETCHED: u64 = 0x440000
+/// Not one of Windows: the C++ side sets it for what OneDrive and its like keep in step with the internet, in
+/// the place of `LINK`, as such a folder is what it looks like.
+priv const ONLINE: u64 = 0x8000_0000
 
 /// What tells a file or a folder from any other, and from itself after a change.
 @derive(Copy, Eq, std.Json)
