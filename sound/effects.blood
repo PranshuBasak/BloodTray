@@ -1,0 +1,186 @@
+namespace traylit.sound
+
+// What is done with sound while it plays: louder, lower or higher, brighter, evener, and never over full
+// scale. Everything works in place on blocks of 10 ms and asks for no memory once it is made.
+
+/// Frames a second, and in a block.
+pub const RATE: u64 = 48000
+pub const BLOCK: u64 = 480
+
+/// The loudest that the sum of a program and what is added to it gets.
+pub const CEILING: f32 = 0.97
+
+/// How much of the way down the limiter goes with each frame when it gets loud (1 ms), and back (100 ms).
+priv const LIMIT_DOWN: f32 = 0.1
+priv const LIMIT_UP: f32 = 0.0002
+
+/// `x` in decibels below full scale, at least -120.
+pub fn decibels(x: f32) -> f32 {
+    20.0 * std.f32.log10(std.f32.max(x, 0.000001))
+}
+
+pub fn factor(db: f32) -> f32 {
+    std.f32.pow(10.0, db / 20.0)
+}
+
+/// What is not a number is silence.
+priv fn sane(x: f32) -> f32 {
+    if x.is_finite() { x } else { 0.0 }
+}
+
+/// Makes a program louder than Windows can: what comes out is played beside the program itself, which goes
+/// on at full volume. So the limiter watches the sum of the two.
+pub struct Booster {
+    /// How loud the program was lately, and how much of it is added now.
+    priv peak: f32 = 0.0,
+    priv gain: f32 = 0.0,
+}
+
+/// Turns the `block` of a program (two samples a frame) into what has to be added for it to be as loud as
+/// `percent`, from 100 to 200. No sample of the program and what is added to it are together over `CEILING`.
+pub fn Booster.work(mut b: Booster, mut block: [f32], percent: f32) {
+    let extra = std.f32.clamp(sane(percent) - 100.0, 0.0, 100.0) / 100.0
+    // The loudest frame of the whole block, so that the limiter is there before it comes.
+    let loudest: f32 = 0.0
+    for i in 0..block.len() {
+        loudest = std.f32.max(loudest, std.f32.abs(sane(block[i])))
+    }
+    b.peak = std.f32.max(loudest, b.peak * 0.9)
+    let room = std.f32.max(CEILING - b.peak, 0.0)
+    let wanted = if b.peak * extra > room { room / b.peak } else { extra }
+    for i in 0..block.len() / 2 {
+        b.gain += (wanted - b.gain) * (if wanted < b.gain { LIMIT_DOWN } else { LIMIT_UP })
+        for side in 0u64..2 {
+            let x = sane(block[2 * i + side])
+            let left = std.f32.max(CEILING - std.f32.abs(x), 0.0)
+            block[2 * i + side] = std.f32.clamp(x * b.gain, -left, left)
+        }
+    }
+}
+
+/// The most that a microphone can be made louder, in decibels: what may be typed. The quietest sample there
+/// is lies above full scale after 920.
+pub const MOST_DB: f32 = 999_999.0
+priv const MOST_REAL_DB: f64 = 920.0
+
+/// The factor of `db` for `louder`.
+pub fn mic_factor(db: f32) -> f64 {
+    let real = if db.is_finite() { std.f64.clamp(db.to_f64(), 0.0, MOST_REAL_DB) } else { 0.0 }
+    std.f64.pow(10.0, real / 20.0)
+}
+
+/// `x` made louder by `factor`. Above three quarters of full scale a bend keeps it below.
+pub fn louder(x: f32, factor: f64) -> f32 {
+    if !x.is_finite() {
+        return 0.0
+    }
+    if factor == 1.0 {
+        return x
+    }
+    let y = x.to_f64() * factor
+    let over = std.f64.abs(y) - 0.75
+    if over <= 0.0 {
+        return y.to_f32()
+    }
+    let bent = 1.0 - 0.25 / (1.0 + 4.0 * over)
+    (if y < 0.0 { -bent } else { bent }).to_f32()
+}
+
+/// Keeps a sample below full scale, softly from 0.89 on.
+pub fn soften(x: f32) -> f32 {
+    let a = std.f32.abs(x)
+    if a <= 0.89 {
+        return x
+    }
+    std.f32.copysign(0.89 + 0.1 * std.f32.tanh((a - 0.89) / 0.1), x)
+}
+
+/// The longest way back that the pitch changer looks, and the room for it.
+priv const REACH: f32 = 1680.0
+priv const TAPE: u64 = 2048
+
+/// The voice changer: a tape read by two heads that move at another pace than it was written, one fading out
+/// where the other fades in, and a filter for the tone.
+pub struct Changer {
+    priv tape: Vec<f32>,
+    priv at: u64 = 0,
+    priv phase: f32 = 0.0,
+    priv low: f32 = 0.0,
+}
+
+pub fn new_changer() -> Changer {
+    Changer { tape: Vec.filled<f32>(TAPE, 0.0) }
+}
+
+pub fn Changer.reset(mut c: Changer) {
+    for x in mut c.tape {
+        x = 0.0
+    }
+    c.at = 0
+    c.phase = 0.0
+    c.low = 0.0
+}
+
+/// What the head at `phase` of its way reads.
+priv fn head(tape: [f32], at: u64, phase: f32) -> f32 {
+    let back = phase * REACH + 2.0
+    let whole = back.to_u64()
+    let part = back - whole.to_f32()
+    let near = tape[(at + TAPE - whole) % TAPE]
+    let far = tape[(at + 2 * TAPE - whole - 1) % TAPE]
+    let fade = std.f32.sin(std.f32.PI * phase)
+    (near * (1.0 - part) + far * part) * fade * fade
+}
+
+/// Moves the `block` (one sample a frame) by so many half tones and makes it darker (below 0) or brighter.
+pub fn Changer.work(mut c: Changer, mut block: [f32], halftones: f32, tone: f32) {
+    let pace = std.f32.exp2(std.f32.clamp(sane(halftones), -12.0, 12.0) / 12.0)
+    let bright = std.f32.clamp(sane(tone), -1.0, 1.0)
+    for i in 0..block.len() {
+        let x = sane(block[i])
+        c.tape[c.at] = x
+        let y = if pace == 1.0 {
+            x
+        } else {
+            let other = if c.phase < 0.5 { c.phase + 0.5 } else { c.phase - 0.5 }
+            head(c.tape, c.at, c.phase) + head(c.tape, c.at, other)
+        }
+        let next = c.phase + (1.0 - pace) / REACH
+        c.phase = if next >= 1.0 { next - 1.0 } else if next < 0.0 { std.f32.min(next + 1.0, 0.999999) } else { next }
+        c.at = (c.at + 1) % TAPE
+        c.low += 0.12 * (y - c.low)
+        block[i] = soften(y + bright * (y - 1.6 * c.low))
+    }
+}
+
+/// Takes away what is below 80 Hz: hum, steps and wind.
+pub struct LowCut {
+    priv last_in: f32 = 0.0,
+    priv last_out: f32 = 0.0,
+}
+
+pub fn LowCut.work(mut c: LowCut, mut block: [f32]) {
+    let a = 1.0 / (1.0 + std.f32.TAU * 80.0 / RATE.to_f32())
+    for i in 0..block.len() {
+        let x = sane(block[i])
+        c.last_out = a * (c.last_out + x - c.last_in)
+        c.last_in = x
+        block[i] = c.last_out
+    }
+}
+
+/// Brings loud and quiet speech closer together: what is above -24 dB grows a third as fast, and all of it
+/// is 6 dB louder.
+pub struct Leveler {
+    priv level: f32 = 0.0,
+}
+
+pub fn Leveler.work(mut l: Leveler, mut block: [f32]) {
+    for i in 0..block.len() {
+        let x = sane(block[i])
+        let now = std.f32.abs(x)
+        l.level += (if now > l.level { 0.01 } else { 0.0002 }) * (now - l.level)
+        let over = std.f32.max(decibels(l.level) + 24.0, 0.0)
+        block[i] = x * factor(6.0 - over * 2.0 / 3.0)
+    }
+}
