@@ -6,9 +6,9 @@ Package {
     ffi: .Some { value: Ffi {
         symbols: ["traylit_desk_*"]
         windows: Link {
-            c_sources: ["native/desk.cpp", "native/mouse.cpp"]
+            c_sources: ["native/desk.cpp", "native/mouse.cpp", "native/display.cpp"]
             c_flags: ["-std=c++20", "-DUNICODE", "-D_UNICODE", "-DNOMINMAX"]
-            libs: ["gdi32", "shcore", "user32"]
+            libs: ["gdi32", "magnification", "shcore", "shell32", "user32"]
         }
     } }
 }

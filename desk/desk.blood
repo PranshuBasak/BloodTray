@@ -17,6 +17,19 @@ pub shareable extern service DeskSys {
     fn covered() -> u32 = "traylit_desk_covered"
     fn hotkey(id: u32, mods: u32, vk: u32) -> u32 = "traylit_desk_hotkey"
     fn pressed() -> u32 = "traylit_desk_pressed"
+    fn displays(mut out: [u8]) -> u64 = "traylit_desk_displays"
+    fn ramp(device: [u8], mut ramp: [u16]) -> u32 = "traylit_desk_ramp"
+    fn set_ramp(device: [u8], ramp: [u16]) -> u32 = "traylit_desk_set_ramp"
+    fn filter(mut matrix: [f32]) -> u32 = "traylit_desk_filter"
+    fn set_filter(matrix: [f32]) -> u32 = "traylit_desk_set_filter"
+    fn vibrance(device: [u8], mut out: [i32]) -> u32 = "traylit_desk_vibrance"
+    fn set_vibrance(device: [u8], level: i32) -> u32 = "traylit_desk_set_vibrance"
+    fn full_range() -> u32 = "traylit_desk_full_range"
+    fn guard(arguments: [u8], device: [u8]) -> u32 = "traylit_desk_guard"
+    fn given_back() -> u32 = "traylit_desk_given_back"
+    fn guard_anew() = "traylit_desk_guard_anew"
+    fn watch_open(app: u32) -> u32 = "traylit_desk_watch_open"
+    fn watch_wait(app: u32, number: u32) -> u32 = "traylit_desk_watch_wait"
 }
 
 pub fn ready() -> bool needs { DeskSys } {

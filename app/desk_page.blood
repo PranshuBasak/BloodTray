@@ -9,6 +9,7 @@ pub struct DeskState {
     pub typed: Option<(Knob, str)> = .None,
     pub clicker: ClickerState = ClickerState {},
     pub cover: CoverState = CoverState {},
+    pub display: DisplayState = DisplayState {},
 }
 
 pub fn new_desk() -> DeskState {
@@ -28,6 +29,8 @@ pub enum DeskMsg {
     ClickerNews(ClickerNews),
     CoverSwitch,
     CoverNews(CoverNews),
+    Display(DisplayEdit),
+    DisplayNews(DisplayNews),
 }
 
 /// What `desk_work` is to do, on its own threads.
@@ -35,6 +38,7 @@ pub enum DeskMsg {
 pub enum DeskOrder {
     Click(ClickOrder),
     Cover(bool),
+    Display(DisplayOrder),
 }
 
 /// The tool `id` of this area has been opened.
@@ -42,6 +46,7 @@ priv fn desk_opened(mut s: State, id: str) -> Vec<Ask> {
     s.desk.typed = .None
     match id.clone() {
         "clicker" => clicker_opened(mut s),
+        "display" => display_opened(mut s),
         "antiscreenshare" => {
             s.desk.cover.error = .None
             []
@@ -63,6 +68,8 @@ priv fn update_desk(mut s: State, move msg: DeskMsg) -> Vec<Ask> {
         .ClickerNews(news) => clicker_came(mut s, move news),
         .CoverSwitch => switch_cover(mut s),
         .CoverNews(news) => cover_came(mut s, news),
+        .Display(edit) => edit_display(mut s, move edit),
+        .DisplayNews(news) => display_came(mut s, move news),
     }
 }
 
@@ -82,6 +89,7 @@ priv fn desk_ticks(s: State, id: str) -> bool {
 priv fn desk_page(s: State, mut v: ui.View<Msg>, id: str, compact: bool, width: f32) {
     match id.clone() {
         "clicker" => draw_clicker(s, mut v, compact, width),
+        "display" => draw_display(s, mut v, compact, width),
         "antiscreenshare" => draw_cover(s, mut v, compact, width),
         _ => {}
     }
@@ -90,6 +98,12 @@ priv fn desk_page(s: State, mut v: ui.View<Msg>, id: str, compact: bool, width: 
 /// On the window's thread, on every turn of the loop (20 times a second), so it has to be quick.
 priv fn desk_turn(mut s: State) -> Vec<Msg> needs { traylit.desk.DeskSys } {
     let news: Vec<Msg> = []
+    if !s.desk.display.began {
+        news.push(.Desk(.DisplayNews(.Began)))
+    }
+    if color_settles(mut s) {
+        news.push(.Desk(.Display(.Settle)))
+    }
     let covered = traylit.desk.covered()
     if covered != s.desk.cover.on {
         news.push(.Desk(.CoverNews(.Seen(covered))))
@@ -101,4 +115,11 @@ priv fn desk_turn(mut s: State) -> Vec<Msg> needs { traylit.desk.DeskSys } {
 priv fn desk_closed(mut s: State) needs { traylit.desk.DeskSys } {
     s.desk.cover.on = false
     traylit.desk.close()
+}
+
+/// The whole of a run that only watches over a display.
+priv fn desk_watch(args: Vec<str>) -> u8 needs { traylit.desk.DeskSys } {
+    provide { traylit.desk.Screens.Windows, traylit.desk.Vigil.Windows } {
+        traylit.desk.watch(args)
+    }
 }

@@ -119,6 +119,9 @@ pub fn main() -> u8 {
         if traylit.engine.is_work(args) {
             // A child of this app that works on one file, and has no window.
             traylit.engine.work(args)
+        } else if traylit.desk.is_watch(args) {
+            // A child of this app that puts a display back when the app is gone.
+            desk_watch(args)
         } else {
             launch(render_only(args), args)
         }
@@ -169,7 +172,10 @@ priv fn launch(render: bool, args: Vec<str>) -> u8 needs { ui.WindowHost, trayli
     }
     match pictured {
         // Nothing it asks for is needed for a picture.
-        .Some(.Tool(tool)) => { let _ = open_tool(mut state, tool) }
+        .Some(.Tool(tool)) => {
+            let _ = open_tool(mut state, tool)
+            desk_pictured(mut state, args)
+        }
         .Some(.Images) => { state.category = IMAGES }
         .None => {}
     }

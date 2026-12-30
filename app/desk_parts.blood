@@ -12,12 +12,18 @@ pub enum Knob {
     Cycles,
     Countdown,
     PointDelay(u64),
+    /// Of a display: the tint at this place of its first tab, and the brightness, the contrast or the gamma of
+    /// the chosen channel.
+    Tint(u64),
+    Level(u64),
 }
 
 /// The least and the most a number can be.
 priv fn knob_range(s: State, k: Knob) -> (i64, i64) {
     let _ = s.desk.typed.is_some()
     match k {
+        .Tint(at) => tint_range(at),
+        .Level(at) => if at == 2 { (30, 280) } else { (0, 100) },
         .Interval | .PointDelay(_) => (traylit.desk.LEAST_DELAY.to_i64(), traylit.desk.MOST_DELAY.to_i64()),
         .Cycles => (0, traylit.desk.MOST_CYCLES.to_i64()),
         .Countdown => (1, traylit.desk.MOST_COUNTDOWN.to_i64()),
@@ -30,13 +36,17 @@ priv fn knob_value(s: State, k: Knob) -> i64 {
         .Cycles => s.desk.clicker.plan.cycles.to_i64(),
         .Countdown => s.desk.clicker.plan.countdown.to_i64(),
         .PointDelay(at) => if at < s.desk.clicker.plan.points.len() { s.desk.clicker.plan.points[at].delay.to_i64() } else { 0 },
+        .Tint(at) => tint_of(open_color(s), at),
+        .Level(at) => {
+            let channel = open_channel(s)
+            if at == 0 { channel.brightness } else if at == 1 { channel.contrast } else { channel.gamma }
+        }
     }
 }
 
 /// How many of a number's steps make 1 of what its box shows.
 priv fn knob_scale(k: Knob) -> i64 {
-    let _ = k
-    1
+    if k == .Level(2) { 100 } else { 1 }
 }
 
 /// Gives a number this value, or the nearest it can have.
@@ -53,6 +63,14 @@ priv fn set_knob(mut s: State, k: Knob, value: i64) -> Vec<Ask> {
         .PointDelay(at) => if at < s.desk.clicker.plan.points.len() {
             s.desk.clicker.plan.points[at].delay = n.to_u64()
         },
+        .Tint(at) => {
+            set_tint(mut s, at, n)
+            return []
+        }
+        .Level(at) => {
+            set_level(mut s, at, n)
+            return []
+        }
     }
     keep_plan(mut s)
 }

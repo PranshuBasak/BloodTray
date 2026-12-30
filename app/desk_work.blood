@@ -8,10 +8,12 @@ priv fn desk_work(orders: std.sync.Channel<DeskOrder>, news: std.sync.Channel<De
     let _ = programs.temp.len()
     let clicks = std.sync.Channel.new<ClickOrder>(0)
     let quick = std.sync.Channel.new<DeskOrder>(0)
+    let displays = std.sync.Channel.new<DisplayOrder>(0)
     let click_halt = std.sync.Shared.new_atomic<u64>(0)
     scope {
         let a = fork { click_work(clicks, news, click_halt) }
         let b = fork { desk_quick_work(quick, news) }
+        let c = fork { display_work(displays, news) }
         loop {
             let next = try orders.recv()
             let .Ok(order) = next else { break }
@@ -26,17 +28,21 @@ priv fn desk_work(orders: std.sync.Channel<DeskOrder>, news: std.sync.Channel<De
                         let _ = clicks.try_send(one.clone())
                     }
                 }
+                .Display(one) => { let _ = displays.try_send(one.clone()) }
                 other => { let _ = quick.try_send(other.clone()) }
             }
         }
         set_halt(click_halt, true)
         std.sync.Channel.close(clicks)
         std.sync.Channel.close(quick)
+        std.sync.Channel.close(displays)
         a.join_ok()
         b.join_ok()
+        c.join_ok()
     }
     std.sync.Channel.release(move clicks)
     std.sync.Channel.release(move quick)
+    std.sync.Channel.release(move displays)
     std.sync.Shared.release_atomic(move click_halt)
 }
 
@@ -83,5 +89,69 @@ priv fn desk_quick_work(orders: std.sync.Channel<DeskOrder>, news: std.sync.Chan
             }
             _ => {}
         }
+    }
+}
+
+/// How long the thread of the displays waits for an order until it looks whether the keys were pressed, and
+/// how many such waits lie between two looks at the colours.
+priv const DISPLAY_WAIT_NS: u64 = 250_000_000
+priv const DISPLAY_LOOK: u64 = 12
+
+/// The thread of the displays. It keeps their colours, and gives them back when `orders` is closed.
+priv fn display_work(orders: std.sync.Channel<DisplayOrder>, news: std.sync.Channel<DeskMsg>) needs { traylit.desk.DeskSys } {
+    provide { traylit.desk.Screens.Windows } {
+        keep_colors(orders, news)
+    }
+}
+
+priv fn keep_colors(orders: std.sync.Channel<DisplayOrder>, news: std.sync.Channel<DeskMsg>) needs { traylit.desk.Screens } {
+    let keeper = traylit.desk.new_keeper()
+    let waits: u64 = 0
+    loop {
+        if keeper.is_idle() {
+            let next = try orders.recv()
+            let .Ok(order) = next else { return }
+            do_display(order, mut keeper, news)
+            continue
+        }
+        match orders.recv_timeout(DISPLAY_WAIT_NS) {
+            .Ok(order) => do_display(order, mut keeper, news),
+            .Err(.Timeout) => {
+                if keeper.was_given_back() {
+                    let _ = news.try_send(.DisplayNews(.GivenBack))
+                    let _ = news.try_send(.DisplayNews(.Screens(screens_now(keeper))))
+                }
+                waits += 1
+                if waits % DISPLAY_LOOK == 0 {
+                    keeper.look()
+                }
+            }
+            .Err(.Closed) => {
+                keeper.give_back()
+                return
+            }
+        }
+    }
+}
+
+/// The displays that are attached, as the page shows them.
+priv fn screens_now(keeper: traylit.desk.Keeper) -> Vec<Screen> needs { traylit.desk.Screens } {
+    let found: Vec<Screen> = []
+    for monitor in traylit.desk.Screens.list() {
+        let vibrance: Option<i64> = if traylit.desk.Screens.vibrance(monitor.device) is .Some(v) { .Some(v.percent()) } else { .None }
+        found.push(Screen { vibrance, filtered: keeper.is_filtered(monitor.device), monitor: monitor.clone() })
+    }
+    found
+}
+
+priv fn do_display(order: DisplayOrder, mut keeper: traylit.desk.Keeper, news: std.sync.Channel<DeskMsg>) needs { traylit.desk.Screens } {
+    match order {
+        .Keep(kept) => keeper.keep(kept.displays),
+        .Look => { let _ = news.try_send(.DisplayNews(.Screens(screens_now(keeper)))) }
+        .Set { device, before, color } => {
+            let error = (try keeper.set(device, before, color)).err()
+            let _ = news.try_send(.DisplayNews(.Set { device: device.clone(), before, color, error }))
+        }
+        .FullRange => { let _ = news.try_send(.DisplayNews(.FullRange(traylit.desk.Screens.allow_full_range()))) }
     }
 }

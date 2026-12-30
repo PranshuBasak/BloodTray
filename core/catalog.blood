@@ -57,7 +57,7 @@ pub const PORTED: [str; 60] = [
 /// change that makes it work.
 pub const ONLINE_PORTED: [str; 0] = []
 pub const FILES_PORTED: [str; 0] = []
-pub const DESK_PORTED: [str; 2] = ["clicker", "antiscreenshare"]
+pub const DESK_PORTED: [str; 3] = ["display", "clicker", "antiscreenshare"]
 pub const RECORD_PORTED: [str; 0] = []
 pub const SOUND_PORTED: [str; 0] = []
 pub const LINK_PORTED: [str; 0] = []
