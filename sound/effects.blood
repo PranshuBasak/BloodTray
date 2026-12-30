@@ -30,6 +30,7 @@ priv fn sane(x: f32) -> f32 {
 
 /// Makes a program louder than Windows can: what comes out is played beside the program itself, which goes
 /// on at full volume. So the limiter watches the sum of the two.
+@derive(Copy)
 pub struct Booster {
     /// How loud the program was lately, and how much of it is added now.
     priv peak: f32 = 0.0,
@@ -154,6 +155,7 @@ pub fn Changer.work(mut c: Changer, mut block: [f32], halftones: f32, tone: f32)
 }
 
 /// Takes away what is below 80 Hz: hum, steps and wind.
+@derive(Copy)
 pub struct LowCut {
     priv last_in: f32 = 0.0,
     priv last_out: f32 = 0.0,
@@ -171,6 +173,7 @@ pub fn LowCut.work(mut c: LowCut, mut block: [f32]) {
 
 /// Brings loud and quiet speech closer together: what is above -24 dB grows a third as fast, and all of it
 /// is 6 dB louder.
+@derive(Copy)
 pub struct Leveler {
     priv level: f32 = 0.0,
 }

@@ -3,6 +3,7 @@ namespace traylit.app
 // A stand-in for what Windows does with sound, as in `sound/fake_tests.blood`: made-up devices, programs and
 // lines, and what was done to them. No test of these pages touches the sound of the PC.
 
+@derive(Copy)
 priv struct SoundFakeSession {
     priv pid: u32,
     priv active: bool = true,

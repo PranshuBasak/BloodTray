@@ -43,6 +43,7 @@ pub enum Change {
 }
 
 /// A boost that goes on.
+@derive(Copy)
 priv struct Boost {
     priv pid: u32,
     priv percent: u32,

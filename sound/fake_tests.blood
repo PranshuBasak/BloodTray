@@ -2,6 +2,7 @@ namespace traylit.sound
 
 // A stand-in for Windows: made-up devices, programs and lines, and what was done to them.
 
+@derive(Copy)
 priv struct Session {
     priv pid: u32,
     priv active: bool = true,

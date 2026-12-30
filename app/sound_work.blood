@@ -42,6 +42,8 @@ priv struct SoundDesk {
     priv voice: u64 = 0,
     priv narration: NarrationDesk,
     priv looks: u64 = 0,
+    /// The tool whose page is in sight.
+    priv here: str = "",
     priv samples: Vec<f32>,
 }
 
@@ -55,7 +57,7 @@ priv fn sound_busy(d: SoundDesk) -> bool {
 
 /// The worker of this area: does one order after another until `orders` is closed or `quit` is set. Then it
 /// ends what plays and saves what is recorded. `news` go to `update_sound`.
-priv fn sound_work(orders: std.sync.Channel<SoundOrder>, news: std.sync.Channel<SoundMsg>, programs: traylit.engine.Programs, quit: std.sync.Shared<std.sync.Atomic<u64>>) needs { traylit.sound.SoundSys, traylit.vision.VisionSys, std.sys.Clock, std.sys.Fs, std.sys.Process, std.tasks.Tasks } {
+priv fn sound_work(orders: std.sync.Channel<SoundOrder>, news: std.sync.Channel<SoundMsg>, programs: traylit.engine.Programs, quit: std.sync.Shared<std.sync.Atomic<u64>>) needs { traylit.sound.SoundSys, traylit.vision.VisionSys, std.sys.Clock, std.sys.Fs, std.tasks.Tasks } {
     let _ = programs.temp.len()
     scope {
         let studio = fork { traylit.sound.work_lines(quit) }
@@ -116,6 +118,7 @@ priv fn do_sound_order(mut d: SoundDesk, order: SoundOrder, news: std.sync.Chann
             let inputs = (try traylit.sound.devices(true)).ok() ?? []
             tell_sound(news, .Listed(inputs, (try traylit.sound.devices(false)).ok() ?? []))
         }
+        .Watch(id) => d.here = id.clone(),
         .Listen { mic, output, percent, gain, hush } => {
             traylit.sound.stop_line(d.listening)
             d.listening = traylit.sound.start_listening(mic, output, percent, gain, hush)
@@ -193,7 +196,9 @@ priv fn watch_sound(mut d: SoundDesk, news: std.sync.Channel<SoundMsg>) needs { 
         if sound_over(live) {
             traylit.sound.stop_line(std.mem.replace(mut d.voice, 0))
         }
-        tell_sound(news, .Voice(.Heard(live)))
+        if d.here == "voice" || sound_over(live) {
+            tell_sound(news, .Voice(.Heard(live)))
+        }
     }
     if d.narration.line != 0 {
         watch_narration(mut d, news)
@@ -219,7 +224,10 @@ priv fn watch_narration(mut d: SoundDesk, news: std.sync.Channel<SoundMsg>) need
     }
     let recorded: Option<f64> = if d.narration.take is .Some(take) { .Some(take.seconds()) } else { .None }
     let left: Option<u64> = if d.narration.tuning is .Some((blocks, _)) { .Some(std.num.max(NARRATION_TUNE_SECONDS - std.num.min(blocks.len() / 100, NARRATION_TUNE_SECONDS), 1)) } else { .None }
-    tell_sound(news, .Narration(.Heard { live, recorded, left }))
+    // Whoever does not see the page needs no new picture of it many times a second.
+    if d.here == "narration" || sound_over(live) {
+        tell_sound(news, .Narration(.Heard { live, recorded, left }))
+    }
 }
 
 /// Takes the pairs of numbers in: how loud a block was, and its peak. After some seconds a gain comes of it.
@@ -323,17 +331,22 @@ priv fn save_narration(path: str, folder: str, output: str) -> Option<traylit.en
     let whole = (try traylit.sound.finish_file(path)).ok()
     if whole == .Some(false) {
         // Not a single block came.
-        let _ = try std.sys.Fs.remove_tree(folder)
+        let _ = clear_narration_folder(folder)
         return .None
     }
     if whole.is_none() {
         return .None
     }
     let saved = (try traylit.engine.publish(path, inside(output, "Voice"))).ok()?
-    let _ = try std.sys.Fs.remove_tree(folder)
+    let _ = clear_narration_folder(folder)
     let info = (try std.sys.Fs.stat(saved)).ok()?
     let name = (try std.path.file_name_in(std.path.host_flavor(), saved)).ok()?
     .Some(traylit.engine.Entry { path: saved.clone(), name, kind: .Voice, size: info.len, modified_ns: info.modified.ns })
+}
+
+/// Removes the folder that a recording was in. False if it stays: it is hidden, and nobody misses it.
+priv fn clear_narration_folder(folder: str) -> bool needs { std.sys.Fs } {
+    (try std.sys.Fs.remove_tree(folder)).is_ok()
 }
 
 /// Saves recordings that an earlier run left in the output folder when it broke off. True if there was one.

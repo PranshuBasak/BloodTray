@@ -378,7 +378,7 @@ priv fn microphone_boost_words(now: traylit.sound.Plan, plan: Option<traylit.sou
     if p.changes() || std.f32.abs(wanted - p.gain()) > 0.005 {
         return ("${tr(en, "Výsledek", "Result")} $gain dB", if p.changes() { sound_gold() } else { muted() })
     }
-    ("Windows  ${traylit.sound.show_gain(now.before.most)} dB   ·   Traylit  $most dB", muted())
+    ("${tr(en, "Nejvíc", "At most")}:  Windows  ${traylit.sound.show_gain(now.before.most)} dB   ·   Traylit  $most dB", muted())
 }
 
 /// The message for this boost on the slider, in whole or half decibels.

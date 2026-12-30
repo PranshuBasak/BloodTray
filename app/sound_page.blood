@@ -87,6 +87,8 @@ pub enum SoundOrder {
     Microphone(str, traylit.sound.MicChange),
     /// List the devices.
     List,
+    /// The page of this tool is in sight, or none with "": only it is told how loud its line is.
+    Watch(str),
     /// Let the user hear the microphone on the output: in per cent, the gain in decibels, the noise filter.
     Listen { mic: str, output: str, percent: u32, gain: f32, hush: bool },
     ListenKnob(traylit.sound.Knob, f32),
@@ -160,7 +162,7 @@ priv fn update_sound(mut s: State, move msg: SoundMsg) -> Vec<Ask> {
 /// The page `id` is the one in sight now. What the page before had going only while it showed ends.
 priv fn sound_moved(mut s: State, id: str) -> Vec<Ask> {
     let before = std.mem.replace(mut s.sound.here, id.clone())
-    let asks: Vec<Ask> = []
+    let asks: Vec<Ask> = [.Sound(.Watch(id.clone()))]
     if before == "microphone" && id != "microphone" {
         asks.append_move(leave_microphone(mut s))
     }
@@ -348,7 +350,7 @@ priv fn sound_page(s: State, mut v: ui.View<Msg>, id: str, compact: bool, width:
 
 /// On the window's thread, on every turn of the loop (20 times a second), so it has to be quick. It only
 /// notices which page is in sight and that time goes by; the sound itself is the worker's.
-priv fn sound_turn(mut s: State) -> Vec<Msg> needs { traylit.sound.SoundSys } {
+priv fn sound_turn(mut s: State) -> Vec<Msg> {
     if s.sound.pictured {
         return []
     }
@@ -363,7 +365,7 @@ priv fn sound_turn(mut s: State) -> Vec<Msg> needs { traylit.sound.SoundSys } {
 
 /// The app ends. The worker has every line of sound: it ends them, and finishes a recording, before `main`
 /// lets the app go. Nothing else was changed that Windows would not keep by itself.
-priv fn sound_closed(mut s: State) needs { traylit.sound.SoundSys } {
+priv fn sound_closed(mut s: State) {
     s.sound.here = ""
     s.sound.microphone.listening = false
     s.sound.voice.on = false

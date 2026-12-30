@@ -518,6 +518,16 @@ test "a page that is pictured asks nothing of Windows" {
     }
 }
 
+/// Waits until so many lines go on, at most five seconds.
+priv fn wait_for_sound_lines(room: std.sync.Shared<std.sync.Mutex<SoundRoom>>, count: u64) needs { std.sys.Clock } {
+    for _ in 0..1000 {
+        if sound_in(room, { mut r => r.lines.len() }) == count {
+            return
+        }
+        std.sys.Clock.sleep(std.time.millis(5))
+    }
+}
+
 test "the worker ends what goes on when the app quits, within a second" {
     let room = new_sound_room()
     defer std.sync.Shared.release_mutex(move room)
@@ -531,12 +541,7 @@ test "the worker ends what goes on when the app quits, within a second" {
         let took: u64 = 0
         scope {
             let worker = fork { sound_work(todo, news, traylit.engine.Programs {}, quit) }
-            for _ in 0..1000 {
-                if sound_in(room, { mut r => r.lines.len() }) == 3 {
-                    break
-                }
-                std.sys.Clock.sleep(std.time.millis(5))
-            }
+            wait_for_sound_lines(room, 3)
             assert sound_in(room, { mut r => r.lines.len() }) == 3
             let begun = std.sys.Clock.now()
             ask_to_stop(quit)

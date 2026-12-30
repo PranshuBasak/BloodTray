@@ -59,6 +59,16 @@ test "the devices and the programs with sound can be listed" {
     }
 }
 
+/// Waits until the line has broken, at most two seconds.
+priv fn wait_for_break(line: u64) needs { SoundSys, std.sys.Clock } {
+    for _ in 0..100 {
+        if SoundSys.line_state(line) < 0 {
+            return
+        }
+        std.sys.Clock.sleep(std.time.millis(20))
+    }
+}
+
 test "a device that is not there is said to be gone, by each call" {
     provide { SoundNative, SoundSys.Live, std.sys.Clock.Live } {
         let none = "{0.0.0.00000000}.{00000000-0000-0000-0000-000000000000}"
@@ -69,14 +79,7 @@ test "a device that is not there is said to be gone, by each call" {
         assert input is .Err(_)
         for line in [SoundSys.line_open(1, 0, none, "", 1), SoundSys.line_open(0, 0, "", none, 0)] {
             assert line != 0 && SoundSys.line_start(line) == 1
-            let state: i32 = 0
-            for _ in 0..100 {
-                state = SoundSys.line_state(line)
-                if state < 0 {
-                    break
-                }
-                std.sys.Clock.sleep(std.time.millis(20))
-            }
+            wait_for_break(line)
             assert standing(line) is .Broken(_)
             stop_line(line)
             assert standing(line) == .Ended
@@ -192,5 +195,19 @@ test "a whole line goes from a program through Blood to the speakers, within the
         SoundSys.line_stop(line)
         SoundSys.line_stop(out)
         assert standing(line) == .Ended && SoundSys.lines_end(1000) == 0
+    }
+}
+
+test "the mixer looks at this PC, changes nothing, and is quick enough for a slider" {
+    provide { SoundNative, SoundSys.Live, std.sys.Clock.Live } {
+        let m = new_mixer()
+        let begun = std.sys.Clock.now()
+        for _ in 0..5 {
+            for row in m.turn("", .Look)?.rows {
+                assert row.level <= 100 && !row.name.is_empty() && row.pid != SoundSys.own_pid()
+            }
+        }
+        let each = (std.sys.Clock.now() - begun) / 5_000_000
+        assert !m.boosting() && each < 500
     }
 }
