@@ -1,0 +1,24 @@
+name: Toolchain
+description: Blood, the Windows SDK and the models that Traylit is built with
+runs:
+  using: composite
+  steps:
+    - uses: actions/cache@v4
+      with:
+        path: |
+          .toolchain
+          .reference
+        key: toolchain-${{ hashFiles('tools/setup.ps1') }}
+    - name: Blood
+      shell: pwsh
+      run: |
+        $install = "$env:RUNNER_TEMP\install-blood.ps1"
+        Invoke-WebRequest -UseBasicParsing "https://raw.githubusercontent.com/anomalyco/blood/v$env:BLOOD_VERSION/tools/install/install.ps1" -OutFile $install
+        & powershell -ExecutionPolicy Bypass -File $install -Version $env:BLOOD_VERSION -InstallRoot "$env:USERPROFILE\.blood"
+        if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+    - name: Setup
+      shell: cmd
+      run: powershell -ExecutionPolicy Bypass -File tools\setup.ps1
+    - name: Packages
+      shell: cmd
+      run: tools\b.cmd blood pkg fetch
