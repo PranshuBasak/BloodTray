@@ -131,8 +131,8 @@ test "the message about such a file names it, in the language of the settings" {
 }
 
 test "the tray menu has the original's words" {
-    assert tray_items(true) == [("show", "Open"), ("mode", "Switch size"), ("folder", "Output"), ("quit", "Quit")]
-    assert tray_items(false) == [("show", "Otevřít"), ("mode", "Přepnout velikost"), ("folder", "Výsledky"), ("quit", "Ukončit")]
+    assert tray_items(true) == [("show", "Open"), ("shot", "Screenshot"), ("mode", "Switch size"), ("folder", "Output"), ("cover", "Anti screen share"), ("quit", "Quit")]
+    assert tray_items(false) == [("show", "Otevřít"), ("shot", "Snímek obrazovky"), ("mode", "Přepnout velikost"), ("folder", "Výsledky"), ("cover", "Krytí obrazovky"), ("quit", "Ukončit")]
 }
 
 test "the window opens at the size kept for its layout, within the layout's limits" {

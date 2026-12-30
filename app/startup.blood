@@ -122,8 +122,10 @@ priv fn unreadable_message(path: str, en: bool) -> str {
 priv fn tray_items(en: bool) -> Vec<(str, str)> {
     [
         ("show", tr(en, "Otevřít", "Open")),
+        ("shot", tr(en, "Snímek obrazovky", "Screenshot")),
         ("mode", tr(en, "Přepnout velikost", "Switch size")),
         ("folder", tr(en, "Výsledky", "Output")),
+        ("cover", tr(en, "Krytí obrazovky", "Anti screen share")),
         ("quit", tr(en, "Ukončit", "Quit")),
     ]
 }

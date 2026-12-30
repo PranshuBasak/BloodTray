@@ -593,6 +593,19 @@ test "closing hides to the tray and the tray and the hotkey show the window agai
 
         deliver(mut rig, .Host(.Tray { action: "folder" }))
         assert taken(mut rig) == [Ask.Reveal("")]
+        deliver(mut rig, .Host(.Tray { action: "shot" }))
+        let shot = taken(mut rig)
+        assert shot.len() == 1 && shot[0] is .Desk(.Shot(.Take { whole: false, wait_ms: 0, .. }))
+        deliver(mut rig, .Desk(.ShotNews(.Cancelled)))
+        let _ = taken(mut rig)
+        deliver(mut rig, .Host(.Tray { action: "cover" }))
+        assert taken(mut rig) == [Ask.Desk(.Cover(true))]
+        deliver(mut rig, .CloseWindow)
+        let _ = taken(mut rig)
+        // A cover that did not come on is told, also when the window was out of sight.
+        deliver(mut rig, .Desk(.CoverNews(.Set(.Some(.Seen)))))
+        assert taken(mut rig).contains(Ask.ShowWindow(true)) && rig.app.state.visible && page_is(rig, .Tool)
+        assert shows(rig, "Windows can't hide the cover from captures here, so it wasn't turned on.")
         deliver(mut rig, .Host(.Tray { action: "quit" }))
         assert taken(mut rig) == [Ask.Quit]
         deliver(mut rig, .Quit)

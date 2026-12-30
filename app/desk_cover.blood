@@ -31,6 +31,13 @@ priv fn desk_cover_came(mut s: State, news: DeskCoverNews) -> Vec<Ask> {
         .Set(error) => {
             s.desk.cover.waiting = false
             s.desk.cover.error = error
+            if error.is_some() && !in_sight(s) {
+                // From the tray nobody would see it, and think that the screen is covered.
+                let asks = open_by_id(mut s, "antiscreenshare")
+                s.desk.cover.error = error
+                asks.append_move(show_window(mut s))
+                return asks
+            }
         }
         .Seen(on) => s.desk.cover.on = on,
     }

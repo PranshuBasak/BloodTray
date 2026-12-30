@@ -105,6 +105,8 @@ priv fn handle_host(mut s: State, event: traylit.host.Event) -> Vec<Ask> {
                 asks
             }
             "folder" => open_output(s),
+            "shot" => update_desk(mut s, .Shot(.Hotkey)),
+            "cover" => update_desk(mut s, .CoverSwitch),
             "quit" => [.Quit],
             _ => [],
         },
