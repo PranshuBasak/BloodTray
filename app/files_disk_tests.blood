@@ -172,7 +172,8 @@ test "the list has the same files, can be searched, and shows the largest of all
         answer_disk(mut rig, demo_tree())
         assert has_button(rig, "world.pak, 41.0 GB") && !has_button(rig, "Games\\, 124.0 GB")
         activate(mut rig, "world.pak, 41.0 GB")
-        assert taken(mut rig) == [Ask.Files(.Disk(.Look(12)))]
+        let (largest, _) = demo_tree().rows(0, true, "", 1)
+        assert taken(mut rig) == [Ask.Files(.Disk(.Look(largest[0].id)))]
     }
 }
 

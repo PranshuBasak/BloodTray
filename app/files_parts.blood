@@ -62,9 +62,9 @@ priv fn draw_path(mut v: ui.View<Msg>, key: str, path: str, compact: bool, width
     let st = text_style(mut v, font, ink())
     let lines = path_lines(mut v, path, font, width - 2.0)
     let high = 1.45 * font.size_pt
-    let unseen = v.style(ui.Style { font: ui.Font.sized(0.0, ui.FACE_REGULAR), color: .Some(ui.Color.clear()) })
+    let unseen = text_style(mut v, regular(SMALL_SIZE), ui.Color.clear())
     v.stack(key, ui.Box { h: .Fixed(high * lines.len().to_f32()) }) { mut v =>
-        v.text("whole", path, unseen)
+        v.text_box("whole", path, .Fill, .Fill, unseen)
         v.col("lines", ui.Box {}) { mut v =>
             v.decorative()
             for i in 0..lines.len() {
