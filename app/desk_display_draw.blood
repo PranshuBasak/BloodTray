@@ -3,24 +3,24 @@ namespace traylit.app
 // The page of the colours of the displays.
 
 /// Greys from black to white and some colours, to look at while the sliders move.
-priv const PATCHES: [(u8, u8, u8); 16] = [
+priv const DESK_PATCHES: [(u8, u8, u8); 16] = [
     (0, 0, 0), (12, 12, 12), (26, 26, 26), (46, 46, 46), (86, 86, 86), (135, 135, 135), (180, 180, 180), (220, 220, 220),
     (240, 240, 240), (255, 255, 255), (232, 83, 86), (240, 171, 69), (157, 211, 76), (58, 184, 158), (58, 138, 237), (153, 110, 216),
 ]
 
-priv fn draw_patches(mut v: ui.View<Msg>, width: f32) {
-    let each = (width + 3.0) / PATCHES.len().to_f32() - 3.0
+priv fn draw_desk_patches(mut v: ui.View<Msg>, width: f32) {
+    let each = (width + 3.0) / DESK_PATCHES.len().to_f32() - 3.0
     v.row("patches", ui.Box { h: .Fixed(30.0), gap: 3.0 }) { mut v =>
         v.decorative()
-        for i in 0..PATCHES.len() {
-            let (r, g, b) = PATCHES[i]
+        for i in 0..DESK_PATCHES.len() {
+            let (r, g, b) = DESK_PATCHES[i]
             let st = v.style(ui.Style { bg: .Some(rgb(r, g, b)), radius: 4.0 })
             v.rect("$i", ui.Box { w: .Fixed(each), h: .Fill, style: st })
         }
     }
 }
 
-priv fn screen_name(at: u64, m: traylit.desk.Monitor, en: bool) -> str {
+priv fn desk_screen_name(at: u64, m: traylit.desk.Monitor, en: bool) -> str {
     "${tr(en, "Obrazovka", "Display")} ${at + 1}  ·  ${m.width} × ${m.height}"
 }
 
@@ -31,28 +31,28 @@ priv fn draw_display(s: State, mut v: ui.View<Msg>, compact: bool, width: f32) {
         desk_say(mut v, "looking", tr(en, "Hledám obrazovky…", "Looking for displays…"), muted(), compact)
         return
     }
-    let .Some(screen) = open_screen(s) else {
+    let .Some(screen) = desk_open_screen(s) else {
         desk_say(mut v, "none", tr(en, "Windows teď žádnou obrazovku nehlásí. Připoj ji a zkus to znovu.", "Windows reports no display now. Connect one and try again."), ink(), compact)
         action(mut v, "refresh", tr(en, "Zkusit znovu", "Try again"), .Plain, true, button_height(compact), compact, .Desk(.Display(.Refresh)))
         return
     }
     if screens.len() > 1 {
-        chips(mut v, "screens", [screen_name(i, screens[i].monitor, en) for i in 0..screens.len()], d.at, width, { i => Msg.Desk(.Display(.Screen(i))) })
+        chips(mut v, "screens", [desk_screen_name(i, screens[i].monitor, en) for i in 0..screens.len()], d.at, width, { i => Msg.Desk(.Display(.Screen(i))) })
     } else if !compact {
         let st = text_style(mut v, bold(14.0), ink())
-        v.text("screen", screen_name(0, screen.monitor, en), st)
+        v.text("screen", desk_screen_name(0, screen.monitor, en), st)
     }
     if !compact {
-        draw_patches(mut v, width)
+        draw_desk_patches(mut v, width)
     }
     desk_choices(mut v, "tabs", [tr(en, "Obraz", "Picture"), "RGB", tr(en, "Profily", "Profiles")], d.tab, compact, { i => Msg.Desk(.Display(.Tab(i))) })
     if d.error is .Some(error) {
         draw_display_error(s, mut v, error, compact, width)
     }
     match d.tab {
-        0 => draw_tints(s, mut v, screen, compact, width),
-        1 => draw_levels(s, mut v, compact, width),
-        _ => draw_profiles(s, mut v, compact, width),
+        0 => draw_desk_tints(s, mut v, screen, compact, width),
+        1 => draw_desk_levels(s, mut v, compact, width),
+        _ => draw_desk_profiles(s, mut v, compact, width),
     }
     let undo = d.undo is .Some((device, _)) && device == screen.monitor.device
     v.row("back", ui.Box { gap: BUTTON_GAP }) { mut v =>
@@ -98,7 +98,7 @@ priv fn draw_display_error(s: State, mut v: ui.View<Msg>, error: traylit.desk.Di
     }
 }
 
-priv fn draw_tints(s: State, mut v: ui.View<Msg>, screen: Screen, compact: bool, width: f32) {
+priv fn draw_desk_tints(s: State, mut v: ui.View<Msg>, screen: DeskScreen, compact: bool, width: f32) {
     let en = s.prefs.en
     let names: Vec<str> = [
         tr(en, "Živost NVIDIA %", "NVIDIA vibrance %"), tr(en, "Sytost", "Saturation"), tr(en, "Stíny", "Shadows"), tr(en, "Detaily ve tmě", "Black equalizer"),
@@ -106,40 +106,40 @@ priv fn draw_tints(s: State, mut v: ui.View<Msg>, screen: Screen, compact: bool,
     ]
     v.col("tints", ui.Box {}) { mut v =>
         for i in 0..names.len() {
-            if (i == 0 && screen.vibrance.is_none()) || (i == 1 && !single_screen(s)) {
+            if (i == 0 && screen.vibrance.is_none()) || (i == 1 && !desk_single_screen(s)) {
                 continue
             }
-            knob_row(s, mut v, "$i", .Tint(i), names[i], compact, width)
+            desk_knob_row(s, mut v, "$i", .Tint(i), names[i], compact, width)
         }
     }
 }
 
-priv fn draw_levels(s: State, mut v: ui.View<Msg>, compact: bool, width: f32) {
+priv fn draw_desk_levels(s: State, mut v: ui.View<Msg>, compact: bool, width: f32) {
     let en = s.prefs.en
     desk_choices(mut v, "channel", [tr(en, "Vše", "All"), tr(en, "Červená", "Red"), tr(en, "Zelená", "Green"), tr(en, "Modrá", "Blue")], s.desk.display.channel, compact, { i => Msg.Desk(.Display(.Channel(i))) })
     v.col("levels", ui.Box {}) { mut v =>
-        knob_row(s, mut v, "0", .Level(0), tr(en, "Jas", "Brightness"), compact, width)
-        knob_row(s, mut v, "1", .Level(1), tr(en, "Kontrast", "Contrast"), compact, width)
-        knob_row(s, mut v, "2", .Level(2), tr(en, "Gama", "Gamma"), compact, width)
+        desk_knob_row(s, mut v, "0", .Level(0), tr(en, "Jas", "Brightness"), compact, width)
+        desk_knob_row(s, mut v, "1", .Level(1), tr(en, "Kontrast", "Contrast"), compact, width)
+        desk_knob_row(s, mut v, "2", .Level(2), tr(en, "Gama", "Gamma"), compact, width)
     }
 }
 
-priv fn draw_profiles(s: State, mut v: ui.View<Msg>, compact: bool, width: f32) {
+priv fn draw_desk_profiles(s: State, mut v: ui.View<Msg>, compact: bool, width: f32) {
     let en = s.prefs.en
     let d = s.desk.display
-    let now = open_color(s)
+    let now = desk_open_color(s)
     let names: Vec<str> = [tr(en, "Tmavé scény", "Dark scenes"), tr(en, "Živé barvy", "Vivid"), tr(en, "Večer", "Evening"), tr(en, "Noční hra", "Night game"), tr(en, "Mlha", "Haze"), tr(en, "Sníh", "Snow")]
     section(mut v, "quick", tr(en, "Rychlé předvolby", "Quick presets"), compact)
     v.col("presets", ui.Box { gap: CHOICE_GAP }) { mut v =>
         for row in 0..2u64 {
             v.row_ix(row, ui.Box { gap: CHOICE_GAP }) { mut v =>
                 for i in row * 3..row * 3 + 3 {
-                    choice(mut v, "$i", names[i], now == suited_here(s, traylit.desk.preset(i)), compact, .Desk(.Display(.Preset(i))))
+                    choice(mut v, "$i", names[i], now == desk_suited_here(s, traylit.desk.preset(i)), compact, .Desk(.Display(.Preset(i))))
                 }
             }
         }
     }
-    if chosen_profile(s) is .Some(chosen) {
+    if desk_chosen_profile(s) is .Some(chosen) {
         section(mut v, "saved", tr(en, "Uložené profily", "Saved profiles"), compact)
         let font = bold(12.0)
         let titles = [fit(mut v, p.name, font, width - 30.0) for p in d.kept.profiles]

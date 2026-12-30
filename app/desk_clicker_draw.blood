@@ -44,7 +44,7 @@ priv fn draw_clicker(s: State, mut v: ui.View<Msg>, compact: bool, width: f32) {
         let words = if c.phase == .Picking { tr(en, "Dokončit výběr", "Finish picking") } else { tr(en, "Zastavit", "Stop") }
         action(mut v, "stop", words, .Primary, true, button_height(compact), compact, .Desk(.Clicker(.Stop)))
         if c.phase == .Picking {
-            draw_picked_points(s, mut v, compact)
+            draw_clicker_picked(s, mut v, compact)
         }
         return
     }
@@ -52,18 +52,18 @@ priv fn draw_clicker(s: State, mut v: ui.View<Msg>, compact: bool, width: f32) {
     let pick = if count == 0 { tr(en, "Vybrat body", "Pick points") } else { tr(en, "Přidat body", "Add points") }
     desk_pair(mut v, "begin", pick, count < traylit.desk.MAX_POINTS, tr(en, "Spustit", "Start"), compact, .Desk(.Clicker(.Pick)), .Desk(.Clicker(.Run)))
     if c.balk is .Some(why) {
-        desk_say(mut v, "balk", balk_in_words(why, en), alarm(), compact)
+        desk_say(mut v, "balk", clicker_balk_in_words(why, en), alarm(), compact)
     }
     desk_choices(mut v, "tabs", [tr(en, "Body", "Points"), tr(en, "Nastavení", "Settings")], c.tab, compact, { i => Msg.Desk(.Clicker(.Tab(i))) })
     if c.tab == 1 {
         draw_clicker_settings(s, mut v, compact, width)
     } else {
-        draw_points(s, mut v, compact, width)
+        draw_clicker_points(s, mut v, compact, width)
     }
 }
 
 /// The last points that were picked, the newest first.
-priv fn draw_picked_points(s: State, mut v: ui.View<Msg>, compact: bool) {
+priv fn draw_clicker_picked(s: State, mut v: ui.View<Msg>, compact: bool) {
     let points = s.desk.clicker.plan.points
     for i in 0..std.num.min(points.len(), 6) {
         let at = points.len() - 1 - i
@@ -72,7 +72,7 @@ priv fn draw_picked_points(s: State, mut v: ui.View<Msg>, compact: bool) {
 }
 
 /// The keys that can be bound, by their names and as the page hears them.
-priv fn bindable_keys() -> Vec<(str, ui.KeyIn)> {
+priv fn desk_bindable_keys() -> Vec<(str, ui.KeyIn)> {
     let keys: Vec<(str, ui.KeyIn)> = [
         ("Home", .Home), ("End", .End), ("PageUp", .PageUp), ("PageDown", .PageDown), ("Insert", .Insert), ("Delete", .Delete),
         ("Backspace", .Backspace), ("Left", .Left), ("Right", .Right), ("Up", .Up), ("Down", .Down),
@@ -119,19 +119,19 @@ priv fn draw_clicker_settings(s: State, mut v: ui.View<Msg>, compact: bool, widt
         rule(mut v)
     }
     if c.binding {
-        for (name, key) in bindable_keys() {
+        for (name, key) in desk_bindable_keys() {
             v.key(key, ui.Mods {}, .Desk(.Clicker(.Bound(name.clone()))))
         }
     }
-    knob_row(s, mut v, "interval", .Interval, tr(en, "Prodleva (ms)", "Delay (ms)"), compact, width)
+    desk_knob_row(s, mut v, "interval", .Interval, tr(en, "Prodleva (ms)", "Delay (ms)"), compact, width)
     if !c.plan.points.is_empty() {
         action(mut v, "apply", tr(en, "Nastavit prodlevu všem bodům", "Apply delay to all points"), .Plain, true, desk_low(compact), compact, .Desk(.Clicker(.Apply)))
     }
-    knob_row(s, mut v, "cycles", .Cycles, tr(en, "Cyklů (0 = stále)", "Cycles (0 = ∞)"), compact, width)
-    knob_row(s, mut v, "countdown", .Countdown, tr(en, "Odpočet (s)", "Countdown (s)"), compact, width)
+    desk_knob_row(s, mut v, "cycles", .Cycles, tr(en, "Cyklů (0 = stále)", "Cycles (0 = ∞)"), compact, width)
+    desk_knob_row(s, mut v, "countdown", .Countdown, tr(en, "Odpočet (s)", "Countdown (s)"), compact, width)
 }
 
-priv fn draw_points(s: State, mut v: ui.View<Msg>, compact: bool, width: f32) {
+priv fn draw_clicker_points(s: State, mut v: ui.View<Msg>, compact: bool, width: f32) {
     let en = s.prefs.en
     let c = s.desk.clicker
     let count = c.plan.points.len()
@@ -156,7 +156,7 @@ priv fn draw_points(s: State, mut v: ui.View<Msg>, compact: bool, width: f32) {
     let shown = std.num.min(count, c.listed)
     v.col("points", ui.Box { gap: 5.0 }) { mut v =>
         for i in 0..shown {
-            draw_point(s, mut v, i, count, compact, width)
+            draw_clicker_point(s, mut v, i, count, compact, width)
         }
     }
     if shown < count {
@@ -166,7 +166,7 @@ priv fn draw_points(s: State, mut v: ui.View<Msg>, compact: bool, width: f32) {
 }
 
 /// One point: where it is, how long to wait after it, its button, its place in the order, and its removal.
-priv fn draw_point(s: State, mut v: ui.View<Msg>, at: u64, count: u64, compact: bool, width: f32) {
+priv fn draw_clicker_point(s: State, mut v: ui.View<Msg>, at: u64, count: u64, compact: bool, width: f32) {
     let en = s.prefs.en
     let point = s.desk.clicker.plan.points[at]
     let side: f32 = if compact { 27.0 } else { 36.0 }
@@ -184,7 +184,7 @@ priv fn draw_point(s: State, mut v: ui.View<Msg>, at: u64, count: u64, compact: 
             v.text("words", fit(mut v, "#$number   ${point.x}, ${point.y}", font, left), st)
         }
         v.col("delay", ui.Box { w: .Fixed(delay) }) { mut v =>
-            knob_field(s, mut v, .PointDelay(at), "${tr(en, "Prodleva po bodu", "Delay after point")}, $of", compact)
+            desk_knob_field(s, mut v, .PointDelay(at), "${tr(en, "Prodleva po bodu", "Delay after point")}, $of", compact)
         }
         v.col("ms", ui.Box { w: .Fixed(sign) }) { mut v =>
             v.text("words", "ms", quiet)

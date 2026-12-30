@@ -17,6 +17,26 @@ pub shareable extern service DeskSys {
     fn covered() -> u32 = "traylit_desk_covered"
     fn hotkey(id: u32, mods: u32, vk: u32) -> u32 = "traylit_desk_hotkey"
     fn pressed() -> u32 = "traylit_desk_pressed"
+    fn freeze(mut area: [i32]) -> u64 = "traylit_desk_freeze"
+    fn frozen_from(rgba: [u8], x: i32, y: i32, w: u32, h: u32) -> u64 = "traylit_desk_frozen_from"
+    fn frozen_crop(frozen: u64, x: i32, y: i32, w: u32, h: u32, mut out: [u8]) -> u32 = "traylit_desk_frozen_crop"
+    fn frozen_free(frozen: u64) = "traylit_desk_frozen_free"
+    fn pick(frozen: u64, accent: u32, mut out: [i32]) -> u32 = "traylit_desk_pick"
+    fn pick_stop() = "traylit_desk_pick_stop"
+    fn pick_dry(frozen: u64, accent: u32, x: i32, y: i32, window: [i32], keys: [u32], mut out: [i32], mut picture: [u8]) -> u32 = "traylit_desk_pick_dry"
+    fn screens(mut out: [i32]) -> u64 = "traylit_desk_screens"
+    fn grab(x: i32, y: i32, w: u32, h: u32, to_w: u32, to_h: u32, mut out: [u8]) -> u32 = "traylit_desk_grab"
+    fn dib(rgba: [u8], w: u32, h: u32, mut out: [u8]) -> u64 = "traylit_desk_dib"
+    fn read_dib(dib: [u8], mut size: [u32], mut out: [u8]) -> u64 = "traylit_desk_read_dib"
+    fn copy_image(rgba: [u8], w: u32, h: u32, png: [u8]) -> u32 = "traylit_desk_copy_image"
+    fn paste_image(mut size: [u32], mut out: [u8]) -> u64 = "traylit_desk_paste_image"
+    fn copy_text(text: [u8]) -> u32 = "traylit_desk_copy_text"
+    fn read(rgba: [u8], w: u32, h: u32, language: [u8], mut out: [u8]) -> u64 = "traylit_desk_read"
+    fn read_most() -> u32 = "traylit_desk_read_most"
+    fn ask(url: [u8]) -> u64 = "traylit_desk_ask"
+    fn answered(question: u64) -> i32 = "traylit_desk_answered"
+    fn answer(question: u64, mut out: [u8]) -> u64 = "traylit_desk_answer"
+    fn ask_close(question: u64) = "traylit_desk_ask_close"
     fn displays(mut out: [u8]) -> u64 = "traylit_desk_displays"
     fn ramp(device: [u8], mut ramp: [u16]) -> u32 = "traylit_desk_ramp"
     fn set_ramp(device: [u8], ramp: [u16]) -> u32 = "traylit_desk_set_ramp"
@@ -39,6 +59,11 @@ pub fn ready() -> bool needs { DeskSys } {
 /// Takes what lies over the screen away and gives the hotkeys back. Nothing of this area is called after it.
 pub fn close() needs { DeskSys } {
     DeskSys.close()
+}
+
+/// Cancels the picker of a screenshot, if it is open.
+pub fn stop_pick() needs { DeskSys } {
+    DeskSys.pick_stop()
 }
 
 /// Why the cover is not up.

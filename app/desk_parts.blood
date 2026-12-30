@@ -5,7 +5,7 @@ namespace traylit.app
 
 /// A number on one of these pages.
 @derive(Copy, Eq)
-pub enum Knob {
+pub enum DeskKnob {
     /// Of the clicker: milliseconds between clicks, rounds, seconds before the first one, and the milliseconds
     /// after the point at this place.
     Interval,
@@ -16,13 +16,28 @@ pub enum Knob {
     /// the chosen channel.
     Tint(u64),
     Level(u64),
+    /// Seconds before a screenshot.
+    ShotDelay,
+    /// The left, the top, the width or the height of the area on the page of the translator, or of OCR.
+    Edge(bool, u64),
 }
 
 /// The least and the most a number can be.
-priv fn knob_range(s: State, k: Knob) -> (i64, i64) {
+priv fn desk_knob_range(s: State, k: DeskKnob) -> (i64, i64) {
     let _ = s.desk.typed.is_some()
     match k {
-        .Tint(at) => tint_range(at),
+        .Tint(at) => desk_tint_range(at),
+        .Edge(translate, at) => {
+            let .Some(p) = desk_read_still(if translate { s.desk.translate } else { s.desk.ocr }) else { return (0, 0) }
+            let (w, h) = (p.photo.img.w.to_i64(), p.photo.img.h.to_i64())
+            match at {
+                0 => (0, w - p.area.w),
+                1 => (0, h - p.area.h),
+                2 => (1, w - p.area.x),
+                _ => (1, h - p.area.y),
+            }
+        }
+        .ShotDelay => (0, DESK_MOST_SHOT_DELAY),
         .Level(at) => if at == 2 { (30, 280) } else { (0, 100) },
         .Interval | .PointDelay(_) => (traylit.desk.LEAST_DELAY.to_i64(), traylit.desk.MOST_DELAY.to_i64()),
         .Cycles => (0, traylit.desk.MOST_CYCLES.to_i64()),
@@ -30,30 +45,35 @@ priv fn knob_range(s: State, k: Knob) -> (i64, i64) {
     }
 }
 
-priv fn knob_value(s: State, k: Knob) -> i64 {
+priv fn desk_knob_value(s: State, k: DeskKnob) -> i64 {
     match k {
         .Interval => s.desk.clicker.plan.interval.to_i64(),
         .Cycles => s.desk.clicker.plan.cycles.to_i64(),
         .Countdown => s.desk.clicker.plan.countdown.to_i64(),
         .PointDelay(at) => if at < s.desk.clicker.plan.points.len() { s.desk.clicker.plan.points[at].delay.to_i64() } else { 0 },
-        .Tint(at) => tint_of(open_color(s), at),
+        .Tint(at) => desk_tint_of(desk_open_color(s), at),
+        .Edge(translate, at) => {
+            let .Some(p) = desk_read_still(if translate { s.desk.translate } else { s.desk.ocr }) else { return 0 }
+            if at == 0 { p.area.x } else if at == 1 { p.area.y } else if at == 2 { p.area.w } else { p.area.h }
+        }
+        .ShotDelay => s.desk.shot.options.delay,
         .Level(at) => {
-            let channel = open_channel(s)
+            let channel = desk_open_channel(s)
             if at == 0 { channel.brightness } else if at == 1 { channel.contrast } else { channel.gamma }
         }
     }
 }
 
 /// How many of a number's steps make 1 of what its box shows.
-priv fn knob_scale(k: Knob) -> i64 {
+priv fn desk_knob_scale(k: DeskKnob) -> i64 {
     if k == .Level(2) { 100 } else { 1 }
 }
 
 /// Gives a number this value, or the nearest it can have.
-priv fn set_knob(mut s: State, k: Knob, value: i64) -> Vec<Ask> {
-    let (least, most) = knob_range(s, k)
+priv fn desk_set_knob(mut s: State, k: DeskKnob, value: i64) -> Vec<Ask> {
+    let (least, most) = desk_knob_range(s, k)
     let n = std.num.clamp(value, least, std.num.max(least, most))
-    if n == knob_value(s, k) {
+    if n == desk_knob_value(s, k) {
         return []
     }
     match k {
@@ -63,51 +83,73 @@ priv fn set_knob(mut s: State, k: Knob, value: i64) -> Vec<Ask> {
         .PointDelay(at) => if at < s.desk.clicker.plan.points.len() {
             s.desk.clicker.plan.points[at].delay = n.to_u64()
         },
+        .Edge(translate, at) => return set_desk_edge(mut s, translate, at, n),
+        .ShotDelay => {
+            s.desk.shot.options.delay = n
+            return desk_keep_shot(mut s)
+        }
         .Tint(at) => {
-            set_tint(mut s, at, n)
+            desk_set_tint(mut s, at, n)
             return []
         }
         .Level(at) => {
-            set_level(mut s, at, n)
+            desk_set_level(mut s, at, n)
             return []
         }
     }
-    keep_plan(mut s)
+    keep_clicker_plan(mut s)
+}
+
+/// Gives the area on the page another left, top, width or height.
+priv fn set_desk_edge(mut s: State, translate: bool, at: u64, n: i64) -> Vec<Ask> {
+    let r = if translate { std.mem.replace(mut s.desk.translate, DeskReadState {}) } else { std.mem.replace(mut s.desk.ocr, DeskReadState {}) }
+    let area: Option<traylit.desk.Area> = if desk_read_still(r) is .Some(p) { .Some(p.area.with_side(at, n, p.photo.img.w, p.photo.img.h)) } else { .None }
+    let asks: Vec<Ask> = []
+    if area is .Some(area) {
+        set_desk_read_area(mut r, area)
+        asks = clear_desk_read(mut r)
+    }
+    if translate {
+        s.desk.translate = move r
+    } else {
+        s.desk.ocr = move r
+    }
+    asks
 }
 
 /// What the box of a number shows for `value`.
-priv fn knob_text(k: Knob, value: i64) -> str {
-    let scale = knob_scale(k)
+priv fn desk_knob_text(k: DeskKnob, value: i64) -> str {
+    let scale = desk_knob_scale(k)
     if scale == 1 { "$value" } else { traylit.core.show_f64(value.to_f64() / scale.to_f64()) }
 }
 
-priv fn knob_shown(s: State, k: Knob) -> str {
-    if s.desk.typed is .Some((typed, text)) && typed == k { text.clone() } else { knob_text(k, knob_value(s, k)) }
+priv fn desk_knob_shown(s: State, k: DeskKnob) -> str {
+    if s.desk.typed is .Some((typed, text)) && typed == k { text.clone() } else { desk_knob_text(k, desk_knob_value(s, k)) }
 }
 
 /// Takes what is in the box of a number as soon as it is one that the number can be.
-priv fn type_knob(mut s: State, k: Knob, move text: str) -> Vec<Ask> {
+priv fn desk_type_knob(mut s: State, k: DeskKnob, move text: str) -> Vec<Ask> {
     let number = traylit.core.parse_number(text)
     s.desk.typed = .Some((k, move text))
     let .Some(number) = number else { return [] }
-    let value = std.f64.round(number * knob_scale(k).to_f64()).to_i64()
-    let (least, most) = knob_range(s, k)
+    let value = std.f64.round(number * desk_knob_scale(k).to_f64()).to_i64()
+    let (least, most) = desk_knob_range(s, k)
     // Below the least it may be the start of a longer number, and the box is left with the nearest.
-    if value < least || value > most { [] } else { set_knob(mut s, k, value) }
+    if value < least || value > most { [] } else { desk_set_knob(mut s, k, value) }
 }
 
 /// The box of a number was left.
-priv fn leave_knob(mut s: State) -> Vec<Ask> {
+priv fn desk_leave_knob(mut s: State) -> Vec<Ask> {
     let typed = std.mem.replace(mut s.desk.typed, .None)
     let .Some((k, text)) = typed else { return [] }
     let .Some(number) = traylit.core.parse_number(text) else { return [] }
-    set_knob(mut s, k, std.f64.round(number * knob_scale(k).to_f64()).to_i64())
+    desk_set_knob(mut s, k, std.f64.round(number * desk_knob_scale(k).to_f64()).to_i64())
 }
 
 /// The box of a number, called `name`.
-priv fn knob_field(s: State, mut v: ui.View<Msg>, k: Knob, name: str, compact: bool) {
+priv fn desk_knob_field(s: State, mut v: ui.View<Msg>, k: DeskKnob, name: str, compact: bool) {
     let field = v.scope_id().child("box")
-    let shown = knob_shown(s, k)
+    let shown = desk_knob_shown(s, k)
     let length = shown.len()
     let bad = traylit.core.parse_number(shown).is_none()
     line_field(mut v, "box", name, shown, compact, bad, .Center, { move text => Msg.Desk(.Typed(k, move text)) })
@@ -122,11 +164,11 @@ priv fn knob_field(s: State, mut v: ui.View<Msg>, k: Knob, name: str, compact: b
 }
 
 /// A label, a slider and the box of a number, with a line under them.
-priv fn knob_row(s: State, mut v: ui.View<Msg>, key: str, k: Knob, label: str, compact: bool, width: f32) {
+priv fn desk_knob_row(s: State, mut v: ui.View<Msg>, key: str, k: DeskKnob, label: str, compact: bool, width: f32) {
     let control = std.f32.min(width * 0.6, 435.0)
     let box_width: f32 = if compact { 55.0 } else { 67.0 }
     let gap: f32 = if compact { 6.0 } else { 10.0 }
-    let (least, most) = knob_range(s, k)
+    let (least, most) = desk_knob_range(s, k)
     let words = text_style(mut v, regular(if compact { 13.0 } else { 14.0 }), ink())
     v.col(key, ui.Box {}) { mut v =>
         v.row("line", ui.Box { min_h: if compact { 36.0 } else { 50.0 }, align: .Center, pad: ui.Insets.xy(0.0, 2.0) }) { mut v =>
@@ -134,9 +176,9 @@ priv fn knob_row(s: State, mut v: ui.View<Msg>, key: str, k: Knob, label: str, c
                 v.text("words", label, words)
             }
             v.row("control", ui.Box { w: .Fixed(control), h: .Fixed(32.0), align: .Center, gap }) { mut v =>
-                slider(mut v, "slider", label, knob_value(s, k).to_f32(), least.to_f32(), most.to_f32(), control - box_width - gap, .Filled, { x => Msg.Desk(.Slid(k, std.f32.round(x).to_i64())) })
+                slider(mut v, "slider", label, desk_knob_value(s, k).to_f32(), least.to_f32(), most.to_f32(), control - box_width - gap, .Filled, { x => Msg.Desk(.Slid(k, std.f32.round(x).to_i64())) })
                 v.col("value", ui.Box { w: .Fixed(box_width) }) { mut v =>
-                    knob_field(s, mut v, k, label, compact)
+                    desk_knob_field(s, mut v, k, label, compact)
                 }
             }
         }

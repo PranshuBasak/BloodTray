@@ -273,6 +273,7 @@ struct Picker {
 };
 
 std::atomic<HWND> g_picker{nullptr};
+std::atomic<bool> g_pick_over{false};  // The app ends: no picker opens any more.
 
 LRESULT CALLBACK picker_proc(HWND window, UINT message, WPARAM w, LPARAM l) {
     auto* p = reinterpret_cast<Picker*>(GetWindowLongPtrW(window, GWLP_USERDATA));
@@ -431,6 +432,7 @@ extern "C" uint32_t traylit_desk_pick(uint64_t handle, uint32_t accent, int32_t*
         SetFocus(window);
         SetTimer(window, 1, 40, nullptr);
         MSG message;
+        if (g_pick_over) picker.done = true;
         while (!picker.done && GetMessageW(&message, nullptr, 0, 0) > 0) {
             TranslateMessage(&message);
             DispatchMessageW(&message);
@@ -447,8 +449,9 @@ extern "C" uint32_t traylit_desk_pick(uint64_t handle, uint32_t accent, int32_t*
     }
 }
 
-// Ends the picker, if it is open, as if the user had cancelled it.
+// Ends the picker, if it is open, as if the user had cancelled it, and has none open any more.
 extern "C" void traylit_desk_pick_stop() {
+    g_pick_over = true;
     HWND window = g_picker;
     if (window) PostMessageW(window, WM_CLOSE, 0, 0);
 }
@@ -584,6 +587,19 @@ HGLOBAL global_of(const uint8_t* data, size_t len) {
     return block;
 }
 
+// Empties the clipboard and has `put` fill it, by the thread that has windows: what is there needs an owner.
+void put_on_clipboard(std::function<void()> put) {
+    on_stage([=] {
+        HWND owner = CreateWindowExW(0, L"STATIC", nullptr, 0, 0, 0, 0, 0, HWND_MESSAGE, nullptr, nullptr, nullptr);
+        if (owner && open_clipboard(owner)) {
+            EmptyClipboard();
+            put();
+            CloseClipboard();
+        }
+        if (owner) DestroyWindow(owner);
+    }, true);
+}
+
 }  // namespace
 
 // Reads a bitmap as the clipboard has it. Returns how many bytes its dots take, 0 if it is damaged.
@@ -607,21 +623,14 @@ extern "C" uint32_t traylit_desk_copy_image(const uint8_t* rgba, size_t len, uin
         traylit_desk_dib(rgba, len, w, h, dib->data(), size);
         auto file = std::make_shared<std::vector<uint8_t>>(png, png + png_len);
         auto done = std::make_shared<std::atomic<bool>>(false);
-        // By the thread that has a window: what is on the clipboard needs an owner.
-        on_stage([=] {
-            HWND owner = CreateWindowExW(0, L"STATIC", nullptr, 0, 0, 0, 0, 0, HWND_MESSAGE, nullptr, nullptr, nullptr);
-            if (owner && open_clipboard(owner)) {
-                EmptyClipboard();
-                HGLOBAL block = global_of(dib->data(), dib->size());
-                bool put = block && SetClipboardData(CF_DIB, block);
-                if (block && !put) GlobalFree(block);
-                HGLOBAL second = file->empty() ? nullptr : global_of(file->data(), file->size());
-                if (second && !SetClipboardData(RegisterClipboardFormatW(L"PNG"), second)) GlobalFree(second);
-                CloseClipboard();
-                *done = put;
-            }
-            if (owner) DestroyWindow(owner);
-        }, true);
+        put_on_clipboard([=] {
+            HGLOBAL block = global_of(dib->data(), dib->size());
+            bool put = block && SetClipboardData(CF_DIB, block);
+            if (block && !put) GlobalFree(block);
+            HGLOBAL second = file->empty() ? nullptr : global_of(file->data(), file->size());
+            if (second && !SetClipboardData(RegisterClipboardFormatW(L"PNG"), second)) GlobalFree(second);
+            *done = put;
+        });
         return *done ? 1 : 0;
     } catch (...) {
         return 0;
@@ -661,6 +670,22 @@ extern "C" size_t traylit_desk_paste_image(uint32_t* size, size_t size_len, uint
             std::vector<uint8_t>().swap(g_pasted);
         }
         return length;
+    } catch (...) {
+        return 0;
+    }
+}
+
+extern "C" uint32_t traylit_desk_copy_text(const uint8_t* text, size_t len) {
+    try {
+        auto words = std::make_shared<std::wstring>(wide(text, len));
+        auto done = std::make_shared<std::atomic<bool>>(false);
+        put_on_clipboard([=] {
+            HGLOBAL block = global_of(reinterpret_cast<const uint8_t*>(words->c_str()), (words->size() + 1) * sizeof(wchar_t));
+            bool put = block && SetClipboardData(CF_UNICODETEXT, block);
+            if (block && !put) GlobalFree(block);
+            *done = put;
+        });
+        return *done ? 1 : 0;
     } catch (...) {
         return 0;
     }

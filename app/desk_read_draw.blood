@@ -1,0 +1,229 @@
+namespace traylit.app
+
+// The pages of Live OCR and of the translator.
+
+priv fn draw_desk_read(s: State, mut v: ui.View<Msg>, r: DeskReadState, translate: bool, compact: bool, width: f32) {
+    let en = s.prefs.en
+    if r.editing.is_some() && desk_read_still(r) is .Some(p) {
+        draw_desk_read_edit(s, mut v, r, p, translate, compact, width)
+        return
+    }
+    if translate {
+        desk_choices(mut v, "mode", [tr(en, "Obrazovka", "Screen"), tr(en, "Odpověď", "Reply"), tr(en, "Snímek", "Image")], r.mode, compact, { i => Msg.Desk(.Reader(true, .Mode(i))) })
+    }
+    if r.live {
+        draw_desk_read_live(s, mut v, r, translate, compact, width)
+    }
+    let idle = r.job == 0
+    if translate && (!translate_agreed(s) || (idle && (r.mode == 1 || desk_read_still(r).is_none()))) {
+        draw_translate_consent(s, mut v, compact)
+    }
+    if translate && r.mode == 1 {
+        draw_translate_reply(s, mut v, r, compact, width)
+        return
+    }
+    if !r.live {
+        if translate {
+            draw_translate_pair(s, mut v, "pair", r, r.pair, false, compact, width)
+        }
+        if desk_read_still(r) is .Some(p) {
+            draw_desk_read_still(s, mut v, r, p, translate, compact, width)
+        } else if r.mode == 2 {
+            draw_translate_file(s, mut v, r, compact)
+        } else {
+            draw_desk_read_begin(s, mut v, r, translate, compact, width)
+        }
+    }
+    draw_desk_read_result(s, mut v, r, translate, compact, width)
+}
+
+/// The user's word that texts may be sent, and to whom. Nothing goes out without it.
+priv fn draw_translate_consent(s: State, mut v: ui.View<Msg>, compact: bool) {
+    let en = s.prefs.en
+    let hint = tr(en, "Text se přes internet pošle Překladači Google (translate.googleapis.com). Snímky zůstanou v PC. Při živém překladu odchází každý změněný text sám.", "The text is sent over the internet to Google Translate (translate.googleapis.com). Pictures stay on this PC. Live sends each changed text by itself.")
+    draw_switch(mut v, "agree", tr(en, "Povolit překlad textu přes Google", "Allow Google to translate text"), "", translate_agreed(s), compact, .Desk(.Reader(true, .Agree)))
+    desk_remark(mut v, "agreed to", hint, compact)
+}
+
+priv fn translate_language(id: str, en: bool) -> str {
+    for (one, cs, english) in traylit.desk.LANGUAGES {
+        if one == id {
+            return tr(en, cs, english)
+        }
+    }
+    id.clone()
+}
+
+/// From which language into which, with a button between them that swaps them. Under them, the list that is
+/// open.
+priv fn draw_translate_pair(s: State, mut v: ui.View<Msg>, key: str, r: DeskReadState, pair: traylit.desk.Pair, reply: bool, compact: bool, width: f32) {
+    let en = s.prefs.en
+    let middle: f32 = 40.0
+    let half = (width - middle - 2.0 * CHOICE_GAP) / 2.0
+    let from = translate_language(pair.source, en)
+    let into = translate_language(pair.target, en)
+    v.col(key, ui.Box { gap: 6.0 }) { mut v =>
+        v.row("line", ui.Box { gap: CHOICE_GAP }) { mut v =>
+            desk_button(mut v, "from", "$from  ▾", "${tr(en, "Z jazyka", "From")}: $from", half, compact, .Desk(.Reader(true, .Choosing(reply, false))))
+            desk_button(mut v, "swap", "⇄", tr(en, "Prohodit jazyky", "Swap languages"), middle, compact, .Desk(.Reader(true, .Swap(reply))))
+            desk_button(mut v, "into", "$into  ▾", "${tr(en, "Do jazyka", "To")}: $into", half, compact, .Desk(.Reader(true, .Choosing(reply, true))))
+        }
+        if r.choosing is .Some((here, second)) && here == reply {
+            let first: u64 = if second { 1 } else { 0 }
+            let names = [tr(en, traylit.desk.LANGUAGES[i].1, traylit.desk.LANGUAGES[i].2) for i in first..traylit.desk.LANGUAGES.len()]
+            let now = if second { into } else { from }
+            chips(mut v, "languages", names, names.find_index({ name => name == now }) ?? 0, width, { i => Msg.Desk(.Reader(true, .Language(i + first))) })
+        }
+    }
+}
+
+/// Before there is a picture: which screen, and the button that takes it.
+priv fn draw_desk_read_begin(s: State, mut v: ui.View<Msg>, r: DeskReadState, translate: bool, compact: bool, width: f32) {
+    let en = s.prefs.en
+    if r.screens.len() > 1 {
+        let names = ["${tr(en, "Obrazovka", "Display")} ${i + 1}  ·  ${r.screens[i].w} × ${r.screens[i].h}" for i in 0..r.screens.len()]
+        chips(mut v, "screens", names, r.screen, width, { i => Msg.Desk(.Reader(translate, .Screen(i))) })
+    }
+    action(mut v, "look", tr(en, "Vyfotit obrazovku", "Capture screen"), .Primary, r.looking == 0, button_height(compact), compact, .Desk(.Reader(translate, .Look)))
+    draw_switch(mut v, "delay", tr(en, "Odpočet 3 s pro přepnutí okna", "3 second delay to switch windows"), "", r.delay, compact, .Desk(.Reader(translate, .Delay)))
+    desk_remark(mut v, "how", tr(en, "Okno Traylit se na chvíli schová. Tažením pak na snímku označ text. Živé čtení běží i po minimalizaci.", "Traylit's window goes away for a moment. Then drag over the text in the picture. Live follows the area even when minimized."), compact)
+}
+
+priv fn draw_translate_file(s: State, mut v: ui.View<Msg>, r: DeskReadState, compact: bool) {
+    let en = s.prefs.en
+    let ready = r.looking == 0
+    action(mut v, "file", tr(en, "Vyber nebo přetáhni snímek", "Choose or drop a screenshot"), .Primary, ready, button_height(compact), compact, .Desk(.Reader(true, .PickFile)))
+    action(mut v, "paste", tr(en, "Vložit snímek ze schránky", "Paste screenshot from clipboard"), .Plain, ready, button_height(compact), compact, .Desk(.Reader(true, .Paste)))
+}
+
+/// The picture with the area, and what can be done with it.
+priv fn draw_desk_read_still(s: State, mut v: ui.View<Msg>, r: DeskReadState, p: DeskStill, translate: bool, compact: bool, width: f32) {
+    let en = s.prefs.en
+    let (w, h) = desk_still_room(s, r, translate, v.width(), v.height())
+    draw_desk_still(s, mut v, p, compact, w, h, { edit => Msg.Desk(.Reader(translate, .Still(edit))) })
+    let can = r.job == 0 && r.looking == 0 && (!translate || translate_agreed(s))
+    let height = button_height(compact)
+    v.row("do", ui.Box { gap: CHOICE_GAP }) { mut v =>
+        action(mut v, "new", tr(en, "Nový", "New"), .Plain, true, height, compact, .Desk(.Reader(translate, .New)))
+        action(mut v, "edit", tr(en, "Upravit", "Edit"), .Plain, true, height, compact, .Desk(.Reader(translate, .Edit)))
+        if p.screen.is_some() {
+            action(mut v, "live", tr(en, "Živě", "Live"), .Plain, can, height, compact, .Desk(.Reader(translate, .Read { live: true })))
+        }
+        let once: str = if r.job != 0 { "…" } else if translate { tr(en, "Přeložit", "Translate") } else { "OCR" }
+        action(mut v, "once", once, .Primary, can, height, compact, .Desk(.Reader(translate, .Read { live: false })))
+    }
+    if translate && p.screen.is_some() {
+        draw_switch(mut v, "captions", tr(en, "Zobrazovat titulky nad hrou", "Show subtitles over the game"), "", r.captions, compact, .Desk(.Reader(true, .Captions)))
+    } else if !translate {
+        let words = tr(en, "Uložit výřez PNG", "Save crop as PNG")
+        desk_button(mut v, "save", words, words, width, compact, .Desk(.Reader(false, .SaveCrop)))
+        if r.saved {
+            desk_say(mut v, "saved", tr(en, "Uloženo do knihovny", "Saved to library"), good(), compact)
+        }
+    }
+    if !r.read {
+        desk_remark(mut v, "hint", tr(en, "Tažením vyber text, za rohy výběr uprav. Kolečko přiblíží, pravé tlačítko nebo Ctrl posouvá, šipky posunou výběr.", "Drag over the text, and its corners to resize. Scroll to zoom, right-drag or Ctrl-drag to pan, arrow keys move the selection."), compact)
+    }
+}
+
+/// The larger view, with the numbers of the area.
+priv fn draw_desk_read_edit(s: State, mut v: ui.View<Msg>, r: DeskReadState, p: DeskStill, translate: bool, compact: bool, width: f32) {
+    let en = s.prefs.en
+    let (w, h) = desk_still_room(s, r, translate, v.width(), v.height())
+    draw_desk_still(s, mut v, p, compact, w, h, { edit => Msg.Desk(.Reader(translate, .Still(edit))) })
+    let names: [str; 4] = ["X", "Y", tr(en, "Šířka", "Width"), tr(en, "Výška", "Height")]
+    let st = text_style(mut v, regular(12.0), muted())
+    let each = (width - 3.0 * 8.0) / 4.0
+    v.row("numbers", ui.Box { gap: 8.0 }) { mut v =>
+        for i in 0..4u64 {
+            v.col_ix(i, ui.Box { w: .Fixed(each), gap: 3.0 }) { mut v =>
+                v.text("label", names[i], st)
+                desk_knob_field(s, mut v, .Edge(translate, i), names[i], compact)
+            }
+        }
+    }
+    desk_pair(mut v, "done", tr(en, "Zrušit", "Cancel"), true, tr(en, "Hotovo", "Done"), compact, .Desk(.Reader(translate, .Edited(false))), .Desk(.Reader(translate, .Edited(true))))
+}
+
+/// How a reading that goes on stands.
+priv fn draw_desk_read_live(s: State, mut v: ui.View<Msg>, r: DeskReadState, translate: bool, compact: bool, width: f32) {
+    let en = s.prefs.en
+    let status = if r.count == 0 { "${tr(en, "Živě", "Live")} …" } else { "${tr(en, "Živě", "Live")}  ·  #${r.count}" }
+    let about = if r.count == 0 { tr(en, "Čtu oblast…", "Reading the area…") } else { desk_read_about(r, translate, en) }
+    desk_status(mut v, true, status, about, compact, width)
+    action(mut v, "stop", tr(en, "Zastavit", "Stop"), .Primary, true, button_height(compact), compact, .Desk(.Reader(translate, .Stop)))
+    if r.mode == 1 {
+        return
+    }
+    let (w, h) = desk_frame_room(s, v.width())
+    let frame = v.style(ui.Style { bg: .Some(field_fill()), border_w: 1.0, border: .Some(line()) })
+    v.stack("frame", ui.Box { h: .Fixed(h + 2.0), pad: ui.Insets.all(1.0), style: frame }) { mut v =>
+        if r.frame.is_some() && !s.look_image.is_none() {
+            v.image("pixels", ui.Size { w, h }, s.look_image)
+        }
+    }
+}
+
+/// What came of the last look.
+priv fn desk_read_about(r: DeskReadState, translate: bool, en: bool) -> str {
+    if r.source.is_empty() {
+        tr(en, "Bez textu", "No text detected")
+    } else if r.shortened {
+        tr(en, "Posledních 1 200 znaků", "Last 1,200 characters")
+    } else if translate {
+        tr(en, "Překlad", "Translation")
+    } else if r.copied {
+        tr(en, "Zkopírováno", "Copied")
+    } else {
+        tr(en, "Schránka je obsazená", "Clipboard busy")
+    }
+}
+
+priv fn draw_desk_read_result(s: State, mut v: ui.View<Msg>, r: DeskReadState, translate: bool, compact: bool, width: f32) {
+    let en = s.prefs.en
+    if r.failure is .Some(why) {
+        desk_say(mut v, "failure", desk_read_failure(why, en), alarm(), compact)
+    } else if r.read && !r.live {
+        desk_say(mut v, "about", desk_read_about(r, translate, en), if r.source.is_empty() { muted() } else { good() }, compact)
+    }
+    let shown = if translate { r.result.clone() } else { r.source.clone() }
+    if shown.is_empty() {
+        return
+    }
+    // The page's own output, so that parts of it can be selected.
+    draw_result(s, mut v, compact, width, false)
+    action(mut v, "copy", tr(en, "Kopírovat výsledek", "Copy result"), .Plain, true, desk_low(compact), compact, .Desk(.Reader(translate, .Copy(shown))))
+    draw_copied(s, mut v, compact)
+    if translate && !r.source.is_empty() {
+        desk_remark(mut v, "original label", tr(en, "Původní text", "Original text"), compact)
+        desk_say(mut v, "original", r.source, muted(), compact)
+    }
+}
+
+/// The tab for answers: a text to write, and its translation.
+priv fn draw_translate_reply(s: State, mut v: ui.View<Msg>, r: DeskReadState, compact: bool, width: f32) {
+    let en = s.prefs.en
+    draw_translate_pair(s, mut v, "reply pair", r, r.reply.pair, true, compact, width)
+    let label = tr(en, "Text odpovědi", "Reply")
+    let height = 3.0 * row_height(compact) + 2.0 * AREA_PAD_Y
+    text_area(mut v, .Input, label, s.form.input, tr(en, "Napiš větu nebo vlož zprávu…", "Type a reply or paste a message…"), false, width, height, compact)
+    v.key(.Enter, ui.Mods { cmd: true }, .Desk(.Reader(true, .Reply)))
+    let text = s.form.input.text().trim()
+    let long = desk_reply_too_long(text)
+    let waits = r.reply.asked != 0
+    action(mut v, "translate", if waits { "…" } else { tr(en, "Přeložit", "Translate") }, .Primary, translate_agreed(s) && !waits && !text.is_empty() && !long, button_height(compact), compact, .Desk(.Reader(true, .Reply)))
+    if long {
+        desk_say(mut v, "long", tr(en, "Najednou jde přeložit nejvýš 1 200 znaků.", "At most 1,200 characters can be translated at once."), alarm(), compact)
+    }
+    // Of another text there is no translation yet.
+    if waits || text != r.reply.of || text.is_empty() {
+        return
+    }
+    if r.reply.failure is .Some(why) {
+        desk_say(mut v, "reply failure", desk_translate_failure(why, en), alarm(), compact)
+    } else if !r.reply.text.is_empty() {
+        desk_say(mut v, "reply", r.reply.text, ink(), compact)
+        action(mut v, "copy reply", tr(en, "Kopírovat překlad", "Copy translation"), .Plain, true, desk_low(compact), compact, .Desk(.Reader(true, .Copy(r.reply.text.clone()))))
+        draw_copied(s, mut v, compact)
+    }
+}

@@ -6,10 +6,13 @@ namespace traylit.app
 /// What the pages of this area keep. It stays while other pages show.
 pub struct DeskState {
     /// What has been typed into the box of a number, until it is left.
-    pub typed: Option<(Knob, str)> = .None,
+    pub typed: Option<(DeskKnob, str)> = .None,
     pub clicker: ClickerState = ClickerState {},
-    pub cover: CoverState = CoverState {},
+    pub cover: DeskCoverState = DeskCoverState {},
     pub display: DisplayState = DisplayState {},
+    pub shot: DeskShotState = DeskShotState {},
+    pub ocr: DeskReadState = DeskReadState {},
+    pub translate: DeskReadState = DeskReadState {},
 }
 
 pub fn new_desk() -> DeskState {
@@ -19,26 +22,37 @@ pub fn new_desk() -> DeskState {
 /// What the user did on a page of this area, or what `desk_work` or `desk_turn` has to tell.
 pub enum DeskMsg {
     /// A slider was moved to this value.
-    Slid(Knob, i64),
+    Slid(DeskKnob, i64),
     /// The box of a number holds this text now.
-    Typed(Knob, str),
+    Typed(DeskKnob, str),
     /// The box of a number, which is this field with a text so long, got the keyboard, or lost it.
     Entered(ui.Id, u64),
     Left,
     Clicker(ClickerEdit),
     ClickerNews(ClickerNews),
     CoverSwitch,
-    CoverNews(CoverNews),
+    CoverNews(DeskCoverNews),
     Display(DisplayEdit),
     DisplayNews(DisplayNews),
+    Shot(DeskShotEdit),
+    ShotNews(DeskShotNews),
+    /// On the page of the translator, or of OCR if false.
+    Reader(bool, DeskReadEdit),
+    ReadNews(DeskReadNews),
+    /// The first turn of the loop.
+    Began,
 }
 
 /// What `desk_work` is to do, on its own threads.
 @derive(Eq)
 pub enum DeskOrder {
-    Click(ClickOrder),
+    Click(ClickerOrder),
     Cover(bool),
     Display(DisplayOrder),
+    Shot(DeskShotOrder),
+    Read(DeskReadOrder),
+    /// Make these keys the shortcut for a screenshot, or none for `""`.
+    Shortcut(str),
 }
 
 /// The tool `id` of this area has been opened.
@@ -47,6 +61,9 @@ priv fn desk_opened(mut s: State, id: str) -> Vec<Ask> {
     match id.clone() {
         "clicker" => clicker_opened(mut s),
         "display" => display_opened(mut s),
+        "screenshot" => desk_shot_opened(mut s),
+        "ocr" => desk_read_opened(mut s, false),
+        "translate" => desk_read_opened(mut s, true),
         "antiscreenshare" => {
             s.desk.cover.error = .None
             []
@@ -59,25 +76,33 @@ priv fn update_desk(mut s: State, move msg: DeskMsg) -> Vec<Ask> {
     match move msg {
         .Slid(knob, value) => {
             s.desk.typed = .None
-            set_knob(mut s, knob, value)
+            desk_set_knob(mut s, knob, value)
         }
-        .Typed(knob, text) => type_knob(mut s, knob, move text),
+        .Typed(knob, text) => desk_type_knob(mut s, knob, move text),
         .Entered(field, length) => [.SelectAll(field, length)],
-        .Left => leave_knob(mut s),
+        .Left => desk_leave_knob(mut s),
         .Clicker(edit) => edit_clicker(mut s, move edit),
         .ClickerNews(news) => clicker_came(mut s, move news),
-        .CoverSwitch => switch_cover(mut s),
-        .CoverNews(news) => cover_came(mut s, news),
+        .CoverSwitch => desk_switch_cover(mut s),
+        .CoverNews(news) => desk_cover_came(mut s, news),
         .Display(edit) => edit_display(mut s, move edit),
         .DisplayNews(news) => display_came(mut s, move news),
+        .Shot(edit) => desk_edit_shot(mut s, move edit),
+        .ShotNews(news) => desk_shot_came(mut s, move news),
+        .Reader(translate, edit) => edit_desk_read(mut s, translate, move edit),
+        .ReadNews(news) => desk_read_came(mut s, move news),
+        .Began => {
+            let asks = display_began(mut s)
+            asks.append_move(desk_shot_began(mut s))
+            asks
+        }
     }
 }
 
 /// Files or folders were dropped on the page of the tool `id`.
 priv fn desk_dropped(mut s: State, id: str, move paths: Vec<str>) -> Vec<Ask> {
-    let _ = (id.len(), paths.len())
     s.desk.typed = .None
-    []
+    if id == "translate" { drop_on_translate(mut s, move paths) } else { [] }
 }
 
 /// Whether the page of `id` moves by itself, so that the window is drawn anew with each tick.
@@ -90,7 +115,10 @@ priv fn desk_page(s: State, mut v: ui.View<Msg>, id: str, compact: bool, width: 
     match id.clone() {
         "clicker" => draw_clicker(s, mut v, compact, width),
         "display" => draw_display(s, mut v, compact, width),
-        "antiscreenshare" => draw_cover(s, mut v, compact, width),
+        "screenshot" => draw_desk_shot(s, mut v, compact, width),
+        "ocr" => draw_desk_read(s, mut v, s.desk.ocr, false, compact, width),
+        "translate" => draw_desk_read(s, mut v, s.desk.translate, true, compact, width),
+        "antiscreenshare" => draw_desk_cover(s, mut v, compact, width),
         _ => {}
     }
 }
@@ -99,10 +127,13 @@ priv fn desk_page(s: State, mut v: ui.View<Msg>, id: str, compact: bool, width: 
 priv fn desk_turn(mut s: State) -> Vec<Msg> needs { traylit.desk.DeskSys } {
     let news: Vec<Msg> = []
     if !s.desk.display.began {
-        news.push(.Desk(.DisplayNews(.Began)))
+        news.push(.Desk(.Began))
     }
-    if color_settles(mut s) {
+    if desk_color_settles(mut s) {
         news.push(.Desk(.Display(.Settle)))
+    }
+    if traylit.desk.pressed() & (1u32 << DESK_SHOT_HOTKEY) != 0 {
+        news.push(.Desk(.Shot(.Hotkey)))
     }
     let covered = traylit.desk.covered()
     if covered != s.desk.cover.on {
@@ -121,5 +152,34 @@ priv fn desk_closed(mut s: State) needs { traylit.desk.DeskSys } {
 priv fn desk_watch(args: Vec<str>) -> u8 needs { traylit.desk.DeskSys } {
     provide { traylit.desk.Screens.Windows, traylit.desk.Vigil.Windows } {
         traylit.desk.watch(args)
+    }
+}
+
+/// The picture on the page of a tool of this area, if there is one: what tells it from others, and how it lies
+/// in its box in a window of this size. `look_key` asks.
+priv fn desk_look_key(s: State, width: f32, height: f32, dots: f32) -> Option<LookKey> {
+    if s.page != .Tool {
+        return .None
+    }
+    match open_id(s) {
+        "screenshot" => {
+            let .Some(photo) = s.desk.shot.photo else { return .None }
+            let (w, h) = desk_shot_room(s, width)
+            let room = traylit.pictures.Room { across: photo.img.w.to_f64(), down: photo.img.h.to_f64(), w: w.to_f64(), h: h.to_f64() }
+            .Some(LookKey { turn: s.desk.shot.turn, lens: traylit.pictures.fitted(room), room, dots: dots.to_f64(), aim: .None })
+        }
+        "ocr" => desk_read_look_key(s, s.desk.ocr, false, width, height, dots),
+        "translate" => desk_read_look_key(s, s.desk.translate, true, width, height, dots),
+        _ => .None,
+    }
+}
+
+/// The picture that `key` of `desk_look_key` stands for.
+priv fn desk_look_picture(s: State, key: LookKey) -> Option<image.Image> {
+    match open_id(s) {
+        "screenshot" => if s.desk.shot.photo is .Some(photo) { .Some(desk_seen_through(photo, key)) } else { .None },
+        "ocr" => desk_read_picture(s.desk.ocr, key),
+        "translate" => desk_read_picture(s.desk.translate, key),
+        _ => .None,
     }
 }

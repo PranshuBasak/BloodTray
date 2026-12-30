@@ -1,0 +1,242 @@
+namespace traylit.desk
+
+// The picker, the clipboard's bitmaps and the reading of text, all with pictures that are made here. Nothing of
+// the screens is copied, and the clipboard is not touched.
+
+/// A picture `w` × `h` whose every dot tells where it is.
+priv fn marked(w: u32, h: u32) -> image.Image {
+    let pixels: Vec<u8> = []
+    for y in 0..h {
+        for x in 0..w {
+            pixels.push(x.to_u8())
+            pixels.push(y.to_u8())
+            pixels.push(200)
+            pixels.push(255)
+        }
+    }
+    image.Image { w, h, pixels }
+}
+
+/// What becomes of these keys with the pointer at `at`, over one window, on a copy that starts left of and
+/// above the main screen.
+priv fn picked(at: (i32, i32), keys: Vec<u32>) -> Option<Pick> needs { DeskSys } {
+    let img = marked(100, 60)
+    let frozen = DeskSys.frozen_from(img.pixels, -40, -20, 100, 60)
+    assert frozen != 0
+    let out: [i32; 4] = [0, 0, 0, 0]
+    let nothing: Vec<u8> = []
+    let window: [i32; 4] = [0, 0, 30, 20]
+    let what = DeskSys.pick_dry(frozen, 0xFF4055, at.0, at.1, window, keys, mut out, mut nothing)
+    DeskSys.frozen_free(frozen)
+    if what == 4 { .None } else { .Some(pick_of(what, out)) }
+}
+
+const ENTER: u32 = 0x0D
+const ESCAPE: u32 = 0x1B
+const SPACE: u32 = 0x20
+const LEFT: u32 = 0x25
+const UP: u32 = 0x26
+const RIGHT: u32 = 0x27
+const DOWN: u32 = 0x28
+const SHIFT: u32 = 0x100
+
+test "the picker takes a screen, an area or a colour with the keyboard" {
+    provide { DeskSys } {
+        assert picked((5, 5), []).is_none()
+        assert picked((5, 5), [ESCAPE]) == .Some(.Cancelled)
+        assert picked((5, 5), [ENTER]) == .Some(.Area(Area { x: -40, y: -20, w: 100, h: 60 }))
+        // From one corner to the other, both in it.
+        assert picked((5, 5), [SPACE, RIGHT, RIGHT, DOWN, SPACE]) == .Some(.Area(Area { x: 5, y: 5, w: 3, h: 2 }))
+        assert picked((5, 5), [SPACE, SHIFT + LEFT, SHIFT + UP, ENTER]) == .Some(.Area(Area { x: -5, y: -5, w: 11, h: 11 }))
+        // Not past the edge of the screens.
+        assert picked((-39, -19), [SPACE, SHIFT + LEFT, SHIFT + UP, SPACE]) == .Some(.Area(Area { x: -40, y: -20, w: 2, h: 2 }))
+        assert picked((2, 3), [0x43]) == .Some(.Color { r: 42, g: 23, b: 200 })
+    }
+}
+
+/// The colour at `x`, `y` of a picture that is 200 dots wide.
+priv fn dot(picture: Vec<u8>, x: u64, y: u64) -> (u8, u8, u8) {
+    let at = (y * 200 + x) * 4
+    (picture[at], picture[at + 1], picture[at + 2])
+}
+
+test "the picker shows what it takes, and the rest darker" {
+    provide { DeskSys } {
+        let img = marked(200, 150)
+        let frozen = DeskSys.frozen_from(img.pixels, 0, 0, 200, 150)
+        let out: [i32; 4] = [0, 0, 0, 0]
+        let picture = Vec.filled<u8>(200 * 150 * 4, 0)
+        let window: [i32; 4] = [20, 10, 60, 40]
+        let none: Vec<u32> = []
+        assert DeskSys.pick_dry(frozen, 0xFF4055, 30, 20, window, none, mut out, mut picture) == 4
+        assert dot(picture, 25, 15) == (25u8, 15u8, 200u8) && dot(picture, 5, 5) == (2u8, 2u8, 87u8)
+        // Its edge has the colour of the app.
+        assert dot(picture, 20, 30) == (0xFFu8, 0x40u8, 0x55u8) && dot(picture, 19, 30) == (0xFFu8, 0x40u8, 0x55u8)
+        DeskSys.frozen_free(frozen)
+    }
+}
+
+test "an area is cut out of the copy, with the right colours, and only if it is in it" {
+    provide { DeskSys } {
+        provide { Eye.Windows } {
+            let img = marked(100, 60)
+            let area = Area { x: -40, y: -20, w: 100, h: 60 }
+            let frozen = Frozen { handle: DeskSys.frozen_from(img.pixels, -40, -20, 100, 60), area }
+            let .Some(all) = Eye.crop(frozen, area) else {
+                assert false
+                return
+            }
+            assert all.pixels == img.pixels
+            let .Some(part) = Eye.crop(frozen, Area { x: -30, y: -10, w: 2, h: 1 }) else {
+                assert false
+                return
+            }
+            assert part.w == 2 && part.pixels == [10u8, 10, 200, 255, 11, 10, 200, 255]
+            for bad in [Area { x: -41, y: 0, w: 5, h: 5 }, Area { x: 50, y: 30, w: 11, h: 5 }, Area { w: 0, h: 5 }, Area { w: 5, h: -1 }] {
+                assert Eye.crop(frozen, bad).is_none()
+            }
+            Eye.release(frozen)
+        }
+        assert DeskSys.frozen_from([1, 2, 3], 0, 0, 1, 1) == 0
+    }
+}
+
+test "a picture is on the clipboard as others put it there" {
+    provide { DeskSys } {
+        let img = marked(7, 5)
+        let none: Vec<u8> = []
+        let room = DeskSys.dib(img.pixels, 7, 5, mut none)
+        assert room == 40 + 7 * 5 * 4
+        let dib = Vec.filled<u8>(room, 0)
+        assert DeskSys.dib(img.pixels, 7, 5, mut dib) == room
+        assert read_back(dib) == .Some(img.pixels.clone())
+        // 24 bits a dot, each row filled up to four bytes, the bottom one first: blue, then red, green.
+        let small: Vec<u8> = [40, 0, 0, 0, 1, 0, 0, 0, 2, 0, 0, 0, 1, 0, 24, 0, 0, 0, 0, 0, 8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+        small.append_move([255, 0, 0, 0, 0, 0, 255, 0])
+        assert read_back(small) == .Some([255u8, 0, 0, 255, 0, 0, 255, 255])
+        // Damaged ones: cut off, no size, a size that cannot be.
+        for (at, value) in [(4u64, 9u8), (4, 0), (7, 255), (14, 23), (16, 5), (0, 200)] {
+            let bad = small.clone()
+            bad[at] = value
+            assert read_back(bad).is_none()
+        }
+        assert read_back([]).is_none() && read_back(small.slice(0, 47)).is_none()
+    }
+}
+
+priv fn read_back(dib: Vec<u8>) -> Option<Vec<u8>> needs { DeskSys } {
+    let size: [u32; 2] = [0, 0]
+    let out = Vec.filled<u8>(4096, 0)
+    let length = DeskSys.read_dib(dib, mut size, mut out)
+    if length == 0 { .None } else { .Some(out.slice(0, length)) }
+}
+
+test "a side that is too long is made shorter in the same shape" {
+    assert smaller(4096, 100, 4096) == (4096u32, 100u32) && smaller(8192, 4000, 4096) == (4096u32, 2000u32) && smaller(9, 90_000, 4096) == (1u32, 4096u32)
+    let screens: Vec<Area> = [Area { w: 1920, h: 1080 }, Area { x: -1280, y: 100, w: 1280, h: 1024 }]
+    assert screen_at(screens, .Some((-1, 100))) == .Some(screens[1]) && screen_at(screens, .Some((-1, 99))) == .Some(screens[0]) && screen_at(screens, .None) == .Some(screens[0])
+    assert screen_at([], .None).is_none()
+}
+
+/// An eye that sees a made-up screen, and picks what it is told to.
+priv layer Eye.Made(pick: Pick, blind: bool, move open: std.sync.Shared<std.sync.Atomic<u64>>): Eye {
+    fn freeze() -> Option<Frozen> {
+        if blind {
+            return .None
+        }
+        let _ = open.with { a => a.fetch_add(1, .SeqCst) }
+        .Some(Frozen { handle: 7, area: Area { w: 100, h: 50 } })
+    }
+    fn pick(frozen: Frozen, accent: u32) -> Pick {
+        assert frozen.handle == 7 && accent == 1
+        pick
+    }
+    fn stop_pick() {}
+    fn crop(frozen: Frozen, area: Area) -> Option<image.Image> {
+        if area.x + area.w > frozen.area.w { .None } else { .Some(marked(area.w.to_u32(), area.h.to_u32())) }
+    }
+    fn release(frozen: Frozen) {
+        assert frozen.handle == 7
+        let _ = open.with { a => a.fetch_add(100, .SeqCst) }
+    }
+    fn screens() -> Vec<Area> {
+        [Area { w: 60, h: 50 }, Area { x: 60, w: 40, h: 30 }]
+    }
+    fn pointer() -> Option<(i64, i64)> {
+        .Some((70, 10))
+    }
+    fn grab(area: Area) -> Option<image.Image> {
+        let _ = area
+        .None
+    }
+    fn read(img: image.Image, language: str) -> str fails { ReadError } {
+        let _ = (img.w, language.len())
+        fail .Failed
+    }
+    fn copy_image(img: image.Image, png: Vec<u8>) -> bool {
+        img.w > 0 && png.len() > 0
+    }
+    fn paste_image() -> Option<image.Image> {
+        .None
+    }
+    fn copy_text(text: str) -> bool {
+        text.len() > 0
+    }
+    fn caption(words: str, screen: Area, top: bool) {
+        let _ = (words.len(), screen, top)
+    }
+}
+
+test "a screenshot is what was picked, and the copy of the screen is always let go of" {
+    let cases: Vec<(Pick, bool, bool, Option<(u32, u32)>, Option<ShotError>)> = [
+        (.Area(Area { x: 5, y: 5, w: 20, h: 10 }), false, false, .Some((20u32, 10u32)), .None),
+        (.Failed, true, false, .Some((40u32, 30u32)), .None),
+        (.Cancelled, false, false, .None, .None),
+        (.Color { r: 1, g: 2, b: 3 }, false, false, .None, .None),
+        (.Failed, false, false, .None, .Some(.NoWindow)),
+        (.Area(Area { x: 90, w: 20, h: 10 }), false, false, .None, .Some(.NoPicture)),
+        (.Cancelled, false, true, .None, .Some(.NoPicture)),
+    ]
+    for (pick, whole, blind, size, error) in cases {
+        let open = std.sync.Shared.new_atomic<u64>(0)
+        provide { Eye.Made(pick, blind, open.share()) } {
+            let shot = try take_shot(whole, 1)
+            match shot {
+                .Ok(.Picture(img)) => assert size == .Some((img.w, img.h)),
+                .Ok(.Color { r, g, b }) => assert size.is_none() && (r, g, b) == (1u8, 2u8, 3u8),
+                .Ok(.Cancelled) => assert size.is_none() && pick == .Cancelled,
+                .Err(why) => assert error == .Some(why),
+            }
+        }
+        assert open.with { a => a.load(.SeqCst) } == (if blind { 0 } else { 101 })
+        std.sync.Shared.release_atomic(move open)
+    }
+}
+
+/// A picture with two lines of large letters, made for this test.
+priv fn words_picture() -> image.Image needs { std.sys.Fs } fails { std.sys.IoError, image.Error } {
+    image.decode(std.sys.Fs.read("desk/fixtures/words.png")?.view_of(), image.Caps {})?
+}
+
+test "Windows reads the words of a picture, line by line" {
+    provide { DeskSys, std.sys.SystemFs } {
+        provide { Eye.Windows } {
+            let lines = (Eye.read(words_picture()?, "")?).lines()
+            assert lines.len() == 2 && lines[0].contains("12345") && lines[0].starts_with("Order") && lines[1] == "Meet at the north gate"
+        }
+    }
+}
+
+test "Windows reads the text of a picture" {
+    provide { DeskSys } {
+        provide { Eye.Windows } {
+            // Nothing to read is no error.
+            let blank = image.Image { w: 64, h: 40, pixels: Vec.filled<u8>(64 * 40 * 4, 255) }
+            assert (Eye.read(blank, "")?).trim() == ""
+            assert (Eye.read(blank, "not a language")?).trim() == ""
+            assert (try Eye.read(image.Image { w: 0, h: 0, pixels: [] }, "")).err() == .Some(.Failed)
+            assert (try Eye.read(image.Image { w: 20_000, h: 1, pixels: Vec.filled<u8>(80_000, 255) }, "")).err() == .Some(.TooLarge)
+            assert DeskSys.read_most() >= 2600
+        }
+    }
+}

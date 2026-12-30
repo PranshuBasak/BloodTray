@@ -4,11 +4,11 @@ namespace traylit.app
 // slider is one change; the worker then has the display show it.
 
 /// How many turns of the loop a change waits for the next one.
-priv const SETTLE_TURNS: u64 = 4
+priv const DESK_SETTLE_TURNS: u64 = 4
 
 /// A display as the worker found it.
 @derive(Eq)
-pub struct Screen {
+pub struct DeskScreen {
     pub monitor: traylit.desk.Monitor,
     /// NVIDIA's vibrance in percent, if there is one.
     pub vibrance: Option<i64> = .None,
@@ -18,7 +18,7 @@ pub struct Screen {
 
 /// What is asked before a saved profile goes.
 @derive(Eq)
-pub enum ProfileAsk {
+pub enum DeskProfileAsk {
     Replace(str),
     Delete(str),
     /// The new name is one that is taken.
@@ -27,7 +27,7 @@ pub enum ProfileAsk {
 
 /// What was done to the profiles last.
 @derive(Eq)
-pub enum ProfileSaid {
+pub enum DeskProfileSaid {
     Chosen(str),
     Saved(str),
     Deleted,
@@ -39,7 +39,7 @@ pub struct DisplayState {
     /// As in the settings.
     pub kept: traylit.desk.Displays = traylit.desk.Displays {},
     /// The attached displays, once they are known, and the one on the page.
-    pub screens: Option<Vec<Screen>> = .None,
+    pub screens: Option<Vec<DeskScreen>> = .None,
     pub at: u64 = 0,
     pub tab: u64 = 0,
     /// All channels, the red, the green or the blue one.
@@ -51,8 +51,8 @@ pub struct DisplayState {
     /// How the display `0` was before the last change.
     pub undo: Option<(str, traylit.desk.Color)> = .None,
     pub error: Option<traylit.desk.DisplayError> = .None,
-    pub asking: Option<ProfileAsk> = .None,
-    pub said: Option<ProfileSaid> = .None,
+    pub asking: Option<DeskProfileAsk> = .None,
+    pub said: Option<DeskProfileSaid> = .None,
     /// The profile that is chosen, and the name of a new one.
     pub chosen: str = "",
     pub name: str = "",
@@ -90,8 +90,7 @@ pub enum DisplayOrder {
 }
 
 pub enum DisplayNews {
-    Began,
-    Screens(Vec<Screen>),
+    Screens(Vec<DeskScreen>),
     Set { device: str, before: traylit.desk.Color, color: traylit.desk.Color, error: Option<traylit.desk.DisplayError> },
     /// The keys gave the displays back.
     GivenBack,
@@ -121,16 +120,16 @@ priv fn keep_displays(mut s: State) -> Vec<Ask> {
 }
 
 /// The display on the page.
-priv fn open_screen(s: State) -> Option<Screen> {
+priv fn desk_open_screen(s: State) -> Option<DeskScreen> {
     (s.desk.display.screens ?? []).get_cloned(s.desk.display.at)
 }
 
-priv fn single_screen(s: State) -> bool {
+priv fn desk_single_screen(s: State) -> bool {
     (s.desk.display.screens ?? []).len() == 1
 }
 
 /// The colours that the display on the page has, or will have in a moment.
-priv fn open_color(s: State) -> traylit.desk.Color {
+priv fn desk_open_color(s: State) -> traylit.desk.Color {
     let d = s.desk.display
     if d.pending is .Some((color, _)) {
         return color
@@ -138,13 +137,13 @@ priv fn open_color(s: State) -> traylit.desk.Color {
     if d.doing is .Some(color) {
         return color
     }
-    let .Some(screen) = open_screen(s) else { return traylit.desk.Color {} }
+    let .Some(screen) = desk_open_screen(s) else { return traylit.desk.Color {} }
     d.kept.displays.lookup(screen.monitor.device) ?? traylit.desk.Color { vibrance: screen.vibrance ?? 50 }
 }
 
 /// Has the display on the page get `color` after so many turns of the loop.
-priv fn change_color(mut s: State, color: traylit.desk.Color, turns: u64) {
-    if open_screen(s).is_none() || color == open_color(s) {
+priv fn desk_change_color(mut s: State, color: traylit.desk.Color, turns: u64) {
+    if desk_open_screen(s).is_none() || color == desk_open_color(s) {
         return
     }
     s.desk.display.pending = .Some((color, turns))
@@ -154,7 +153,7 @@ priv fn change_color(mut s: State, color: traylit.desk.Color, turns: u64) {
 }
 
 /// Whether a change has waited long enough, counting this turn. Nothing is done while the last one is under way.
-priv fn color_settles(mut s: State) -> bool {
+priv fn desk_color_settles(mut s: State) -> bool {
     let .Some((color, turns)) = s.desk.display.pending else { return false }
     if turns > 0 {
         s.desk.display.pending = .Some((color, turns - 1))
@@ -164,7 +163,7 @@ priv fn color_settles(mut s: State) -> bool {
 }
 
 /// The range of the tint at this place of the page's first tab.
-priv fn tint_range(at: u64) -> (i64, i64) {
+priv fn desk_tint_range(at: u64) -> (i64, i64) {
     match at {
         0 => (50, 100),
         1 => (-100, 60),
@@ -173,7 +172,7 @@ priv fn tint_range(at: u64) -> (i64, i64) {
     }
 }
 
-priv fn tint_of(c: traylit.desk.Color, at: u64) -> i64 {
+priv fn desk_tint_of(c: traylit.desk.Color, at: u64) -> i64 {
     match at {
         0 => c.vibrance,
         1 => c.saturation,
@@ -186,8 +185,8 @@ priv fn tint_of(c: traylit.desk.Color, at: u64) -> i64 {
     }
 }
 
-priv fn set_tint(mut s: State, at: u64, n: i64) {
-    let c = open_color(s)
+priv fn desk_set_tint(mut s: State, at: u64, n: i64) {
+    let c = desk_open_color(s)
     match at {
         0 => c.vibrance = n,
         1 => c.saturation = n,
@@ -198,33 +197,33 @@ priv fn set_tint(mut s: State, at: u64, n: i64) {
         6 => c.highlights = n,
         _ => c.warmth = n,
     }
-    change_color(mut s, c, SETTLE_TURNS)
+    desk_change_color(mut s, c, DESK_SETTLE_TURNS)
 }
 
 /// The channel that the second tab shows: for all of them the red one.
-priv fn open_channel(s: State) -> traylit.desk.Channel {
-    open_color(s).channel(std.u64.saturating_sub(s.desk.display.channel, 1))
+priv fn desk_open_channel(s: State) -> traylit.desk.Channel {
+    desk_open_color(s).channel(std.u64.saturating_sub(s.desk.display.channel, 1))
 }
 
-priv fn set_level(mut s: State, at: u64, n: i64) {
-    let channel = open_channel(s)
+priv fn desk_set_level(mut s: State, at: u64, n: i64) {
+    let channel = desk_open_channel(s)
     match at {
         0 => channel.brightness = n,
         1 => channel.contrast = n,
         _ => channel.gamma = n,
     }
-    let color = traylit.desk.with_channel(open_color(s), s.desk.display.channel, channel)
-    change_color(mut s, color, SETTLE_TURNS)
+    let color = traylit.desk.with_channel(desk_open_color(s), s.desk.display.channel, channel)
+    desk_change_color(mut s, color, DESK_SETTLE_TURNS)
 }
 
 /// `color` as far as the display on the page can show it.
-priv fn suited_here(s: State, color: traylit.desk.Color) -> traylit.desk.Color {
-    let nvidia = open_screen(s) is .Some(screen) && screen.vibrance.is_some()
-    traylit.desk.suited(color, nvidia, single_screen(s))
+priv fn desk_suited_here(s: State, color: traylit.desk.Color) -> traylit.desk.Color {
+    let nvidia = desk_open_screen(s) is .Some(screen) && screen.vibrance.is_some()
+    traylit.desk.suited(color, nvidia, desk_single_screen(s))
 }
 
 /// The saved profile that is chosen, the first one if none is.
-priv fn chosen_profile(s: State) -> Option<traylit.desk.Profile> {
+priv fn desk_chosen_profile(s: State) -> Option<traylit.desk.Profile> {
     let d = s.desk.display
     for p in d.kept.profiles {
         if p.name == d.chosen {
@@ -235,7 +234,7 @@ priv fn chosen_profile(s: State) -> Option<traylit.desk.Profile> {
 }
 
 /// Asks `ask` first, and is true once it has been asked and pressed again.
-priv fn confirmed(mut s: State, move ask: ProfileAsk) -> bool {
+priv fn desk_confirmed(mut s: State, move ask: DeskProfileAsk) -> bool {
     if s.desk.display.asking == .Some(ask.clone()) {
         s.desk.display.asking = .None
         return true
@@ -245,8 +244,8 @@ priv fn confirmed(mut s: State, move ask: ProfileAsk) -> bool {
     false
 }
 
-priv fn save_profile(mut s: State, name: str) -> Vec<Ask> {
-    s.desk.display.kept.save(name, open_color(s))
+priv fn desk_save_profile(mut s: State, name: str) -> Vec<Ask> {
+    s.desk.display.kept.save(name, desk_open_color(s))
     s.desk.display.chosen = name.clone()
     s.desk.display.said = .Some(.Saved(name.clone()))
     keep_displays(mut s)
@@ -267,15 +266,15 @@ priv fn edit_display(mut s: State, move edit: DisplayEdit) -> Vec<Ask> {
             }
         }
         .Channel(channel) => s.desk.display.channel = channel,
-        .Preset(at) => change_color(mut s, suited_here(s, traylit.desk.preset(at)), 0),
+        .Preset(at) => desk_change_color(mut s, desk_suited_here(s, traylit.desk.preset(at)), 0),
         .Undo => if s.desk.display.undo is .Some((device, color)) {
-            if open_screen(s) is .Some(screen) && screen.monitor.device == device {
-                change_color(mut s, color, 0)
+            if desk_open_screen(s) is .Some(screen) && screen.monitor.device == device {
+                desk_change_color(mut s, color, 0)
             }
         },
         .Reset => {
             // Also when the page shows them already: Windows may show something else.
-            if open_screen(s).is_some() {
+            if desk_open_screen(s).is_some() {
                 s.desk.display.pending = .Some((traylit.desk.Color {}, 0))
                 s.desk.display.error = .None
                 s.desk.display.said = .None
@@ -283,8 +282,8 @@ priv fn edit_display(mut s: State, move edit: DisplayEdit) -> Vec<Ask> {
         }
         .Settle => {
             let .Some((color, _)) = std.mem.replace(mut s.desk.display.pending, .None) else { return [] }
-            let .Some(screen) = open_screen(s) else { return [] }
-            let before = open_color(s)
+            let .Some(screen) = desk_open_screen(s) else { return [] }
+            let before = desk_open_color(s)
             s.desk.display.doing = .Some(color)
             return [.Desk(.Display(.Set { device: screen.monitor.device.clone(), before, color }))]
         }
@@ -295,18 +294,18 @@ priv fn edit_display(mut s: State, move edit: DisplayEdit) -> Vec<Ask> {
                 s.desk.display.chosen = s.desk.display.kept.profiles[at].name.clone()
             }
         }
-        .Apply => if chosen_profile(s) is .Some(profile) {
-            change_color(mut s, suited_here(s, profile.color), 0)
+        .Apply => if desk_chosen_profile(s) is .Some(profile) {
+            desk_change_color(mut s, desk_suited_here(s, profile.color), 0)
             s.desk.display.asking = .None
             s.desk.display.said = .Some(.Chosen(profile.name.clone()))
         },
-        .Replace => if chosen_profile(s) is .Some(profile) {
-            if confirmed(mut s, .Replace(profile.name.clone())) {
-                return save_profile(mut s, profile.name)
+        .Replace => if desk_chosen_profile(s) is .Some(profile) {
+            if desk_confirmed(mut s, .Replace(profile.name.clone())) {
+                return desk_save_profile(mut s, profile.name)
             }
         },
-        .Delete => if chosen_profile(s) is .Some(profile) {
-            if confirmed(mut s, .Delete(profile.name.clone())) {
+        .Delete => if desk_chosen_profile(s) is .Some(profile) {
+            if desk_confirmed(mut s, .Delete(profile.name.clone())) {
                 s.desk.display.kept.remove(profile.name)
                 s.desk.display.said = .Some(.Deleted)
                 return keep_displays(mut s)
@@ -324,10 +323,10 @@ priv fn edit_display(mut s: State, move edit: DisplayEdit) -> Vec<Ask> {
             if name.is_empty() || (!taken && s.desk.display.kept.profiles.len() >= traylit.desk.MAX_PROFILES) {
                 return []
             }
-            if !taken || confirmed(mut s, .Save(name.clone())) {
+            if !taken || desk_confirmed(mut s, .Save(name.clone())) {
                 s.desk.display.asking = .None
                 s.desk.display.name = ""
-                return save_profile(mut s, name)
+                return desk_save_profile(mut s, name)
             }
         }
         .FullRange => {
@@ -341,7 +340,6 @@ priv fn edit_display(mut s: State, move edit: DisplayEdit) -> Vec<Ask> {
 
 priv fn display_came(mut s: State, move news: DisplayNews) -> Vec<Ask> {
     match move news {
-        .Began => return display_began(mut s),
         .Screens(screens) => {
             if s.desk.display.at >= screens.len() {
                 s.desk.display.at = 0

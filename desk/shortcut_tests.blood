@@ -1,0 +1,9 @@
+namespace traylit.desk
+
+test "shortcuts are read as they are written" {
+    assert shortcut("Ctrl+Alt+S") == .Some((3u32, 0x53u32)) && shortcut("Shift+F9") == .Some((4u32, 0x78u32)) && shortcut("F7") == .Some((0u32, 0x76u32)) && shortcut("Alt+Insert") == .Some((1u32, 0x2Du32))
+    for bad in ["", "S", "Shift+S", "Ctrl+", "+S", "Ctrl+Ctrl+S", "Win+S", "Ctrl+Escape", "Ctrl+Enter", "Ctrl+Alt+F11", "Ctrl+Alt+F12", "Left", "Ctrl Alt S"] {
+        assert shortcut(bad).is_none()
+    }
+    assert shortcut_text(true, false, true, "S") == "Ctrl+Shift+S" && shortcut_text(false, false, false, "F9") == "F9"
+}
