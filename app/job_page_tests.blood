@@ -919,7 +919,7 @@ test "a downloader takes a link and a quality, and starts with both" {
             deliver(mut rig, .SetOption(other.clone()))
             deliver(mut rig, .SetOption("no such"))
             assert rig.app.state.form.mode == other
-            assert lint(rig).is_empty()
+            expect_clean(rig)
         }
         let rig = file_page("instagramvideo")?
         deliver(mut rig, .Input("https://www.instagram.com/reel/abc/"))

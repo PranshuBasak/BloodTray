@@ -275,7 +275,7 @@ priv fn draw_outcome(s: State, mut v: ui.View<Msg>, compact: bool, width: f32) {
 priv fn draw_job(s: State, mut v: ui.View<Msg>, compact: bool, width: f32) {
     if open_link_tool(s) {
         let label = tr(s.prefs.en, "Odkaz", "Link")
-        section(mut v, "label", label, compact)
+        section(mut v, "link", label, compact)
         let placeholder = s.tools[s.tool].placeholder.clone()
         let hint = if placeholder.is_empty() { "https://www.youtube.com/watch?v=…" } else { placeholder }
         line_field(mut v, "input", hint, s.form.input.text(), compact, false, .Left, { move text => Msg.Input(move text) })
