@@ -97,7 +97,7 @@ usual `Downloads\QUANT` is not.
 - A crash during a job ends the app at once, and can leave a `.traylit-<number>` folder with an
   unfinished file in the output folder. A start removes such folders once they are a day old.
 - Pictures can have up to 67 megapixels, the limit of Blood's `image` package.
-- Controls scrolled out of view cannot be reached with the Tab key (Blood 0.0.23).
+- Controls scrolled out of view cannot be reached with the Tab key (Blood 0.0.28).
 - ffmpeg installed while Traylit runs, with `winget install Gyan.FFmpeg`, is found only after
   Traylit is quit from the tray and started again.
 
