@@ -2,7 +2,7 @@
 
 18 tools: 16 downloaders (YouTube, TikTok, Twitch, Kick, Instagram, Streamable, Dailymotion, X; each as MP4 and MP3), the speed test `netcheck` and the bandwidth limiter `limiter`. All 18 ids are in `ONLINE_PORTED`.
 
-**The most important first:** no download has run against a real platform, no speed test against the public servers, and no limit has ever been switched on. All three are tested against stand-ins only. See "Not tried".
+**The most important first:** one real download has run (see "Tried for real"), and none on the other platforms; no speed test against the public servers, and no limit has ever been switched on. The rest is tested against stand-ins only. See "Not tried".
 
 ## What there is
 
@@ -39,9 +39,13 @@
 
 Measured: the shaper holds 250 kB at 250 kB/s back for 0.93 to 2 s (the test's limits, QUANT's too); a cancelled download ends within a second.
 
+## Tried for real
+
+On 31 December 2026, with the user's consent: the app's own code fetched yt-dlp 2026.12.12 and Node.js v26.15.1 into `%APPDATA%\Traylit\Tools` (both digests right, 46 s with the build of the test), and then a clip of 150 s under Creative Commons from YouTube at 360p. The MP4 had picture and sound and decoded whole. The clip was deleted.
+
 ## Not tried
 
-- **A real download**, on any of the platforms: neither yt-dlp nor Node.js was fetched on this PC. Their addresses, sizes and digests were compared with the lists of their releases (31 December 2026). The arguments were not run through the real yt-dlp either.
+- **A real download** on any platform but YouTube, and as MP3.
 - **A real speed test**, which moves up to 200 MB.
 - **The limiter with its driver**: WinDivert was not fetched, nobody was asked for administrator rights, no trace of Windows' network events was started, and the folder in Program Files was not made.
 - The pages in the running window with a mouse. They were driven through `ui.Scene` and pictured.
