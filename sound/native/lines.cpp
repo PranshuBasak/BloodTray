@@ -364,7 +364,7 @@ extern "C" uint32_t traylit_sound_line_start(uint64_t handle) {
 // 0 while it starts, 1 while it goes on, 2 once it is over or unknown, or the error of Windows.
 extern "C" int32_t traylit_sound_line_state(uint64_t handle) {
     Use line(handle);
-    if (!line) return 2;
+    if (!line || line->dropped) return 2;
     const int32_t code = line->code;
     if (code < 0) return code;
     const uint32_t state = line->state;

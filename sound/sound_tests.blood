@@ -177,7 +177,9 @@ test "a whole line goes from a program through Blood to the speakers, within the
         defer SoundSys.line_stop(line)
         let block = Vec.filled<f32>(2 * BLOCK, UNHEARD)
         let (blocks, peak, longest): (u64, f32, f32) = (0, 0.0, 0.0)
-        for _ in 0..200 {
+        let begun = std.sys.Clock.now()
+        while std.sys.Clock.now() - begun < 2_000_000_000 {
+            // Refused while enough of it waits.
             let _ = SoundSys.line_write(out, block)
             SoundSys.line_wait(10)
             blocks += studio.turn()
