@@ -59,7 +59,7 @@ pub const ONLINE_PORTED: [str; 0] = []
 pub const FILES_PORTED: [str; 0] = []
 pub const DESK_PORTED: [str; 0] = []
 pub const RECORD_PORTED: [str; 0] = []
-pub const SOUND_PORTED: [str; 0] = []
+pub const SOUND_PORTED: [str; 4] = ["mixer", "microphone", "voice", "narration"]
 pub const LINK_PORTED: [str; 0] = []
 
 pub fn is_ported(id: str) -> bool {

@@ -55,6 +55,10 @@ pub struct Mixer {
     priv device: str = "",
 }
 
+pub fn new_mixer() -> Mixer {
+    Mixer {}
+}
+
 /// How many levels of parents are looked at.
 priv const MOST_PARENTS: u64 = 64
 

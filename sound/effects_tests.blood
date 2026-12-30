@@ -268,7 +268,7 @@ test "no effect asks for memory, and each keeps up with the sound" {
         }
         let each = (std.perf.now_ns() - begun) / 200
         let _ = dbg((kind, each / 1000))
-        // A block lasts 10 ms. This build is the slow one, and still has most of that left.
+        // A block lasts 10 ms. The build of the tests is the slow one, and still has most of that left.
         assert each < 5_000_000
     }
 }

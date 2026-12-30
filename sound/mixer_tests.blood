@@ -19,7 +19,7 @@ test "the programs of a device are listed once each, by name, and Traylit is not
             r.sessions.push(Session { pid: 200, level: 60, muted: true, active: false })
             r.sessions.push(Session { pid: 777, active: false })
         })
-        let m = Mixer {}
+        let m = new_mixer()
         let v = m.turn("", .Look)?
         assert v.id == "out-1" && v.devices.len() == 2 && v.devices[1].name == "Headphones"
         assert [row.name.clone() for row in v.rows] == ["Browser", "music", "PID 0", "PID 777"]
@@ -36,7 +36,7 @@ test "the volume and the mute of one program are changed, and of no other" {
     let room = new_room()
     defer std.sync.Shared.release_mutex(move room)
     provide { Pretend(room.share()) } {
-        let m = Mixer {}
+        let m = new_mixer()
         let v = m.turn("out-1", .Volume(300, 73))?
         assert row_of(v, 300).level == 73 && row_of(v, 200).level == 100
         assert row_of(m.turn("out-1", .Mute(300, true))?, 300).muted
@@ -54,7 +54,7 @@ test "a boost plays the program once more, follows its slider and ends with it" 
     let room = new_room()
     defer std.sync.Shared.release_mutex(move room)
     provide { Pretend(room.share()) } {
-        let m = Mixer {}
+        let m = new_mixer()
         assert row_of(m.turn("out-1", .Volume(300, 150))?, 300).level == 150
         let (count, origin, pid, target, percent, started) = asked(room, { mut r => (r.lines.len(), r.lines[0].origin, r.lines[0].pid, r.lines[0].target.clone(), r.lines[0].numbers[1], r.lines[0].started) })
         assert count == 1 && origin == FROM_PROGRAM && pid == 300 && target == "out-1" && percent == 150.0 && started
@@ -75,7 +75,7 @@ test "a boost ends when its program is muted, made quieter, silent or gone, and 
         let room = new_room()
         defer std.sync.Shared.release_mutex(move room)
         provide { Pretend(room.share()) } {
-            let m = Mixer {}
+            let m = new_mixer()
             let _ = m.turn("out-1", .Volume(200, 180))?
             assert m.boosting()
             match step {
@@ -98,7 +98,7 @@ test "a boost whose device goes away says so once, and the volume of Windows is 
     let room = new_room()
     defer std.sync.Shared.release_mutex(move room)
     provide { Pretend(room.share()) } {
-        let m = Mixer {}
+        let m = new_mixer()
         let _ = m.turn("out-1", .Volume(200, 180))?
         asked(room, { mut r => r.breaks = -2004287484 })
         let told = try m.turn("out-1", .Look)
@@ -123,7 +123,7 @@ test "what would be heard twice, or come back to Traylit, is not boosted" {
             // Traylit was started by this one.
             r.sessions.push(Session { pid: 100 })
         })
-        let m = Mixer {}
+        let m = new_mixer()
         let _ = m.turn("out-1", .Volume(200, 150))?
         let child = try m.turn("out-1", .Volume(201, 150))
         assert child is .Err(why) && why == .Overlap

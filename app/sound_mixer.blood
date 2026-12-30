@@ -1,0 +1,189 @@
+namespace traylit.app
+
+// The mixer's page: the programs that play on a device, their volume, a boost above it, and their device.
+
+pub struct MixerState {
+    /// The device whose programs are listed, "" for the default one.
+    pub device: str = "",
+    pub view: Option<traylit.sound.MixerView> = .None,
+    pub trouble: Option<traylit.sound.Trouble> = .None,
+    /// Only list what plays now.
+    pub only_active: bool = false,
+    /// The volume that was set last, for which program and when. Until Windows says the same, an older answer
+    /// does not move the slider back.
+    pub wished: Option<(u32, u32, u64)> = .None,
+}
+
+@derive(Copy, Eq)
+pub enum MixerMsg {
+    OnlyActive(bool),
+    Mute(u32, bool),
+}
+
+/// For how many turns of the loop an answer may still be from before the last change.
+priv const MIXER_WISH_TURNS: u64 = 12
+
+/// How the button is called that opens the list of devices for a program, before its number.
+priv const MIXER_ROUTE: str = "route "
+
+priv fn mixer_row(s: State, pid: u32) -> Option<traylit.sound.Row> {
+    let .Some(view) = s.sound.mixer.view else { return .None }
+    for row in view.rows {
+        if row.pid == pid {
+            return .Some(row.clone())
+        }
+    }
+    .None
+}
+
+priv fn mixer_level(s: State, pid: u32) -> i64 {
+    if mixer_row(s, pid) is .Some(row) { row.level.to_i64() } else { 0 }
+}
+
+priv fn mixer_can_boost(s: State, pid: u32) -> bool {
+    mixer_row(s, pid) is .Some(row) && row.boostable
+}
+
+priv fn mixer_order(s: State, move change: traylit.sound.Change) -> Vec<Ask> {
+    let .Some(view) = s.sound.mixer.view else { return [] }
+    [.Sound(.Mixer(view.id.clone(), change))]
+}
+
+priv fn set_mixer_level(mut s: State, pid: u32, value: i64) -> Vec<Ask> {
+    let level = value.to_u32()
+    if mixer_row(s, pid).is_none() {
+        return []
+    }
+    mixer_show_level(mut s, pid, level)
+    s.sound.mixer.wished = .Some((pid, level, s.sound.turns))
+    s.sound.mixer.trouble = .None
+    mixer_order(s, .Volume(pid, level))
+}
+
+priv fn mixer_show_level(mut s: State, pid: u32, level: u32) {
+    let taken = std.mem.replace(mut s.sound.mixer.view, .None)
+    if move taken is .Some(view) {
+        for row in mut view.rows {
+            if row.pid == pid {
+                row.level = level
+            }
+        }
+        s.sound.mixer.view = .Some(view)
+    }
+}
+
+priv fn update_mixer(mut s: State, msg: MixerMsg) -> Vec<Ask> {
+    match msg {
+        .OnlyActive(yes) => {
+            s.sound.mixer.only_active = yes
+            []
+        }
+        .Mute(pid, yes) => {
+            s.sound.mixer.trouble = .None
+            s.sound.mixer.wished = .None
+            mixer_order(s, .Mute(pid, yes))
+        }
+    }
+}
+
+/// A device was chosen for a program, whose number is in the name of the list.
+priv fn pick_mixer_route(mut s: State, list: str, id: str) -> Vec<Ask> {
+    if !list.starts_with(MIXER_ROUTE) {
+        return []
+    }
+    let pid = ((try std.num.parse_u64(list[MIXER_ROUTE.len()..])).ok() ?? 0).to_u32()
+    s.sound.mixer.trouble = .None
+    if mixer_row(s, pid).is_none() || pid == 0 { [] } else { mixer_order(s, .Route(pid, id.clone())) }
+}
+
+priv fn mixer_answered(mut s: State, move answer: Result<traylit.sound.MixerView, traylit.sound.Trouble>) {
+    match move answer {
+        .Ok(view) => {
+            s.sound.mixer.device = view.id.clone()
+            s.sound.mixer.view = .Some(view)
+            if s.sound.mixer.wished is .Some((pid, level, at)) && s.sound.turns - at < MIXER_WISH_TURNS {
+                mixer_show_level(mut s, pid, level)
+            }
+        }
+        .Err(why) => {
+            s.sound.mixer.trouble = .Some(why)
+            s.sound.mixer.wished = .None
+            if why != .NoBoost && why != .Overlap {
+                // The next question is for the default device.
+                s.sound.mixer.view = .None
+                s.sound.mixer.device = ""
+            }
+        }
+    }
+}
+
+priv fn draw_mixer(s: State, mut v: ui.View<Msg>, compact: bool, width: f32) {
+    let en = s.prefs.en
+    let m = s.sound.mixer
+    if m.trouble is .Some(why) {
+        draw_sound_trouble(s, mut v, why, compact)
+    }
+    let .Some(view) = m.view else {
+        if m.trouble.is_none() {
+            sound_note(mut v, "loading", tr(en, "Načítám zvuková zařízení…", "Loading audio devices…"), muted(), compact)
+        }
+        return
+    }
+    if view.devices.is_empty() {
+        sound_note(mut v, "none", tr(en, "Windows nemá žádný zvukový výstup. Připoj sluchátka nebo reproduktory.", "Windows has no audio output. Connect headphones or speakers."), alarm(), compact)
+        return
+    }
+    draw_sound_device(s, mut v, "mixer", tr(en, "Výstup", "Output"), view.id, view.devices, "", compact, width)
+    let bold_font = bold(if compact { 12.0 } else { 13.0 })
+    let (plain, boost) = (text_style(mut v, bold_font, good()), text_style(mut v, bold_font, sound_gold()))
+    v.row("legend", ui.Box { gap: 18.0 }) { mut v =>
+        v.col("windows", ui.Box { w: .Hug }) { mut v => v.text("words", "Windows  0–100 %", plain) }
+        v.col("boost", ui.Box { w: .Hug }) { mut v => v.text("words", tr(en, "Zesílení  101–200 %", "Boost  101–200 %"), boost) }
+    }
+    sound_switch(mut v, "active", tr(en, "Jen aktivní aplikace", "Only active apps"), m.only_active, compact, .Sound(.Mixer(.OnlyActive(!m.only_active))))
+    let shown: u64 = 0
+    for row in view.rows {
+        if m.only_active && !row.active {
+            continue
+        }
+        shown += 1
+        draw_mixer_row(s, mut v, row, view.devices, compact, width)
+    }
+    if shown == 0 {
+        sound_note(mut v, "empty", tr(en, "Spusť v aplikaci zvuk nebo vyber jiný výstup.", "Play audio in an app or select another output."), ink(), compact)
+    }
+    sound_hint(mut v, "hint", tr(en, "Bílá čárka značí 100 %. Do 100 % platí hlasitost Windows a zůstane i po ukončení Traylitu. Nad 100 % Traylit přimíchá zvuk programu a jeho podprocesů ještě jednou a limiter hlídá, aby se nepřebudil. Může vzniknout krátká ozvěna. Zesílení skončí při ztlumení, změně výstupu a s Traylitem.", "The white mark is 100%. Up to 100% this is the volume of Windows, which stays after Traylit exits. Above 100% Traylit adds the sound of the program and its children once more, and a limiter keeps it from clipping. It may cause a short echo. A boost ends when you mute, switch outputs or exit Traylit."), compact)
+}
+
+/// One program: its name, its device, the mute, and the volume as a box and a slider.
+priv fn draw_mixer_row(s: State, mut v: ui.View<Msg>, row: traylit.sound.Row, devices: Vec<traylit.sound.Device>, compact: bool, width: f32) {
+    let en = s.prefs.en
+    let name = if row.pid == 0 { tr(en, "Systémové zvuky", "System sounds") } else { "${row.name}  ·  ${row.pid}" }
+    let key = "$MIXER_ROUTE${row.pid}"
+    let open = s.sound.open_list == key
+    let height: f32 = if compact { 27.0 } else { 34.0 }
+    let small: f32 = if compact { 60.0 } else { 84.0 }
+    let sides = (if row.pid != 0 { 3.0f32 } else { 2.0 }) * (small + CHOICE_GAP)
+    let font = bold(if compact { 13.0 } else { 15.0 })
+    let words = fit(mut v, name, font, width - sides - 6.0)
+    let st = text_style(mut v, font, if row.active { ink() } else { muted() })
+    v.col("app ${row.pid}", ui.Box { gap: 2.0 }) { mut v =>
+        v.row("head", ui.Box { h: .Fixed(height), align: .Center, gap: CHOICE_GAP }) { mut v =>
+            v.col("name", ui.Box {}) { mut v =>
+                v.text("words", words, st)
+            }
+            if row.pid != 0 {
+                let own = !row.route.is_empty()
+                sound_toggle(mut v, "route", tr(en, "Výstup", "Output"), "${tr(en, "Výstup pro", "Output for")} ${row.name}", own || open, small, height, compact, .Sound(.OpenList(key.clone())))
+            }
+            let mute = if row.muted { tr(en, "Zapnout", "Unmute") } else { tr(en, "Ztlumit", "Mute") }
+            sound_toggle(mut v, "mute", mute, "$mute: $name", row.muted, small, height, compact, .Sound(.Mixer(.Mute(row.pid, !row.muted))))
+            sound_box(s, mut v, .App(row.pid), "${tr(en, "Hlasitost", "Volume")}: $name", small, compact)
+        }
+        sound_slider(s, mut v, .App(row.pid), "${tr(en, "Hlasitost", "Volume")}: $name", traylit.sound.MOST_PERCENT.to_i64(), 100, row.muted, width)
+        if open {
+            draw_sound_list(mut v, devices, row.route, tr(en, "Jako Windows", "Same as Windows"), compact, width)
+            sound_hint(mut v, "about", tr(en, "Windows si výstup programu pamatuje i po ukončení Traylitu. Některé programy ho použijí až po restartu.", "Windows remembers the output of a program after Traylit exits. Some programs only use it after a restart."), compact)
+        }
+    }
+}

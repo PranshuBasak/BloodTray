@@ -1,0 +1,456 @@
+namespace traylit.app
+
+// The microphone's page: its level in Windows, the boost of its amplifier and beyond, and listening to
+// oneself. The microphone is only open while the user listens.
+
+pub struct MicrophoneState {
+    /// The microphone, "" for the default one.
+    pub device: str = "",
+    pub view: Option<traylit.sound.MicView> = .None,
+    pub trouble: Option<traylit.sound.Trouble> = .None,
+    /// The second tab: listening.
+    pub listen_tab: bool = false,
+    /// The boost that is typed or slid and not yet applied, and whether one is on its way.
+    pub draft: Option<str> = .None,
+    pub applying: bool = false,
+    /// The level that was set last, and when.
+    pub wished: Option<(u32, u64)> = .None,
+    /// Where the user listens, "" until there is an output, how loud, and with the noise filter.
+    pub output: str = "",
+    pub percent: i64 = 20,
+    pub hush: bool = false,
+    pub listening: bool = false,
+    pub live: Option<SoundLive> = .None,
+    /// How loud it was lately, falling slowly.
+    pub level: f32 = 0.0,
+    /// Why listening ended by itself.
+    pub broke: Option<traylit.sound.Trouble> = .None,
+    /// A boost of Traylit's own can be very loud, so the volume was turned down once.
+    pub careful: bool = false,
+}
+
+pub enum MicrophoneMsg {
+    Tab(u64),
+    Mute(bool),
+    /// The boost, as it is typed or as the slider gives it.
+    Draft(str),
+    Apply,
+    Hush(bool),
+    Listen,
+    StopListening,
+    Heard(SoundLive),
+}
+
+/// The loudest that listening starts with when Traylit makes the microphone louder than Windows can.
+priv const MICROPHONE_CAREFUL: i64 = 5
+
+/// How far the slider goes beyond the limit of Windows, in decibels. More can be typed.
+priv const MICROPHONE_BEYOND: f32 = 30.0
+
+priv fn microphone_id(s: State) -> str {
+    if s.sound.microphone.view is .Some(v) { v.id.clone() } else { "" }
+}
+
+/// What Traylit adds to this microphone, in decibels.
+priv fn microphone_extra(s: State) -> f32 {
+    let text = s.prefs.options.lookup("microphone.extra.${microphone_id(s)}") ?? ""
+    let x = (try std.num.parse_f64(text)).ok() ?? 0.0
+    if x.is_finite() { std.f64.clamp(x, 0.0, traylit.sound.MOST_DB.to_f64()).to_f32() } else { 0.0 }
+}
+
+/// How the boost of the microphone stands now.
+priv fn microphone_plan(s: State) -> Option<traylit.sound.Plan> {
+    let .Some(view) = s.sound.microphone.view else { return .None }
+    let trim = traylit.sound.read_trim(s.prefs.options.lookup("microphone.trim.${view.id}") ?? "")
+    .Some(traylit.sound.plan_now(view.amplifier ?? traylit.sound.NO_AMPLIFIER, view.input, trim, microphone_extra(s)))
+}
+
+/// The boost that is wanted and would change something.
+priv fn microphone_wish(s: State) -> Option<traylit.sound.Plan> {
+    let .Some(now) = microphone_plan(s) else { return .None }
+    let .Some(draft) = s.sound.microphone.draft else { return .None }
+    let wanted = traylit.sound.read_gain(draft)?
+    let plan = now.for_total(wanted)?
+    if plan.changes() { .Some(plan) } else { .None }
+}
+
+priv fn stop_microphone(mut s: State) -> Vec<Ask> {
+    s.sound.microphone.live = .None
+    s.sound.microphone.level = 0.0
+    if std.mem.replace(mut s.sound.microphone.listening, false) { [.Sound(.StopListening)] } else { [] }
+}
+
+/// The page goes out of sight, and nobody is to hear a microphone they do not see.
+priv fn leave_microphone(mut s: State) -> Vec<Ask> {
+    s.sound.microphone.draft = .None
+    s.sound.microphone.listen_tab = false
+    s.sound.microphone.careful = false
+    s.sound.microphone.percent = 20
+    s.sound.microphone.broke = .None
+    stop_microphone(mut s)
+}
+
+priv fn pick_microphone(mut s: State, id: str) -> Vec<Ask> {
+    let asks = stop_microphone(mut s)
+    s.sound.microphone.device = id.clone()
+    s.sound.microphone.draft = .None
+    s.sound.microphone.trouble = .None
+    s.sound.microphone.broke = .None
+    asks.append_move(sound_ask(mut s))
+    asks
+}
+
+priv fn pick_microphone_output(mut s: State, id: str) -> Vec<Ask> {
+    s.sound.microphone.output = id.clone()
+    s.sound.microphone.broke = .None
+    stop_microphone(mut s)
+}
+
+priv fn set_microphone_level(mut s: State, value: i64) -> Vec<Ask> {
+    let id = microphone_id(s)
+    if id.is_empty() {
+        return []
+    }
+    let level = value.to_u32()
+    show_microphone_level(mut s, level)
+    s.sound.microphone.wished = .Some((level, s.sound.turns))
+    s.sound.microphone.trouble = .None
+    [.Sound(.Microphone(id, .Level(level)))]
+}
+
+priv fn show_microphone_level(mut s: State, level: u32) {
+    let taken = std.mem.replace(mut s.sound.microphone.view, .None)
+    if move taken is .Some(view) {
+        view.level = level
+        s.sound.microphone.view = .Some(view)
+    }
+}
+
+priv fn update_microphone(mut s: State, msg: MicrophoneMsg) -> Vec<Ask> {
+    match msg {
+        .Tab(i) => {
+            s.sound.microphone.listen_tab = i == 1
+            if i == 1 && !s.sound.microphone.careful && microphone_extra(s) > 0.0 && !s.sound.microphone.listening {
+                s.sound.microphone.careful = true
+                s.sound.microphone.percent = std.num.min(s.sound.microphone.percent, MICROPHONE_CAREFUL)
+            }
+            []
+        }
+        .Mute(yes) => {
+            let id = microphone_id(s)
+            let asks = if yes { stop_microphone(mut s) } else { [] }
+            if !id.is_empty() {
+                asks.push(.Sound(.Microphone(id, .Mute(yes))))
+            }
+            asks
+        }
+        .Draft(text) => {
+            s.sound.microphone.draft = .Some(text.clone())
+            []
+        }
+        .Apply => {
+            let .Some(plan) = microphone_wish(s) else { return [] }
+            if s.sound.microphone.applying {
+                return []
+            }
+            let asks: Vec<Ask> = []
+            if plan.extra != plan.extra_before {
+                // Nobody is to be startled by their own voice.
+                asks.append_move(stop_microphone(mut s))
+                if plan.extra > 0.0 {
+                    s.sound.microphone.percent = std.num.min(s.sound.microphone.percent, MICROPHONE_CAREFUL)
+                }
+            }
+            s.sound.microphone.applying = true
+            s.sound.microphone.trouble = .None
+            asks.push(.Sound(.Microphone(microphone_id(s), .Apply(plan))))
+            asks
+        }
+        .Hush(yes) => {
+            s.sound.microphone.hush = yes
+            [.Sound(.ListenKnob(.Hush, if yes { 1.0 } else { 0.0 }))]
+        }
+        .Listen => start_microphone(mut s),
+        .StopListening => stop_microphone(mut s),
+        .Heard(live) => microphone_heard(mut s, live),
+    }
+}
+
+priv fn start_microphone(mut s: State) -> Vec<Ask> {
+    let mic = microphone_id(s)
+    let muted = s.sound.microphone.view is .Some(v) && v.muted
+    let m = s.sound.microphone
+    if s.sound.here != "microphone" || mic.is_empty() || m.output.is_empty() || muted || m.listening {
+        return []
+    }
+    let order: SoundOrder = .Listen { mic, output: m.output.clone(), percent: m.percent.to_u32(), gain: microphone_extra(s), hush: m.hush }
+    s.sound.microphone.listening = true
+    s.sound.microphone.broke = .None
+    s.sound.microphone.level = 0.0
+    [.Sound(order)]
+}
+
+priv fn microphone_heard(mut s: State, live: SoundLive) -> Vec<Ask> {
+    if !s.sound.microphone.listening {
+        return []
+    }
+    s.sound.microphone.live = .Some(live)
+    s.sound.microphone.level = std.f32.max(live.peak, s.sound.microphone.level * 0.86)
+    match live.standing {
+        .Starts | .Goes => [],
+        .Ended => stop_microphone(mut s),
+        .Broken(why) => {
+            s.sound.microphone.broke = .Some(why)
+            stop_microphone(mut s)
+        }
+    }
+}
+
+priv fn microphone_answered(mut s: State, move answer: Result<traylit.sound.MicView, traylit.sound.Trouble>) -> Vec<Ask> {
+    let asks: Vec<Ask> = []
+    match move answer {
+        .Ok(view) => {
+            let before = microphone_id(s)
+            if view.id != before {
+                s.sound.microphone.draft = .None
+                if !before.is_empty() {
+                    asks.append_move(stop_microphone(mut s))
+                }
+            }
+            if !sound_has(view.outputs, s.sound.microphone.output) {
+                asks.append_move(stop_microphone(mut s))
+                s.sound.microphone.output = if view.outputs.is_empty() { "" } else { view.outputs[0].id.clone() }
+            }
+            if view.muted {
+                asks.append_move(stop_microphone(mut s))
+            }
+            asks.append_move(keep_microphone_gain(mut s, view))
+            s.sound.microphone.device = view.id.clone()
+            s.sound.microphone.view = .Some(view)
+            if s.sound.microphone.wished is .Some((level, at)) && s.sound.turns - at < MIXER_WISH_TURNS {
+                show_microphone_level(mut s, level)
+            }
+        }
+        .Err(why) => {
+            asks.append_move(stop_microphone(mut s))
+            s.sound.microphone.trouble = .Some(why)
+            s.sound.microphone.applying = false
+            s.sound.microphone.wished = .None
+            if why != .Changed {
+                s.sound.microphone.view = .None
+                s.sound.microphone.device = ""
+            }
+        }
+    }
+    asks
+}
+
+/// Keeps what was just applied to a microphone, and forgets a trim that somebody has undone by hand.
+priv fn keep_microphone_gain(mut s: State, view: traylit.sound.MicView) -> Vec<Ask> {
+    let (extra_name, trim_name) = ("microphone.extra.${view.id}", "microphone.trim.${view.id}")
+    let had = s.prefs.options.contains(extra_name) || s.prefs.options.contains(trim_name)
+    let trim = traylit.sound.read_trim(s.prefs.options.lookup(trim_name) ?? "")
+    let kept = trim
+    if view.applied is .Some((base, extra)) {
+        s.sound.microphone.applying = false
+        s.sound.microphone.draft = .None
+        if extra > 0.0 {
+            s.prefs.options.insert(extra_name, traylit.core.show_f64(extra.to_f64()))
+        } else {
+            let _ = s.prefs.options.remove(extra_name)
+        }
+        if view.amplifier is .Some(a) && view.input is .Some(i) {
+            kept = .Some(traylit.sound.Trim { base, amplifier: a.now, input: i.now })
+        }
+    }
+    let good_one = kept is .Some(t) && view.amplifier is .Some(a) && view.input is .Some(i) && t.base > i.now && t.fits(a, i)
+    if !good_one {
+        kept = .None
+    }
+    if kept is .Some(t) {
+        s.prefs.options.insert(trim_name, t.write())
+    } else {
+        let _ = s.prefs.options.remove(trim_name)
+    }
+    if view.applied.is_some() || (had && kept != trim) { [.SavePrefs] } else { [] }
+}
+
+priv fn draw_microphone(s: State, mut v: ui.View<Msg>, compact: bool, width: f32) {
+    let en = s.prefs.en
+    let m = s.sound.microphone
+    if m.trouble is .Some(why) {
+        draw_sound_trouble(s, mut v, why, compact)
+    }
+    let .Some(view) = m.view else {
+        if m.trouble.is_none() {
+            sound_note(mut v, "loading", tr(en, "Načítám zvuková zařízení…", "Loading audio devices…"), muted(), compact)
+        }
+        return
+    }
+    if view.devices.is_empty() {
+        sound_note(mut v, "none", tr(en, "Mikrofon nenalezen. Připoj ho a zkus to znovu.", "No microphone detected. Connect one and try again."), alarm(), compact)
+        return
+    }
+    draw_sound_device(s, mut v, "microphone", tr(en, "Mikrofon", "Microphone"), view.id, view.devices, "", compact, width)
+    v.col("tabs", ui.Box {}) { mut v =>
+        choices(mut v, [tr(en, "Hlasitost", "Levels"), tr(en, "Odposlech", "Listen")], if m.listen_tab { 1 } else { 0 }, compact, { i => Msg.Sound(.Microphone(.Tab(i))) })
+    }
+    if m.listen_tab {
+        draw_microphone_listening(s, mut v, view, compact, width)
+        return
+    }
+    if m.listening {
+        draw_microphone_button(s, mut v, view, compact, width)
+    }
+    let small: f32 = if compact { 60.0 } else { 84.0 }
+    let height: f32 = if compact { 27.0 } else { 34.0 }
+    let name = tr(en, "Vstup Windows", "Windows input")
+    let st = text_style(mut v, bold(if compact { 13.0 } else { 15.0 }), ink())
+    v.col("input", ui.Box { gap: 2.0 }) { mut v =>
+        v.row("head", ui.Box { h: .Fixed(height), align: .Center, gap: CHOICE_GAP }) { mut v =>
+            v.col("name", ui.Box {}) { mut v => v.text("words", name, st) }
+            let mute = if view.muted { tr(en, "Zapnout", "Unmute") } else { tr(en, "Ztlumit", "Mute") }
+            sound_toggle(mut v, "mute", mute, mute, view.muted, small, height, compact, .Sound(.Microphone(.Mute(!view.muted))))
+            sound_box(s, mut v, .MicrophoneLevel, name, small, compact)
+        }
+        sound_slider(s, mut v, .MicrophoneLevel, name, 100, 100, view.muted, width)
+    }
+    draw_microphone_boost(s, mut v, compact, width)
+}
+
+/// The boost: how it stands, a slider and a box for another one, and the button that applies it.
+priv fn draw_microphone_boost(s: State, mut v: ui.View<Msg>, compact: bool, width: f32) {
+    let en = s.prefs.en
+    let m = s.sound.microphone
+    let .Some(now) = microphone_plan(s) else { return }
+    let b = now.before
+    let font = bold(if compact { 13.0 } else { 15.0 })
+    let (title, value_style) = (text_style(mut v, font, sound_gold()), text_style(mut v, font, ink()))
+    v.row("boost head", ui.Box { align: .Center, justify: .SpaceBetween }) { mut v =>
+        v.col("name", ui.Box { w: .Hug }) { mut v => v.text("words", tr(en, "Zesílení mikrofonu", "Microphone boost"), title) }
+        v.col("now", ui.Box { w: .Hug }) { mut v => v.text("words", "${tr(en, "Nyní", "Now")}  ${traylit.sound.show_gain(now.total())} dB", value_style) }
+    }
+    let shown = if m.draft is .Some(text) { text.clone() } else { traylit.sound.show_gain(now.total()) }
+    let wanted = traylit.sound.read_gain(shown)
+    let plan: Option<traylit.sound.Plan> = if wanted is .Some(db) { now.for_total(db) } else { .None }
+    let (side, small): (f32, f32) = if compact { (72.0, 66.0) } else { (100.0, 92.0) }
+    let ready = !m.applying && microphone_wish(s).is_some()
+    v.row("boost", ui.Box { h: .Fixed(if compact { 32.0 } else { 38.0 }), align: .Center, gap: 10.0 }) { mut v =>
+        v.col("slide", ui.Box {}) { mut v =>
+            draw_microphone_slider(mut v, b, wanted ?? now.total(), en, width - side - small - 20.0)
+        }
+        v.col("typed", ui.Box { w: .Fixed(small) }) { mut v =>
+            line_field(mut v, "field", tr(en, "Zesílení v dB", "Boost in dB"), shown, compact, plan.is_none(), .Center, { move text => Msg.Sound(.Microphone(.Draft(move text))) })
+            v.on_key(.Enter, ui.Mods {}, .Sound(.Microphone(.Apply)))
+        }
+        v.col("apply", ui.Box { w: .Fixed(side) }) { mut v =>
+            action(mut v, "button", if m.applying { "…" } else { tr(en, "Použít", "Apply") }, .Primary, ready, if compact { 30.0 } else { 34.0 }, compact, .Sound(.Microphone(.Apply)))
+        }
+    }
+    let (words, color) = microphone_boost_words(now, plan, wanted ?? now.total(), en)
+    let st = text_style(mut v, regular(if compact { 12.0 } else { 13.0 }), color)
+    v.text("result", words, st)
+    if plan is .Some(p) && p.extra > 0.0 {
+        let gold = text_style(mut v, regular(if compact { 12.0 } else { 13.0 }), sound_gold())
+        v.text("beyond", tr(en, "Nad limit jen pro odposlech v Traylitu. Vysoké hodnoty zkreslují zvuk.", "Extra gain only affects listening in Traylit. High values distort audio."), gold)
+    } else if m.draft.is_none() {
+        sound_hint(mut v, "more", tr(en, "Vyšší číslo napiš do pole. Nad limit Windows platí jen při odposlechu v Traylitu.", "Type a higher value in the box. Boost above the Windows limit only applies when you listen in Traylit."), compact)
+    }
+}
+
+/// What the plan does, in numbers, and its colour.
+priv fn microphone_boost_words(now: traylit.sound.Plan, plan: Option<traylit.sound.Plan>, wanted: f32, en: bool) -> (str, ui.Color) {
+    let most = traylit.sound.show_gain(traylit.sound.MOST_DB)
+    let .Some(p) = plan else {
+        return ("${tr(en, "Zadej hodnotu v rozsahu", "Enter a value in the range")} ${traylit.sound.show_gain(now.before.least)}–$most dB", alarm())
+    }
+    let gain = traylit.sound.show_gain(p.gain())
+    if p.extra > 0.0 {
+        return ("Windows  $gain dB   +   Traylit  ${traylit.sound.show_gain(p.extra)} dB", sound_blue())
+    }
+    if now.extra > 0.0 {
+        return ("Windows  $gain dB   ·   Traylit  0 dB", good())
+    }
+    if p.windows != p.base || p.windows != now.windows {
+        let words = "${traylit.sound.show_gain(p.amplifier)} dB  −  ${traylit.sound.show_gain(p.base - p.windows)} dB (Windows)  =  $gain dB"
+        return (words, if p.changes() { sound_gold() } else { muted() })
+    }
+    if p.changes() || std.f32.abs(wanted - p.gain()) > 0.005 {
+        return ("${tr(en, "Výsledek", "Result")} $gain dB", if p.changes() { sound_gold() } else { muted() })
+    }
+    ("Windows  ${traylit.sound.show_gain(now.before.most)} dB   ·   Traylit  $most dB", muted())
+}
+
+/// The message for this boost on the slider, in whole or half decibels.
+priv fn microphone_draft(b: traylit.sound.Range, db: f32) -> Msg {
+    let half = std.f32.round(db * 2.0) / 2.0
+    .Sound(.Microphone(.Draft(traylit.sound.show_gain(std.f32.clamp(half, b.least, b.most + MICROPHONE_BEYOND)))))
+}
+
+/// The slider of the boost, in half decibels: what Windows can do in gold, and what Traylit adds in blue.
+priv fn draw_microphone_slider(mut v: ui.View<Msg>, b: traylit.sound.Range, value: f32, en: bool, width: f32) {
+    let travel = width - 2.0 * KNOB
+    let end = b.most + MICROPHONE_BEYOND
+    let along = travel * std.f32.clamp((value - b.least) / (end - b.least), 0.0, 1.0)
+    let limit = travel * (b.most - b.least) / (end - b.least)
+    v.stack("slider", ui.Box { w: .Fixed(width), h: .Fixed(28.0) }) { mut v =>
+        hit_area(mut v, tr(en, "Zesílení mikrofonu", "Microphone boost"), framed(ui.Color.clear(), ui.Color.clear(), ui.Color.clear()), microphone_draft(b, value + 0.5))
+        v.describe(0, "${traylit.sound.show_gain(value)} dB")
+        v.on_drag { event =>
+            let room = event.rect.w - 2.0 * KNOB
+            let part = if room > 0.0 { std.f32.clamp((event.x - event.rect.x - KNOB) / room, 0.0, 1.0) } else { 0.0 }
+            if event.kind == .Cancel { .None } else { .Some(microphone_draft(b, b.least + part * (end - b.least))) }
+        }
+        v.on_key(.Left, ui.Mods {}, microphone_draft(b, value - 0.5))
+        v.on_key(.Down, ui.Mods {}, microphone_draft(b, value - 0.5))
+        v.on_key(.Right, ui.Mods {}, microphone_draft(b, value + 0.5))
+        v.on_key(.Up, ui.Mods {}, microphone_draft(b, value + 0.5))
+        v.on_key(.PageDown, ui.Mods {}, microphone_draft(b, value - 5.0))
+        v.on_key(.PageUp, ui.Mods {}, microphone_draft(b, value + 5.0))
+        v.on_key(.Home, ui.Mods {}, microphone_draft(b, b.least))
+        v.on_key(.End, ui.Mods {}, microphone_draft(b, b.most))
+        let parts: Vec<(f32, ui.Color)> = [
+            (std.f32.min(along, limit), sound_gold()),
+            (std.f32.max(limit - along, 0.0), rgb(55, 55, 62)),
+            (std.f32.max(along - limit, 0.0), sound_blue()),
+            (travel - std.f32.max(along, limit), rgb(58, 70, 105)),
+        ]
+        draw_sound_rail(mut v, parts, along, if limit > 0.0 { .Some(limit) } else { .None }, if along > limit { sound_blue() } else { sound_gold() })
+    }
+}
+
+priv fn draw_microphone_listening(s: State, mut v: ui.View<Msg>, view: traylit.sound.MicView, compact: bool, width: f32) {
+    let en = s.prefs.en
+    let m = s.sound.microphone
+    if view.outputs.is_empty() {
+        sound_note(mut v, "nowhere", tr(en, "Připoj sluchátka nebo reproduktory.", "Connect headphones or speakers."), alarm(), compact)
+        return
+    }
+    let extra = microphone_extra(s)
+    if extra > 0.0 {
+        sound_note(mut v, "loud", "Traylit +${traylit.sound.show_gain(extra)} dB  ·  ${tr(en, "Začni potichu", "Start at low volume")}", sound_gold(), compact)
+    }
+    draw_sound_device(s, mut v, "listen", tr(en, "Přehrát do", "Listen on"), m.output, view.outputs, "", compact, width)
+    draw_sound_number(s, mut v, .ListenLevel, tr(en, "Hlasitost", "Volume"), compact, width)
+    sound_switch(mut v, "hush", tr(en, "Potlačit šum", "Noise filter"), m.hush, compact, .Sound(.Microphone(.Hush(!m.hush))))
+    draw_microphone_button(s, mut v, view, compact, width)
+    if view.muted {
+        sound_note(mut v, "muted", tr(en, "Nejdřív zapni mikrofon na kartě Hlasitost.", "Unmute the microphone in Levels first."), sound_gold(), compact)
+    }
+    if m.broke is .Some(why) {
+        sound_note(mut v, "broke", sound_trouble_words(why, en), alarm(), compact)
+    }
+    sound_hint(mut v, "hint", tr(en, "Použij sluchátka, jinak se zvuk vrací do mikrofonu. Zesílení můžeš ladit i na kartě Hlasitost. Odposlech skončí, když stránku opustíš.", "Use headphones, or the sound comes back into the microphone. Adjust gain in Levels while listening. Listening ends when you leave the page."), compact)
+}
+
+priv fn draw_microphone_button(s: State, mut v: ui.View<Msg>, view: traylit.sound.MicView, compact: bool, width: f32) {
+    let en = s.prefs.en
+    let m = s.sound.microphone
+    let height = button_height(compact)
+    if m.listening {
+        draw_sound_meter(s, mut v, m.level, m.level >= 0.99, compact, width)
+        action(mut v, "stop", tr(en, "Vypnout odposlech", "Stop listening"), .Plain, true, height, compact, .Sound(.Microphone(.StopListening)))
+    } else {
+        action(mut v, "listen", tr(en, "Poslechnout se", "Listen to myself"), .Primary, !view.muted, height, compact, .Sound(.Microphone(.Listen)))
+    }
+}

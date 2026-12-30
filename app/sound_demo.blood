@@ -1,0 +1,58 @@
+namespace traylit.app
+
+// Made-up devices and programs for pictures of these pages, and for their tests. A picture shows nothing of
+// the PC it is taken on, and nothing on it is opened.
+
+priv fn sound_demo_device(id: str, name: str) -> traylit.sound.Device {
+    traylit.sound.Device { id: id.clone(), name: name.clone() }
+}
+
+priv fn sound_demo_outputs() -> Vec<traylit.sound.Device> {
+    [sound_demo_device("out-1", "Speakers (High Definition Audio Device)"), sound_demo_device("out-2", "Headphones (USB Audio)"), sound_demo_device("out-3", "CABLE Input (VB-Audio Virtual Cable)")]
+}
+
+priv fn sound_demo_inputs() -> Vec<traylit.sound.Device> {
+    [sound_demo_device("mic-1", "Microphone (High Definition Audio Device)"), sound_demo_device("mic-2", "Headset (USB Audio)")]
+}
+
+priv fn mixer_demo() -> traylit.sound.MixerView {
+    let rows: Vec<traylit.sound.Row> = [
+        traylit.sound.Row { pid: 9420, name: "browser", level: 90, muted: true },
+        traylit.sound.Row { pid: 8132, name: "chat", level: 80, active: true, boostable: true, route: "out-2" },
+        traylit.sound.Row { pid: 1284, name: "music", level: 145, active: true, boostable: true },
+        traylit.sound.Row { pid: 0, name: "", level: 100 },
+    ]
+    traylit.sound.MixerView { id: "out-1", devices: sound_demo_outputs(), rows }
+}
+
+priv fn microphone_demo() -> traylit.sound.MicView {
+    traylit.sound.MicView {
+        id: "mic-1",
+        devices: sound_demo_inputs(),
+        outputs: sound_demo_outputs(),
+        level: 100,
+        input: .Some(traylit.sound.Range { least: -34.5, most: 12.0, step: 1.5, now: 12.0 }),
+        amplifier: .Some(traylit.sound.Range { least: 0.0, most: 30.0, step: 10.0, now: 10.0 }),
+    }
+}
+
+/// Fills the page of the open tool for a picture, if it is one of this area.
+priv fn sound_pictured(mut s: State) {
+    if area_of(open_id(s)) != .Some(.Sound) {
+        return
+    }
+    s.sound.pictured = true
+    s.sound.here = open_id(s)
+    s.sound.listed = true
+    s.sound.inputs = sound_demo_inputs()
+    s.sound.outputs = sound_demo_outputs()
+    s.sound.mixer.view = .Some(mixer_demo())
+    s.sound.microphone.view = .Some(microphone_demo())
+    s.sound.microphone.output = "out-2"
+    voice_listed(mut s)
+    s.sound.narration.loaded = true
+    s.sound.narration.mic = "mic-1"
+    s.sound.narration.open = true
+    s.sound.narration.gain = 13
+    s.sound.narration.level = 0.32
+}

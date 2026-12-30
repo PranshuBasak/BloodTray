@@ -1,0 +1,196 @@
+namespace traylit.app
+
+// The voice changer's page. The changed voice goes on while other pages show, until it is stopped here or the
+// app ends. It changes how high and how bright a voice is; it does not make it sound like somebody else's.
+
+pub struct VoiceState {
+    pub mic: str = "",
+    pub output: str = "",
+    /// In per cent.
+    pub percent: i64 = 45,
+    /// In halves of a half tone, and in steps of 5 per cent.
+    pub halftones: i64 = 0,
+    pub tone: i64 = 0,
+    pub loaded: bool = false,
+    pub on: bool = false,
+    pub live: Option<SoundLive> = .None,
+    pub level: f32 = 0.0,
+    pub trouble: Option<traylit.sound.Trouble> = .None,
+}
+
+@derive(Copy, Eq)
+pub enum VoiceMsg {
+    /// One of `VOICES`.
+    Preset(u64),
+    Start,
+    Stop,
+    Heard(SoundLive),
+}
+
+/// Ready voices: the height and the tone of each.
+priv const VOICES: [(i64, i64); 4] = [(-8, -8), (0, 0), (6, 8), (12, 4)]
+
+/// Where the maker of the virtual cable offers it.
+priv const VOICE_CABLE_PAGE: str = "vb-audio.com/Cable"
+
+/// The number of a device that goes to other programs as a microphone, if there is one.
+priv fn voice_cable(outputs: Vec<traylit.sound.Device>) -> Option<str> {
+    for one in outputs {
+        if std.text.ascii_lower_str(one.name).contains("cable input") {
+            return .Some(one.id.clone())
+        }
+    }
+    .None
+}
+
+/// The devices are known: what was chosen before stays if it is still there.
+priv fn voice_listed(mut s: State) {
+    if !s.sound.voice.loaded {
+        s.sound.voice.loaded = true
+        s.sound.voice.mic = s.prefs.options.lookup("voice.microphone") ?? ""
+        s.sound.voice.output = s.prefs.options.lookup("voice.output") ?? ""
+        s.sound.voice.percent = sound_kept(s, "voice.level", 45, 0, 100)
+        s.sound.voice.halftones = sound_kept(s, "voice.pitch", 0, -18, 18)
+        s.sound.voice.tone = sound_kept(s, "voice.tone", 0, -15, 15)
+    }
+    if s.sound.voice.on {
+        return
+    }
+    if !sound_has(s.sound.inputs, s.sound.voice.mic) {
+        s.sound.voice.mic = if s.sound.inputs.is_empty() { "" } else { s.sound.inputs[0].id.clone() }
+    }
+    if !sound_has(s.sound.outputs, s.sound.voice.output) {
+        // Never the loudspeakers by itself: they would come back into the microphone.
+        s.sound.voice.output = voice_cable(s.sound.outputs) ?? ""
+    }
+}
+
+priv fn set_voice_knob(mut s: State, k: SoundKnob, n: i64) -> Vec<Ask> {
+    let (name, line, value): (str, traylit.sound.Knob, f32) = match k {
+        .Halftones => {
+            s.sound.voice.halftones = n
+            ("voice.pitch", .Halftones, n.to_f32() / 2.0)
+        }
+        .Tone => {
+            s.sound.voice.tone = n
+            ("voice.tone", .Tone, n.to_f32() / 20.0)
+        }
+        _ => {
+            s.sound.voice.percent = n
+            ("voice.level", .Level, n.to_f32())
+        }
+    }
+    let asks = sound_keep(mut s, name, "$n")
+    if s.sound.voice.on {
+        asks.push(.Sound(.VoiceKnob(line, value)))
+    }
+    asks
+}
+
+priv fn update_voice(mut s: State, msg: VoiceMsg) -> Vec<Ask> {
+    match msg {
+        .Preset(i) => {
+            if i >= VOICES.len() {
+                return []
+            }
+            let (halftones, tone) = VOICES[i]
+            let asks = set_voice_knob(mut s, .Halftones, halftones)
+            asks.append_move(set_voice_knob(mut s, .Tone, tone))
+            asks
+        }
+        .Start => {
+            let c = s.sound.voice
+            if c.on || !sound_has(s.sound.inputs, c.mic) || !sound_has(s.sound.outputs, c.output) {
+                return []
+            }
+            let order: SoundOrder = .Voice { mic: c.mic.clone(), output: c.output.clone(), percent: c.percent.to_u32(), halftones: c.halftones.to_f32() / 2.0, tone: c.tone.to_f32() / 20.0 }
+            s.sound.voice.on = true
+            s.sound.voice.trouble = .None
+            s.sound.voice.level = 0.0
+            [.Sound(order)]
+        }
+        .Stop => stop_voice(mut s),
+        .Heard(live) => {
+            if !s.sound.voice.on {
+                return []
+            }
+            s.sound.voice.live = .Some(live)
+            s.sound.voice.level = std.f32.max(live.peak, s.sound.voice.level * 0.86)
+            match live.standing {
+                .Starts | .Goes => [],
+                .Ended => stop_voice(mut s),
+                .Broken(why) => {
+                    s.sound.voice.trouble = .Some(why)
+                    let asks = stop_voice(mut s)
+                    // Whoever is spoken to hears nothing any more, and the page may not be in sight.
+                    if s.sound.here != "voice" {
+                        asks.push(.Notify(title_of(s, "voice"), sound_trouble_words(why, s.prefs.en)))
+                    }
+                    asks
+                }
+            }
+        }
+    }
+}
+
+priv fn stop_voice(mut s: State) -> Vec<Ask> {
+    s.sound.voice.live = .None
+    s.sound.voice.level = 0.0
+    if std.mem.replace(mut s.sound.voice.on, false) { [.Sound(.StopVoice)] } else { [] }
+}
+
+priv fn draw_voice(s: State, mut v: ui.View<Msg>, compact: bool, width: f32) {
+    let en = s.prefs.en
+    let c = s.sound.voice
+    if c.on {
+        let goes = c.live is .Some(live) && live.standing == .Goes
+        let st = text_style(mut v, bold(if compact { 13.0 } else { 15.0 }), if goes { good() } else { muted() })
+        v.text("live", if goes { tr(en, "Živě · hlasové efekty", "Live · Voice effects") } else { tr(en, "Spouštím…", "Starting…") }, st)
+        for one in s.sound.outputs {
+            if one.id == c.output {
+                sound_note(mut v, "where", one.name, ink(), compact)
+            }
+        }
+        draw_sound_meter(s, mut v, c.level, c.level >= 0.98, compact, width)
+        action(mut v, "stop", tr(en, "Zastavit", "Stop"), .Plain, true, button_height(compact), compact, .Sound(.Voice(.Stop)))
+        sound_hint(mut v, "goes on", tr(en, "Hlas se mění i na jiných stránkách, dokud ho tady nezastavíš nebo neukončíš Traylit.", "Your voice stays changed on other pages, until you stop it here or exit Traylit."), compact)
+    } else {
+        if s.sound.listed && s.sound.inputs.is_empty() {
+            sound_note(mut v, "no mic", tr(en, "Mikrofon nenalezen. Připoj ho a zkus to znovu.", "No microphone detected. Connect one and try again."), alarm(), compact)
+        } else {
+            draw_sound_device(s, mut v, "voice in", tr(en, "Mikrofon", "Microphone"), c.mic, s.sound.inputs, "", compact, width)
+        }
+        draw_sound_device(s, mut v, "voice out", tr(en, "Výstup", "Output"), c.output, s.sound.outputs, tr(en, "Vybrat výstup", "Choose output"), compact, width)
+    }
+    let chosen = VOICES.len()
+    for i in 0..VOICES.len() {
+        let (halftones, tone) = VOICES[i]
+        if halftones == c.halftones && tone == c.tone {
+            chosen = i
+        }
+    }
+    v.col("presets", ui.Box {}) { mut v =>
+        choices(mut v, [tr(en, "Hlubší", "Deep"), tr(en, "Čistý", "Clean"), tr(en, "Jasný", "Bright"), tr(en, "Vysoký", "High")], chosen, compact, { i => Msg.Sound(.Voice(.Preset(i))) })
+    }
+    draw_sound_number(s, mut v, .Halftones, tr(en, "Půltóny", "Semitones"), compact, width)
+    draw_sound_number(s, mut v, .Tone, tr(en, "Barva", "Tone"), compact, width)
+    draw_sound_number(s, mut v, .VoiceLevel, tr(en, "Hlasitost", "Volume"), compact, width)
+    if !c.on {
+        let ready = sound_has(s.sound.inputs, c.mic) && sound_has(s.sound.outputs, c.output)
+        v.row("start row", ui.Box { gap: BUTTON_GAP }) { mut v =>
+            v.col("start", ui.Box {}) { mut v =>
+                action(mut v, "button", tr(en, "Spustit", "Start"), .Primary, ready, button_height(compact), compact, .Sound(.Voice(.Start)))
+            }
+            v.col("refresh", ui.Box { w: .Fixed(if compact { 84.0 } else { 110.0 }) }) { mut v =>
+                action(mut v, "button", tr(en, "Obnovit", "Refresh"), .Plain, true, button_height(compact), compact, .Sound(.Refresh))
+            }
+        }
+    }
+    if c.trouble is .Some(why) {
+        sound_note(mut v, "trouble", sound_trouble_words(why, en), alarm(), compact)
+    }
+    if s.sound.listed && voice_cable(s.sound.outputs).is_none() {
+        sound_note(mut v, "cable", tr(en, "Aby tě ostatní slyšeli v Discordu nebo ve hře, je potřeba virtuální zvukový kabel VB-CABLE. Tady není nainstalovaný. Traylit ho neobsahuje ani neinstaluje, nabízí ho jeho autor na $VOICE_CABLE_PAGE.", "For others to hear you in Discord or a game, you need the virtual audio cable VB-CABLE. It is not installed here. Traylit neither contains nor installs it; its maker offers it at $VOICE_CABLE_PAGE."), sound_gold(), compact)
+    }
+    sound_hint(mut v, "about", tr(en, "Zde vyber CABLE Input a v Discordu či hře CABLE Output. Pro poslech sebe sama použij sluchátka. Traylit potlačí šum a změní výšku a barvu hlasu. Cizí hlas nenapodobuje.", "Choose CABLE Input here and CABLE Output in Discord or the game. Use headphones to hear yourself. Traylit removes noise and changes the pitch and tone of your voice. It does not imitate anybody else's."), compact)
+}

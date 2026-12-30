@@ -1,0 +1,347 @@
+namespace traylit.app
+
+// A stand-in for what Windows does with sound, as in `sound/fake_tests.blood`: made-up devices, programs and
+// lines, and what was done to them. No test of these pages touches the sound of the PC.
+
+priv struct SoundFakeSession {
+    priv pid: u32,
+    priv active: bool = true,
+    priv muted: bool = false,
+    priv level: u32 = 100,
+}
+
+priv struct SoundFakeLine {
+    priv line: u64,
+    priv origin: u32,
+    priv pid: u32,
+    priv source: str,
+    priv target: str,
+    priv started: bool = false,
+    priv numbers: Vec<f32>,
+    priv meters: Vec<f32>,
+    /// What comes in, one block after the other, and what came out.
+    priv blocks: Vec<Vec<f32>> = [],
+    priv played: Vec<f32> = [],
+    priv kept: Vec<f32> = [],
+}
+
+priv fn sound_two_outputs() -> Vec<(str, str)> {
+    [("out-1", "Speakers"), ("out-2", "Headphones")]
+}
+
+priv fn sound_one_input() -> Vec<(str, str)> {
+    [("mic-1", "Microphone")]
+}
+
+priv fn sound_six_processes() -> Vec<(u32, u32, str)> {
+    [(4, 0, "System"), (100, 4, "explorer.exe"), (200, 100, "music.exe"), (201, 200, "music.exe"), (300, 100, "Browser.EXE"), (900, 100, "traylit.exe")]
+}
+
+priv fn sound_four_sessions() -> Vec<SoundFakeSession> {
+    [SoundFakeSession { pid: 200 }, SoundFakeSession { pid: 300, level: 40 }, SoundFakeSession { pid: 0, active: false }, SoundFakeSession { pid: 900 }]
+}
+
+priv struct SoundRoom {
+    priv outputs: Vec<(str, str)> = sound_two_outputs(),
+    priv inputs: Vec<(str, str)> = sound_one_input(),
+    priv processes: Vec<(u32, u32, str)> = sound_six_processes(),
+    priv sessions: Vec<SoundFakeSession> = sound_four_sessions(),
+    priv routes: Vec<(u32, str)> = [],
+    /// The microphone: per cent, mute, and both controls.
+    priv level: u32 = 80,
+    priv muted: bool = false,
+    priv input: traylit.sound.Range = traylit.sound.Range { least: -34.5, most: 12.0, step: 1.5, now: 12.0 },
+    priv amplifier: Option<traylit.sound.Range> = .Some(traylit.sound.Range { least: 0.0, most: 30.0, step: 10.0, now: 0.0 }),
+    /// The error that every change fails with, and the one of the next line that starts.
+    priv refuses: i32 = 0,
+    /// The error every line has from now on.
+    priv breaks: i32 = 0,
+    priv lines: Vec<SoundFakeLine> = [],
+    priv made: u64 = 0,
+    /// How many samples can wait to be written to a file.
+    priv keeps: u64 = 1_000_000,
+}
+
+priv fn new_sound_room() -> std.sync.Shared<std.sync.Mutex<SoundRoom>> {
+    std.sync.Shared.new_mutex<SoundRoom>(SoundRoom {})
+}
+
+priv fn sound_put(mut out: [u8], text: str) -> u64 {
+    if text.len() <= out.len() {
+        for i in 0..text.len() {
+            out[i] = text.byte(i)
+        }
+    }
+    text.len()
+}
+
+priv fn sound_as_text(bytes: [u8]) -> str {
+    std.text.from_utf8_lossy(bytes)
+}
+
+priv fn sound_in<R>(room: std.sync.Shared<std.sync.Mutex<SoundRoom>>, what: (mut SoundRoom) -> R) -> R {
+    std.sync.Shared.with_mutex<SoundRoom, R>(room, what)
+}
+
+/// What `what` makes of a line that goes on, or `none`.
+priv fn sound_on_line(room: std.sync.Shared<std.sync.Mutex<SoundRoom>>, line: u64, none: f32, what: (mut SoundFakeLine) -> f32) -> f32 {
+    sound_in(room, { mut r =>
+        for i in 0..r.lines.len() {
+            if r.lines[i].line == line {
+                return what(mut r.lines[i])
+            }
+        }
+        none
+    })
+}
+
+/// The next block that comes in on a line, or with `kept` all that waits for its file.
+priv fn sound_next_of(room: std.sync.Shared<std.sync.Mutex<SoundRoom>>, line: u64, kept: bool) -> Vec<f32> {
+    sound_in(room, { mut r =>
+        for i in 0..r.lines.len() {
+            if r.lines[i].line == line {
+                if kept {
+                    return std.mem.replace(mut r.lines[i].kept, [])
+                }
+                return if r.lines[i].blocks.is_empty() { [] } else { r.lines[i].blocks.remove(0) ?? [] }
+            }
+        }
+        []
+    })
+}
+
+priv layer SoundPretend(move room: std.sync.Shared<std.sync.Mutex<SoundRoom>>): traylit.sound.SoundSys {
+    fn devices(recording: u32, mut out: [u8]) -> u64 {
+        let text = sound_in(room, { mut r =>
+            let text = ""
+            for (id, name) in (if recording != 0 { r.inputs.clone() } else { r.outputs.clone() }) {
+                text.push("$id\t$name\n")
+            }
+            text
+        })
+        sound_put(mut out, text)
+    }
+
+    fn sessions(device: [u8], mut out: [u8]) -> u64 {
+        let id = sound_as_text(device)
+        let text = sound_in(room, { mut r =>
+            let known = false
+            for (one, _) in r.outputs {
+                known = known || one == id
+            }
+            let text = if known { "" } else { "!-2004287484" }
+            if id == "out-1" && known {
+                for s in r.sessions {
+                    text.push("${s.pid}\t${if s.active { 1u32 } else { 0 }}\t${if s.muted { 1u32 } else { 0 }}\t${s.level}\n")
+                }
+            }
+            text
+        })
+        sound_put(mut out, text)
+    }
+
+    fn set_session(device: [u8], pid: u32, what: u32, value: u32) -> i32 {
+        let _ = device.len()
+        sound_in(room, { mut r =>
+            if r.refuses != 0 {
+                return r.refuses
+            }
+            for i in 0..r.sessions.len() {
+                if r.sessions[i].pid == pid {
+                    if what == 0 {
+                        r.sessions[i].level = value
+                    } else {
+                        r.sessions[i].muted = value != 0
+                    }
+                }
+            }
+            1
+        })
+    }
+
+    fn processes(mut out: [u8]) -> u64 {
+        let text = sound_in(room, { mut r =>
+            let text = ""
+            for (pid, parent, name) in r.processes {
+                text.push("$pid\t$parent\t$name\n")
+            }
+            text
+        })
+        sound_put(mut out, text)
+    }
+
+    fn own_pid() -> u32 {
+        900
+    }
+
+    fn input(device: [u8], mut out: [u8]) -> u64 {
+        let id = sound_as_text(device)
+        let text = sound_in(room, { mut r =>
+            let known = false
+            for (one, _) in r.inputs {
+                known = known || one == id
+            }
+            if !known {
+                return "!-2147023728"
+            }
+            let text = "${r.level}\t${if r.muted { 1u32 } else { 0 }}\n${r.input.least}\t${r.input.most}\t${r.input.step}\t${r.input.now}\n"
+            if r.amplifier is .Some(a) {
+                text.push("${a.least}\t${a.most}\t${a.step}\t${a.now}\n")
+            }
+            text
+        })
+        sound_put(mut out, text)
+    }
+
+    fn set_input(device: [u8], what: u32, value: f32) -> i32 {
+        let _ = device.len()
+        sound_in(room, { mut r =>
+            if r.refuses != 0 {
+                return r.refuses
+            }
+            if what == 0 {
+                r.level = value.to_u32()
+            } else if what == 1 {
+                r.muted = value != 0.0
+            } else if what == 2 {
+                r.input.now = value
+            } else if r.amplifier is .Some(a) {
+                r.amplifier = .Some(traylit.sound.Range { now: value, ..a })
+            }
+            0
+        })
+    }
+
+    fn routed(pid: u32, mut out: [u8]) -> u64 {
+        let text = sound_in(room, { mut r =>
+            for (one, device) in r.routes {
+                if one == pid {
+                    return device.clone()
+                }
+            }
+            ""
+        })
+        sound_put(mut out, text)
+    }
+
+    fn route(pid: u32, device: [u8]) -> i32 {
+        let id = sound_as_text(device)
+        sound_in(room, { mut r =>
+            if r.refuses != 0 {
+                return r.refuses
+            }
+            r.routes.retain { one => one.0 != pid }
+            r.routes.push((pid, id.clone()))
+            0
+        })
+    }
+
+    fn line_open(origin: u32, pid: u32, source: [u8], target: [u8], keeps: u32) -> u64 {
+        let _ = keeps
+        let (from, to) = (sound_as_text(source), sound_as_text(target))
+        sound_in(room, { mut r =>
+            if r.lines.len() >= traylit.sound.LINES {
+                return 0
+            }
+            r.made += 1
+            r.lines.push(SoundFakeLine { line: r.made * 256, origin, pid, source: from.clone(), target: to.clone(), numbers: Vec.filled<f32>(16, 0.0), meters: Vec.filled<f32>(8, 0.0) })
+            r.made * 256
+        })
+    }
+
+    fn line_start(line: u64) -> u32 {
+        let started = sound_on_line(room, line, 0.0, { mut l =>
+            l.started = true
+            1.0
+        })
+        started.to_u32()
+    }
+
+    fn line_state(line: u64) -> i32 {
+        let breaks = sound_in(room, { mut r => r.breaks })
+        let state = sound_on_line(room, line, 2.0, { mut l => if l.started { 1.0 } else { 0.0 } })
+        if breaks != 0 && state != 2.0 { breaks } else { state.to_i32() }
+    }
+
+    fn line_stop(line: u64) {
+        sound_in(room, { mut r => r.lines.retain { l => l.line != line } })
+    }
+
+    fn lines_end(ms: u32) -> u32 {
+        let _ = ms
+        sound_in(room, { mut r =>
+            r.lines = []
+            0
+        })
+    }
+
+    fn line_at(place: u32) -> u64 {
+        sound_in(room, { mut r => if place < r.lines.len() && r.lines[place.to_u64()].started { r.lines[place.to_u64()].line } else { 0 } })
+    }
+
+    fn line_set(line: u64, which: u32, value: f32) {
+        let _ = sound_on_line(room, line, 0.0, { mut l => std.mem.replace(mut l.numbers[which.to_u64()], value) })
+    }
+
+    fn line_get(line: u64, which: u32) -> f32 {
+        sound_on_line(room, line, 0.0, { mut l => l.numbers[which.to_u64()] })
+    }
+
+    fn line_meter(line: u64, which: u32) -> f32 {
+        sound_on_line(room, line, 0.0, { mut l => std.mem.replace(mut l.meters[which.to_u64()], 0.0) })
+    }
+
+    fn line_raise(line: u64, which: u32, value: f32) {
+        let _ = sound_on_line(room, line, 0.0, { mut l =>
+            let most = std.f32.max(l.meters[which.to_u64()], value)
+            std.mem.replace(mut l.meters[which.to_u64()], most)
+        })
+    }
+
+    fn line_wait(ms: u32) {
+        let _ = ms
+    }
+
+    fn line_read(line: u64, mut out: [f32]) -> u32 {
+        let block = sound_next_of(room, line, false)
+        if block.len() != out.len() {
+            return 0
+        }
+        for i in 0..out.len() {
+            out[i] = block[i]
+        }
+        1
+    }
+
+    fn line_write(line: u64, block: [f32]) -> u32 {
+        let took = sound_on_line(room, line, 0.0, { mut l =>
+            if l.target.is_empty() {
+                return 0.0
+            }
+            l.played.append_move(block.to_vec())
+            1.0
+        })
+        took.to_u32()
+    }
+
+    fn line_keep(line: u64, block: [f32]) -> u32 {
+        let most = sound_in(room, { mut r => r.keeps })
+        let took = sound_on_line(room, line, 0.0, { mut l =>
+            if l.kept.len() + block.len() > most {
+                return 0.0
+            }
+            l.kept.append_move(block.to_vec())
+            1.0
+        })
+        took.to_u32()
+    }
+
+    fn line_kept(line: u64, mut out: [f32]) -> u64 {
+        let got = sound_next_of(room, line, true)
+        let count = std.num.min(got.len(), out.len())
+        for i in 0..count {
+            out[i] = got[i]
+        }
+        count
+    }
+}
