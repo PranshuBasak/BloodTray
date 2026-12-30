@@ -1,0 +1,87 @@
+namespace traylit.app
+
+// The threads of the area "desk". None waits for another, and each can be told to stop.
+
+/// The worker of this area: hands each order to the thread it is for until `orders` is closed, and then has
+/// all of them give up. `news` go to `update_desk`.
+priv fn desk_work(orders: std.sync.Channel<DeskOrder>, news: std.sync.Channel<DeskMsg>, programs: traylit.engine.Programs, quit: std.sync.Shared<std.sync.Atomic<u64>>) needs { traylit.desk.DeskSys, std.sys.Clock, std.sys.Fs, std.sys.Process, std.tasks.Tasks } {
+    let _ = programs.temp.len()
+    let clicks = std.sync.Channel.new<ClickOrder>(0)
+    let quick = std.sync.Channel.new<DeskOrder>(0)
+    let click_halt = std.sync.Shared.new_atomic<u64>(0)
+    scope {
+        let a = fork { click_work(clicks, news, click_halt) }
+        let b = fork { desk_quick_work(quick, news) }
+        loop {
+            let next = try orders.recv()
+            let .Ok(order) = next else { break }
+            if asked_to_stop(quit) {
+                break
+            }
+            match order {
+                .Click(one) => {
+                    // The page has one of these done at a time, so clearing it here loses no stop.
+                    set_halt(click_halt, one == .Stop)
+                    if one != .Stop {
+                        let _ = clicks.try_send(one.clone())
+                    }
+                }
+                other => { let _ = quick.try_send(other.clone()) }
+            }
+        }
+        set_halt(click_halt, true)
+        std.sync.Channel.close(clicks)
+        std.sync.Channel.close(quick)
+        a.join_ok()
+        b.join_ok()
+    }
+    std.sync.Channel.release(move clicks)
+    std.sync.Channel.release(move quick)
+    std.sync.Shared.release_atomic(move click_halt)
+}
+
+priv fn set_halt(at: std.sync.Shared<std.sync.Atomic<u64>>, on: bool) {
+    at.with { a => a.store(if on { 1 } else { 0 }, .Release) }
+}
+
+/// The thread of the clicker.
+priv fn click_work(orders: std.sync.Channel<ClickOrder>, news: std.sync.Channel<DeskMsg>, halt: std.sync.Shared<std.sync.Atomic<u64>>) needs { traylit.desk.DeskSys, std.sys.Clock } {
+    loop {
+        let next = try orders.recv()
+        let .Ok(order) = next else { return }
+        let balk: Option<traylit.desk.Balk> = .None
+        provide { traylit.desk.Hand.Windows } {
+            // The queue of news has no limit, so telling it fails only once the window is gone.
+            match order {
+                .Run { plan, en } => balk = traylit.desk.run_plan(plan, en, { => asked_to_stop(halt) }, { one => {
+                    let _ = news.try_send(.ClickerNews(.Step(one)))
+                } }),
+                .Pick { room, stop, en } => balk = traylit.desk.pick_points(room, stop, en, { => asked_to_stop(halt) }, { one => {
+                    let _ = news.try_send(.ClickerNews(.Step(one)))
+                } }),
+                .Stop => {}
+            }
+        }
+        let _ = news.try_send(.ClickerNews(.Ended(balk)))
+    }
+}
+
+/// The thread of what takes no time.
+priv fn desk_quick_work(orders: std.sync.Channel<DeskOrder>, news: std.sync.Channel<DeskMsg>) needs { traylit.desk.DeskSys } {
+    loop {
+        let next = try orders.recv()
+        let .Ok(order) = next else { return }
+        match order {
+            .Cover(on) => {
+                let error: Option<traylit.desk.CoverError> = .None
+                if on {
+                    error = (try traylit.desk.cover()).err()
+                } else {
+                    traylit.desk.uncover()
+                }
+                let _ = news.try_send(.CoverNews(.Set(error)))
+            }
+            _ => {}
+        }
+    }
+}

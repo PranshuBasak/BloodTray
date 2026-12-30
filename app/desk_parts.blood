@@ -1,0 +1,185 @@
+namespace traylit.app
+
+// What the pages of the area "desk" share: their numbers, which a slider or a box sets, lines of text, and
+// small buttons.
+
+/// A number on one of these pages.
+@derive(Copy, Eq)
+pub enum Knob {
+    /// Of the clicker: milliseconds between clicks, rounds, seconds before the first one, and the milliseconds
+    /// after the point at this place.
+    Interval,
+    Cycles,
+    Countdown,
+    PointDelay(u64),
+}
+
+/// The least and the most a number can be.
+priv fn knob_range(s: State, k: Knob) -> (i64, i64) {
+    let _ = s.desk.typed.is_some()
+    match k {
+        .Interval | .PointDelay(_) => (traylit.desk.LEAST_DELAY.to_i64(), traylit.desk.MOST_DELAY.to_i64()),
+        .Cycles => (0, traylit.desk.MOST_CYCLES.to_i64()),
+        .Countdown => (1, traylit.desk.MOST_COUNTDOWN.to_i64()),
+    }
+}
+
+priv fn knob_value(s: State, k: Knob) -> i64 {
+    match k {
+        .Interval => s.desk.clicker.plan.interval.to_i64(),
+        .Cycles => s.desk.clicker.plan.cycles.to_i64(),
+        .Countdown => s.desk.clicker.plan.countdown.to_i64(),
+        .PointDelay(at) => if at < s.desk.clicker.plan.points.len() { s.desk.clicker.plan.points[at].delay.to_i64() } else { 0 },
+    }
+}
+
+/// How many of a number's steps make 1 of what its box shows.
+priv fn knob_scale(k: Knob) -> i64 {
+    let _ = k
+    1
+}
+
+/// Gives a number this value, or the nearest it can have.
+priv fn set_knob(mut s: State, k: Knob, value: i64) -> Vec<Ask> {
+    let (least, most) = knob_range(s, k)
+    let n = std.num.clamp(value, least, std.num.max(least, most))
+    if n == knob_value(s, k) {
+        return []
+    }
+    match k {
+        .Interval => s.desk.clicker.plan.interval = n.to_u64(),
+        .Cycles => s.desk.clicker.plan.cycles = n.to_u64(),
+        .Countdown => s.desk.clicker.plan.countdown = n.to_u64(),
+        .PointDelay(at) => if at < s.desk.clicker.plan.points.len() {
+            s.desk.clicker.plan.points[at].delay = n.to_u64()
+        },
+    }
+    keep_plan(mut s)
+}
+
+/// What the box of a number shows for `value`.
+priv fn knob_text(k: Knob, value: i64) -> str {
+    let scale = knob_scale(k)
+    if scale == 1 { "$value" } else { traylit.core.show_f64(value.to_f64() / scale.to_f64()) }
+}
+
+priv fn knob_shown(s: State, k: Knob) -> str {
+    if s.desk.typed is .Some((typed, text)) && typed == k { text.clone() } else { knob_text(k, knob_value(s, k)) }
+}
+
+/// Takes what is in the box of a number as soon as it is one that the number can be.
+priv fn type_knob(mut s: State, k: Knob, move text: str) -> Vec<Ask> {
+    let number = traylit.core.parse_number(text)
+    s.desk.typed = .Some((k, move text))
+    let .Some(number) = number else { return [] }
+    let value = std.f64.round(number * knob_scale(k).to_f64()).to_i64()
+    let (least, most) = knob_range(s, k)
+    // Below the least it may be the start of a longer number, and the box is left with the nearest.
+    if value < least || value > most { [] } else { set_knob(mut s, k, value) }
+}
+
+/// The box of a number was left.
+priv fn leave_knob(mut s: State) -> Vec<Ask> {
+    let typed = std.mem.replace(mut s.desk.typed, .None)
+    let .Some((k, text)) = typed else { return [] }
+    let .Some(number) = traylit.core.parse_number(text) else { return [] }
+    set_knob(mut s, k, std.f64.round(number * knob_scale(k).to_f64()).to_i64())
+}
+
+/// The box of a number, called `name`.
+priv fn knob_field(s: State, mut v: ui.View<Msg>, k: Knob, name: str, compact: bool) {
+    let field = v.scope_id().child("box")
+    let shown = knob_shown(s, k)
+    let length = shown.len()
+    let bad = traylit.core.parse_number(shown).is_none()
+    line_field(mut v, "box", name, shown, compact, bad, .Center, { move text => Msg.Desk(.Typed(k, move text)) })
+    v.on_input({ move event =>
+        match event.kind {
+            .Focus => .Send(.Desk(.Entered(field, length))),
+            .Blur => .Send(.Desk(.Left)),
+            _ => .Pass,
+        }
+    })
+    v.on_key(.Enter, ui.Mods {}, .Desk(.Left))
+}
+
+/// A label, a slider and the box of a number, with a line under them.
+priv fn knob_row(s: State, mut v: ui.View<Msg>, key: str, k: Knob, label: str, compact: bool, width: f32) {
+    let control = std.f32.min(width * 0.6, 435.0)
+    let box_width: f32 = if compact { 55.0 } else { 67.0 }
+    let gap: f32 = if compact { 6.0 } else { 10.0 }
+    let (least, most) = knob_range(s, k)
+    let words = text_style(mut v, regular(if compact { 13.0 } else { 14.0 }), ink())
+    v.col(key, ui.Box {}) { mut v =>
+        v.row("line", ui.Box { min_h: if compact { 36.0 } else { 50.0 }, align: .Center, pad: ui.Insets.xy(0.0, 2.0) }) { mut v =>
+            v.col("label", ui.Box { w: .Fixed(width - control) }) { mut v =>
+                v.text("words", label, words)
+            }
+            v.row("control", ui.Box { w: .Fixed(control), h: .Fixed(32.0), align: .Center, gap }) { mut v =>
+                slider(mut v, "slider", label, knob_value(s, k).to_f32(), least.to_f32(), most.to_f32(), control - box_width - gap, .Filled, { x => Msg.Desk(.Slid(k, std.f32.round(x).to_i64())) })
+                v.col("value", ui.Box { w: .Fixed(box_width) }) { mut v =>
+                    knob_field(s, mut v, k, label, compact)
+                }
+            }
+        }
+        rule(mut v)
+    }
+}
+
+/// A paragraph.
+priv fn desk_say(mut v: ui.View<Msg>, key: str, words: str, color: ui.Color, compact: bool) {
+    let st = text_style(mut v, regular(body_size(compact)), color)
+    v.text(key, words, st)
+}
+
+/// A smaller one, in the background.
+priv fn desk_remark(mut v: ui.View<Msg>, key: str, words: str, compact: bool) {
+    let st = text_style(mut v, regular(if compact { 12.0 } else { 13.0 }), muted())
+    v.text(key, words, st)
+}
+
+/// The height of a small button.
+priv fn desk_low(compact: bool) -> f32 {
+    if compact { 30.0 } else { 36.0 }
+}
+
+/// A small button that shows `words` and is called `name`.
+priv fn desk_button(mut v: ui.View<Msg>, key: str, words: str, name: str, width: f32, compact: bool, move msg: Msg) {
+    let st = text_style(mut v, bold(if compact { 12.0 } else { 13.0 }), ink())
+    v.stack(key, ui.Box { w: .Fixed(width), h: .Fixed(desk_low(compact)) }) { mut v =>
+        hit_area(mut v, name, framed(field_fill(), hover_fill(), line()), move msg)
+        centred(mut v, words, st)
+    }
+}
+
+/// How a tool that goes on by itself stands: a dot, what it does, and a line about it.
+priv fn desk_status(mut v: ui.View<Msg>, on: bool, status: str, detail: str, compact: bool, width: f32) {
+    let fill = if on { ui.Color.mix_srgb(background(), accent(), 0.2) } else { field_fill() }
+    let box = v.style(ui.Style { bg: .Some(fill), border_w: 1.0, border: .Some(if on { accent() } else { line() }), radius: 9.0 })
+    let dot = v.style(ui.Style { bg: .Some(if on { accent() } else { muted() }), radius: 4.0 })
+    let strong = text_style(mut v, bold(if compact { 14.0 } else { 16.0 }), ink())
+    let small = regular(if compact { 12.0 } else { 13.5 })
+    let quiet = text_style(mut v, small, muted())
+    v.row("status", ui.Box { min_h: if compact { 54.0 } else { 72.0 }, align: .Center, gap: 12.0, pad: ui.Insets.xy(12.0, 7.0), style: box }) { mut v =>
+        v.rect("dot", ui.Box { w: .Fixed(8.0), h: .Fixed(8.0), style: dot })
+        v.col("words", ui.Box { w: .Fixed(width - 46.0), gap: 3.0 }) { mut v =>
+            v.text("status", status, strong)
+            v.text("detail", detail, quiet)
+        }
+    }
+}
+
+/// Tabs or choices with a place of their own on the page.
+priv fn desk_choices(mut v: ui.View<Msg>, key: str, names: Vec<str>, chosen: u64, compact: bool, pick: |u64| -> Msg) {
+    v.col(key, ui.Box {}) { mut v =>
+        choices(mut v, names, chosen, compact, pick)
+    }
+}
+
+/// Two buttons side by side, the second the one to press.
+priv fn desk_pair(mut v: ui.View<Msg>, key: str, first: str, ready: bool, second: str, compact: bool, move one: Msg, move other: Msg) {
+    v.row(key, ui.Box { gap: BUTTON_GAP }) { mut v =>
+        action(mut v, "first", first, .Plain, ready, button_height(compact), compact, move one)
+        action(mut v, "second", second, .Primary, true, button_height(compact), compact, move other)
+    }
+}

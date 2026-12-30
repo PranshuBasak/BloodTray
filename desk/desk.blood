@@ -1,12 +1,65 @@
 namespace traylit.desk
 
-// Without a window: the display, the clicker, the cover, the screenshot and what reads the screen.
+// Without a window: the display, the clicker, the cover, the screenshot and what reads the screen. This file
+// is the way to what Windows does for them.
 
-/// The C++ side, in `native/`, which `main` provides.
+/// The C++ side, in `native/`, which `main` provides. Any thread may call it.
 pub shareable extern service DeskSys {
     fn ready() -> u32 = "traylit_desk_ready"
+    fn close() = "traylit_desk_close"
+    fn key_held(vk: u32) -> u32 = "traylit_desk_key_held"
+    fn pointer(mut at: [i32]) -> u32 = "traylit_desk_pointer"
+    fn click(x: i32, y: i32, how: u32, button: u32) -> u32 = "traylit_desk_click"
+    fn banner(words: [u8], slot: u32, x: i32, y: i32, top: u32) = "traylit_desk_banner"
+    fn hint(words: [u8], x: i32, y: i32, bright: u32) = "traylit_desk_hint"
+    fn cover(x: i32, y: i32, w: i32, h: i32) -> u32 = "traylit_desk_cover"
+    fn uncover() = "traylit_desk_uncover"
+    fn covered() -> u32 = "traylit_desk_covered"
+    fn hotkey(id: u32, mods: u32, vk: u32) -> u32 = "traylit_desk_hotkey"
+    fn pressed() -> u32 = "traylit_desk_pressed"
 }
 
 pub fn ready() -> bool needs { DeskSys } {
     DeskSys.ready() != 0
+}
+
+/// Takes what lies over the screen away and gives the hotkeys back. Nothing of this area is called after it.
+pub fn close() needs { DeskSys } {
+    DeskSys.close()
+}
+
+/// Why the cover is not up.
+@derive(Copy, Eq)
+pub enum CoverError {
+    NoWindow,
+    /// Windows does not hide the window from captures.
+    Seen,
+}
+
+/// Lays the see-through cover over all monitors, of which captures then get only black. F6 takes it away.
+pub fn cover() needs { DeskSys } fails { CoverError } {
+    match DeskSys.cover(0, 0, 0, 0) {
+        0 => {}
+        2 => fail .Seen,
+        _ => fail .NoWindow,
+    }
+}
+
+pub fn uncover() needs { DeskSys } {
+    DeskSys.uncover()
+}
+
+pub fn covered() -> bool needs { DeskSys } {
+    DeskSys.covered() != 0
+}
+
+/// Makes these keys the hotkey with the number `id`, below 32, or takes it away for a `vk` of 0. False if
+/// another program has them. `mods` is as Windows has it: 1 Alt, 2 Ctrl, 4 Shift.
+pub fn hotkey(id: u32, mods: u32, vk: u32) -> bool needs { DeskSys } {
+    DeskSys.hotkey(id, mods, vk) != 0
+}
+
+/// Whether the hotkeys were pressed since the last call, a bit for each.
+pub fn pressed() -> u32 needs { DeskSys } {
+    DeskSys.pressed()
 }

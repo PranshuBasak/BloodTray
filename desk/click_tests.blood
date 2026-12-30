@@ -1,0 +1,166 @@
+namespace traylit.desk
+
+/// A mouse, keys and a clock that are none. A key is down for a while from a time on.
+priv struct Pretend {
+    priv now: u64 = 0,
+    priv keys: Vec<(u32, u64, u64)> = [],
+    priv clicks: Vec<(Option<(i64, i64)>, Button, u64)> = [],
+    priv notices: Vec<str> = [],
+    priv hints: Vec<str> = [],
+    priv balk: Option<Balk> = .None,
+    /// When each key was last asked for, for presses that were over by then.
+    priv asked: Map<u32, u64> = Map.new(),
+}
+
+priv layer Hand.Pretend(move p: std.sync.Shared<std.sync.Mutex<Pretend>>): Hand {
+    fn held(key: u32) -> bool {
+        p.with_mutex { mut p =>
+            let since = p.asked.lookup(key) ?? 0
+            p.asked.insert(key, p.now)
+            let down = false
+            for (k, from, to) in p.keys {
+                down = down || (k == key && from <= p.now && to > since)
+            }
+            down
+        }
+    }
+    fn pointer() -> Option<(i64, i64)> {
+        p.with_mutex { mut p => .Some((p.now.to_i64(), 7)) }
+    }
+    fn click(at: Option<(i64, i64)>, button: Button) -> Option<Balk> {
+        p.with_mutex { mut p =>
+            p.clicks.push((at, button, p.now))
+            p.balk
+        }
+    }
+    fn now_ms() -> u64 {
+        p.with_mutex { mut p => p.now }
+    }
+    fn wait(ms: u64) {
+        p.with_mutex { mut p => p.now += std.num.max<u64>(ms, 1) }
+    }
+    fn notice(words: str, at: (i64, i64)) {
+        let _ = at
+        p.with_mutex { mut p => p.notices.push(words.clone()) }
+    }
+    fn hint(words: str, at: (i64, i64), bright: bool) {
+        let _ = (at, bright)
+        p.with_mutex { mut p => p.hints.push(words.clone()) }
+    }
+}
+
+/// Runs the plan with these presses of keys, and returns what became of it.
+priv fn clicked(plan: Plan, keys: Vec<(u32, u64, u64)>, stop_at: u64) -> (Pretend, Vec<ClickNews>, Option<Balk>) {
+    let shared = std.sync.Shared.new_mutex(Pretend { keys: keys.clone() })
+    let news: Vec<ClickNews> = []
+    let balk: Option<Balk> = .None
+    provide { Hand.Pretend(shared.share()) } {
+        balk = run_plan(plan, true, { => Hand.now_ms() >= stop_at }, { one => news.push(one) })
+    }
+    let after = shared.with_mutex { mut p => p.clone() }
+    std.sync.Shared.release_mutex(move shared)
+    (after, news, balk)
+}
+
+const NEVER: u64 = 1_000_000_000
+
+test "a plan does its points in order and ends by itself" {
+    let points: Vec<Point> = [Point { x: -500, y: 9, delay: 125 }, Point { x: 300, y: 4, delay: 600, button: .Some(.Right) }]
+    let (after, news, balk) = clicked(Plan { points, cycles: 2, countdown: 2 }, [], NEVER)
+    assert balk.is_none() && after.clicks.len() == 4
+    assert after.clicks[0] == (Option.Some((-500i64, 9i64)), Button.Left, 2000u64)
+    assert after.clicks[1] == (Option.Some((300i64, 4i64)), Button.Right, 2125u64)
+    assert after.clicks[2].2 == 2725 && after.clicks[3].2 == 2850
+    assert news == [ClickNews.Count(2), ClickNews.Count(1), ClickNews.Count(0), ClickNews.Done(1), ClickNews.Done(2), ClickNews.Done(3), ClickNews.Done(4)]
+    assert after.notices == ["Clicking starts in 2 s  ·  F6 or Esc cancels", "Clicking starts in 1 s  ·  F6 or Esc cancels", "Auto clicker is on  ·  F6 or Esc stops it", ""]
+}
+
+test "without points it clicks where the pointer is, twice for a double click" {
+    let (after, _, _) = clicked(Plan { cycles: 3, double: true, countdown: 1, button: .Middle }, [], NEVER)
+    assert after.clicks.len() == 6
+    for (at, button, _) in after.clicks {
+        assert at.is_none() && button == .Middle
+    }
+    assert after.clicks[1].2 - after.clicks[0].2 == 65 && after.clicks[2].2 - after.clicks[1].2 == 100
+}
+
+test "the stop key and Escape stop it at every speed, also when only tapped" {
+    let f6 = stop_key("F6") ?? 0
+    for interval in [30u64, 100, 5000, 60_000] {
+        for key in [f6, 0x1Bu32] {
+            // Three milliseconds: shorter than the time between two looks.
+            let (after, _, balk) = clicked(Plan { interval, countdown: 1 }, [(key, 7001, 7004)], NEVER)
+            assert balk.is_none() && !after.clicks.is_empty()
+            assert after.now >= 7001 && after.now <= 7001 + 2 * LOOK_MS
+            assert after.clicks[after.clicks.len() - 1].2 <= 7004 + LOOK_MS
+            assert after.notices[after.notices.len() - 1] == ""
+        }
+    }
+    // In the countdown too, before the first click, and between the two of a double click.
+    let (after, _, _) = clicked(Plan {}, [(f6, 1500, 1501)], NEVER)
+    assert after.clicks.is_empty() && after.now < 1530
+    let (after, _, _) = clicked(Plan { countdown: 1, double: true }, [(f6, 1030, 1031)], NEVER)
+    assert after.clicks.len() == 1
+    // A press from before the start does not count, nor does another key.
+    let (after, _, _) = clicked(Plan { countdown: 1, cycles: 2 }, [(f6, 0, 0), (0x77, 0, NEVER)], NEVER)
+    assert after.clicks.len() == 2
+}
+
+test "the page stops it, and it ends when Windows does not let it click" {
+    let (after, _, _) = clicked(Plan { countdown: 1, interval: 60_000 }, [], 3000)
+    assert after.clicks.len() == 1 && after.now <= 3000 + LOOK_MS
+    let shared = std.sync.Shared.new_mutex(Pretend { balk: .Some(.Blocked) })
+    provide { Hand.Pretend(shared.share()) } {
+        assert run_plan(Plan { countdown: 1 }, false, { => false }, { _ => () }) == .Some(.Blocked)
+    }
+    assert shared.with_mutex { mut p => p.clicks.len() == 1 && p.notices[p.notices.len() - 1] == "" && p.notices[0] == "Klikání začne za 1 s  ·  zruší ho F6 nebo Esc" }
+    std.sync.Shared.release_mutex(move shared)
+}
+
+test "points are picked with F7 until there are enough or it is stopped" {
+    let f7: u32 = 0x76
+    let shared = std.sync.Shared.new_mutex(Pretend { keys: [(f7, 100, 300), (f7, 400, 401), (0x1B, 1000, 1010)] })
+    let news: Vec<ClickNews> = []
+    provide { Hand.Pretend(shared.share()) } {
+        assert pick_points(5, "F9", true, { => false }, { one => news.push(one) }).is_none()
+    }
+    // One press is one point, however long it lasts.
+    assert news.len() == 2 && news[0] is .Picked(x, 7) && x >= 100 && x < 130
+    let hints = shared.with_mutex { mut p => p.hints.clone() }
+    assert hints[0] == "F7 Add   ·   95/100   ·   0, 7   ·   F9 Done" && hints[hints.len() - 1] == ""
+    assert hints.any({ one => one.starts_with("Saved   ·   96/100") })
+    std.sync.Shared.release_mutex(move shared)
+    let full = std.sync.Shared.new_mutex(Pretend { keys: [(f7, 100, 300), (f7, 400, 401)] })
+    provide { Hand.Pretend(full.share()) } {
+        let count: u64 = 0
+        assert pick_points(1, "F6", false, { => false }, { _ => count += 1 }).is_none() && count == 1
+    }
+    std.sync.Shared.release_mutex(move full)
+}
+
+test "a plan is checked, and kept through the settings" {
+    assert Plan {}.is_valid() && plan_from("") == Plan {} && plan_from("{\"interval\":3}") == Plan {}
+    for bad in [Plan { interval: 29 }, Plan { interval: 60_001 }, Plan { cycles: 10_001 }, Plan { countdown: 0 }, Plan { countdown: 16 }, Plan { stop: "F7" }, Plan { points: [Point { delay: 0 }] }, Plan { points: Vec.filled(101, Point {}) }] {
+        assert !bad.is_valid()
+    }
+    let plan = Plan { points: [Point { x: -3, y: 5, delay: 40, button: .Some(.Middle) }, Point {}], button: .Right, cycles: 7, double: true, stop: "Q" }
+    assert plan_from(plan_text(plan)) == plan && plan.total() == 14 && Plan { cycles: 3 }.total() == 3
+    // A field that is not there has its usual value.
+    assert plan_from("{\"interval\":250}") == Plan { interval: 250 }
+}
+
+test "the names of keys" {
+    assert stop_key("F6") == .Some(0x75) && stop_key("F24") == .Some(0x87) && stop_key("Q") == .Some(0x51) && stop_key("7") == .Some(0x37)
+    for bad in ["F7", "Escape", "", "q", "F0", "F25", "F06", "nonsense", "Fx"] {
+        assert stop_key(bad).is_none()
+    }
+    assert Button.Left.next() == .Right && Button.Right.next() == .Middle && Button.Middle.next() == .Left
+}
+
+test "a click at a place that is on no screen is refused" {
+    provide { DeskSys, std.sys.Clock.Live } {
+        provide { Hand.Windows } {
+            assert Hand.click(.Some((-30_000, -30_000)), .Left) == .Some(.OffScreen)
+        }
+    }
+}
