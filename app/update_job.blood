@@ -12,7 +12,12 @@ priv fn is_file_tool(t: traylit.core.Tool) -> bool {
 
 /// Whether the tool makes a file of a text through the engine.
 priv fn makes_from_text(t: traylit.core.Tool) -> bool {
-    t.kind == "text" && traylit.core.is_ported(t.id)
+    (t.kind == "text" || t.kind == "url") && traylit.core.is_ported(t.id)
+}
+
+/// Whether the open tool saves what a link leads to.
+priv fn open_link_tool(s: State) -> bool {
+    s.tool < s.tools.len() && s.tools[s.tool].kind == "url" && traylit.core.is_ported(s.tools[s.tool].id)
 }
 
 priv fn open_text_job(s: State) -> bool {
@@ -210,7 +215,7 @@ priv fn remove_file(mut s: State) {
 
 priv fn set_option(mut s: State, value: str) -> Vec<Ask> {
     let id = open_id(s)
-    if s.page != .Tool || !open_file_tool(s) {
+    if s.page != .Tool || !(open_file_tool(s) || open_link_tool(s)) {
         return []
     }
     let .Some(option) = offered(s.tools[s.tool], value) else { return [] }

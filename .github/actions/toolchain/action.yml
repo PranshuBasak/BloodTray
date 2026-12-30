@@ -31,7 +31,13 @@ runs:
         Expand-Archive "$wheel\onnxruntime.zip" "$wheel\files"
         New-Item -ItemType Directory -Force .toolchain\onnxruntime | Out-Null
         foreach ($part in 'capi\onnxruntime.dll', 'LICENSE', 'ThirdPartyNotices.txt') { Copy-Item "$wheel\files\onnxruntime\$part" .toolchain\onnxruntime }
-        Copy-Item .toolchain\onnxruntime\onnxruntime.dll "$env:SystemRoot\System32" -Force
+        # The old one belongs to Windows, which this throwaway machine can do without.
+        $old = "$env:SystemRoot\System32\onnxruntime.dll"
+        if (Test-Path $old) {
+          takeown /f $old | Out-Null
+          icacls $old /grant "*S-1-5-32-544:F" | Out-Null
+        }
+        Copy-Item .toolchain\onnxruntime\onnxruntime.dll $old -Force
     - name: ffmpeg
       shell: bash
       env:

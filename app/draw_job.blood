@@ -273,7 +273,13 @@ priv fn draw_outcome(s: State, mut v: ui.View<Msg>, compact: bool, width: f32) {
 }
 
 priv fn draw_job(s: State, mut v: ui.View<Msg>, compact: bool, width: f32) {
-    if open_text_job(s) {
+    if open_link_tool(s) {
+        let label = tr(s.prefs.en, "Odkaz", "Link")
+        section(mut v, "label", label, compact)
+        let placeholder = s.tools[s.tool].placeholder.clone()
+        let hint = if placeholder.is_empty() { "https://www.youtube.com/watch?v=…" } else { placeholder }
+        line_field(mut v, "input", hint, s.form.input.text(), compact, false, .Left, { move text => Msg.Input(move text) })
+    } else if open_text_job(s) {
         let label = tr(s.prefs.en, "Text nebo odkaz", "Text or URL")
         section(mut v, "label", label, compact)
         text_area(mut v, .Input, label, s.form.input, label, false, width, input_height(compact), compact)

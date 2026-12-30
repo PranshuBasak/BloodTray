@@ -47,3 +47,42 @@ test "a repository that is not there is told from no connection" {
         assert answer is .Err(.NoRepository)
     }
 }
+
+/// Saves what `link` leads to and says whether it is there with the right ending, or why not.
+priv fn saved(kind: str, option: str, link: str) -> Option<Error> needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, traylit.vision.VisionSys } fails { std.sys.IoError } {
+    let temp = std.r#test.TempDir.with_prefix("traylit-online")?
+    defer std.r#test.TempDir.close_quiet(move temp)
+    let root = std.r#test.TempDir.path(temp)
+    let programs = windows_programs(root)
+    programs.path = [folder.clone() for folder in (std.sys.Env.var("PATH") ?? "").split(";")]
+    let cancel = stop_flag()
+    defer std.sync.Shared.release_atomic(move cancel)
+    let batch = process_all(Job { kind: kind.clone(), source: link.clone(), option: option.clone(), en: true }, inside(root, "out"), programs, cancel)
+    if batch.failed.is_empty() {
+        let ending = if kind.ends_with("video") { ".mp4" } else { ".mp3" }
+        if batch.made.len() == 1 && batch.made[0].ends_with(ending) && std.sys.Fs.stat(batch.made[0])?.len > 10_000 { .None } else { .Some(.EmptyResult) }
+    } else {
+        .Some(batch.failed[0].1.clone())
+    }
+}
+
+test "a clip is saved as a video and as sound" {
+    provide { std.sys.Host, traylit.vision.VisionSys } {
+        if !is_online() {
+            return
+        }
+        assert saved("streamablevideo", "360", "https://streamable.com/dnd1")?.is_none()
+        assert saved("streamableaudio", "128", "https://streamable.com/dnd1")?.is_none()
+    }
+}
+
+test "a service that turns the PC away is told as that" {
+    provide { std.sys.Host, traylit.vision.VisionSys } {
+        if !is_online() {
+            return
+        }
+        // YouTube asks the machines of GitHub to sign in, more often than not.
+        let answer = saved("ytaudio", "128", "https://youtu.be/BaW_jenozKc")?
+        assert answer is .None || answer is .Some(.NeedsSignIn) || answer is .Some(.VideoUnavailable)
+    }
+}

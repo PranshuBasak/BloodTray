@@ -1,0 +1,566 @@
+namespace traylit.engine
+
+// The tools that save a video or its sound from a public link. yt-dlp does the work, as in QUANT. It
+// comes from the `tools` folder or `PATH` if it is there, and otherwise from its own releases on
+// GitHub, once. The services change all the time, so a copy that fails gives way to a newer one.
+
+priv const YT_DLP: str = "yt-dlp.exe"
+priv const YT_DLP_FROM: str = "https://github.com/yt-dlp/yt-dlp/releases/latest/download"
+/// What works out the puzzles that YouTube gives a browser.
+priv const DENO: str = "deno.exe"
+priv const DENO_FROM: str = "https://github.com/denoland/deno/releases/latest/download/deno-x86_64-pc-windows-msvc.zip"
+
+/// How a video is looked for: as asked, then as one file, then with every format tried before.
+@derive(Copy, Eq)
+priv enum Way {
+    Preferred,
+    Combined,
+    Checked,
+}
+
+/// Whether the tool `kind` saves something from a link.
+pub fn is_link_kind(kind: str) -> bool {
+    match kind {
+        "ytvideo" | "ytaudio" | "tiktokvideo" | "tiktokaudio" | "twitchvideo" | "twitchaudio" | "kickvideo"
+        | "kickaudio" | "instagramvideo" | "instagramaudio" | "streamablevideo" | "streamableaudio"
+        | "dailymotionvideo" | "dailymotionaudio" | "twittervideo" | "twitteraudio" => true,
+        _ => false,
+    }
+}
+
+/// The service of the tool `kind`, which has its name before `video` or `audio`.
+priv fn service_of(kind: str) -> str {
+    if kind.len() > 5 { kind[..kind.len() - 5].clone() } else { "" }
+}
+
+/// Whether the option of the tool `kind` is the most lines its video may have.
+priv fn is_resizable(kind: str) -> bool {
+    is_link_kind(kind) && kind.ends_with("video") && kind != "instagramvideo" && kind != "tiktokvideo"
+}
+
+/// A web address taken apart.
+priv struct Link {
+    host: str,
+    parts: Vec<str>,
+    query: Vec<(str, str)>,
+}
+
+/// `text` as a web address, with `https` if it does not say. None for one with a user, a password or a
+/// port, and for any other kind of address.
+priv fn link_from(text: str) -> Option<Link> {
+    let rest = text.trim()
+    let lower = std.text.ascii_lower_str(rest)
+    if lower.starts_with("https://") {
+        rest = rest[8..].clone()
+    } else if lower.starts_with("http://") {
+        rest = rest[7..].clone()
+    }
+    rest = before(rest, "#").0
+    let (address, query) = before(rest, "?")
+    let (host, path) = before(address, "/")
+    if host.is_empty() || !only_has(host, ".-") {
+        return .None
+    }
+    let pairs: Vec<(str, str)> = [before(pair, "=") for pair in query.split("&")]
+    let parts: Vec<str> = [part.clone() for part in path.split("/")]
+    // One slash at the end says nothing.
+    if parts.len() > 0 && parts[parts.len() - 1].is_empty() {
+        let _ = try parts.pop()
+    }
+    .Some(Link { host: std.text.ascii_lower_str(host), parts, query: pairs })
+}
+
+/// `s` up to the first `mark`, and what comes after that.
+priv fn before(s: str, mark: str) -> (str, str) {
+    if (try s.find(mark)) is .Ok(at) {
+        (s[..at].clone(), s[at + mark.len()..].clone())
+    } else {
+        (s.clone(), "")
+    }
+}
+
+/// Whether `s` has only letters and digits of ASCII and the characters of `more`.
+priv fn only_has(s: str, more: str) -> bool {
+    for i in 0..s.len() {
+        let c = s.byte(i)
+        let plain = c >= 48 && c <= 57 || c >= 65 && c <= 90 || c >= 97 && c <= 122
+        if !plain && !(c < 128 && more.contains(s[i..i + 1])) {
+            return false
+        }
+    }
+    true
+}
+
+priv fn is_digits(s: str, least: u64, most: u64) -> bool {
+    for i in 0..s.len() {
+        if s.byte(i) < 48 || s.byte(i) > 57 {
+            return false
+        }
+    }
+    s.len() >= least && s.len() <= most
+}
+
+/// Whether `s` can stand in an address as the name of something.
+priv fn is_code(s: str) -> bool {
+    !s.is_empty() && s.len() < 200 && only_has(s, "_-")
+}
+
+/// The address of the one video that the link `text` leads to, written anew, so that nothing else of
+/// what was typed gets to yt-dlp.
+pub fn video_address(kind: str, text: str) -> str fails { Error } {
+    let service = service_of(kind)
+    let wrong: Error = match service.clone() {
+        "yt" => .NeedsYouTubeLink,
+        "tiktok" => .NeedsTikTokLink,
+        _ => .NeedsLink,
+    }
+    let .Some(link) = link_from(text) else { fail wrong }
+    let found: Option<str> = match service {
+        "yt" => youtube_address(link),
+        "tiktok" => tiktok_address(link),
+        "instagram" => instagram_address(link),
+        "streamable" => streamable_address(link),
+        "dailymotion" => dailymotion_address(link),
+        "twitter" => twitter_address(link),
+        "twitch" => twitch_address(link),
+        "kick" => kick_address(link),
+        _ => fail Error.UnknownTool,
+    }
+    found ?? fail wrong
+}
+
+priv fn part(link: Link, at: u64) -> str {
+    link.parts.get_cloned(at) ?? ""
+}
+
+priv fn asked(link: Link, name: str) -> str {
+    for (key, value) in link.query {
+        if key == name {
+            return value.clone()
+        }
+    }
+    ""
+}
+
+priv fn youtube_address(link: Link) -> Option<str> {
+    let id = match link.host.clone() {
+        "youtu.be" => part(link, 0),
+        "youtube.com" | "www.youtube.com" | "m.youtube.com" | "music.youtube.com" => match part(link, 0) {
+            "watch" => asked(link, "v"),
+            "shorts" | "live" | "embed" => part(link, 1),
+            _ => "",
+        },
+        _ => "",
+    }
+    if id.len() == 11 && is_code(id) { .Some("https://www.youtube.com/watch?v=$id") } else { .None }
+}
+
+priv fn tiktok_address(link: Link) -> Option<str> {
+    let (host, count) = (link.host.clone(), link.parts.len())
+    let short = part(link, count - std.num.min(count, 1))
+    let is_short = is_code(short) && short.len() >= 4 && short.len() <= 64
+    if host == "vm.tiktok.com" || host == "vt.tiktok.com" {
+        return if count == 1 && is_short { .Some("https://$host/$short/") } else { .None }
+    }
+    if host != "tiktok.com" && host != "www.tiktok.com" && host != "m.tiktok.com" {
+        return .None
+    }
+    if count == 2 && part(link, 0) == "t" && is_short && host != "m.tiktok.com" {
+        return .Some("https://www.tiktok.com/t/$short/")
+    }
+    let user = part(link, 0)
+    let named = user.starts_with("@") && user.len() >= 2 && user.len() <= 65 && only_has(user[1..], "._-")
+    if count == 3 && named && part(link, 1) == "video" && is_digits(short, 10, 24) {
+        return .Some("https://www.tiktok.com/$user/video/$short")
+    }
+    .None
+}
+
+priv fn instagram_address(link: Link) -> Option<str> {
+    let count = link.parts.len()
+    let known = link.host == "instagram.com" || link.host == "www.instagram.com" || link.host == "m.instagram.com"
+    if !known || (count != 2 && count != 3) || part(link, 0).is_empty() || !is_code(part(link, count - 1)) {
+        return .None
+    }
+    let what = match part(link, count - 2) {
+        "reel" | "reels" => "reel",
+        "p" => "p",
+        "tv" => "tv",
+        _ => return .None,
+    }
+    .Some("https://www.instagram.com/$what/${part(link, count - 1)}/")
+}
+
+priv fn streamable_address(link: Link) -> Option<str> {
+    let count = link.parts.len()
+    let known = link.host == "streamable.com" || link.host == "www.streamable.com"
+    if !known || !(count == 1 || count == 2 && part(link, 0) == "e") {
+        return .None
+    }
+    let id = part(link, count - 1)
+    if id.len() >= 2 && id.len() <= 32 && only_has(id, "") { .Some("https://streamable.com/$id") } else { .None }
+}
+
+priv fn dailymotion_address(link: Link) -> Option<str> {
+    let count = link.parts.len()
+    let long = (link.host == "dailymotion.com" || link.host == "www.dailymotion.com") && count == 2 && part(link, 0) == "video"
+    if !long && !(link.host == "dai.ly" && count == 1) {
+        return .None
+    }
+    let (code, _) = before(part(link, count - 1), "_")
+    if code.len() >= 3 && is_code(code) && only_has(code, "") { .Some("https://www.dailymotion.com/video/$code") } else { .None }
+}
+
+priv fn twitter_address(link: Link) -> Option<str> {
+    let count = link.parts.len()
+    let known = match link.host.clone() {
+        "x.com" | "www.x.com" | "twitter.com" | "www.twitter.com" | "mobile.twitter.com" => true,
+        _ => false,
+    }
+    let (user, id) = (part(link, 0), part(link, 2))
+    let named = !user.is_empty() && user.len() <= 15 && only_has(user, "_")
+    if !known || !named || part(link, 1) != "status" || !is_digits(id, 1, 20) || (count != 3 && count != 5) {
+        return .None
+    }
+    // X adds the opened photo or video to the address.
+    let opened = ""
+    if count == 5 {
+        let which = part(link, 4)
+        if !is_digits(which, 1, 20) || (part(link, 3) != "photo" && part(link, 3) != "video") {
+            return .None
+        }
+        if part(link, 3) == "video" {
+            opened = "/video/$which"
+        }
+    }
+    .Some("https://twitter.com/$user/status/$id$opened")
+}
+
+priv fn twitch_address(link: Link) -> Option<str> {
+    let count = link.parts.len()
+    let id = part(link, count - std.num.min(count, 1))
+    if !is_code(id) {
+        return .None
+    }
+    if link.host == "clips.twitch.tv" {
+        return if count == 1 { .Some("https://clips.twitch.tv/$id") } else { .None }
+    }
+    if link.host != "twitch.tv" && link.host != "www.twitch.tv" && link.host != "m.twitch.tv" {
+        return .None
+    }
+    let first = part(link, 0)
+    if count == 3 && is_code(first) && part(link, 1) == "clip" {
+        .Some("https://www.twitch.tv/$first/clip/$id")
+    } else if count == 2 && first == "videos" && is_digits(id, 1, 200) {
+        .Some("https://www.twitch.tv/videos/$id")
+    } else {
+        .None
+    }
+}
+
+priv fn kick_address(link: Link) -> Option<str> {
+    let count = link.parts.len()
+    let (name, id) = (part(link, 0), part(link, 2))
+    if (link.host != "kick.com" && link.host != "www.kick.com") || !is_code(name) {
+        return .None
+    }
+    if count == 1 {
+        let clip = asked(link, "clip")
+        return if clip.starts_with("clip_") && is_code(clip) { .Some("https://kick.com/$name/clips/$clip") } else { .None }
+    }
+    if count == 3 && part(link, 1) == "videos" && id.len() == 36 && is_code(id) && !id.contains("_") {
+        .Some("https://kick.com/$name/videos/$id")
+    } else if count == 3 && part(link, 1) == "clips" && id.starts_with("clip_") && is_code(id) {
+        .Some("https://kick.com/$name/clips/$id")
+    } else {
+        .None
+    }
+}
+
+/// What yt-dlp is to choose and make for `kind` with `option`.
+priv fn format_args(kind: str, option: str, way: Way) -> Vec<str> fails { Error } {
+    let args: Vec<str> = []
+    if way == .Checked {
+        // Addresses that do not work are passed over, and whole files come before those in pieces.
+        args.append_move(["--check-formats", "-S", "proto:https,res,vcodec:h264,acodec:aac"])
+    }
+    if kind.ends_with("audio") {
+        check_listed(option, ["128", "192", "320"])?
+        let choice = match way {
+            .Preferred => "ba/b",
+            .Combined => "b",
+            .Checked => "ba[ext=m4a]/ba/b",
+        }
+        args.append_move(["-f", choice, "-x", "--audio-format", "mp3", "--audio-quality", "${option}K"])
+        return args
+    }
+    let filter = if kind == "tiktokvideo" && option == "clean" { "[format_note!*=?watermarked]" } else { "" }
+    let limit = ""
+    if is_resizable(kind) {
+        check_listed(option, ["360", "720", "1080", "2160"])?
+        limit = "[height<=$option]"
+    } else if kind == "tiktokvideo" {
+        check_listed(option, ["auto", "clean"])?
+    }
+    let choice = chosen_format("$filter$limit", way)
+    if !limit.is_empty() {
+        // A video that there is only larger is made smaller here.
+        choice.push("/${chosen_format(filter, way)}")
+    }
+    args.append_move(["-t", "mp4", "-f", choice])
+    args
+}
+
+priv fn chosen_format(filter: str, way: Way) -> str {
+    match way {
+        .Preferred => "bv*$filter+ba/b$filter",
+        .Combined => "b$filter",
+        .Checked => "bv$filter+ba/b$filter",
+    }
+}
+
+/// What yt-dlp is told. `script` is the program for YouTube's puzzles, or `""`.
+priv fn download_args(job: Job, way: Way, ffmpeg: str, script: str) -> Vec<str> fails { Error } {
+    let args: Vec<str> = ["--ignore-config", "--no-playlist", "--no-remote-components", "--no-progress", "--no-colors"]
+    args.append_move(["--socket-timeout", "20", "--retries", "2", "--fragment-retries", "2", "--extractor-retries", "1"])
+    args.append_move(["--abort-on-unavailable-fragments", "--match-filter", "!is_live", "--windows-filenames"])
+    args.append_move(["-o", "%(title).85s [%(id)s].%(ext)s"])
+    if ffmpeg.contains("\\") || ffmpeg.contains("/") {
+        args.append_move(["--ffmpeg-location", ffmpeg.clone()])
+    }
+    if !script.is_empty() {
+        args.append_move(["--js-runtimes", script.clone()])
+    }
+    args.append_move(format_args(job.kind, job.option, way)?)
+    if job.kind.starts_with("instagram") || job.kind.starts_with("twitter") {
+        args.append_move(["--playlist-items", "1"])
+    }
+    args.append_move(["--", video_address(job.kind, job.source)?])
+    args
+}
+
+/// The error that yt-dlp's own words in `log` stand for, and whether trying again is of no use.
+priv fn download_error(log: str) -> (Error, bool) {
+    let low = std.text.ascii_lower_str(log)
+    for words in ["sign in", "log in", "login required", "private video", "video is private", "cookies"] {
+        if low.contains(words) {
+            return (.NeedsSignIn, true)
+        }
+    }
+    for words in ["video is unavailable", "video unavailable", "in your country", "removed by", "copyright", "http error 404", "drm protected", "drm-protected", "unsupported url"] {
+        if low.contains(words) {
+            return (.VideoUnavailable, true)
+        }
+    }
+    let last = false
+    for words in ["too many requests", "http error 429", "permission denied", "access is denied", "no space left", "disk full"] {
+        last = last || low.contains(words)
+    }
+    if low.contains("requested format is not available") {
+        return (.NoSuchFormat, false)
+    }
+    (tool_error(log), last)
+}
+
+/// Saves what the link of `job` leads to in the folder `work`, and returns where it is.
+priv fn make_download(job: Job, work: str, programs: Programs, cancel: std.sync.Shared<std.sync.Atomic<u64>>) -> str needs { std.sys.Fs, std.sys.Process } fails { std.sys.IoError, Error } {
+    // First, so that nothing is fetched for a link that is none.
+    let ffmpeg = find_tool(programs.tools_dir, "ffmpeg.exe")
+    let _ = download_args(job, .Preferred, ffmpeg, "")?
+    let script = if job.kind.starts_with("yt") { script_program(programs, cancel)? } else { "" }
+    let program = found_program(YT_DLP, programs)
+    let own = program.is_empty()
+    if own {
+        program = fetched_program(YT_DLP, false, programs, cancel)?
+    }
+    let used = digest_if(own, program)
+    loop {
+        let (made, why, last) = tried(job, program, script, work, programs, cancel)?
+        if !made.is_empty() {
+            return if is_resizable(job.kind) { kept_small(made, job.option, work, programs, cancel)? } else { made }
+        }
+        // Only the copy that Traylit fetched is its own to renew, and only once.
+        if last || !own {
+            fail why
+        }
+        own = false
+        let newer: Option<str> = try fetched_program(YT_DLP, true, programs, cancel)
+        check_cancel(cancel)?
+        let .Some(fresh) = newer else { fail why }
+        if digest_of(fresh)? == used {
+            fail why
+        }
+        program = fresh
+    }
+}
+
+priv fn digest_if(wanted: bool, path: str) -> str needs { std.sys.Fs } {
+    if wanted { (try digest_of(path)).ok() ?? "" } else { "" }
+}
+
+/// Tries each way in a folder of its own, so that what one leaves unfinished is not taken for the
+/// result of another. Returns what was made, or `""` with why not and whether another try is of no use.
+priv fn tried(job: Job, program: str, script: str, work: str, programs: Programs, cancel: std.sync.Shared<std.sync.Atomic<u64>>) -> (str, Error, bool) needs { std.sys.Fs, std.sys.Process } fails { std.sys.IoError, Error } {
+    let why: Error = .EmptyResult
+    let first = true
+    for way in [Way.Preferred, Way.Combined, Way.Checked] {
+        let folder = make_work_folder(work)?
+        let log = join(folder, LOG_NAME)
+        let args = download_args(job, way, find_tool(programs.tools_dir, "ffmpeg.exe"), script)?
+        let error: Error = .NoVideoThere
+        let last = false
+        if ended_well(program, move args, log, folder, cancel)? {
+            let made = made_in(folder, if job.kind.ends_with("video") { ".mp4" } else { ".mp3" })?
+            if !made.is_empty() {
+                if has_track(made, job.kind.ends_with("video"), folder, programs, cancel)? {
+                    return (made, .EmptyResult, true)
+                }
+                error = .MissingTrack
+            }
+        } else {
+            let told = download_error(read_log(log))
+            error = told.0
+            last = told.1
+        }
+        // That a later way finds no format says less than what went wrong before.
+        if first || error != .NoSuchFormat {
+            why = error
+        }
+        first = false
+        if last {
+            return ("", why, true)
+        }
+    }
+    if why == .NoSuchFormat && job.option == "clean" {
+        return ("", .NoCleanVersion, true)
+    }
+    ("", why, false)
+}
+
+/// The file in `folder` that ends with `ending`, or `""`.
+priv fn made_in(folder: str, ending: str) -> str needs { std.sys.Fs } fails { std.sys.IoError } {
+    for entry in std.sys.Fs.list(folder)? {
+        if entry.name.ends_with(ending) {
+            return join(folder, entry.name)
+        }
+    }
+    ""
+}
+
+/// What ffprobe says of the `wanted` things of the stream `stream` of `file`.
+priv fn probed(file: str, stream: str, wanted: str, folder: str, programs: Programs, cancel: std.sync.Shared<std.sync.Atomic<u64>>) -> str needs { std.sys.Fs, std.sys.Process } fails { std.sys.IoError, Error } {
+    let answer = join(folder, "probe.txt")
+    let args: Vec<str> = ["-v", "error", "-protocol_whitelist", "file,pipe", "-select_streams", stream.clone()]
+    args.append_move(["-show_entries", "stream=$wanted", "-of", "csv=p=0", "-o", answer.clone(), file.clone()])
+    if !ended_well(find_tool(programs.tools_dir, "ffprobe.exe"), move args, join(folder, LOG_NAME), "", cancel)? {
+        return ""
+    }
+    let said = std.text.from_utf8_lossy(std.sys.Fs.read(answer)?.view_of())
+    // Some files give each thing a comma of its own at the end.
+    before(before(said, "\n").0.trim(), ",").0
+}
+
+priv fn has_track(file: str, video: bool, folder: str, programs: Programs, cancel: std.sync.Shared<std.sync.Atomic<u64>>) -> bool needs { std.sys.Fs, std.sys.Process } fails { std.sys.IoError, Error } {
+    let (stream, name) = if video { ("V:0", "video") } else { ("a:0", "audio") }
+    probed(file, stream, "codec_type", folder, programs, cancel)? == name
+}
+
+/// `file`, or a copy of it with only `most` lines if it has more.
+priv fn kept_small(file: str, most: str, work: str, programs: Programs, cancel: std.sync.Shared<std.sync.Atomic<u64>>) -> str needs { std.sys.Fs, std.sys.Process } fails { std.sys.IoError, Error } {
+    let height = (try std.num.parse_u64(probed(file, "V:0", "height", work, programs, cancel)?)).ok() ?? 0
+    if height <= ((try std.num.parse_u64(most)).ok() ?? 0) {
+        return file.clone()
+    }
+    let folder = make_work_folder(work)?
+    let made = join(folder, bare_name(file))
+    let args = reading(file)
+    args.append_move(["-map", "0:V:0", "-map", "0:a:0?", "-vf", "scale=-2:$most", "-c:v", "libx264", "-preset", "veryfast"])
+    args.append_move(["-threads", THREADS, "-crf", "19", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "192k"])
+    args.append_move(["-movflags", "+faststart", made.clone()])
+    run_in(folder, find_tool(programs.tools_dir, "ffmpeg.exe"), move args, cancel)?
+    made
+}
+
+/// The whole path of the program `name` in the `tools` folder or in one of `PATH`, or `""`.
+priv fn found_program(name: str, programs: Programs) -> str needs { std.sys.Fs } {
+    let folders: Vec<str> = [programs.tools_dir.clone()]
+    folders.append_move(programs.path.clone())
+    for folder in folders {
+        if !folder.is_empty() && is_local_file(join(folder, name)) {
+            return join(folder, name)
+        }
+    }
+    ""
+}
+
+/// The program for YouTube's puzzles as yt-dlp wants it named. Deno is fetched if the PC has none.
+priv fn script_program(programs: Programs, cancel: std.sync.Shared<std.sync.Atomic<u64>>) -> str needs { std.sys.Fs, std.sys.Process } fails { std.sys.IoError, Error } {
+    let (deno, node) = (found_program(DENO, programs), found_program("node.exe", programs))
+    if !deno.is_empty() {
+        "deno:$deno"
+    } else if !node.is_empty() {
+        "node:$node"
+    } else {
+        "deno:${fetched_program(DENO, false, programs, cancel)?}"
+    }
+}
+
+/// Where Traylit's own copy of the program `name` is. It is fetched if it is not there, or if `anew`
+/// asks for the newest one.
+priv fn fetched_program(name: str, anew: bool, programs: Programs, cancel: std.sync.Shared<std.sync.Atomic<u64>>) -> str needs { std.sys.Fs, std.sys.Process } fails { std.sys.IoError, Error } {
+    let there = join(programs.downloads_dir, name)
+    if !anew && is_local_file(there) {
+        return there
+    }
+    std.sys.Fs.make_dir_all(programs.downloads_dir)?
+    let work = make_work_folder(programs.downloads_dir)?
+    defer remove_work_folder(work)
+    let packed = name == DENO
+    let (address, sums) = if packed { (DENO_FROM, "$DENO_FROM.sha256sum") } else { ("$YT_DLP_FROM/$name", "$YT_DLP_FROM/SHA2-256SUMS") }
+    let (list, file) = (join(work, "sums.txt"), join(work, if packed { "deno.zip" } else { name }))
+    fetch_part(sums, list, work, programs, cancel)?
+    let digest = listed_digest(std.text.from_utf8_lossy(std.sys.Fs.read(list)?.view_of()), if packed { "" } else { name })
+    if anew && is_local_file(there) && digest_of(there)? == digest {
+        return there
+    }
+    fetch_part(address, file, work, programs, cancel)?
+    if digest.is_empty() || digest_of(file)? != digest {
+        fail .BadProgram
+    }
+    if packed {
+        let unpack: Vec<str> = ["-xf", file, "-C", work.clone(), name.clone()]
+        if !ended_well(join(programs.system_dir, "tar.exe"), move unpack, join(work, LOG_NAME), "", cancel)? {
+            fail .BadProgram
+        }
+    }
+    if is_local_file(there) {
+        std.sys.Fs.remove(there)?
+    }
+    std.sys.Fs.rename(join(work, name), there)?
+    there
+}
+
+priv fn fetch_part(address: str, file: str, work: str, programs: Programs, cancel: std.sync.Shared<std.sync.Atomic<u64>>) needs { std.sys.Process } fails { Error } {
+    let args = curl_args(file)
+    args.append_move(["--retry", "2", "--max-filesize", "400000000", address.clone()])
+    if !ended_well(join(programs.system_dir, "curl.exe"), move args, join(work, LOG_NAME), "", cancel)? {
+        fail .ProgramNotFetched
+    }
+}
+
+/// The digest that the list `sums` has for the file `name`, or its only one if `name` is `""`.
+priv fn listed_digest(sums: str, name: str) -> str {
+    for line in sums.lines() {
+        let words: Vec<str> = [word.clone() for word in line.trim().split(" ") if !word.is_empty()]
+        if words.is_empty() || !name.is_empty() && words[words.len() - 1] != name {
+            continue
+        }
+        for word in words {
+            let low = std.text.ascii_lower_str(word)
+            if traylit.core.is_digest(low) {
+                return low
+            }
+        }
+    }
+    ""
+}

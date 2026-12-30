@@ -904,3 +904,26 @@ test "the limits of a number and the kind of a tool come from the catalogue" {
         assert !has_button(rig, "Select or drop a file")
     }
 }
+
+test "a downloader takes a link and a quality, and starts with both" {
+    provide { std.sys.SystemFs } {
+        for (id, option, other, words) in [("ytvideo", "1080", "720", "Download MP4"), ("tiktokvideo", "auto", "clean", "Download MP4"), ("instagramaudio", "192", "320", "Download MP3")] {
+            let rig = file_page(id)?
+            assert !shows(rig, "Coming in a later version") && button_named(rig, words).is_none()
+            deliver(mut rig, .Input("https://example.com/x"))
+            let _ = taken(mut rig)
+            press_action(mut rig)
+            assert jobs_in(taken(mut rig)) == [traylit.engine.Job { kind: id.clone(), source: "https://example.com/x", option: option.clone(), en: true }]
+            deliver(mut rig, .JobFailed(.NeedsLink))
+            assert shows(rig, "Paste a public link to one clip or broadcast of this service.")
+            deliver(mut rig, .SetOption(other.clone()))
+            deliver(mut rig, .SetOption("no such"))
+            assert rig.app.state.form.mode == other
+            assert lint(rig).is_empty()
+        }
+        let rig = file_page("instagramvideo")?
+        deliver(mut rig, .Input("https://www.instagram.com/reel/abc/"))
+        press_action(mut rig)
+        assert jobs_in(taken(mut rig))[0].option == ""
+    }
+}

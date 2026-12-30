@@ -83,7 +83,7 @@ priv fn process_in_work_folder(job: Job, output: str, programs: Programs, cancel
         // Not a result: it stays out of the output folder.
         return [fetch_setup(job, programs, cancel)?]
     }
-    if job.kind != "qr" && !is_local_file(job.source) {
+    if job.kind != "qr" && !is_link_kind(job.kind) && !is_local_file(job.source) {
         fail .MissingFile
     }
     if family(job.kind) != .Picture && family(job.kind) != .Own {
@@ -117,6 +117,9 @@ priv fn process_in_work_folder(job: Job, output: str, programs: Programs, cancel
 priv fn make_results(job: Job, work: str, programs: Programs, cancel: std.sync.Shared<std.sync.Atomic<u64>>) -> Vec<str> needs { std.sys.Fs, std.sys.Process, traylit.vision.VisionSys } fails { std.sys.IoError, Error } {
     if job.kind == "qr" {
         return [make_code(job, work)?]
+    }
+    if is_link_kind(job.kind) {
+        return [make_download(job, work, programs, cancel)?]
     }
     if job.kind == "mega" {
         return [make_mega(job, work, programs, cancel)?]
