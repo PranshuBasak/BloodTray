@@ -109,7 +109,7 @@ priv fn draw_way(s: State, mut v: ui.View<Msg>, way: traylit.files.WayOut, compa
             _ => remark(mut v, "starts", tr(en, "Odinstaluje ho Windows Installer.", "Windows Installer removes it."), compact),
         }
     }
-    let go = if way == .Settings { tr(en, "Otevřít nastavení Windows", "Open Windows Settings") } else { tr(en, "Spustit odinstalaci", "Start uninstaller") }
+    let go = if way == .Settings { tr(en, "Nastavení Windows", "Open Windows Settings") } else { tr(en, "Spustit odinstalaci", "Start uninstaller") }
     answers(mut v, tr(en, "Zrušit", "Cancel"), go, true, compact, .Files(.Apps(.Leave)), .Files(.Apps(.Start)))
     draw_copied(s, mut v, compact)
 }

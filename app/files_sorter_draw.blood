@@ -205,6 +205,10 @@ priv fn draw_sort_question(s: State, mut v: ui.View<Msg>, preview: traylit.files
             }
         }
     }
+    let staying = [item.selected for item in preview.items if item.selected && is_taken(preview, item)].len()
+    if staying > 0 {
+        say(mut v, "staying", "${tr(en, "Zůstanou, protože jejich jméno už tam je", "Staying, as their names are there already")}: $staying", alarm(), compact)
+    }
     remark(mut v, "hint", tr(en, "Přesunou se všechny označené soubory, i ty mimo hledání. Nic se nepřepíše a úklid půjde vrátit.", "All checked files move, also those the search doesn't show. Nothing is replaced, and you can undo it."), compact)
     answers(mut v, tr(en, "Zpět", "Back"), tr(en, "Přesunout", "Move the files"), true, compact, .Files(.Sorter(.Leave)), .Files(.Sorter(.Agree)))
 }

@@ -73,7 +73,7 @@ priv fn demo_report() -> traylit.files.TwinReport {
 priv fn demo_preview() -> traylit.files.Preview {
     let items: Vec<traylit.files.Item> = []
     for (name, folder) in [("Editor.lnk", "Apps"), ("offer.pdf", "Documents"), ("Project notes.docx", "Documents"), ("Racing.lnk", "Games"), ("Family trip 2026.jpg", "Photos"), ("Screenshot 14.png", "Photos/Screenshots"), ("unknown.data", "")] {
-        items.push(traylit.files.Item { name: name.clone(), folder: folder.clone(), selected: !folder.is_empty() })
+        items.push(traylit.files.Item { name: name.clone(), folder: folder.clone(), selected: !folder.is_empty(), stamp: traylit.files.Stamp { size: 1_258_291, index: items.len() + 1 } })
     }
     traylit.files.Preview { root: "C:\\Users\\Demo\\Desktop", items, skipped: 4, taken: ["documents/offer.pdf"] }
 }

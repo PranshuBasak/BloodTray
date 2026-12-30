@@ -227,13 +227,13 @@ priv fn paint_tile(mut v: ui.View<Msg>, tile: traylit.files.Tile, spot: traylit.
             return
         }
         let end: f32 = if wide { 80.0 } else { 0.0 }
-        let _ = v.paint_text(fit(mut v, tile.name, font, at.w - 10.0 - end), ui.PaintText { at: ui.Rect.new(at.x + 5.0, at.y, at.w - 10.0 - end, high), color: ink(), font, pin_y: .Center })
+        paint_words(mut v, fit(mut v, tile.name, font, at.w - 10.0 - end), font, at.x + 5.0, spot.y + high / 2.0, at.w - 10.0 - end, h)
         if wide {
             let small = regular(11.5)
             let size = size_in_words(tile.size)
             let long = v.measure_text(size, small) + 1.0
             if long < at.w - 20.0 {
-                let _ = v.paint_text(size, ui.PaintText { at: ui.Rect.new(at.x + at.w - long - 6.0, at.y, long, high), color: ink(), font: small, pin_y: .Center })
+                paint_words(mut v, size, small, at.x + at.w - long - 6.0, spot.y + high / 2.0, long, h)
             }
         }
         return
@@ -245,16 +245,22 @@ priv fn paint_tile(mut v: ui.View<Msg>, tile: traylit.files.Tile, spot: traylit.
     let font = bold(if at.w > 140.0 && at.h > 75.0 { 16.0 } else { 12.0 })
     let name = fit(mut v, tile.name, font, at.w - 8.0)
     let middle = at.y + at.h / 2.0 - (if tall { 9.0 } else { 0.0 })
-    paint_centred(mut v, name, font, at, middle)
+    paint_centred(mut v, name, font, at, middle, h)
     if tall {
-        paint_centred(mut v, size_in_words(tile.size), regular(12.0), at, middle + 19.0)
+        paint_centred(mut v, size_in_words(tile.size), regular(12.0), at, middle + 19.0, h)
     }
 }
 
-/// Paints `words` in the middle of `at`, at the height `middle`.
-priv fn paint_centred(mut v: ui.View<Msg>, words: str, font: ui.Font, at: ui.Rect, middle: f32) {
+/// Paints `words` in the middle of `at`, at the height `middle` of a map that is `h` high.
+priv fn paint_centred(mut v: ui.View<Msg>, words: str, font: ui.Font, at: ui.Rect, middle: f32, h: f32) {
     let long = v.measure_text(words, font) + 1.0
-    let _ = v.paint_text(words, ui.PaintText { at: ui.Rect.new(at.x + (at.w - long) / 2.0, middle - 11.0, long, 22.0), color: ink(), font, pin_y: .Center })
+    paint_words(mut v, words, font, at.x + (at.w - long) / 2.0, middle, long, h)
+}
+
+/// Paints `words` from `x` on, the middle of the line at `middle` of a map that is `h` high.
+priv fn paint_words(mut v: ui.View<Msg>, words: str, font: ui.Font, x: f32, middle: f32, w: f32, h: f32) {
+    // What is pinned to the middle is moved from the middle of all that is painted on.
+    let _ = v.paint_text(words, ui.PaintText { at: ui.Rect.new(x, middle - h / 2.0, w, 22.0), color: ink(), font, pin_y: .Center })
 }
 
 /// Closer and back, and what the pointer is on.
