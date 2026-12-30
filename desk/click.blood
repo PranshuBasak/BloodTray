@@ -1,0 +1,329 @@
+namespace traylit.desk
+
+// The auto clicker: its plan, and the thread that counts down, clicks and picks points. The mouse and the
+// keys are behind `Hand`, so that the tests click into nothing.
+
+pub const MAX_POINTS: u64 = 100
+/// Milliseconds between two clicks, cycles and seconds before the first click: the least and the most.
+pub const LEAST_DELAY: u64 = 30
+pub const MOST_DELAY: u64 = 60_000
+pub const MOST_CYCLES: u64 = 10_000
+pub const MOST_COUNTDOWN: u64 = 15
+
+/// How long at most until a key that ends the clicking is noticed.
+priv const LOOK_MS: u64 = 12
+/// Between the two clicks of a double click.
+priv const DOUBLE_MS: u64 = 65
+/// How long the hint beside the pointer says that a point was added.
+priv const FLASH_MS: u64 = 480
+
+// Windows' numbers of keys.
+priv const VK_ESCAPE: u32 = 0x1B
+priv const VK_F7: u32 = 0x76
+
+@derive(Copy, Eq, std.Json)
+pub enum Button {
+    Left,
+    Middle,
+    Right,
+}
+
+/// What the button of a point changes to when it is pressed.
+pub fn Button.next(b: Button) -> Button {
+    match b {
+        .Left => .Right,
+        .Right => .Middle,
+        .Middle => .Left,
+    }
+}
+
+/// A place to click, in dots of the screens, and how long to wait after it.
+@derive(Copy, Eq, std.Json)
+pub struct Point {
+    pub x: i64 = 0,
+    pub y: i64 = 0,
+    pub delay: u64 = 100,
+    /// None is the button of the plan.
+    pub button: Option<Button> = .None,
+}
+
+@derive(Eq, std.Json)
+pub struct Plan {
+    /// Without any, the clicks follow the pointer.
+    pub points: Vec<Point> = [],
+    pub button: Button = .Left,
+    pub interval: u64 = 100,
+    /// 0 goes on until it is stopped.
+    pub cycles: u64 = 0,
+    pub countdown: u64 = 3,
+    pub double: bool = false,
+    /// The key that stops it. Escape always does too.
+    pub stop: str = "F6",
+}
+
+/// The number of the key called `name`, if it can stop the clicking. F7 adds points, and Escape stops anyway.
+pub fn stop_key(name: str) -> Option<u32> {
+    if name.len() == 1 {
+        let c = name.byte(0)
+        if (c >= '0' && c <= '9') || (c >= 'A' && c <= 'Z') {
+            return .Some(c.to_u32())
+        }
+    }
+    if name.starts_with("F") && name.len() > 1 {
+        let n = (try std.num.parse_u64(name[1..])).ok() ?? 0
+        return if n >= 1 && n <= 24 && n != 7 && name == "F$n" { .Some(0x6F + n.to_u32()) } else { .None }
+    }
+    match name.clone() {
+        "Backspace" => .Some(0x08),
+        "Tab" => .Some(0x09),
+        "Enter" => .Some(0x0D),
+        "Space" => .Some(0x20),
+        "PageUp" => .Some(0x21),
+        "PageDown" => .Some(0x22),
+        "End" => .Some(0x23),
+        "Home" => .Some(0x24),
+        "Left" => .Some(0x25),
+        "Up" => .Some(0x26),
+        "Right" => .Some(0x27),
+        "Down" => .Some(0x28),
+        "Insert" => .Some(0x2D),
+        "Delete" => .Some(0x2E),
+        _ => .None,
+    }
+}
+
+/// Whether the plan is one that can be done.
+pub fn Plan.is_valid(p: Plan) -> bool {
+    for point in p.points {
+        if point.delay < LEAST_DELAY || point.delay > MOST_DELAY {
+            return false
+        }
+    }
+    p.points.len() <= MAX_POINTS && p.interval >= LEAST_DELAY && p.interval <= MOST_DELAY && p.cycles <= MOST_CYCLES
+        && p.countdown >= 1 && p.countdown <= MOST_COUNTDOWN && stop_key(p.stop).is_some()
+}
+
+/// The plan as it was written to the settings, or the usual one if that is damaged.
+pub fn plan_from(text: str) -> Plan {
+    let plan = (try std.json.decode<Plan>(text)).ok() ?? Plan {}
+    if plan.is_valid() { plan } else { Plan {} }
+}
+
+pub fn plan_text(p: Plan) -> str {
+    std.json.encode(p)
+}
+
+/// The place of the step `at`, if the plan has places, its button, and how long to wait after it.
+pub fn Plan.step(p: Plan, at: u64) -> (Option<Point>, Button, u64) {
+    if p.points.is_empty() {
+        return (.None, p.button, p.interval)
+    }
+    let point = p.points[at % p.points.len()]
+    (.Some(point), point.button ?? p.button, point.delay)
+}
+
+/// How many steps there are in all, 0 for no end.
+pub fn Plan.total(p: Plan) -> u64 {
+    p.cycles * std.num.max(p.points.len(), 1)
+}
+
+/// Why the clicking ended by itself.
+@derive(Copy, Eq)
+pub enum Balk {
+    /// The pointer cannot be read or moved.
+    Pointer,
+    /// The place is on no screen.
+    OffScreen,
+    /// The place is in a window of Traylit.
+    Ourselves,
+    /// Windows did not let the click through.
+    Blocked,
+}
+
+/// The mouse, the keys and what is shown over other windows.
+pub shareable service Hand {
+    /// Whether the key is down, or was since the last call.
+    fn held(key: u32) -> bool;
+    fn pointer() -> Option<(i64, i64)>;
+    /// Clicks at `at`, or where the pointer is.
+    fn click(at: Option<(i64, i64)>, button: Button) -> Option<Balk>;
+    fn now_ms() -> u64;
+    fn wait(ms: u64);
+    /// A line at the top of the screen on which `at` is. The empty one takes it away.
+    fn notice(words: str, at: (i64, i64));
+    /// A line beside the pointer.
+    fn hint(words: str, at: (i64, i64), bright: bool);
+}
+
+/// The real ones.
+pub layer Hand.Windows: Hand needs { DeskSys, std.sys.Clock } {
+    fn held(key: u32) -> bool {
+        DeskSys.key_held(key) != 0
+    }
+    fn pointer() -> Option<(i64, i64)> {
+        let at: [i32; 2] = [0, 0]
+        if DeskSys.pointer(mut at) != 0 { .Some((at[0].to_i64(), at[1].to_i64())) } else { .None }
+    }
+    fn click(at: Option<(i64, i64)>, button: Button) -> Option<Balk> {
+        let (x, y) = at ?? (0, 0)
+        let which: u32 = match button {
+            .Left => 0,
+            .Middle => 1,
+            .Right => 2,
+        }
+        match DeskSys.click(x.to_i32(), y.to_i32(), if at.is_some() { 1 } else { 0 }, which) {
+            0 => .None,
+            1 => .Some(.OffScreen),
+            2 => .Some(.Ourselves),
+            3 => .Some(.Pointer),
+            _ => .Some(.Blocked),
+        }
+    }
+    fn now_ms() -> u64 {
+        std.sys.Clock.now() / 1_000_000
+    }
+    fn wait(ms: u64) {
+        std.sys.Clock.sleep(std.time.millis(ms.to_i64()))
+    }
+    fn notice(words: str, at: (i64, i64)) {
+        DeskSys.banner(std.bytes.of_str(words), 1, at.0.to_i32(), at.1.to_i32(), 1)
+    }
+    fn hint(words: str, at: (i64, i64), bright: bool) {
+        DeskSys.hint(std.bytes.of_str(words), at.0.to_i32(), at.1.to_i32(), if bright { 1 } else { 0 })
+    }
+}
+
+/// What stops the thread: a key of the plan, or the page.
+@derive(Copy)
+priv struct Brake {
+    priv key: u32,
+}
+
+priv fn Brake.on(b: Brake, asked: () -> bool) -> bool needs { Hand } {
+    // Both are always asked, so that none keeps an old press.
+    let escape = Hand.held(VK_ESCAPE)
+    let key = Hand.held(b.key)
+    escape || key || asked()
+}
+
+/// Waits `ms`. False if the brake was pulled meanwhile.
+priv fn Brake.wait(b: Brake, ms: u64, asked: () -> bool) -> bool needs { Hand } {
+    let end = Hand.now_ms() + ms
+    loop {
+        if b.on(asked) {
+            return false
+        }
+        let now = Hand.now_ms()
+        if now >= end {
+            return true
+        }
+        Hand.wait(std.num.min(end - now, LOOK_MS))
+    }
+}
+
+/// What the lines over the screen say while it counts down, and for 0 while it clicks. The window of
+/// Traylit can be behind the one that is clicked, so the way out has to stay on the screen.
+pub fn click_notice(seconds: u64, stop: str, en: bool) -> str {
+    match (seconds, en) {
+        (0, false) => "Autoklikr běží  ·  zastaví ho $stop nebo Esc",
+        (0, true) => "Auto clicker is on  ·  $stop or Esc stops it",
+        (n, false) => "Klikání začne za $n s  ·  zruší ho $stop nebo Esc",
+        (n, true) => "Clicking starts in $n s  ·  $stop or Esc cancels",
+    }
+}
+
+/// What the line beside the pointer says while points are picked.
+pub fn pick_hint(at: (i64, i64), count: u64, saved: bool, stop: str, en: bool) -> str {
+    let word = if saved { if en { "Saved" } else { "Uloženo" } } else if en { "F7 Add" } else { "F7 Přidat" }
+    "$word   ·   $count/$MAX_POINTS   ·   ${at.0}, ${at.1}   ·   $stop ${if en { "Done" } else { "Konec" }}"
+}
+
+/// What the thread tells the page.
+@derive(Copy, Eq)
+pub enum ClickNews {
+    /// So many seconds until the first click, 0 as it begins.
+    Count(u64),
+    /// So many steps are done.
+    Done(u64),
+    Picked(i64, i64),
+}
+
+/// Counts down and does the plan, until it ends or is stopped with its key, with Escape, or by `asked`.
+pub fn run_plan(p: Plan, en: bool, asked: () -> bool, tell: ClickNews -> ()) -> Option<Balk> needs { Hand } {
+    if !p.is_valid() {
+        return .Some(.OffScreen)
+    }
+    let brake = Brake { key: stop_key(p.stop) ?? VK_ESCAPE }
+    // Takes note of the keys, so that a press from before does not count.
+    let _ = brake.on({ => false })
+    let shown = if p.points.is_empty() { Hand.pointer() ?? (0, 0) } else { (p.points[0].x, p.points[0].y) }
+    let balk = clicks(p, en, brake, shown, asked, tell)
+    Hand.notice("", shown)
+    balk
+}
+
+priv fn clicks(p: Plan, en: bool, brake: Brake, shown: (i64, i64), asked: () -> bool, tell: ClickNews -> ()) -> Option<Balk> needs { Hand } {
+    for i in 0..p.countdown {
+        let left = p.countdown - i
+        Hand.notice(click_notice(left, p.stop, en), shown)
+        tell(.Count(left))
+        if !brake.wait(1000, asked) {
+            return .None
+        }
+    }
+    Hand.notice(click_notice(0, p.stop, en), shown)
+    tell(.Count(0))
+    let total = p.total()
+    let at: u64 = 0
+    while !brake.on(asked) && (total == 0 || at < total) {
+        let (point, button, delay) = p.step(at)
+        let place: Option<(i64, i64)> = if point is .Some(point) { .Some((point.x, point.y)) } else { .None }
+        if Hand.click(place, button) is .Some(balk) {
+            return .Some(balk)
+        }
+        if p.double {
+            if !brake.wait(DOUBLE_MS, asked) {
+                return .None
+            }
+            if Hand.click(place, button) is .Some(balk) {
+                return .Some(balk)
+            }
+        }
+        at += 1
+        tell(.Done(at))
+        if at != total && !brake.wait(delay, asked) {
+            return .None
+        }
+    }
+    .None
+}
+
+/// Tells the place of the pointer at each press of F7, until there are `room` more or it is stopped.
+pub fn pick_points(room: u64, stop: str, en: bool, asked: () -> bool, tell: ClickNews -> ()) -> Option<Balk> needs { Hand } {
+    let brake = Brake { key: stop_key(stop) ?? VK_ESCAPE }
+    let _ = brake.on({ => false })
+    let before = Hand.held(VK_F7)
+    let left = std.num.min(room, MAX_POINTS)
+    let bright_until: u64 = 0
+    let balk: Option<Balk> = .None
+    let last: (i64, i64) = (0, 0)
+    while left > 0 && !brake.on(asked) {
+        let now = Hand.held(VK_F7)
+        let .Some(at) = Hand.pointer() else {
+            balk = .Some(.Pointer)
+            break
+        }
+        last = at
+        if now && !before {
+            tell(.Picked(at.0, at.1))
+            left -= 1
+            bright_until = Hand.now_ms() + FLASH_MS
+        }
+        before = now
+        let bright = Hand.now_ms() < bright_until
+        Hand.hint(pick_hint(at, MAX_POINTS - left, bright, stop, en), at, bright)
+        Hand.wait(LOOK_MS)
+    }
+    Hand.hint("", last, false)
+    balk
+}

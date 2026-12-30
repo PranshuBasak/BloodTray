@@ -1,0 +1,197 @@
+namespace traylit.app
+
+// The auto clicker: what its page keeps and does. The clicking itself is `traylit.desk`'s, on a thread of its
+// own, and goes on while other pages show.
+
+@derive(Copy, Eq)
+pub enum ClickerPhase {
+    Idle,
+    Picking,
+    Running,
+}
+
+pub struct ClickerState {
+    pub plan: traylit.desk.Plan = traylit.desk.Plan {},
+    pub phase: ClickerPhase = .Idle,
+    /// Seconds until the first click, and how many steps are done.
+    pub countdown: u64 = 0,
+    pub done: u64 = 0,
+    pub tab: u64 = 0,
+    /// Asking whether all points are to go.
+    pub clearing: bool = false,
+    /// Waiting for a new stop key.
+    pub binding: bool = false,
+    pub applied: bool = false,
+    pub balk: Option<traylit.desk.Balk> = .None,
+    /// How many points are listed.
+    pub listed: u64 = 20,
+}
+
+pub enum ClickerEdit {
+    Tab(u64),
+    Pick,
+    Run,
+    Stop,
+    Button(traylit.desk.Button),
+    Double,
+    Bind,
+    Bound(str),
+    /// Give all points the delay of the plan.
+    Apply,
+    Undo,
+    Clear,
+    Keep,
+    Remove(u64),
+    /// Swap the point here with the one after it.
+    Swap(u64),
+    /// Give the point here the next button.
+    Turn(u64),
+    More,
+}
+
+@derive(Eq)
+pub enum ClickerOrder {
+    Run { plan: traylit.desk.Plan, en: bool },
+    /// Pick up to so many points.
+    Pick { room: u64, stop: str, en: bool },
+    Stop,
+}
+
+@derive(Copy)
+pub enum ClickerNews {
+    Step(traylit.desk.ClickNews),
+    Ended(Option<traylit.desk.Balk>),
+}
+
+priv fn clicker_opened(mut s: State) -> Vec<Ask> {
+    if s.desk.clicker.phase == .Idle {
+        s.desk.clicker = ClickerState { plan: traylit.desk.plan_from(s.prefs.options.lookup("clicker") ?? "") }
+    }
+    []
+}
+
+/// Writes the plan to the settings.
+priv fn keep_clicker_plan(mut s: State) -> Vec<Ask> {
+    s.desk.clicker.applied = false
+    s.prefs.options.insert("clicker", traylit.desk.plan_text(s.desk.clicker.plan))
+    [.SavePrefs]
+}
+
+/// The points have changed, so that what was typed or asked about one of them does not hold.
+priv fn keep_clicker_points(mut s: State) -> Vec<Ask> {
+    s.desk.typed = .None
+    s.desk.clicker.clearing = false
+    keep_clicker_plan(mut s)
+}
+
+priv fn edit_clicker(mut s: State, move edit: ClickerEdit) -> Vec<Ask> {
+    if edit is .Stop {
+        return if s.desk.clicker.phase == .Idle { [] } else { [.Desk(.Click(.Stop))] }
+    }
+    // What is being done is the plan as it was at the start.
+    if s.desk.clicker.phase != .Idle {
+        return []
+    }
+    if !(edit is .Bind | .Bound(_)) {
+        s.desk.clicker.binding = false
+    }
+    let count = s.desk.clicker.plan.points.len()
+    match move edit {
+        .Tab(tab) => {
+            s.desk.clicker.tab = tab
+            s.desk.clicker.clearing = false
+        }
+        .Run => {
+            s.desk.clicker = ClickerState { plan: s.desk.clicker.plan.clone(), phase: .Running, countdown: s.desk.clicker.plan.countdown }
+            return [.Desk(.Click(.Run { plan: s.desk.clicker.plan.clone(), en: s.prefs.en }))]
+        }
+        .Pick => if count < traylit.desk.MAX_POINTS {
+            s.desk.clicker = ClickerState { plan: s.desk.clicker.plan.clone(), phase: .Picking }
+            return [.Desk(.Click(.Pick { room: traylit.desk.MAX_POINTS - count, stop: s.desk.clicker.plan.stop.clone(), en: s.prefs.en }))]
+        },
+        .Button(button) => {
+            s.desk.clicker.plan.button = button
+            return keep_clicker_plan(mut s)
+        }
+        .Double => {
+            s.desk.clicker.plan.double = !s.desk.clicker.plan.double
+            return keep_clicker_plan(mut s)
+        }
+        .Bind => s.desk.clicker.binding = !s.desk.clicker.binding,
+        .Bound(name) => if s.desk.clicker.binding {
+            s.desk.clicker.binding = false
+            if traylit.desk.stop_key(name).is_some() {
+                s.desk.clicker.plan.stop = move name
+                return keep_clicker_plan(mut s)
+            }
+        },
+        .Apply => {
+            for point in mut s.desk.clicker.plan.points {
+                point.delay = s.desk.clicker.plan.interval
+            }
+            let asks = keep_clicker_points(mut s)
+            s.desk.clicker.applied = true
+            s.desk.clicker.tab = 0
+            return asks
+        }
+        .Undo => if count > 0 {
+            s.desk.clicker.plan.points.truncate(count - 1)
+            return keep_clicker_points(mut s)
+        },
+        .Clear => if s.desk.clicker.clearing {
+            s.desk.clicker.plan.points = []
+            return keep_clicker_points(mut s)
+        } else {
+            s.desk.clicker.clearing = true
+        },
+        .Keep => s.desk.clicker.clearing = false,
+        .Remove(at) => if at < count {
+            let _ = try s.desk.clicker.plan.points.remove(at)
+            return keep_clicker_points(mut s)
+        },
+        .Swap(at) => if at + 1 < count {
+            let point = s.desk.clicker.plan.points[at]
+            s.desk.clicker.plan.points[at] = s.desk.clicker.plan.points[at + 1]
+            s.desk.clicker.plan.points[at + 1] = point
+            return keep_clicker_points(mut s)
+        },
+        .Turn(at) => if at < count {
+            let now = s.desk.clicker.plan.points[at].button ?? s.desk.clicker.plan.button
+            s.desk.clicker.plan.points[at].button = .Some(now.next())
+            return keep_clicker_points(mut s)
+        },
+        .More => s.desk.clicker.listed += 20,
+        .Stop => {}
+    }
+    []
+}
+
+priv fn clicker_came(mut s: State, move news: ClickerNews) -> Vec<Ask> {
+    match move news {
+        .Step(.Count(left)) => s.desk.clicker.countdown = left,
+        .Step(.Done(done)) => s.desk.clicker.done = done,
+        .Step(.Picked(x, y)) => if s.desk.clicker.plan.points.len() < traylit.desk.MAX_POINTS {
+            s.desk.clicker.plan.points.push(traylit.desk.Point { x, y, delay: s.desk.clicker.plan.interval })
+            return keep_clicker_plan(mut s)
+        },
+        .Ended(balk) => {
+            s.desk.clicker.phase = .Idle
+            s.desk.clicker.balk = balk
+            // It can have ended while nobody looks at its page.
+            if balk is .Some(why) && !(in_sight(s) && s.page == .Tool && open_id(s) == "clicker") {
+                return [.Notify(title_of(s, "clicker"), clicker_balk_in_words(why, s.prefs.en))]
+            }
+        }
+    }
+    []
+}
+
+/// Why the clicking ended by itself, and what to do.
+priv fn clicker_balk_in_words(why: traylit.desk.Balk, en: bool) -> str {
+    match why {
+        .Pointer => tr(en, "Kurzor teď nejde číst ani posunout. Zkus to znovu.", "The pointer can't be read or moved now. Try again."),
+        .OffScreen => tr(en, "Bod leží mimo obrazovku, nebo kurzor něco odtáhlo. Vyber body znovu.", "The point is off the screen, or something moved the pointer. Pick the points again."),
+        .Ourselves => tr(en, "Bod leží v okně Traylit. Přesuň okno nebo vyber jiný bod.", "The point is in Traylit's own window. Move the window or pick another point."),
+        .Blocked => tr(en, "Windows kliknutí zablokoval. Do programu spuštěného jako správce klikat nejde.", "Windows blocked the click. Programs run as administrator can't be clicked."),
+    }
+}

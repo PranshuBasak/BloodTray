@@ -122,6 +122,9 @@ pub fn main() -> u8 {
         } else if traylit.online.is_limiter(args) {
             // A copy with administrator rights that only limits or measures, and has no window.
             traylit.online.limit_apart(args, traylit.engine.driver_files())
+        } else if traylit.desk.is_watch(args) {
+            // A child of this app that puts a display back when the app is gone.
+            desk_watch(args)
         } else {
             launch(render_only(args), args)
         }
@@ -175,6 +178,7 @@ priv fn launch(render: bool, args: Vec<str>) -> u8 needs { ui.WindowHost, trayli
         .Some(.Tool(tool)) => {
             let _ = open_tool(mut state, tool)
             files_pictured(mut state)
+            desk_pictured(mut state, args)
         }
         .Some(.Images) => { state.category = IMAGES }
         .None => {}

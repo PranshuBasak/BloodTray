@@ -1,0 +1,206 @@
+namespace traylit.app
+
+// The threads of the area "desk". None waits for another, and each can be told to stop.
+
+/// The worker of this area: hands each order to the thread it is for until `orders` is closed, and then has
+/// all of them give up. `news` go to `update_desk`.
+priv fn desk_work(orders: std.sync.Channel<DeskOrder>, news: std.sync.Channel<DeskMsg>, programs: traylit.engine.Programs, quit: std.sync.Shared<std.sync.Atomic<u64>>) needs { traylit.desk.DeskSys, std.sys.Clock, std.sys.Fs, std.tasks.Tasks } {
+    let _ = programs.temp.len()
+    let clicks = std.sync.Channel.new<ClickerOrder>(0)
+    let quick = std.sync.Channel.new<DeskOrder>(0)
+    let displays = std.sync.Channel.new<DisplayOrder>(0)
+    let shots = std.sync.Channel.new<DeskShotOrder>(0)
+    let shot_halt = std.sync.Shared.new_atomic<u64>(0)
+    let reads = std.sync.Channel.new<DeskReadOrder>(0)
+    let sides = std.sync.Channel.new<DeskReadOrder>(0)
+    // The number of the reading that is wanted, and of the answer.
+    let read_wanted = std.sync.Shared.new_atomic<u64>(0)
+    let reply_wanted = std.sync.Shared.new_atomic<u64>(0)
+    let click_halt = std.sync.Shared.new_atomic<u64>(0)
+    scope {
+        let a = fork { clicker_work(clicks, news, click_halt) }
+        let b = fork { desk_quick_work(quick, news) }
+        let c = fork { display_work(displays, news) }
+        let d = fork { desk_shot_work(shots, news, shot_halt) }
+        let e = fork { desk_reader_work(reads, news, read_wanted) }
+        let f = fork { desk_side_work(sides, news, reply_wanted, shot_halt) }
+        loop {
+            let next = try orders.recv()
+            let .Ok(order) = next else { break }
+            if asked_to_stop(quit) {
+                break
+            }
+            match order {
+                .Click(one) => {
+                    // The page has one of these done at a time, so clearing it here loses no stop.
+                    desk_set_halt(click_halt, one == .Stop)
+                    if one != .Stop {
+                        let _ = clicks.try_send(one.clone())
+                    }
+                }
+                .Shot(one) => { let _ = shots.try_send(one.clone()) }
+                .Read(one) => {
+                    // The number first: the reading before then ends by itself.
+                    match one {
+                        .Read { turn, .. } => {
+                            want_desk_read(read_wanted, turn)
+                            let _ = reads.try_send(one.clone())
+                        }
+                        .Stop => want_desk_read(read_wanted, 0),
+                        .StopReply => want_desk_read(reply_wanted, 0),
+                        _ => {
+                            if one is .Reply { turn, .. } {
+                                want_desk_read(reply_wanted, turn)
+                            }
+                            let _ = sides.try_send(one.clone())
+                        }
+                    }
+                }
+                .Display(one) => { let _ = displays.try_send(one.clone()) }
+                other => { let _ = quick.try_send(other.clone()) }
+            }
+        }
+        desk_set_halt(click_halt, true)
+        std.sync.Channel.close(clicks)
+        std.sync.Channel.close(quick)
+        desk_set_halt(shot_halt, true)
+        traylit.desk.stop_pick()
+        want_desk_read(read_wanted, 0)
+        want_desk_read(reply_wanted, 0)
+        std.sync.Channel.close(reads)
+        std.sync.Channel.close(sides)
+        std.sync.Channel.close(displays)
+        std.sync.Channel.close(shots)
+        a.join_ok()
+        b.join_ok()
+        c.join_ok()
+        d.join_ok()
+        e.join_ok()
+        f.join_ok()
+    }
+    std.sync.Channel.release(move clicks)
+    std.sync.Channel.release(move quick)
+    std.sync.Channel.release(move displays)
+    std.sync.Channel.release(move reads)
+    std.sync.Channel.release(move sides)
+    std.sync.Shared.release_atomic(move read_wanted)
+    std.sync.Shared.release_atomic(move reply_wanted)
+    std.sync.Channel.release(move shots)
+    std.sync.Shared.release_atomic(move shot_halt)
+    std.sync.Shared.release_atomic(move click_halt)
+}
+
+priv fn desk_set_halt(at: std.sync.Shared<std.sync.Atomic<u64>>, on: bool) {
+    at.with { a => a.store(if on { 1 } else { 0 }, .Release) }
+}
+
+/// The thread of the clicker.
+priv fn clicker_work(orders: std.sync.Channel<ClickerOrder>, news: std.sync.Channel<DeskMsg>, halt: std.sync.Shared<std.sync.Atomic<u64>>) needs { traylit.desk.DeskSys, std.sys.Clock } {
+    loop {
+        let next = try orders.recv()
+        let .Ok(order) = next else { return }
+        let balk: Option<traylit.desk.Balk> = .None
+        provide { traylit.desk.Hand.Windows } {
+            // The queue of news has no limit, so telling it fails only once the window is gone.
+            match order {
+                .Run { plan, en } => balk = traylit.desk.run_plan(plan, en, { => asked_to_stop(halt) }, { one => {
+                    let _ = news.try_send(.ClickerNews(.Step(one)))
+                } }),
+                .Pick { room, stop, en } => balk = traylit.desk.pick_points(room, stop, en, { => asked_to_stop(halt) }, { one => {
+                    let _ = news.try_send(.ClickerNews(.Step(one)))
+                } }),
+                .Stop => {}
+            }
+        }
+        let _ = news.try_send(.ClickerNews(.Ended(balk)))
+    }
+}
+
+/// The thread of what takes no time.
+priv fn desk_quick_work(orders: std.sync.Channel<DeskOrder>, news: std.sync.Channel<DeskMsg>) needs { traylit.desk.DeskSys } {
+    loop {
+        let next = try orders.recv()
+        let .Ok(order) = next else { return }
+        match order {
+            .Cover(on) => {
+                let error: Option<traylit.desk.CoverError> = .None
+                if on {
+                    error = (try traylit.desk.cover()).err()
+                } else {
+                    traylit.desk.uncover()
+                }
+                let _ = news.try_send(.CoverNews(.Set(error)))
+            }
+            .Shortcut(keys) => {
+                let (mods, vk) = traylit.desk.shortcut(keys) ?? (0, 0)
+                let ok = traylit.desk.hotkey(DESK_SHOT_HOTKEY, mods, vk)
+                let _ = news.try_send(.ShotNews(.Shortcut(ok)))
+            }
+            _ => {}
+        }
+    }
+}
+
+/// How long the thread of the displays waits for an order until it looks whether the keys were pressed, and
+/// how many such waits lie between two looks at the colours.
+priv const DISPLAY_WAIT_NS: u64 = 250_000_000
+priv const DISPLAY_LOOK: u64 = 12
+
+/// The thread of the displays. It keeps their colours, and gives them back when `orders` is closed.
+priv fn display_work(orders: std.sync.Channel<DisplayOrder>, news: std.sync.Channel<DeskMsg>) needs { traylit.desk.DeskSys } {
+    provide { traylit.desk.Screens.Windows } {
+        desk_keep_colors(orders, news)
+    }
+}
+
+priv fn desk_keep_colors(orders: std.sync.Channel<DisplayOrder>, news: std.sync.Channel<DeskMsg>) needs { traylit.desk.Screens } {
+    let keeper = traylit.desk.new_keeper()
+    let waits: u64 = 0
+    loop {
+        if keeper.is_idle() {
+            let next = try orders.recv()
+            let .Ok(order) = next else { return }
+            do_display(order, mut keeper, news)
+            continue
+        }
+        match orders.recv_timeout(DISPLAY_WAIT_NS) {
+            .Ok(order) => do_display(order, mut keeper, news),
+            .Err(.Timeout) => {
+                if keeper.was_given_back() {
+                    let _ = news.try_send(.DisplayNews(.GivenBack))
+                    let _ = news.try_send(.DisplayNews(.Screens(desk_screens_now(keeper))))
+                }
+                waits += 1
+                if waits % DISPLAY_LOOK == 0 {
+                    keeper.look()
+                }
+            }
+            .Err(.Closed) => {
+                keeper.give_back()
+                return
+            }
+        }
+    }
+}
+
+/// The displays that are attached, as the page shows them.
+priv fn desk_screens_now(keeper: traylit.desk.Keeper) -> Vec<DeskScreen> needs { traylit.desk.Screens } {
+    let found: Vec<DeskScreen> = []
+    for monitor in traylit.desk.Screens.list() {
+        let vibrance: Option<i64> = if traylit.desk.Screens.vibrance(monitor.device) is .Some(v) { .Some(v.percent()) } else { .None }
+        found.push(DeskScreen { vibrance, filtered: keeper.is_filtered(monitor.device), monitor: monitor.clone() })
+    }
+    found
+}
+
+priv fn do_display(order: DisplayOrder, mut keeper: traylit.desk.Keeper, news: std.sync.Channel<DeskMsg>) needs { traylit.desk.Screens } {
+    match order {
+        .Keep(kept) => keeper.keep(kept.displays),
+        .Look => { let _ = news.try_send(.DisplayNews(.Screens(desk_screens_now(keeper)))) }
+        .Set { device, before, color } => {
+            let error = (try keeper.set(device, before, color)).err()
+            let _ = news.try_send(.DisplayNews(.Set { device: device.clone(), before, color, error }))
+        }
+        .FullRange => { let _ = news.try_send(.DisplayNews(.FullRange(traylit.desk.Screens.allow_full_range()))) }
+    }
+}

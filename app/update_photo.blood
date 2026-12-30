@@ -297,6 +297,9 @@ priv fn keep_time(mut s: State) {
 
 /// What there is to show in a window of this size, if a picture is open.
 priv fn look_key(s: State, width: f32, height: f32, dots: f32) -> Option<LookKey> {
+    if s.page == .Tool && area_of(open_id(s)) == .Some(.Desk) {
+        return desk_look_key(s, width, height, dots)
+    }
     if s.page == .Library && s.shelf.look.photo.is_some() {
         let (w, h) = view_room(s)
         let room = room_of(s.shelf.look, w, h)
@@ -320,7 +323,15 @@ priv fn look_key(s: State, width: f32, height: f32, dots: f32) -> Option<LookKey
 
 /// The picture that `key` stands for.
 priv fn look_picture(s: State, key: LookKey) -> Option<image.Image> {
+    if s.page == .Tool && area_of(open_id(s)) == .Some(.Desk) {
+        return desk_look_picture(s, key)
+    }
     let .Some(photo) = (if s.page == .Library { s.shelf.look.photo } else { s.form.look.photo }) else { return .None }
+    .Some(desk_seen_through(photo, key))
+}
+
+/// `photo` as `key` has it lie in its box.
+priv fn desk_seen_through(photo: Photo, key: LookKey) -> image.Image {
     let ground = FIELD_RGB
-    .Some(traylit.pictures.render_view(photo.img, photo.small, key.lens, key.room, key.dots, (ground.r, ground.g, ground.b), key.aim))
+    traylit.pictures.render_view(photo.img, photo.small, key.lens, key.room, key.dots, (ground.r, ground.g, ground.b), key.aim)
 }

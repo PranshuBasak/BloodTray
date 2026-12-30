@@ -61,7 +61,7 @@ pub const ONLINE_PORTED: [str; 18] = [
     "twittervideo", "twitteraudio", "netcheck", "limiter",
 ]
 pub const FILES_PORTED: [str; 5] = ["disk", "uninstall", "duplicate", "restore", "sorter"]
-pub const DESK_PORTED: [str; 0] = []
+pub const DESK_PORTED: [str; 6] = ["display", "clicker", "antiscreenshare", "screenshot", "ocr", "translate"]
 pub const RECORD_PORTED: [str; 0] = []
 pub const SOUND_PORTED: [str; 0] = []
 pub const LINK_PORTED: [str; 0] = []

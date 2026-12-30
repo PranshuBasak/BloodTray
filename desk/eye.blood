@@ -1,0 +1,226 @@
+namespace traylit.desk
+
+// What looks at the screens, reads text in pictures, and has pictures on the clipboard. It is a service, so
+// that the tests look at pictures of their own.
+
+/// An area, in dots of the screens or of a picture.
+@derive(Copy, Eq, std.Json)
+pub struct Area {
+    pub x: i64 = 0,
+    pub y: i64 = 0,
+    pub w: i64 = 0,
+    pub h: i64 = 0,
+}
+
+pub fn Area.is_empty(a: Area) -> bool {
+    a.w < 1 || a.h < 1
+}
+
+pub fn Area.holds(a: Area, x: i64, y: i64) -> bool {
+    x >= a.x && x < a.x + a.w && y >= a.y && y < a.y + a.h
+}
+
+/// A still copy of all screens, which `Eye.release` lets go of.
+@derive(Copy, Eq)
+pub struct Frozen {
+    pub handle: u64,
+    pub area: Area,
+}
+
+/// What the user picked of a still copy.
+@derive(Copy, Eq)
+pub enum Pick {
+    Cancelled,
+    Area(Area),
+    Color { r: u8, g: u8, b: u8 },
+    /// There was no window for it.
+    Failed,
+}
+
+/// Why no text was read.
+@derive(Copy, Eq)
+pub enum ReadError {
+    /// Windows has no language that it can read.
+    NoLanguage,
+    TooLarge,
+    Failed,
+}
+
+/// The most dots of a side of a picture that is worked on.
+pub const MOST_SIDE: u32 = 4096
+
+pub shareable service Eye {
+    fn freeze() -> Option<Frozen>;
+    /// Shows the copy over all screens until the user has picked something of it.
+    fn pick(frozen: Frozen, accent: u32) -> Pick;
+    /// Cancels a `pick` that another thread waits for.
+    fn stop_pick();
+    fn crop(frozen: Frozen, area: Area) -> Option<image.Image>;
+    fn release(frozen: Frozen);
+    /// The screens, the main one first.
+    fn screens() -> Vec<Area>;
+    fn pointer() -> Option<(i64, i64)>;
+    /// What an area of the screens shows now, made smaller if a side has more than `MOST_SIDE` dots.
+    fn grab(area: Area) -> Option<image.Image>;
+    /// The text in a picture, its lines each on one of its own. `language` may be `""`.
+    fn read(img: image.Image, language: str) -> str fails { ReadError };
+    fn copy_image(img: image.Image, png: Vec<u8>) -> bool;
+    fn paste_image() -> Option<image.Image>;
+    fn copy_text(text: str) -> bool;
+    /// Shows words over the upper or the lower part of a screen, or none for `""`. No capture has them.
+    fn caption(words: str, screen: Area, top: bool);
+}
+
+pub layer Eye.Windows: Eye needs { DeskSys } {
+    fn freeze() -> Option<Frozen> {
+        let at: [i32; 4] = [0, 0, 0, 0]
+        let handle = DeskSys.freeze(mut at)
+        if handle == 0 { .None } else { .Some(Frozen { handle, area: area_of(at) }) }
+    }
+    fn pick(frozen: Frozen, accent: u32) -> Pick {
+        let out: [i32; 4] = [0, 0, 0, 0]
+        let what = DeskSys.pick(frozen.handle, accent, mut out)
+        pick_of(what, out)
+    }
+    fn stop_pick() {
+        DeskSys.pick_stop()
+    }
+    fn crop(frozen: Frozen, area: Area) -> Option<image.Image> {
+        if area.is_empty() {
+            return .None
+        }
+        let (w, h) = (area.w.to_u32(), area.h.to_u32())
+        let pixels = Vec.filled<u8>(w.to_u64() * h.to_u64() * 4, 0)
+        if DeskSys.frozen_crop(frozen.handle, area.x.to_i32(), area.y.to_i32(), w, h, mut pixels) == 0 { .None } else { .Some(image.Image { w, h, pixels }) }
+    }
+    fn release(frozen: Frozen) {
+        DeskSys.frozen_free(frozen.handle)
+    }
+    fn screens() -> Vec<Area> {
+        let at = Vec.filled<i32>(256, 0)
+        let count = std.num.min(DeskSys.screens(mut at), 64)
+        [area_of([at[i * 4], at[i * 4 + 1], at[i * 4 + 2], at[i * 4 + 3]]) for i in 0..count]
+    }
+    fn pointer() -> Option<(i64, i64)> {
+        let at: [i32; 2] = [0, 0]
+        if DeskSys.pointer(mut at) != 0 { .Some((at[0].to_i64(), at[1].to_i64())) } else { .None }
+    }
+    fn grab(area: Area) -> Option<image.Image> {
+        if area.is_empty() {
+            return .None
+        }
+        let (w, h) = smaller(area.w.to_u32(), area.h.to_u32(), MOST_SIDE)
+        let pixels = Vec.filled<u8>(w.to_u64() * h.to_u64() * 4, 0)
+        if DeskSys.grab(area.x.to_i32(), area.y.to_i32(), area.w.to_u32(), area.h.to_u32(), w, h, mut pixels) == 0 { .None } else { .Some(image.Image { w, h, pixels }) }
+    }
+    fn read(img: image.Image, language: str) -> str fails { ReadError } {
+        let answer = read_answer(img, std.bytes.of_str(language))
+        if answer.starts_with("0") {
+            return answer[1..].clone()
+        }
+        fail if answer == "1" { ReadError.NoLanguage } else if answer == "2" { ReadError.TooLarge } else { ReadError.Failed }
+    }
+    fn copy_image(img: image.Image, png: Vec<u8>) -> bool {
+        DeskSys.copy_image(img.pixels, img.w, img.h, png) != 0
+    }
+    fn paste_image() -> Option<image.Image> {
+        let size: [u32; 2] = [0, 0]
+        let nothing: Vec<u8> = []
+        let length = DeskSys.paste_image(mut size, mut nothing)
+        if length == 0 {
+            return .None
+        }
+        let pixels = Vec.filled<u8>(length, 0)
+        if DeskSys.paste_image(mut size, mut pixels) != length { .None } else { .Some(image.Image { w: size[0], h: size[1], pixels }) }
+    }
+    fn copy_text(text: str) -> bool {
+        DeskSys.copy_text(std.bytes.of_str(text)) != 0
+    }
+    fn caption(words: str, screen: Area, top: bool) {
+        DeskSys.banner(std.bytes.of_str(words), 0, (screen.x + screen.w / 2).to_i32(), (screen.y + screen.h / 2).to_i32(), if top { 1 } else { 0 })
+    }
+}
+
+priv fn read_answer(img: image.Image, language: [u8]) -> str needs { DeskSys } {
+    // Room for more than a screen can show, so that nothing is read twice.
+    let out = Vec.filled<u8>(1 << 20, 0)
+    let length = DeskSys.read(img.pixels, img.w, img.h, language, mut out)
+    if length > out.len() { "3" } else { std.text.from_utf8_lossy(out.view_of()[..length]) }
+}
+
+/// The area from left and top to right and bottom, which are outside it.
+priv fn area_of(at: [i32; 4]) -> Area {
+    Area { x: at[0].to_i64(), y: at[1].to_i64(), w: at[2].to_i64() - at[0].to_i64(), h: at[3].to_i64() - at[1].to_i64() }
+}
+
+priv fn pick_of(what: u32, out: [i32; 4]) -> Pick {
+    let rgb = out[0].to_u32()
+    match what {
+        0 => .Cancelled,
+        1 => .Area(area_of(out)),
+        2 => .Color { r: (rgb >> 16).to_u8(), g: (rgb >> 8).to_u8(), b: rgb.to_u8() },
+        _ => .Failed,
+    }
+}
+
+/// `w` × `h` so that no side is longer than `most`, in about the same shape.
+pub fn smaller(w: u32, h: u32, most: u32) -> (u32, u32) {
+    let longest = std.num.max(w, h)
+    if longest <= most {
+        return (w, h)
+    }
+    let scale = most.to_f64() / longest.to_f64()
+    let across = std.f64.round(w.to_f64() * scale).to_u32()
+    let down = std.f64.round(h.to_f64() * scale).to_u32()
+    (std.num.max<u32>(across, 1), std.num.max<u32>(down, 1))
+}
+
+/// The screen on which the point is, or the first one.
+pub fn screen_at(screens: Vec<Area>, at: Option<(i64, i64)>) -> Option<Area> {
+    if at is .Some((x, y)) {
+        for screen in screens {
+            if screen.holds(x, y) {
+                return .Some(screen)
+            }
+        }
+    }
+    screens.get_cloned(0)
+}
+
+/// An error of a screenshot.
+@derive(Copy, Eq)
+pub enum ShotError {
+    /// Windows gave no picture of the screen.
+    NoPicture,
+    NoWindow,
+}
+
+/// What a screenshot came to.
+pub enum Shot {
+    Cancelled,
+    Color { r: u8, g: u8, b: u8 },
+    Picture(image.Image),
+}
+
+/// Takes a picture of what the user picks, or of the whole screen on which the pointer is.
+pub fn take_shot(whole: bool, accent: u32) -> Shot needs { Eye } fails { ShotError } {
+    let .Some(frozen) = Eye.freeze() else { fail .NoPicture }
+    let picked: Pick = if !whole {
+        Eye.pick(frozen, accent)
+    } else if screen_at(Eye.screens(), Eye.pointer()) is .Some(screen) {
+        .Area(screen)
+    } else {
+        .Area(frozen.area)
+    }
+    let shot: Option<Shot> = match picked {
+        .Cancelled => .Some(.Cancelled),
+        .Color { r, g, b } => .Some(.Color { r, g, b }),
+        .Area(area) => if Eye.crop(frozen, area) is .Some(img) { .Some(.Picture(img.clone())) } else { .None },
+        .Failed => .None,
+    }
+    Eye.release(frozen)
+    match move shot {
+        .Some(shot) => shot,
+        .None => fail if picked == .Failed { ShotError.NoWindow } else { ShotError.NoPicture },
+    }
+}

@@ -1,0 +1,394 @@
+namespace traylit.desk
+
+// Changing the colours of a display, keeping them, and giving the display back as it was found: when the app
+// ends, when it dies, and with Ctrl, Alt and F12. Before a display is changed, a second process of this
+// program, the watch, has seen how it is, and puts it back whatever becomes of the first.
+
+/// A display that is attached.
+@derive(Eq)
+pub struct Monitor {
+    /// The name that Windows has for it, such as `\\.\DISPLAY1`.
+    pub device: str,
+    pub width: u64,
+    pub height: u64,
+}
+
+/// NVIDIA's digital vibrance, in the steps of the driver.
+@derive(Copy, Eq)
+pub struct Vibrance {
+    pub now: i64,
+    pub least: i64,
+    pub most: i64,
+}
+
+/// As the NVIDIA Control Panel shows it, from 50 to 100 percent.
+pub fn Vibrance.percent(v: Vibrance) -> i64 {
+    let span = std.num.max<i64>(v.most - v.least, 1).to_f64()
+    50 + std.f64.round((v.now - v.least).to_f64() * 50.0 / span).to_i64()
+}
+
+/// The step of the driver nearest to `percent`.
+pub fn Vibrance.level(v: Vibrance, percent: i64) -> i64 {
+    v.least + std.f64.round((within(percent, 50, 100) - 50.0) * (v.most - v.least).to_f64() / 50.0).to_i64()
+}
+
+/// What came of giving a display a curve.
+@derive(Copy, Eq)
+pub enum Put {
+    Taken,
+    /// Windows refuses this curve, or any.
+    Refused,
+    NoDisplay,
+}
+
+/// What Windows does with the displays.
+pub shareable service Screens {
+    fn list() -> Vec<Monitor>;
+    /// The curve of the display, or none if it is locked.
+    fn ramp(device: str) -> Option<Vec<u16>>;
+    fn set_ramp(device: str, ramp: Vec<u16>) -> Put;
+    /// The colour filter of the whole screen that this program has set.
+    fn filter() -> Option<Vec<f32>>;
+    fn set_filter(matrix: Vec<f32>) -> bool;
+    /// None without NVIDIA.
+    fn vibrance(device: str) -> Option<Vibrance>;
+    fn set_vibrance(device: str, level: i64) -> bool;
+    /// Starts the watch over a display, which is to put it back to the straight curve if `straight`, else to
+    /// what it is now. False if there is none, and the display must not be changed.
+    fn guard(device: str, straight: bool) -> bool;
+    /// Whether the keys have given the displays back.
+    fn given_back() -> bool;
+    /// Lets displays be changed again after that.
+    fn guard_anew();
+    /// Asks the user, by Windows' own question, to let this PC take curves of the whole range. False if it was
+    /// refused.
+    fn allow_full_range() -> bool;
+}
+
+/// The first argument of a watch.
+pub const WATCH: str = "--desk-watch"
+priv const STRAIGHT: str = "straight"
+priv const AS_FOUND: str = "as-found"
+
+pub layer Screens.Windows: Screens needs { DeskSys } {
+    fn list() -> Vec<Monitor> {
+        read_monitors(said({ mut out => DeskSys.displays(mut out) }))
+    }
+    fn ramp(device: str) -> Option<Vec<u16>> {
+        let ramp = Vec.filled<u16>(RAMP, 0)
+        if DeskSys.ramp(std.bytes.of_str(device), mut ramp) != 0 { .Some(ramp) } else { .None }
+    }
+    fn set_ramp(device: str, ramp: Vec<u16>) -> Put {
+        match DeskSys.set_ramp(std.bytes.of_str(device), ramp) {
+            0 => .Taken,
+            2 => .NoDisplay,
+            _ => .Refused,
+        }
+    }
+    fn filter() -> Option<Vec<f32>> {
+        let matrix = Vec.filled<f32>(MATRIX, 0.0)
+        if DeskSys.filter(mut matrix) != 0 { .Some(matrix) } else { .None }
+    }
+    fn set_filter(matrix: Vec<f32>) -> bool {
+        DeskSys.set_filter(matrix) != 0
+    }
+    fn vibrance(device: str) -> Option<Vibrance> {
+        let seen: [i32; 3] = [0, 0, 0]
+        if DeskSys.vibrance(std.bytes.of_str(device), mut seen) == 0 {
+            return .None
+        }
+        .Some(Vibrance { now: seen[0].to_i64(), least: seen[1].to_i64(), most: seen[2].to_i64() })
+    }
+    fn set_vibrance(device: str, level: i64) -> bool {
+        DeskSys.set_vibrance(std.bytes.of_str(device), level.to_i32()) != 0
+    }
+    fn guard(device: str, straight: bool) -> bool {
+        DeskSys.guard(std.bytes.of_str("$WATCH ${if straight { STRAIGHT } else { AS_FOUND }}"), std.bytes.of_str(device)) != 0
+    }
+    fn given_back() -> bool {
+        DeskSys.given_back() != 0
+    }
+    fn guard_anew() {
+        DeskSys.guard_anew()
+    }
+    fn allow_full_range() -> bool {
+        DeskSys.full_range() != 0
+    }
+}
+
+/// The text that `fill` puts into the room it is given, saying how long it is.
+priv fn said(fill: (mut [u8]) -> u64) -> str {
+    let room: u64 = 4096
+    loop {
+        let out = Vec.filled<u8>(room, 0)
+        let length = fill(mut out)
+        if length <= room {
+            return std.text.from_utf8_lossy(out.view_of()[..length])
+        }
+        // What there is to say can have grown by the next time.
+        room = length + 4096
+    }
+}
+
+priv fn read_monitors(text: str) -> Vec<Monitor> {
+    let found: Vec<Monitor> = []
+    for line in text.lines() {
+        let parts = line.split("\t")
+        if parts.len() == 3 {
+            found.push(Monitor { device: parts[0].clone(), width: (try std.num.parse_u64(parts[1])).ok() ?? 0, height: (try std.num.parse_u64(parts[2])).ok() ?? 0 })
+        }
+    }
+    found
+}
+
+/// Why the colours of a display were not changed.
+@derive(Copy, Eq)
+pub enum DisplayError {
+    /// There is no watch that would put it back.
+    NoWatch,
+    NoDisplay,
+    /// Windows refuses the curve, and might take a flatter one.
+    Range,
+    /// The curve is locked, and the filter in its place would colour the other displays too.
+    Multiple,
+    /// The curve is locked and there is no filter either.
+    Locked,
+    /// The driver of NVIDIA refuses the vibrance.
+    Nvidia,
+}
+
+/// How a display was found.
+priv struct Found {
+    priv ramp: Option<Vec<u16>>,
+    priv level: Option<i64>,
+}
+
+/// The colours that are kept, and how the displays were before.
+pub struct Keeper {
+    priv kept: Map<str, Color> = Map.new(),
+    priv found: Map<str, Found> = Map.new(),
+    /// The display whose colours the filter shows, or `""`.
+    priv owner: str = "",
+}
+
+pub fn new_keeper() -> Keeper {
+    Keeper {}
+}
+
+/// Whether nothing is kept or has to be given back.
+pub fn Keeper.is_idle(k: Keeper) -> bool {
+    k.found.len() == 0
+}
+
+/// Takes the filter away if it shows this display.
+priv fn Keeper.lift(mut k: Keeper, device: str) needs { Screens } {
+    if k.owner == device && Screens.set_filter(identity()) {
+        k.owner = ""
+    }
+}
+
+/// Has the display watched and remembers how it is, unless that is done.
+priv fn Keeper.guard(mut k: Keeper, device: str, wanted: Color) needs { Screens } fails { DisplayError } {
+    if k.found.contains(device) {
+        return
+    }
+    let ramp = Screens.ramp(device)
+    // As a crash of both processes leaves it: what is there is what Traylit set, not what was there before.
+    let left = ramp is .Some(now) && !is_neutral(wanted) && same_ramp(now, traylit.desk.ramp(wanted))
+    if left {
+        ramp = .Some(traylit.desk.ramp(Color {}))
+    }
+    let level: Option<i64> = if Screens.vibrance(device) is .Some(v) { .Some(if left { v.least } else { v.now }) } else { .None }
+    if !Screens.guard(device, left) {
+        fail .NoWatch
+    }
+    k.found.insert(device.clone(), Found { ramp, level })
+}
+
+/// Has the display show `c`.
+priv fn Keeper.show(mut k: Keeper, device: str, c: Color) needs { Screens } fails { DisplayError } {
+    let single = Screens.list().len() == 1
+    let put = Screens.set_ramp(device, ramp(c))
+    if put == .NoDisplay {
+        fail .NoDisplay
+    }
+    let instead = put == .Refused && !is_neutral(c)
+    if instead && Screens.ramp(device).is_some() {
+        fail .Range
+    }
+    // The filter works on every display: never colour the others because the curve of one is locked.
+    if instead && !single {
+        fail .Multiple
+    }
+    if instead || (single && c.saturation != 0) {
+        if !Screens.set_filter(if instead { matrix(c) } else { saturation_matrix(c.saturation) }) {
+            fail .Locked
+        }
+        k.owner = device.clone()
+    } else {
+        k.lift(device)
+    }
+    if Screens.vibrance(device) is .Some(v) {
+        if !Screens.set_vibrance(device, v.level(c.vibrance)) {
+            fail .Nvidia
+        }
+    }
+}
+
+/// Whether the display still shows `c`: a game, the lock screen or another mode takes the curve away.
+priv fn Keeper.shows(k: Keeper, device: str, c: Color, single: bool) -> bool needs { Screens } {
+    let owned = k.owner == device
+    if owned && !single {
+        return false
+    }
+    if Screens.vibrance(device) is .Some(v) && v.now != v.level(c.vibrance) {
+        return false
+    }
+    let stronger = single && c.saturation != 0
+    match Screens.ramp(device) {
+        .Some(now) => same_ramp(now, ramp(c)) && (if stronger { owned && Screens.filter() == .Some(saturation_matrix(c.saturation)) } else { !owned }),
+        .None => if is_neutral(c) && !stronger { !owned } else { owned && Screens.filter() == .Some(matrix(c)) },
+    }
+}
+
+/// Puts a display back as it was found. The watch over it stays, as it may be changed again.
+priv fn Keeper.back(mut k: Keeper, device: str) needs { Screens } {
+    k.lift(device)
+    if k.found.get_view(device) is .Some(found) {
+        put_back(device, found.ramp, found.level)
+    }
+}
+
+/// Gives the display this curve and vibrance, if it has others.
+priv fn put_back(device: str, was: Option<Vec<u16>>, level: Option<i64>) needs { Screens } {
+    if was is .Some(curve) {
+        let there = Screens.ramp(device) is .Some(now) && now == curve
+        if !there {
+            let _ = Screens.set_ramp(device, curve)
+        }
+    }
+    if level is .Some(step) && Screens.vibrance(device) is .Some(v) && v.now != step {
+        let _ = Screens.set_vibrance(device, step)
+    }
+}
+
+/// Has the display show `c` from now on. If it cannot, it shows `before` as it did.
+pub fn Keeper.set(mut k: Keeper, device: str, before: Color, c: Color) needs { Screens } fails { DisplayError } {
+    if c.is_default() {
+        let _ = k.kept.remove(device)
+        k.back(device)
+        return
+    }
+    k.guard(device, c)?
+    if (try k.show(device, c)).err() is .Some(error) {
+        if k.kept.contains(device) {
+            let _ = try k.show(device, before)
+        } else {
+            k.back(device)
+        }
+        fail error
+    }
+    k.kept.insert(device.clone(), c)
+}
+
+/// Keeps the colours of the settings, from the start of the app on.
+pub fn Keeper.keep(mut k: Keeper, wanted: Map<str, Color>) needs { Screens } {
+    for device in wanted.keys_view() {
+        if wanted.lookup(device) is .Some(c) && !c.is_default() {
+            k.kept.insert(device.clone(), c)
+        }
+    }
+    k.look()
+}
+
+/// Shows the kept colours anew on the displays that do not show them any more. To be called every few seconds.
+pub fn Keeper.look(mut k: Keeper) needs { Screens } {
+    if k.kept.len() == 0 {
+        return
+    }
+    let there = Screens.list()
+    if !k.owner.is_empty() && (there.len() != 1 || there[0].device != k.owner) {
+        let owner = k.owner.clone()
+        k.lift(owner)
+    }
+    for one in there {
+        let .Some(c) = k.kept.lookup(one.device) else { continue }
+        if (try k.guard(one.device, c)).is_err() {
+            continue
+        }
+        if !k.shows(one.device, c, there.len() == 1) {
+            let _ = try k.show(one.device, c)
+        }
+    }
+}
+
+/// Gives all displays back as they were found, and keeps nothing any more.
+pub fn Keeper.give_back(mut k: Keeper) needs { Screens } {
+    let devices = [device.clone() for device in k.found.keys_view()]
+    for device in devices {
+        k.back(device)
+    }
+    k.kept = Map.new()
+}
+
+/// Whether the keys gave the displays back. The watches have done so and are gone; what they cannot reach,
+/// the filter, is taken away here.
+pub fn Keeper.was_given_back(mut k: Keeper) -> bool needs { Screens } {
+    if k.is_idle() || !Screens.given_back() {
+        return false
+    }
+    k.give_back()
+    k.found = Map.new()
+    Screens.guard_anew()
+    true
+}
+
+/// Whether the filter shows this display in place of its curve.
+pub fn Keeper.is_filtered(k: Keeper, device: str) -> bool needs { Screens } {
+    k.owner == device && Screens.ramp(device).is_none()
+}
+
+/// What a watch hears.
+pub shareable service Vigil {
+    /// Opens the app. False if it is gone already.
+    fn open(app: u32) -> bool;
+    /// Tells the app that it may begin, and returns once the app is gone or the keys were pressed.
+    fn wait(app: u32, number: u32);
+}
+
+pub layer Vigil.Windows: Vigil needs { DeskSys } {
+    fn open(app: u32) -> bool {
+        DeskSys.watch_open(app) != 0
+    }
+    fn wait(app: u32, number: u32) {
+        let _ = DeskSys.watch_wait(app, number)
+    }
+}
+
+/// Whether these are the arguments of a watch.
+pub fn is_watch(args: Vec<str>) -> bool {
+    args.len() > 0 && args[0] == WATCH
+}
+
+/// What a watch does, from its start to its end: it looks at the display, waits, and puts it back. Returns the
+/// exit status of the process.
+pub fn watch(args: Vec<str>) -> u8 needs { Screens, Vigil } {
+    if args.len() != 5 || !is_watch(args) || !args[4].starts_with(r"\\.\") {
+        return 1
+    }
+    let app = (try std.num.parse_u64(args[2])).ok() ?? 0
+    let number = (try std.num.parse_u64(args[3])).ok() ?? 0
+    if app == 0 || app > std.u32.MAX.to_u64() || number > std.u32.MAX.to_u64() || !Vigil.open(app.to_u32()) {
+        return 1
+    }
+    let device = args[4].clone()
+    let straight = args[1] == STRAIGHT
+    let was = Screens.ramp(device)
+    if straight && was.is_some() {
+        was = .Some(ramp(Color {}))
+    }
+    let level: Option<i64> = if Screens.vibrance(device) is .Some(v) { .Some(if straight { v.least } else { v.now }) } else { .None }
+    Vigil.wait(app.to_u32(), number.to_u32())
+    put_back(device, was, level)
+    0
+}

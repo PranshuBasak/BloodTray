@@ -1,0 +1,81 @@
+namespace traylit.desk
+
+// The area that is chosen in a picture: in whole dots of the picture, always in it, and never empty.
+
+/// All of a picture `w` × `h`.
+pub fn whole(w: u32, h: u32) -> Area {
+    Area { w: w.to_i64(), h: h.to_i64() }
+}
+
+/// `a` moved by so much, as far as the picture goes.
+pub fn Area.moved(a: Area, dx: i64, dy: i64, w: u32, h: u32) -> Area {
+    Area {
+        x: std.num.clamp(a.x + dx, 0, std.num.max<i64>(w.to_i64() - a.w, 0)),
+        y: std.num.clamp(a.y + dy, 0, std.num.max<i64>(h.to_i64() - a.h, 0)),
+        ..a
+    }
+}
+
+/// The area between two points, which lie between the dots. It has at least one dot.
+pub fn spanned(from: (i64, i64), to: (i64, i64), w: u32, h: u32) -> Area {
+    let (x, across) = span(from.0, to.0, w.to_i64())
+    let (y, down) = span(from.1, to.1, h.to_i64())
+    Area { x, y, w: across, h: down }
+}
+
+priv fn span(a: i64, b: i64, most: i64) -> (i64, i64) {
+    let one = std.num.clamp(a, 0, most)
+    let other = std.num.clamp(b, 0, most)
+    let start = std.num.min(one, other)
+    let long = std.i64.abs(one - other)
+    if long > 0 {
+        (start, long)
+    } else if start < most {
+        (start, 1)
+    } else {
+        (start - 1, 1)
+    }
+}
+
+/// `a` with its left, its top, its width or its height, by the place `at`, made `n`, as far as the picture
+/// goes. The left and the top move it, the others make it larger or smaller.
+pub fn Area.with_side(a: Area, at: u64, n: i64, w: u32, h: u32) -> Area {
+    match at {
+        0 => Area { x: std.num.clamp(n, 0, w.to_i64() - a.w), ..a },
+        1 => Area { y: std.num.clamp(n, 0, h.to_i64() - a.h), ..a },
+        2 => Area { w: std.num.clamp(n, 1, w.to_i64() - a.x), ..a },
+        _ => Area { h: std.num.clamp(n, 1, h.to_i64() - a.y), ..a },
+    }
+}
+
+/// The corners of `a`: left top, right top, right bottom and left bottom.
+pub fn Area.corners(a: Area) -> [(i64, i64); 4] {
+    [(a.x, a.y), (a.x + a.w, a.y), (a.x + a.w, a.y + a.h), (a.x, a.y + a.h)]
+}
+
+/// Where on the screens the area `a` of a picture `w` × `h` lies that shows `screen`, which may have more dots.
+pub fn on_screen(screen: Area, a: Area, w: u32, h: u32) -> Area {
+    let left = placed(a.x, screen.w, w)
+    let top = placed(a.y, screen.h, h)
+    let right = placed(a.x + a.w, screen.w, w)
+    let bottom = placed(a.y + a.h, screen.h, h)
+    Area { x: screen.x + left, y: screen.y + top, w: std.num.max<i64>(right - left, 1), h: std.num.max<i64>(bottom - top, 1) }
+}
+
+priv fn placed(n: i64, long: i64, dots: u32) -> i64 {
+    std.f64.round(n.to_f64() * long.to_f64() / std.num.max<u32>(dots, 1).to_f64()).to_i64()
+}
+
+/// The part `a` of `img`, or none if it is not wholly in it.
+pub fn cut_out(img: image.Image, a: Area) -> Option<image.Image> {
+    if a.is_empty() || a.x < 0 || a.y < 0 || a.x + a.w > img.w.to_i64() || a.y + a.h > img.h.to_i64() {
+        return .None
+    }
+    let (w, h) = (a.w.to_u64(), a.h.to_u64())
+    let pixels = Vec.with_capacity<u8>(w * h * 4)
+    for row in 0..h {
+        let start = ((a.y.to_u64() + row) * img.w.to_u64() + a.x.to_u64()) * 4
+        pixels.append_move(img.pixels.slice(start, start + w * 4))
+    }
+    .Some(image.Image { w: w.to_u32(), h: h.to_u32(), pixels })
+}

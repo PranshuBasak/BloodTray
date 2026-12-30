@@ -1,0 +1,146 @@
+namespace traylit.desk
+
+// Reading the text of a picture once, or that of an area of the screen again and again, and translating it if
+// that is wanted. `Eye` looks and reads, `Web` translates.
+
+/// How long one look after another waits, with and without a translation, and the least between two questions
+/// to the service.
+priv const LOOK_TRANSLATED_MS: u64 = 650
+priv const LOOK_READ_MS: u64 = 480
+priv const ASK_MS: u64 = 1100
+priv const REST_MS: u64 = 40
+
+/// The most characters over the screen, and lines.
+priv const CAPTION_CHARS: u64 = 184
+priv const CAPTION_LINES: u64 = 3
+
+/// What is to be read.
+pub struct ReadJob {
+    /// The picture to read once, or none to go on looking at the area.
+    pub img: Option<image.Image> = .None,
+    /// The area, and the screen that it is on.
+    pub area: Area = Area {},
+    pub screen: Area = Area {},
+    /// Into which language to translate, if at all.
+    pub pair: Option<Pair> = .None,
+    /// Show the translation over the screen.
+    pub caption: bool = false,
+    /// Where texts are sent.
+    pub service: str = TRANSLATOR,
+}
+
+@derive(Copy, Eq)
+pub enum ReadFailure {
+    /// The screen that the area is on is gone or has another size.
+    ScreenGone,
+    NoPicture,
+    Unread(ReadError),
+    Untranslated(TranslateError),
+}
+
+/// What was read last.
+pub struct Reading {
+    pub source: str,
+    pub result: str,
+    /// The language it was found to be in, or `""`.
+    pub detected: str,
+    /// How many looks there have been.
+    pub count: u64,
+    /// The clipboard has the text.
+    pub copied: bool,
+    /// Only the end of the text was translated.
+    pub shortened: bool,
+    /// What the area shows, if it is looked at again and again.
+    pub img: Option<image.Image>,
+}
+
+/// The last `most` characters of `text`, and whether there were more.
+pub fn tail(text: str, most: u64) -> (str, bool) {
+    let start = text.len()
+    let chars: u64 = 0
+    while start > 0 && chars < most {
+        start = text.floor_char_boundary(start - 1)
+        chars += 1
+    }
+    (text[start..].clone(), start > 0)
+}
+
+/// The end of a translation as it is shown over the screen.
+pub fn caption_of(result: str) -> str {
+    let (text, _) = tail(result, CAPTION_CHARS)
+    let lines = text.lines()
+    let from = std.u64.saturating_sub(lines.len(), CAPTION_LINES)
+    std.text.join([lines[i].clone() for i in from..lines.len()], "\n")
+}
+
+/// Reads as `job` says, and gives each result to `tell`, until it is done, fails, or `asked` says to stop.
+pub fn read_all(job: ReadJob, asked: () -> bool, tell: (move Reading) -> ()) -> Option<ReadFailure> needs { Eye, Web } {
+    let failure = looks(job, asked, tell)
+    if job.caption {
+        Eye.caption("", job.screen, true)
+    }
+    if failure == .Some(.Untranslated(.Cancelled)) { .None } else { failure }
+}
+
+priv fn looks(job: ReadJob, asked: () -> bool, tell: (move Reading) -> ()) -> Option<ReadFailure> needs { Eye, Web } {
+    let live = job.img.is_none()
+    let language: str = if job.pair is .Some(pair) && pair.source != "auto" { pair.source.clone() } else { "" }
+    let last: Vec<u8> = []
+    let read = ""
+    let done = ""
+    let copied = false
+    let translated = Translated {}
+    let asked_at: Option<u64> = .None
+    let count: u64 = 0
+    // Captions lie over the lower part of the screen, unless that is what is read.
+    let low = job.area.y + job.area.h <= job.screen.y + job.screen.h - 180
+    while !asked() {
+        count += 1
+        let start = Web.now_ms()
+        if live && !Eye.screens().contains(job.screen) {
+            return .Some(.ScreenGone)
+        }
+        let seen: Option<image.Image> = if live { Eye.grab(job.area) } else { job.img.clone() }
+        let .Some(img) = move seen else { return .Some(.NoPicture) }
+        if count == 1 || img.pixels != last {
+            let text = try Eye.read(img, language)
+            match text {
+                .Ok(words) => read = words.trim(),
+                .Err(error) => return .Some(.Unread(error)),
+            }
+            last = img.pixels.clone()
+        }
+        let (source, shortened) = if job.pair.is_some() { tail(read, MOST_CHARS) } else { (read.clone(), false) }
+        if asked() {
+            return .None
+        }
+        if job.pair is .Some(pair) {
+            let rested = asked_at.is_none() || Web.now_ms() >= (asked_at ?? 0) + ASK_MS
+            if (source != done || count == 1) && (rested || source.is_empty()) {
+                let answer = try translate(source, pair, live, job.service, asked)
+                match answer {
+                    .Ok(one) => translated = one.clone(),
+                    .Err(error) => return .Some(.Untranslated(error)),
+                }
+                asked_at = .Some(Web.now_ms())
+                done = source
+            }
+        } else if source != done || (!copied && !source.is_empty()) {
+            copied = !source.is_empty() && Eye.copy_text(source)
+            done = source
+        }
+        // While a translation waits for its turn, the text that belongs to the last one stays.
+        tell(Reading { source: done.clone(), result: translated.text.clone(), detected: translated.lang.clone(), count, copied, shortened, img: if live { .Some(move img) } else { .None } })
+        if !live {
+            return .None
+        }
+        if job.caption && job.pair.is_some() {
+            Eye.caption(caption_of(translated.text), job.screen, !low)
+        }
+        let end = start + (if job.pair.is_some() { LOOK_TRANSLATED_MS } else { LOOK_READ_MS })
+        while Web.now_ms() < end && !asked() {
+            Web.wait(REST_MS)
+        }
+    }
+    .None
+}

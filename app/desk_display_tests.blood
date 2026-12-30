@@ -1,0 +1,312 @@
+namespace traylit.app
+
+// The page of the colours of the displays, and its thread with made-up displays.
+
+priv const DESK_FIRST: str = r"\\.\DISPLAY1"
+
+priv fn desk_screen_of(at: u64, vibrance: Option<i64>) -> DeskScreen {
+    DeskScreen { monitor: traylit.desk.Monitor { device: "\\\\.\\DISPLAY$at", width: 1920, height: 1080 }, vibrance }
+}
+
+/// Lets the loop turn until a change has waited long enough, and does what `desk_turn` then sends.
+priv fn desk_settle(mut rig: Rig) {
+    for _ in 0..=DESK_SETTLE_TURNS {
+        if desk_color_settles(mut rig.app.state) {
+            deliver(mut rig, .Desk(.Display(.Settle)))
+        }
+    }
+}
+
+/// The worker does what it was asked, or fails with `error`. Returns what the display was to show.
+priv fn answer_display(mut rig: Rig, error: Option<traylit.desk.DisplayError>) -> Option<traylit.desk.Color> {
+    let shown: Option<traylit.desk.Color> = .None
+    for order in desk_orders(mut rig) {
+        if order is .Display(.Set { device, before, color }) {
+            shown = .Some(color)
+            deliver(mut rig, .Desk(.DisplayNews(.Set { device: device.clone(), before, color, error })))
+        }
+    }
+    shown
+}
+
+priv fn display_rig(en: bool, width: f32, height: f32, screens: Vec<DeskScreen>) -> Rig needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed, std.json.Bad } {
+    let rig = desk_rig("display", en, width, height)?
+    deliver(mut rig, .Desk(.DisplayNews(.Screens(screens.clone()))))
+    rig
+}
+
+test "the page asks which displays there are, and shows what each can do" {
+    provide { std.sys.SystemFs } {
+        let rig = open_rig(state_in(true, true)?, 980.0, DESK_TALL)
+        deliver(mut rig, .Open(index_of(rig, "display")))
+        assert desk_orders(mut rig) == [DeskOrder.Display(.Look)] && shows(rig, "Looking for displays…")
+        deliver(mut rig, .Desk(.DisplayNews(.Screens([]))))
+        activate(mut rig, "Try again")
+        assert desk_orders(mut rig) == [DeskOrder.Display(.Look)]
+        deliver(mut rig, .Desk(.DisplayNews(.Screens([desk_screen_of(1, .None)]))))
+        assert shows(rig, "Display 1  ·  1920 × 1080") && shows(rig, "Saturation") && !shows(rig, "NVIDIA vibrance %")
+        // Saturation works on all displays at once, so it is there for a single one only.
+        deliver(mut rig, .Desk(.DisplayNews(.Screens([desk_screen_of(1, .Some(60)), desk_screen_of(2, .None)]))))
+        assert has_button(rig, "Display 2  ·  1920 × 1080") && !shows(rig, "Saturation") && shows(rig, "NVIDIA vibrance %")
+        // The vibrance that is there is where its slider starts.
+        assert desk_knob_value(rig.app.state, .Tint(0)) == 60
+        activate(mut rig, "Display 2  ·  1920 × 1080")
+        assert !shows(rig, "NVIDIA vibrance %")
+        // It was unplugged.
+        deliver(mut rig, .Desk(.DisplayNews(.Screens([desk_screen_of(1, .None)]))))
+        assert rig.app.state.desk.display.at == 0
+    }
+}
+
+test "a slider that moves makes one change, which can be undone" {
+    provide { std.sys.SystemFs } {
+        let rig = display_rig(true, 980.0, DESK_TALL, [desk_screen_of(1, .None)])?
+        for x in [10i64, 20, 30] {
+            deliver(mut rig, .Desk(.Slid(.Tint(2), x)))
+            assert !desk_color_settles(mut rig.app.state)
+        }
+        assert desk_orders(mut rig).is_empty()
+        desk_settle(mut rig)
+        let lifted = traylit.desk.Color { shadows: 30 }
+        assert answer_display(mut rig, .None) == .Some(lifted)
+        assert traylit.desk.displays_from(rig.app.state.prefs.options.lookup("display") ?? "").displays.lookup(DESK_FIRST) == .Some(lifted)
+        activate_last(mut rig, "RGB")
+        activate(mut rig, "Green")
+        desk_fill_field(mut rig, "Gamma", "1.5")
+        desk_settle(mut rig)
+        let green = traylit.desk.Color { green: traylit.desk.Channel { gamma: 150 }, ..lifted }
+        assert answer_display(mut rig, .None) == .Some(green)
+        // All of them change by what is edited, and keep what sets them apart.
+        activate(mut rig, "All")
+        desk_fill_field(mut rig, "Brightness", "60")
+        desk_settle(mut rig)
+        let all = answer_display(mut rig, .None) ?? traylit.desk.Color {}
+        assert all.red.brightness == 60 && all.green == traylit.desk.Channel { brightness: 60, gamma: 150 } && all.blue.gamma == 100
+        activate(mut rig, "Undo change")
+        desk_settle(mut rig)
+        assert answer_display(mut rig, .None) == .Some(green)
+        activate(mut rig, "Restore defaults")
+        desk_settle(mut rig)
+        assert answer_display(mut rig, .None) == .Some(traylit.desk.Color {}) && rig.app.state.desk.display.kept.displays.len() == 0
+        let _ = taken(mut rig)
+        // While the worker is at one change, the next waits.
+        deliver(mut rig, .Desk(.Slid(.Tint(7), 5)))
+        desk_settle(mut rig)
+        deliver(mut rig, .Desk(.Slid(.Tint(7), 9)))
+        desk_settle(mut rig)
+        assert desk_orders(mut rig).len() == 1 && desk_open_color(rig.app.state).warmth == 9
+        deliver(mut rig, .Desk(.DisplayNews(.Set { device: DESK_FIRST, before: traylit.desk.Color {}, color: traylit.desk.Color { warmth: 5 }, error: .None })))
+        desk_settle(mut rig)
+        assert answer_display(mut rig, .None) == .Some(traylit.desk.Color { warmth: 9 })
+    }
+}
+
+test "a refused change shows why and the colours that hold" {
+    provide { std.sys.SystemFs } {
+        let rig = display_rig(true, 980.0, DESK_TALL, [desk_screen_of(1, .None)])?
+        for (error, words) in [
+            (traylit.desk.DisplayError.Range, "Windows rejected the curve. Try a smaller adjustment."),
+            (.Multiple, "Windows blocked the curve. The filter cannot target just one display."),
+            (.Locked, "Filter unavailable. Try turning off HDR or Night light."),
+            (.NoWatch, "The watch that would put the display back after a crash didn't start, so nothing was changed. Try again."),
+        ] {
+            deliver(mut rig, .Desk(.Slid(.Tint(6), 40)))
+            desk_settle(mut rig)
+            assert answer_display(mut rig, .Some(error)).is_some()
+            assert shows(rig, words) && desk_knob_value(rig.app.state, .Tint(6)) == 0 && rig.app.state.desk.display.kept.displays.len() == 0
+            assert has_button(rig, "Allow full range") == (error == .Range)
+            if error == .Range {
+                activate(mut rig, "Allow full range")
+                assert desk_orders(mut rig) == [DeskOrder.Display(.Look), DeskOrder.Display(.FullRange)]
+                deliver(mut rig, .Desk(.DisplayNews(.FullRange(false))))
+                assert shows(rig, "Windows didn't allow the change. Without administrator rights the range stays smaller.")
+            }
+        }
+    }
+}
+
+test "profiles are saved, used, replaced and deleted, with a question before one goes" {
+    provide { std.sys.SystemFs } {
+        let rig = display_rig(true, 980.0, DESK_TALL, [desk_screen_of(1, .None)])?
+        activate(mut rig, "Profiles")
+        activate(mut rig, "Dark scenes")
+        desk_settle(mut rig)
+        // Without NVIDIA there is no vibrance.
+        let dark = answer_display(mut rig, .None) ?? traylit.desk.Color {}
+        assert dark == traylit.desk.Color { vibrance: 50, ..traylit.desk.preset(0) }
+        desk_fill_field(mut rig, "New profile name", "  Game ")
+        assert shows(rig, "Saved  ·  Game") && rig.app.state.desk.display.kept.profile("Game") == .Some(dark) && rig.app.state.desk.display.name == ""
+        activate(mut rig, "Snow")
+        desk_settle(mut rig)
+        let snow = answer_display(mut rig, .None) ?? traylit.desk.Color {}
+        deliver(mut rig, .Desk(.Display(.Name("Work"))))
+        activate(mut rig, "Save")
+        activate(mut rig, "Game")
+        activate(mut rig, "Apply")
+        desk_settle(mut rig)
+        assert answer_display(mut rig, .None) == .Some(dark)
+        // The name of one that is there asks first.
+        deliver(mut rig, .Desk(.Display(.Name("Work"))))
+        activate(mut rig, "Overwrite")
+        assert rig.app.state.desk.display.kept.profile("Work") == .Some(snow)
+        activate(mut rig, "Confirm")
+        assert rig.app.state.desk.display.kept.profile("Work") == .Some(dark)
+        activate(mut rig, "Snow")
+        desk_settle(mut rig)
+        let _ = answer_display(mut rig, .None)
+        activate(mut rig, "Overwrite: Work")
+        assert shows(rig, "Replace with current display settings?  ·  Work")
+        activate(mut rig, "Confirm: Work")
+        assert rig.app.state.desk.display.kept.profile("Work") == .Some(snow)
+        activate(mut rig, "Delete: Work")
+        // Another profile is chosen: the question is over.
+        activate(mut rig, "Game")
+        activate(mut rig, "Delete: Game")
+        activate(mut rig, "Confirm: Game")
+        assert shows(rig, "Profile deleted") && rig.app.state.desk.display.kept.profiles.len() == 1
+        // It is all there after a restart.
+        assert traylit.desk.displays_from(rig.app.state.prefs.options.lookup("display") ?? "") == rig.app.state.desk.display.kept
+    }
+}
+
+test "the colours of the settings are kept from the start, until the keys give the display back" {
+    provide { std.sys.SystemFs } {
+        let state = state_in(true, true)?
+        let kept = traylit.desk.Displays {}
+        kept.displays.insert(DESK_FIRST.clone(), traylit.desk.preset(2))
+        kept.save("Evening", traylit.desk.preset(2))
+        state.prefs.options.insert("display", traylit.desk.displays_text(kept))
+        let rig = open_rig(move state, 980.0, 660.0)
+        deliver(mut rig, .Desk(.Began))
+        assert taken(mut rig) == [Ask.Desk(.Display(.Keep(kept)))]
+        deliver(mut rig, .Desk(.DisplayNews(.GivenBack)))
+        assert taken(mut rig) == [Ask.SavePrefs] && shows(rig, "The display is back to how it was.")
+        let left = traylit.desk.displays_from(rig.app.state.prefs.options.lookup("display") ?? "")
+        assert left.displays.len() == 0 && left.profiles.len() == 1
+        rig.app.state.visible = false
+        deliver(mut rig, .Desk(.DisplayNews(.GivenBack)))
+        assert taken(mut rig) == [Ask.SavePrefs, Ask.Notify("Display colour", "The display is back to how it was.")]
+        // Without any, nobody is asked.
+        let rig = english()?
+        deliver(mut rig, .Desk(.Began))
+        assert taken(mut rig).is_empty()
+    }
+}
+
+/// One display that is none. What it shows is put into `shown`.
+priv struct DeskMadeScreen {
+    priv shown: Vec<u16>,
+    priv keys: bool = false,
+    priv sets: u64 = 0,
+}
+
+priv layer DeskMadeScreens(move one: std.sync.Shared<std.sync.Mutex<DeskMadeScreen>>): traylit.desk.Screens {
+    fn list() -> Vec<traylit.desk.Monitor> {
+        [traylit.desk.Monitor { device: DESK_FIRST, width: 1920, height: 1080 }]
+    }
+    fn ramp(device: str) -> Option<Vec<u16>> {
+        let _ = device
+        one.with_mutex { mut m => .Some(m.shown.clone()) }
+    }
+    fn set_ramp(device: str, ramp: Vec<u16>) -> traylit.desk.Put {
+        let _ = device
+        one.with_mutex { mut m =>
+            m.shown = ramp.clone()
+            m.sets += 1
+        }
+        .Taken
+    }
+    fn filter() -> Option<Vec<f32>> {
+        .Some(traylit.desk.identity())
+    }
+    fn set_filter(matrix: Vec<f32>) -> bool {
+        matrix.len() == traylit.desk.MATRIX
+    }
+    fn vibrance(device: str) -> Option<traylit.desk.Vibrance> {
+        let _ = device
+        .None
+    }
+    fn set_vibrance(device: str, level: i64) -> bool {
+        let _ = (device.len(), level)
+        false
+    }
+    fn guard(device: str, straight: bool) -> bool {
+        device == DESK_FIRST && !straight
+    }
+    fn given_back() -> bool {
+        one.with_mutex { mut m => m.keys }
+    }
+    fn guard_anew() {
+        one.with_mutex { mut m => m.keys = false }
+    }
+    fn allow_full_range() -> bool {
+        false
+    }
+}
+
+/// The next news of the thread, waiting for it.
+priv fn display_news(news: std.sync.Channel<DeskMsg>) -> Option<DisplayNews> {
+    match news.recv_timeout(5_000_000_000) {
+        .Ok(.DisplayNews(one)) => .Some(one.clone()),
+        _ => .None,
+    }
+}
+
+test "the thread of the displays gives them back with the keys and when the app ends" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let usual = traylit.desk.ramp(traylit.desk.Color {})
+        let screen = std.sync.Shared.new_mutex(DeskMadeScreen { shown: usual.clone() })
+        defer std.sync.Shared.release_mutex(move screen)
+        let orders = std.sync.Channel.new<DisplayOrder>(0)
+        defer std.sync.Channel.release(move orders)
+        let news = std.sync.Channel.new<DeskMsg>(0)
+        defer std.sync.Channel.release(move news)
+        let warm = traylit.desk.Color { warmth: 40 }
+        provide { DeskMadeScreens(screen.share()) } {
+            scope {
+                let thread = fork { desk_keep_colors(orders, news) }
+                let set = DisplayOrder.Set { device: DESK_FIRST, before: traylit.desk.Color {}, color: warm }
+                let _ = orders.try_send(set.clone())
+                assert display_news(news) is .Some(.Set { error: .None, .. })
+                assert screen.with_mutex { mut m => m.shown == traylit.desk.ramp(warm) }
+                screen.with_mutex { mut m => m.keys = true }
+                assert display_news(news) is .Some(.GivenBack)
+                assert display_news(news) is .Some(.Screens(_))
+                assert screen.with_mutex { mut m => m.shown == usual }
+                let _ = orders.try_send(set)
+                assert display_news(news) is .Some(.Set { error: .None, .. })
+                std.sync.Channel.close(orders)
+                thread.join_ok()
+            }
+        }
+        assert screen.with_mutex { mut m => m.shown == usual && m.sets == 4 }
+    }
+}
+
+test "the layout check finds nothing on the page of the displays" {
+    provide { std.sys.SystemFs } {
+        for (width, height) in desk_sizes() {
+            for en in [true, false] {
+                let sets: Vec<Vec<DeskScreen>> = [[desk_screen_of(1, .Some(50))], [desk_screen_of(1, .None), desk_screen_of(2, .Some(70)), desk_screen_of(3, .None)]]
+                for screens in sets {
+                    let rig = display_rig(en, width, height, screens)?
+                    rig.app.state.desk.display.kept.save("Game", traylit.desk.preset(0))
+                    rig.app.state.desk.display.kept.save("A profile with a name that is so long that it cannot fit any", traylit.desk.preset(1))
+                    for tab in 0u64..3 {
+                        rig.app.state.desk.display.error = .None
+                        deliver(mut rig, .Desk(.Display(.Tab(tab))))
+                        expect_clean(rig)
+                        rig.app.state.desk.display.error = .Some(.Range)
+                        rig.app.state.desk.display.refused = true
+                        rig.app.state.desk.display.said = .Some(.Saved("Game"))
+                        frame(mut rig)
+                        expect_clean(rig)
+                    }
+                    deliver(mut rig, .Desk(.Display(.Choose(1))))
+                    deliver(mut rig, .Desk(.Display(.Replace)))
+                    expect_clean(rig)
+                }
+            }
+        }
+    }
+}
