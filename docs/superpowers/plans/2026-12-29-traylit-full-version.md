@@ -2,7 +2,7 @@
 
 > **For agentic workers:** you own ONE area below. Read this whole file, then your area's reference files, then build your area in your own worktree and branch, test first. Steps are yours to order; the interfaces, the rules and "done" are fixed.
 
-**Goal:** All 103 tools of the catalogue work, in Blood's red, built with Blood 0.0.26, as Traylit 1.0.0.
+**Goal:** All 103 tools of the catalogue work, in Blood's red, built with Blood 0.0.28, as Traylit 1.0.0.
 
 **Architecture:** Six areas, each with a package of its own (`<area>/`, Blood over a C++ shim in `<area>/native/`), one page file family in `app/<area>_*.blood`, a state, a message, an order and a worker thread. `app/areas.blood` and `app/main.blood` connect them already. This replaces plans 3 to 6 of the [roadmap](2026-12-25-traylit-roadmap.md) and what is needed of plan 7.
 
@@ -25,7 +25,7 @@ These rules come before finishing a tool. If a tool cannot be tested within them
 
 ## Rules for the code
 
-- Blood 0.0.26 (`toolchain: "0.0.26"`). **The Blood skill comes first:** read `%USERPROFILE%\.blood\share\blood\skill\SKILL.md`, then `references/language.md` and `references/traps.md` beside it, whole. Look errors up in `references/errors.md` and exact signatures in `std.sig` and `pkg.sig` (search them, never guess), and use `blood guide <topic>` for the rest. Every `blood` command goes through `tools\b.cmd`.
+- Blood 0.0.28 (`toolchain: "0.0.28"`), and no newer one before 1.0 is out. **The Blood skill comes first:** load the skill `blood` (or, if it is not offered, read `%USERPROFILE%\.blood\share\blood\skill\SKILL.md`), then read `references/language.md` and `references/traps.md` beside it, whole. Look errors up in `references/errors.md` and exact signatures in `std.sig` and `pkg.sig` (search them, never guess), and use `blood guide <topic>` for the rest. Every `blood` command goes through `tools\b.cmd`.
 - App logic, parsing, command lines and decisions are Blood and tested. C++ holds only calls to Windows. Reuse the reference's C++ (`capture`, encoder, surface, limiter) rather than translate it, with its notices.
 - `update_<area>` is pure: it changes the state and returns `Ask`s. Slow work belongs to `<area>_work` or to threads of the shim, never to the window's thread. Work gives up within a second when cancelled or when the app quits.
 - A tool that goes on while its page is closed (recording, clipping, sharing, limiter, voice) says so in its state, can be stopped from its page, and is ended and put back in `<area>_closed`. Settings go into `prefs.options` under the tool's id, or under `"<id>.<name>"`.
@@ -117,7 +117,7 @@ Reference: `src/phone.rs`, `src/connect.rs`, `src/share.rs`, `src/firewall.rs`, 
 
 Merge one area after another with all tests between; a review by a fresh agent for each area; start with Windows, the window's last place; the website, its pictures, numbers, privacy and film page in red; README and changelog; installer and zip of 1.0.0; publish.
 
-## Found while preparing (0.0.26 on this PC)
+## Found while preparing (0.0.26 and 0.0.28 on this PC)
 
 - `blood rewrite`, `blood pkg update` and `git grep` in the package cache are not usable or take minutes here. **Do not run `blood pkg update` or `add`:** the lock file is ready. If you need one more of Blood's packages, say so in your report and work without it.
 - A worker (`fork`) may not reach `std.sys.Env` or `std.sys.Random` (`worker_violation`). Read what you need from `Programs`, or take random bytes in the shim (`BCryptGenRandom`).
