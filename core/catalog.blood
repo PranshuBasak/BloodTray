@@ -55,7 +55,11 @@ pub const PORTED: [str; 60] = [
 
 /// The working tools of each area that has pages of its own (`app/areas.blood`). A tool is added in the
 /// change that makes it work.
-pub const ONLINE_PORTED: [str; 0] = []
+pub const ONLINE_PORTED: [str; 18] = [
+    "ytvideo", "ytaudio", "tiktokvideo", "tiktokaudio", "twitchvideo", "twitchaudio", "kickvideo", "kickaudio",
+    "instagramvideo", "instagramaudio", "streamablevideo", "streamableaudio", "dailymotionvideo", "dailymotionaudio",
+    "twittervideo", "twitteraudio", "netcheck", "limiter",
+]
 pub const FILES_PORTED: [str; 5] = ["disk", "uninstall", "duplicate", "restore", "sorter"]
 pub const DESK_PORTED: [str; 0] = []
 pub const RECORD_PORTED: [str; 0] = []

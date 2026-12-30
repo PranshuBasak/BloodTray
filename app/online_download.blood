@@ -1,0 +1,96 @@
+namespace traylit.app
+
+// The page of a tool that downloads: the address, the quality, and before the first download the programs
+// that it needs from the internet.
+
+/// The width of the button beside the address.
+priv const PASTE_WIDTH: f32 = 84.0
+
+/// Whether what is typed into the open tool cannot be downloaded with it.
+priv fn is_wrong_address(s: State) -> bool {
+    !s.form.input.text().is_empty() && chosen_sources(s).is_empty()
+}
+
+priv fn draw_download(s: State, mut v: ui.View<Msg>, compact: bool, width: f32) {
+    let en = s.prefs.en
+    let t = s.tools[s.tool]
+    section(mut v, "link", tr(en, "Odkaz", "Link"), compact)
+    draw_address(s, mut v, compact)
+    if is_wrong_address(s) {
+        let st = text_style(mut v, regular(body_size(compact)), alarm())
+        v.text("wrong", traylit.engine.message(.BadAddress, en), st)
+    }
+    draw_option(s, mut v, compact, width)
+    if !t.hint.is_empty() {
+        let st = text_style(mut v, regular(if compact { 12.0 } else { 13.0 }), muted())
+        v.text("hint", t.hint, st)
+    }
+    if missing_now(s).is_empty() {
+        draw_start(s, mut v, compact)
+    } else {
+        draw_helpers(s, mut v, compact, width, tr(en, "Stahování potřebuje pomocné programy. Traylit je stáhne jednou od jejich autorů, ověří a uloží do své složky. Nic se neinstaluje.", "Downloading needs helper programs. Traylit gets them once from their makers, checks them and keeps them in its own folder. Nothing is installed."))
+    }
+    draw_outcome(s, mut v, compact, width)
+}
+
+/// The field for the address, with a button that pastes one or takes away the one there.
+priv fn draw_address(s: State, mut v: ui.View<Msg>, compact: bool) {
+    let en = s.prefs.en
+    let t = s.tools[s.tool]
+    let typed = s.form.input.text().to_owned()
+    let name = if t.placeholder.is_empty() {
+        tr(en, "Vlož odkaz na video…", "Paste a video link…")
+    } else {
+        "${tr(en, "Vlož odkaz, třeba", "Paste a link, such as")} ${t.placeholder}"
+    }
+    let height: f32 = if compact { 30.0 } else { 32.0 }
+    v.row("address", ui.Box { h: .Fixed(height), align: .Center, gap: CHOICE_GAP }) { mut v =>
+        v.col("field", ui.Box {}) { mut v =>
+            line_field(mut v, "input", name, typed, compact, is_wrong_address(s), .Left, { move text => Msg.Input(move text) })
+            v.on_key(.Enter, ui.Mods {}, .Start)
+        }
+        v.col("side", ui.Box { w: .Fixed(PASTE_WIDTH) }) { mut v =>
+            if typed.is_empty() {
+                action(mut v, "paste", tr(en, "Vložit", "Paste"), .Plain, true, height, compact, .Online(.PasteAddress))
+            } else {
+                action(mut v, "clear", tr(en, "Smazat", "Clear"), .Plain, true, height, compact, .Clear)
+            }
+        }
+    }
+}
+
+/// What the open tool still needs from the internet, `why`, and the button that fetches it.
+priv fn draw_helpers(s: State, mut v: ui.View<Msg>, compact: bool, width: f32, why: str) {
+    let en = s.prefs.en
+    let missing = missing_now(s)
+    let look = v.style(ui.Style { bg: .Some(field_fill()), border_w: 1.0, border: .Some(line()), radius: WIDGET_RADIUS })
+    let size: f32 = if compact { 12.0 } else { 13.0 }
+    let words = text_style(mut v, regular(size), ink())
+    let about = text_style(mut v, regular(size), muted())
+    let whole: u64 = 0
+    v.col("helpers", ui.Box { gap: 6.0, pad: ui.Insets.all(12.0), style: look }) { mut v =>
+        v.text("why", why, words)
+        for one in missing {
+            whole += one.size
+            v.text(one.name, std.text.join([one.name.clone(), one.site.clone(), size_in_words(one.size)], if compact { " · " } else { "  ·  " }), about)
+        }
+    }
+    if s.online.failed is .Some(error) {
+        // The banner has no room for all of it.
+        let wrong = text_style(mut v, regular(body_size(compact)), alarm())
+        v.text("failed", traylit.engine.message(error, en), wrong)
+    }
+    let height = button_height(compact)
+    if s.running is .Some(run) && run.job.kind == traylit.engine.HELPERS {
+        if run.stopping {
+            action(mut v, "stopping", tr(en, "Zastavuji…", "Stopping…"), .Plain, false, height, compact, .Cancel)
+        } else {
+            action(mut v, "cancel", tr(en, "Zrušit", "Cancel"), .Plain, true, height, compact, .Cancel)
+        }
+        return
+    }
+    let what = if open_id(s) == "limiter" { tr(en, "Stáhnout ovladač", "Get the driver") } else { tr(en, "Stáhnout pomocné programy", "Get the helper programs") }
+    let button = "$what (${size_in_words(whole)})"
+    let _ = width
+    action(mut v, "fetch", button, .Primary, s.running.is_none(), height, compact, .Online(.FetchHelpers))
+}

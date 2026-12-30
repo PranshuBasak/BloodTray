@@ -39,13 +39,37 @@ priv fn run_program(program: str, move args: Vec<str>, log: str, cancel: std.syn
 /// Runs `program` as `run_program` does, in the folder `folder` unless that is `""`. Whether it ended
 /// well.
 priv fn ended_well(program: str, move args: Vec<str>, log: str, folder: str, cancel: std.sync.Shared<std.sync.Atomic<u64>>) -> bool needs { std.sys.Process } fails { Error } {
-    let command = std.sys.command(program)
-    command.args = args
-    command.cwd = folder.clone()
+    let run = Run { program: program.clone(), args: move args, log: log.clone(), folder: folder.clone() }
+    ran_well(run, cancel, { => () })?
+}
+
+/// One run of a program.
+priv struct Run {
+    program: str,
+    args: Vec<str>,
+    /// The file for what it says on stderr.
+    log: str,
+    /// The folder it runs in, `""` for this program's own.
+    folder: str = "",
+    /// The file for what it says on stdout, `""` to let that go.
+    out: str = "",
+    /// Its environment, each `NAME=value`. Without any it gets this program's own.
+    env: Vec<str> = [],
+}
+
+/// Does `run` as `run_program` does, and calls `look` again and again while it lasts. Whether it ended
+/// well.
+priv fn ran_well(run: Run, cancel: std.sync.Shared<std.sync.Atomic<u64>>, look: () -> ()) -> bool needs { std.sys.Process } fails { Error } {
+    let command = std.sys.command(run.program)
+    command.args = run.args.clone()
+    command.cwd = run.folder.clone()
+    if !run.env.is_empty() {
+        command.env = .Some(run.env.clone())
+    }
     let options = std.sys.SpawnOptions {
         stdin: .Null,
-        stdout: .Null,
-        stderr: .File { path: log.clone() },
+        stdout: if run.out.is_empty() { .Null } else { .File { path: run.out.clone() } },
+        stderr: .File { path: run.log.clone() },
         // In a group of its own, stopping the program stops what it started too.
         own_group: true,
         reset_sigpipe: true,
@@ -53,21 +77,24 @@ priv fn ended_well(program: str, move args: Vec<str>, log: str, folder: str, can
     let child = try {
         std.sys.spawn_io(command, options)?
     } catch {
-        std.sys.IoError { .. } => fail .CantStart { name: bare_name(program) },
+        std.sys.IoError { .. } => fail .CantStart { name: bare_name(run.program) },
     }
-    let ended = try wait_for_end(mut child, cancel)
+    let ended = try wait_for_end(mut child, cancel, look)
     // Kills the program if it is still running.
     child.abort()
     let exit = ended?
     exit is .Code { code } && code == 0
 }
 
-priv fn wait_for_end(mut child: std.sys.IoChild, cancel: std.sync.Shared<std.sync.Atomic<u64>>) -> std.sys.Exit fails { Error } {
+priv fn wait_for_end(mut child: std.sys.IoChild, cancel: std.sync.Shared<std.sync.Atomic<u64>>, look: () -> ()) -> std.sys.Exit fails { Error } {
     loop {
         let waited = try child.wait_within(POLL_NS)
         match waited {
             .Ok(.Some(exit)) => return exit,
-            .Ok(.None) => check_cancel(cancel)?,
+            .Ok(.None) => {
+                check_cancel(cancel)?
+                look()
+            }
             .Err(std.sys.IoError { kind, path }) => fail io_failed(kind, path),
         }
     }

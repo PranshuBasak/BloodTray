@@ -1,0 +1,280 @@
+namespace traylit.app
+
+// The page of the speed test: a dial, the graph of both directions and the three results.
+
+/// The colours of the ping and of what is sent. What comes has the accent.
+priv fn ping_ink() -> ui.Color {
+    rgb(240, 185, 119)
+}
+
+priv fn upload_ink() -> ui.Color {
+    rgb(133, 188, 255)
+}
+
+/// How many marks the dial has, and how many small lights fly around in it.
+priv const MARKS: u64 = 60
+priv const LIGHTS: u64 = 32
+
+/// How many pieces a half of the graph is cut into. A canvas holds 128 triangles, two for each.
+priv const PIECES: u64 = 30
+
+/// A half of the graph is this many points wide while the test runs, about as many as there will be.
+priv const FULL_HALF: u64 = 70
+
+/// The speed that the needle goes to.
+priv fn dial_target(s: State) -> f32 {
+    let c = s.online.check
+    if s.online.checking && c.phase != .Over {
+        if c.phase == .Ping { 0.0 } else { c.live() }
+    } else {
+        (c.down ?? 0.0).to_f32()
+    }
+}
+
+/// A speed as it is shown: without decimals from 100 up.
+priv fn speed_text(speed: f64) -> str {
+    let text = ""
+    text.push_f64(speed, if speed >= 100.0 { 0 } else { 1 })
+    text
+}
+
+/// Which result is worked on, 0 to 2, or the download when none is.
+priv fn check_stage(s: State) -> u64 {
+    if !s.online.checking {
+        return 1
+    }
+    match s.online.check.phase {
+        .Ping => 0,
+        .Upload => 2,
+        .Download | .Over => 1,
+    }
+}
+
+priv fn check_names(en: bool) -> Vec<str> {
+    ["Ping", tr(en, "Stahování", "Download"), tr(en, "Odesílání", "Upload")]
+}
+
+priv fn draw_check_page(s: State, mut v: ui.View<Msg>, compact: bool, width: f32) {
+    let en = s.prefs.en
+    let small = width < 460.0
+    let side: f32 = if small { 146.0 } else { std.f32.clamp(width * 0.4, 200.0, 270.0) }
+    let gap: f32 = if small { 12.0 } else { 22.0 }
+    let cells: f32 = if small { 58.0 } else { 74.0 }
+    let rest = width - side - gap
+    v.row("test", ui.Box { h: .Fixed(side), gap }) { mut v =>
+        draw_dial(s, mut v, side)
+        v.col("right", ui.Box { w: .Fixed(rest), h: .Fixed(side), gap: 0.0 }) { mut v =>
+            draw_speeds(s, mut v, rest, side - cells)
+            draw_results_of_check(s, mut v, rest, cells, small)
+        }
+    }
+    draw_verdict(s, mut v, compact, small)
+    if s.online.checking {
+        action(mut v, "stop", tr(en, "Zrušit", "Cancel"), .Plain, true, button_height(compact), compact, .Online(.StopCheck))
+    } else {
+        action(mut v, "start", tr(en, "Spustit test", "Start test"), .Primary, true, button_height(compact), compact, .Online(.StartCheck))
+    }
+}
+
+/// The point `r` from `c` in the direction `turn`.
+priv fn around(c: f32, r: f32, turn: f32) -> ui.canvas.Pt {
+    ui.canvas.Pt { x: c + std.f32.cos(turn) * r, y: c + std.f32.sin(turn) * r }
+}
+
+/// `x` without its whole part.
+priv fn part_of(x: f32) -> f32 {
+    x - std.f32.floor(x)
+}
+
+/// The dial, `side` points wide and high, and in it what is measured and how much it is.
+priv fn draw_dial(s: State, mut v: ui.View<Msg>, side: f32) {
+    let stage = check_stage(s)
+    let running = s.online.checking
+    let tint = if stage == 0 { ping_ink() } else if stage == 1 { accent() } else { upload_ink() }
+    let level = traylit.online.on_dial(s.online.needle)
+    let c = side / 2.0
+    let r = c - 3.0
+    let still = s.prefs.look.motion == 0 || !in_sight(s)
+    v.stack("dial", ui.Box { w: .Fixed(side), h: .Fixed(side) }) { mut v =>
+        v.canvas("face", ui.Size { w: side, h: side }) { mut g, time =>
+            let now = if still { 0.3f32 } else { (time.seconds() % 3600.0).to_f32() }
+            if running && stage == 0 {
+                // The ping goes out in rings.
+                for i in 0u64..3 {
+                    let way = part_of(now * 0.8 + i.to_f32() / 3.0)
+                    let ring = ui.canvas.StrokeStyle { width: 1.5, ink: tint.with_alpha((1.0 - way) * 0.6) }
+                    g.arc(ui.canvas.Pt { x: c, y: c }, r * (0.42 + 0.38 * way), 0.0, std.f32.TAU, ring)
+                }
+            } else if running {
+                // What comes falls in, and what goes flies out.
+                for i in 0..LIGHTS {
+                    let seed = i.to_f32() * 0.618034
+                    let way = part_of(now * (0.35 + 0.9 * level) * (0.7 + 0.6 * part_of(seed * 7.3)) + seed)
+                    let far = if stage == 1 { 1.0 - way } else { way }
+                    let turn = i.to_f32() * 2.399963 + 0.25 * now
+                    let glow = std.f32.sin(way * std.f32.PI) * 0.8
+                    let st = ui.canvas.StrokeStyle { width: 1.6, ink: tint.with_alpha(glow) }
+                    g.line(around(c, r * (0.5 + 0.29 * far), turn), around(c, r * (0.545 + 0.29 * far), turn), st)
+                }
+            }
+            for i in 0..=MARKS {
+                let at = i.to_f32() / MARKS.to_f32()
+                let on = at <= level && level > 0.0
+                let inner = if on { 0.86f32 } else if i % 15 == 0 { 0.88 } else { 0.91 }
+                let st = ui.canvas.StrokeStyle { width: std.f32.max(r * 0.026, 1.6), ink: if on { tint } else { line() } }
+                let turn = (0.75 + 1.5 * at) * std.f32.PI
+                g.line(around(c, r * inner, turn), around(c, r, turn), st)
+            }
+            if level > 0.0 {
+                let turn = (0.75 + 1.5 * level) * std.f32.PI
+                g.line(around(c, r * 0.76, turn), around(c, r * 0.83, turn), ui.canvas.StrokeStyle { width: r * 0.05, ink: ink() })
+            }
+        }
+        let small = std.f32.max(r * 0.125, 11.0)
+        let label = text_style(mut v, regular(small), muted())
+        let number = text_style(mut v, bold(r * 0.35), ink())
+        let unit = text_style(mut v, bold(small), tint)
+        v.col("words", ui.Box { h: .Fill, align: .Center, justify: .Center, gap: 2.0 }) { mut v =>
+            v.text("what", check_names(s.prefs.en)[stage], label)
+            v.text("number", if running && stage == 0 { "…" } else { speed_text(s.online.needle.to_f64()) }, number)
+            v.text("unit", if stage == 0 { "ms" } else { "Mb/s" }, unit)
+        }
+    }
+}
+
+/// Which of `count` points stands at the piece `piece` of `pieces`.
+priv fn point_for(piece: u64, pieces: u64, count: u64) -> u64 {
+    piece * (count - 1) / pieces
+}
+
+/// A line through `way`, and under it down to `bottom` its colour, which fades.
+priv fn curve(mut g: ui.canvas.Ctx, way: Vec<ui.canvas.Pt>, bottom: f32, tint: ui.Color) {
+    // Without soft edges there are no seams between the pieces.
+    let sharp = ui.engine.TRI_SHARP_AB | ui.engine.TRI_SHARP_BC | ui.engine.TRI_SHARP_CA
+    let (up, down) = (tint.with_alpha(0.3), tint.with_alpha(0.02))
+    for i in 1..way.len() {
+        let (a, b) = (way[i - 1], way[i])
+        let (low_a, low_b) = (ui.canvas.Pt { x: a.x, y: bottom }, ui.canvas.Pt { x: b.x, y: bottom })
+        g.tri(a, b, low_a, up, up, down, sharp)
+        g.tri(b, low_b, low_a, up, down, down, sharp)
+        g.line(a, b, ui.canvas.StrokeStyle { width: 2.0, ink: tint })
+    }
+}
+
+/// The speeds of both directions side by side.
+priv fn draw_speeds(s: State, mut v: ui.View<Msg>, width: f32, height: f32) {
+    let c = s.online.check
+    let most: f32 = 1.0
+    for one in c.downs {
+        most = std.f32.max(most, one)
+    }
+    for one in c.ups {
+        most = std.f32.max(most, one)
+    }
+    let live: u64 = if s.online.checking { check_stage(s) } else { 0 }
+    let look = v.style(ui.Style { bg: .Some(field_fill()), radius: 10.0 })
+    v.stack("graph", ui.Box { w: .Fixed(width), h: .Fixed(height), style: look }) { mut v =>
+        v.canvas("lines", ui.Size { w: width, h: height }) { mut g, _ =>
+            let (left, top, high) = (10.0f32, 9.0f32, height - 18.0)
+            let half = (width - 20.0) / 2.0
+            for i in 0u64..=3 {
+                let y = top + high * i.to_f32() / 3.0
+                g.line(ui.canvas.Pt { x: left, y }, ui.canvas.Pt { x: width - 10.0, y }, ui.canvas.StrokeStyle.plain(line()))
+            }
+            for side in 0u64..2 {
+                let list = if side == 0 { c.downs.view_of() } else { c.ups.view_of() }
+                let count = list.len()
+                if count < 2 {
+                    continue
+                }
+                let tint = if side == 0 { accent() } else { upload_ink() }
+                // A half that runs fills at its real pace, and one that is over uses all its room.
+                let full = (if live == side + 1 { std.num.max(count, FULL_HALF) } else { count }) - 1
+                let pieces = std.num.min(count - 1, PIECES)
+                let from = left + side.to_f32() * half
+                let way: Vec<ui.canvas.Pt> = []
+                for piece in 0..=pieces {
+                    let i = point_for(piece, pieces, count)
+                    way.push(ui.canvas.Pt { x: from + (half - 3.0) * i.to_f32() / full.to_f32(), y: top + high - high * list[i] / (most * 1.08) })
+                }
+                curve(mut g, way, top + high, tint)
+            }
+        }
+    }
+}
+
+/// The three results, each under a line in its colour.
+priv fn draw_results_of_check(s: State, mut v: ui.View<Msg>, width: f32, height: f32, small: bool) {
+    let c = s.online.check
+    let names = check_names(s.prefs.en)
+    let tints: Vec<ui.Color> = [ping_ink(), accent(), upload_ink()]
+    let results: Vec<Option<f64>> = [c.ping, c.down, c.up]
+    let label = text_style(mut v, regular(if small { 10.0 } else { 13.0 }), muted())
+    let number = text_style(mut v, bold(if small { 16.0 } else { 21.0 }), ink())
+    let gap: f32 = if small { 4.0 } else { 10.0 }
+    v.row("results", ui.Box { h: .Fixed(height), pad: ui.Insets { left: 0.0, top: if small { 12.0 } else { 18.0 }, right: 0.0, bottom: 0.0 }, gap }) { mut v =>
+        for i in 0u64..3 {
+            let lit = results[i].is_some() || (s.online.checking && check_stage(s) == i)
+            let bar = v.style(ui.Style { bg: .Some(if lit { tints[i] } else { line() }), radius: 1.5 })
+            let unit = if i == 0 { "ms" } else { "Mb/s" }
+            let text = if results[i] is .Some(value) {
+                let number = if i == 0 { speed_whole(value) } else { speed_text(value) }
+                // The dial beside it says the unit too, and here it would not fit on the line.
+                if small { number } else { "$number $unit" }
+            } else {
+                "–"
+            }
+            v.col("result $i", ui.Box { w: .Fixed((width - 2.0 * gap) / 3.0), gap: 3.0 }) { mut v =>
+                v.rect("bar", ui.Box { h: .Fixed(3.0), style: bar })
+                v.text("name", names[i], label)
+                v.text("value", text, number)
+            }
+        }
+    }
+}
+
+priv fn speed_whole(value: f64) -> str {
+    let text = ""
+    text.push_f64(value, 0)
+    text
+}
+
+/// What went wrong with the test, or what a line of these speeds is good for, or how much a test costs.
+priv fn draw_verdict(s: State, mut v: ui.View<Msg>, compact: bool, small: bool) {
+    let en = s.prefs.en
+    let c = s.online.check
+    let font = regular(if small { 12.0 } else { 13.5 })
+    if c.trouble is .Some(trouble) {
+        let st = text_style(mut v, font, alarm())
+        v.text("trouble", match trouble {
+            .Busy => tr(en, "Server má teď moc testů. Zkus to za chvíli.", "The test server is busy. Try again in a while."),
+            .NoInternet => tr(en, "Nejde se připojit k internetu.", "Cannot reach the internet."),
+            .Part => tr(en, "Část testu se nepovedla. Zkus to znovu.", "Part of the test failed. Try again."),
+        }, st)
+        return
+    }
+    let _ = compact
+    if s.online.checking || c.ping.is_none() || c.down.is_none() || c.up.is_none() {
+        let st = text_style(mut v, font, muted())
+        v.text("cost", tr(en, "Test se připojí k serverům Cloudflare, OVH a Hetzner a přenese až 200 MB.", "The test connects to servers of Cloudflare, OVH and Hetzner and uses up to 200 MB."), st)
+        return
+    }
+    let (ping, down, up) = (c.ping ?? 0.0, c.down ?? 0.0, c.up ?? 0.0)
+    let uses: Vec<(bool, str)> = [
+        (down >= 25.0, tr(en, "4K video", "4K video")),
+        (ping <= 60.0 && down >= 5.0, tr(en, "Online hry", "Online games")),
+        (up >= 8.0, tr(en, "Streamování", "Streaming")),
+    ]
+    v.row("uses", ui.Box { align: .Center, gap: 14.0 }) { mut v =>
+        for (fine, name) in uses {
+            // Said in words too, as a colour alone says nothing to many.
+            let st = text_style(mut v, font, if fine { good() } else { muted() })
+            v.col(name, ui.Box { w: .Hug }) { mut v =>
+                v.text("words", "${if fine { "✓" } else { "×" }} $name", st)
+            }
+        }
+    }
+    let minutes = std.f64.ceil(10.0 * 8000.0 / down / 60.0)
+    let st = text_style(mut v, font, muted())
+    v.text("game", "${tr(en, "Hra o 10 GB", "A 10 GB game")}: ${speed_whole(minutes)} min", st)
+}

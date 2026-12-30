@@ -1,0 +1,421 @@
+namespace traylit.app
+
+// The pages of the area "online" and what they ask for, with the shipped catalogues.
+
+priv const CLIP_ADDRESS: str = "https://youtu.be/abc-EFG_ijk"
+
+/// An address that the tool `id` takes.
+priv fn address_for(id: str) -> str {
+    if id.starts_with("yt") {
+        CLIP_ADDRESS
+    } else if id.starts_with("tiktok") {
+        "https://vm.tiktok.com/ZM123456/"
+    } else if id.starts_with("twitch") {
+        "https://clips.twitch.tv/GoodClip"
+    } else if id.starts_with("kick") {
+        "https://kick.com/name/clips/clip_123"
+    } else if id.starts_with("instagram") {
+        "https://www.instagram.com/p/ABC123/"
+    } else if id.starts_with("streamable") {
+        "https://streamable.com/123"
+    } else if id.starts_with("dailymotion") {
+        "https://dai.ly/x5e9eog"
+    } else {
+        "https://x.com/Example/status/123456"
+    }
+}
+
+/// The page of the tool `id` whose helpers are there, or not.
+priv fn online_rig(id: str, en: bool, there: bool, width: f32, height: f32) -> Rig needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed, std.json.Bad } {
+    let rig = open_rig(state_in(en, true)?, width, height)
+    open_page(mut rig, id)
+    let missing: Vec<traylit.engine.Helper> = if there { [] } else { traylit.engine.helpers_for(id) }
+    deliver(mut rig, .Online(.Missing(id.clone(), missing)))
+    rig
+}
+
+priv fn orders_in(asks: Vec<Ask>) -> Vec<OnlineOrder> {
+    let orders: Vec<OnlineOrder> = []
+    for ask in asks {
+        if ask is .Online(order) {
+            orders.push(order.clone())
+        }
+    }
+    orders
+}
+
+test "every download tool makes a job of an address of its platform, and of no other" {
+    provide { std.sys.SystemFs } {
+        for id in traylit.engine.DOWNLOADS {
+            let rig = english_page(id)?
+            assert orders_in(taken(mut rig)) == [OnlineOrder.LookFor(id.clone())]
+            deliver(mut rig, .Online(.Missing(id.clone(), [])))
+            deliver(mut rig, .Input(if id.starts_with("kick") { CLIP_ADDRESS } else { "https://kick.com/name/clips/clip_123" }))
+            assert shows(rig, "Check the link and selected platform.")
+            deliver(mut rig, .Start)
+            assert jobs_in(taken(mut rig)).is_empty()
+            // A copied address brings spaces along.
+            deliver(mut rig, .Input("  ${address_for(id)}\n"))
+            assert !shows(rig, "Check the link and selected platform.")
+            press_action(mut rig)
+            let jobs = jobs_in(taken(mut rig))
+            assert jobs.len() == 1 && jobs[0].kind == id && jobs[0].source == address_for(id) && jobs[0].more.is_empty()
+            let option = if id.ends_with("audio") { "192" } else if id == "tiktokvideo" { "auto" } else if id == "instagramvideo" { "" } else { "1080" }
+            assert jobs[0].option == option
+            assert traylit.engine.media_address(id, jobs[0].source).is_some()
+        }
+    }
+}
+
+test "the quality that is chosen goes into the job, and Enter in the field starts it" {
+    provide { std.sys.SystemFs } {
+        let rig = online_rig("ytvideo", true, true, 980.0, 660.0)?
+        activate(mut rig, "720p")
+        deliver(mut rig, .SetOption("no such quality"))
+        deliver(mut rig, .Input(CLIP_ADDRESS))
+        let _ = taken(mut rig)
+        let fields = [node.id for node in heard(rig) if node.role == ui.engine.Role.raw(.TextField) && node.name.contains("link")]
+        assert fields.len() == 1
+        input(mut rig, .Focus { id: fields[0] })
+        press(mut rig, .Enter, ui.Mods {})
+        let jobs = jobs_in(taken(mut rig))
+        assert jobs.len() == 1 && jobs[0].option == "720"
+        activate(mut rig, "Cancel")
+        assert taken(mut rig) == [Ask.CancelJob] && shows(rig, "Stopping…")
+        deliver(mut rig, .JobFailed(.Cancelled))
+        assert has_button(rig, "Download MP4")
+    }
+}
+
+test "the field is filled from the clipboard only when that is asked for, and emptied" {
+    provide { std.sys.SystemFs } {
+        let rig = online_rig("twittervideo", true, true, 980.0, 660.0)?
+        let _ = taken(mut rig)
+        activate(mut rig, "Paste")
+        assert taken(mut rig) == [Ask.Paste(.Input)]
+        deliver(mut rig, .Pasted(.Input, " x.com/Example/status/123456 \r\n"))
+        assert rig.app.state.form.input.text() == "x.com/Example/status/123456" && !has_button(rig, "Paste")
+        activate(mut rig, "Clear")
+        assert rig.app.state.form.input.text().is_empty() && has_button(rig, "Paste")
+    }
+}
+
+test "the helpers are fetched only after the button that says what, from where and how large" {
+    provide { std.sys.SystemFs } {
+        let rig = english_page("ytvideo")?
+        let _ = taken(mut rig)
+        // Until it is known what is missing nothing is offered.
+        deliver(mut rig, .Online(.FetchHelpers))
+        assert taken(mut rig).is_empty()
+        deliver(mut rig, .Online(.Missing("ytvideo", traylit.engine.helpers_for("ytvideo"))))
+        deliver(mut rig, .Input(CLIP_ADDRESS))
+        assert taken(mut rig).is_empty() && !has_button(rig, "Download MP4")
+        let said = drawn_all(rig)
+        for part in ["yt-dlp 2026.12.12", "github.com/yt-dlp/yt-dlp", "Node.js v26.15.1", "nodejs.org", "MB"] {
+            assert said.contains(part)
+        }
+        let button = [node.name.clone() for node in heard(rig) if node.name.starts_with("Get the helper programs (")]
+        assert button.len() == 1
+        activate(mut rig, button[0])
+        let jobs = jobs_in(taken(mut rig))
+        assert jobs.len() == 1 && jobs[0].kind == traylit.engine.HELPERS && jobs[0].option == "ytvideo"
+        deliver(mut rig, .JobPercent(41))
+        assert drawn_all(rig).contains("41 %") && has_button(rig, "Cancel")
+        // A second one waits for the first.
+        deliver(mut rig, .Online(.FetchHelpers))
+        assert jobs_in(taken(mut rig)).is_empty()
+        deliver(mut rig, .JobDone([]))
+        assert orders_in(taken(mut rig)) == [OnlineOrder.LookFor("ytvideo")]
+        deliver(mut rig, .Online(.Missing("ytvideo", [])))
+        assert has_button(rig, "Download MP4") && rig.app.state.form.input.text() == CLIP_ADDRESS
+        press_action(mut rig)
+        assert jobs_in(taken(mut rig)).len() == 1
+    }
+}
+
+test "helpers that could not be fetched, and a download that failed, say what to do" {
+    provide { std.sys.SystemFs } {
+        for en in [true, false] {
+            let rig = online_rig("ytaudio", en, false, 980.0, 660.0)?
+            let _ = taken(mut rig)
+            for error in [traylit.engine.Error.HelpersFailed, .BadHelpers, .DiskFull] {
+                deliver(mut rig, .Online(.FetchHelpers))
+                deliver(mut rig, .JobFailed(error.clone()))
+                assert shows(rig, traylit.engine.message(error, en))
+                // They are looked for anew, and can be asked for again.
+                assert orders_in(taken(mut rig)) == [OnlineOrder.LookFor("ytaudio")]
+            }
+            deliver(mut rig, .Online(.Missing("ytaudio", [])))
+            deliver(mut rig, .Input(CLIP_ADDRESS))
+            for error in [traylit.engine.Error.VideoUnavailable, .NeedsSignIn, .TooManyRequests, .Offline, .NoVideo, .OnlyMarked, .NeedsHelpers] {
+                deliver(mut rig, .Start)
+                deliver(mut rig, .JobFailed(error.clone()))
+                assert shows(rig, traylit.engine.message(error, en))
+            }
+            // The helper programs were taken away behind the app's back.
+            assert orders_in(taken(mut rig)).contains(.LookFor("ytaudio"))
+        }
+    }
+}
+
+test "what the worker of another page finds missing is not shown here" {
+    provide { std.sys.SystemFs } {
+        let rig = online_rig("tiktokvideo", true, true, 980.0, 660.0)?
+        deliver(mut rig, .Input(address_for("tiktokvideo")))
+        deliver(mut rig, .Online(.Missing("limiter", traylit.engine.helpers_for("limiter"))))
+        assert has_button(rig, "Download MP4") && !drawn_all(rig).contains("WinDivert")
+    }
+}
+
+/// One turn of the app's loop after `ms`.
+priv fn turn_after(mut rig: Rig, side: std.sync.Shared<std.sync.Mutex<Outside>>, ms: u64) needs { traylit.online.OnlineSys } {
+    std.sync.Shared.with_mutex<Outside, ()>(side) { mut o => o.now += ms * 1_000_000 }
+    for msg in online_turn(mut rig.app.state) {
+        deliver(mut rig, msg.clone())
+    }
+}
+
+/// Lets the area's worker do `orders`, and hands its answers to the app.
+priv fn worked(mut rig: Rig, orders: Vec<OnlineOrder>) needs { traylit.online.OnlineSys, std.sys.Fs } {
+    let todo = std.sync.Channel.new<OnlineOrder>(0)
+    let news = std.sync.Channel.new<OnlineMsg>(0)
+    let quit: std.sync.Shared<std.sync.Atomic<u64>> = std.sync.Shared.new_atomic<u64>(0)
+    for order in orders {
+        let _ = todo.try_send(order.clone())
+    }
+    std.sync.Channel.close(todo)
+    online_work(todo, news, traylit.engine.Programs { downloads_dir: r"C:\no\such\Models" }, quit)
+    loop {
+        let came = news.try_recv()
+        let .Ok(msg) = move came else { break }
+        deliver(mut rig, .Online(move msg))
+    }
+    std.sync.Channel.release(move todo)
+    std.sync.Channel.release(move news)
+    std.sync.Shared.release_atomic(move quit)
+}
+
+test "the speed test goes from the ping to its verdict" {
+    let side = new_side()
+    defer std.sync.Shared.release_mutex(move side)
+    provide { std.sys.Host, Pretended(side.share()) } {
+        let rig = english_page("netcheck")?
+        turn_after(mut rig, side, 50)
+        assert side_lines(side) == 0 && drawn_all(rig).contains("Cloudflare, OVH and Hetzner")
+        activate(mut rig, "Start test")
+        assert rig.app.state.online.checking && has_button(rig, "Cancel")
+        turn_after(mut rig, side, 50)
+        assert side_lines(side) == 10
+        turn_after(mut rig, side, 50)
+        assert rig.app.state.online.check.ping == .Some(18.0) && side_lines(side) == 4
+        for _ in 0..400 {
+            if rig.app.state.online.checking {
+                turn_after(mut rig, side, 50)
+            }
+        }
+        let check = rig.app.state.online.check
+        // Four connections of ten million bytes a second, and then one.
+        assert !rig.app.state.online.checking && side_lines(side) == 0 && check.trouble.is_none()
+        assert std.f64.round(check.down ?? 0.0) == 320.0 && std.f64.round(check.up ?? 0.0) == 80.0
+        for _ in 0..60 {
+            turn_after(mut rig, side, 50)
+        }
+        assert shows(rig, "18 ms") && shows(rig, "320 Mb/s") && shows(rig, "✓ 4K video") && has_button(rig, "Start test")
+        // At rest nothing is drawn anew.
+        assert online_turn(mut rig.app.state).is_empty()
+    }
+}
+
+priv fn side_lines(side: std.sync.Shared<std.sync.Mutex<Outside>>) -> u64 {
+    std.sync.Shared.with_mutex<Outside, u64>(side) { mut o => o.lines.len() }
+}
+
+test "a speed test ends when it is stopped, its page is left or the app quits" {
+    let side = new_side()
+    defer std.sync.Shared.release_mutex(move side)
+    provide { std.sys.Host, Pretended(side.share()) } {
+        let rig = english_page("netcheck")?
+        activate(mut rig, "Start test")
+        turn_after(mut rig, side, 50)
+        activate(mut rig, "Cancel")
+        turn_after(mut rig, side, 50)
+        assert side_lines(side) == 0 && !rig.app.state.online.check.running()
+        activate(mut rig, "Start test")
+        turn_after(mut rig, side, 50)
+        deliver(mut rig, .Back)
+        turn_after(mut rig, side, 50)
+        assert side_lines(side) == 0 && !rig.app.state.online.checking
+        open_page(mut rig, "netcheck")
+        activate(mut rig, "Start test")
+        turn_after(mut rig, side, 50)
+        assert side_lines(side) == 10
+        online_closed(mut rig.app.state)
+        assert side_lines(side) == 0
+    }
+}
+
+test "a speed test without a network says so in both languages" {
+    let side = new_side()
+    defer std.sync.Shared.release_mutex(move side)
+    provide { std.sys.Host, Pretended(side.share()) } {
+        std.sync.Shared.with_mutex<Outside, ()>(side) { mut o => o.cut = true }
+        for (en, start, words) in [(true, "Start test", "Cannot reach the internet."), (false, "Spustit test", "Nejde se připojit k internetu.")] {
+            let rig = online_rig("netcheck", en, true, 476.0, 660.0)?
+            activate(mut rig, start)
+            turn_after(mut rig, side, 50)
+            turn_after(mut rig, side, 50)
+            assert shows(rig, words) && has_button(rig, start) && side_lines(side) == 0
+        }
+    }
+}
+
+priv fn outside_now(side: std.sync.Shared<std.sync.Mutex<Outside>>) -> Outside {
+    std.sync.Shared.with_mutex<Outside, Outside>(side) { mut o => o.clone() }
+}
+
+/// Every state that the pages of the area can be in, one after another, each handed to the checks.
+priv fn each_online_state(mut rig: Rig, side: std.sync.Shared<std.sync.Mutex<Outside>>, check: Rig -> ()) needs { traylit.online.OnlineSys } {
+    let en = rig.app.state.prefs.en
+    for one in ["ytvideo", "tiktokvideo", "instagramvideo", "kickaudio"] {
+        let id: str = one.clone()
+        open_page(mut rig, id)
+        check(rig)
+        deliver(mut rig, .Online(.Missing(id.clone(), traylit.engine.helpers_for(id))))
+        check(rig)
+        deliver(mut rig, .Online(.FetchHelpers))
+        deliver(mut rig, .JobPercent(100))
+        check(rig)
+        deliver(mut rig, .JobFailed(.HelpersFailed))
+        check(rig)
+        deliver(mut rig, .Online(.Missing(id.clone(), [])))
+        deliver(mut rig, .Input("https://example.org/${"long-".repeat(60)}"))
+        check(rig)
+        deliver(mut rig, .Input(address_for(id)))
+        deliver(mut rig, .Start)
+        deliver(mut rig, .JobPercent(7))
+        check(rig)
+        deliver(mut rig, .Cancel)
+        check(rig)
+        deliver(mut rig, .JobFailed(.NoVideo))
+        check(rig)
+        deliver(mut rig, .Start)
+        deliver(mut rig, .JobDone(["C:\\out\\Video\\${"Příliš dlouhý název ".repeat(6)}[abc-EFG_ijk].mp4"]))
+        check(rig)
+    }
+    open_page(mut rig, "netcheck")
+    check(rig)
+    deliver(mut rig, .Online(.StartCheck))
+    for turn in 0u64..420 {
+        turn_after(mut rig, side, 50)
+        if turn % 60 == 1 {
+            check(rig)
+        }
+    }
+    assert rig.app.state.online.check.up.is_some()
+    check(rig)
+    rig.app.state.online.check.trouble = .Some(.Busy)
+    check(rig)
+
+    open_page(mut rig, "limiter")
+    check(rig)
+    deliver(mut rig, .Online(.Missing("limiter", traylit.engine.helpers_for("limiter"))))
+    check(rig)
+    deliver(mut rig, .Online(.Missing("limiter", [])))
+    for _ in 0..70 {
+        turn_after(mut rig, side, 500)
+    }
+    check(rig)
+    deliver(mut rig, .Online(.Limiter(.Typed("wrong"))))
+    check(rig)
+    for trouble in [LimitTrouble.Refused, .Stopped, .TargetGone] {
+        rig.app.state.online.limiter.trouble = .Some(trouble)
+        frame(mut rig)
+        check(rig)
+    }
+    rig.app.state.online.limiter.limit.image = "a program with a very long name that nobody would give a program.exe"
+    frame(mut rig)
+    check(rig)
+    deliver(mut rig, .Online(.Limiter(.Start)))
+    check(rig)
+    std.sync.Shared.with_mutex<Outside, ()>(side) { mut o => o.running.push(500) }
+    deliver(mut rig, .Online(.Limiter(.Started(500))))
+    check(rig)
+    for _ in 0..5 {
+        std.sync.Shared.with_mutex<Outside, ()>(side) { mut o => o.total += 1_000_000 }
+        turn_after(mut rig, side, 500)
+    }
+    check(rig)
+    deliver(mut rig, .Online(.Limiter(.WhoDownloads)))
+    turn_after(mut rig, side, 1000)
+    check(rig)
+    deliver(mut rig, .Online(.Limiter(.Stop)))
+    std.sync.Shared.with_mutex<Outside, ()>(side) { mut o =>
+        o.running.push(600)
+        o.rates = .Some([(6284u32, 7_250_000u64), (4316, 1_000_000)])
+    }
+    deliver(mut rig, .Online(.Limiter(.Measuring(600))))
+    check(rig)
+    turn_after(mut rig, side, 1000)
+    check(rig)
+    deliver(mut rig, .Online(.Limiter(.Found(.None))))
+    check(rig)
+    deliver(mut rig, .Online(.Limiter(.Query("nothing like it"))))
+    check(rig)
+    deliver(mut rig, .Back)
+    turn_after(mut rig, side, 50)
+    let _ = en
+}
+
+/// Hands each state in both languages and at each of `sizes` to `check`.
+priv fn in_every_size(sizes: Vec<(f32, f32)>, check: (Rig, f32) -> ()) needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed, std.json.Bad } {
+    for (width, height) in sizes {
+        for en in [true, false] {
+            for compact in [false, true] {
+                if compact && width > 600.0 {
+                    continue
+                }
+                let side = new_side()
+                defer std.sync.Shared.release_mutex(move side)
+                provide { Pretended(side.share()) } {
+                    let state = state_in(en, true)?
+                    state.prefs.compact = compact
+                    let rig = open_rig(move state, width, height)
+                    each_online_state(mut rig, side, { r => check(r, width) })
+                }
+            }
+        }
+    }
+}
+
+test "the layout check finds nothing on the online pages, and every control has a name" {
+    provide { std.sys.SystemFs } {
+        in_every_size([(476.0, 300.0), (560.0, 760.0), (820.0, 480.0), (980.0, 660.0)], { r, width =>
+            expect_clean(r)
+            expect_names(r)
+            assert sideways(r, width) == 0
+        })?
+    }
+}
+
+test "the controls of the online pages are reached with Tab" {
+    let side = new_side()
+    defer std.sync.Shared.release_mutex(move side)
+    provide { std.sys.SystemFs, Pretended(side.share()) } {
+        let rig = online_rig("ytvideo", true, false, 980.0, 1400.0)?
+        let fetch = [node.name.clone() for node in heard(rig) if node.name.starts_with("Get the helper programs")]
+        let wanted: Vec<str> = ["Paste", "360p", "4K"]
+        wanted.append_move(fetch)
+        expect_reached(mut rig, wanted)
+        deliver(mut rig, .Online(.Missing("ytvideo", [])))
+        deliver(mut rig, .Input(CLIP_ADDRESS))
+        expect_reached(mut rig, ["Clear", "Download MP4"])
+        open_page(mut rig, "netcheck")
+        expect_reached(mut rig, ["Start test"])
+        open_page(mut rig, "limiter")
+        deliver(mut rig, .Online(.Missing("limiter", [])))
+        expect_reached(mut rig, ["Limit target: Whole PC", "Who downloads?", "Download limit", "Mb/s", "MB/s", "100 Mb/s", "Start limiting"])
+        activate(mut rig, "Limit target: Whole PC")
+        turn_after(mut rig, side, 50)
+        expect_reached(mut rig, ["Back", "App name or PID", "Apps", "Processes", "Whole PC", "Measure as admin", "steam.exe, × 1"])
+    }
+}

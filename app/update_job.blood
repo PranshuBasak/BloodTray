@@ -15,8 +15,18 @@ priv fn makes_from_text(t: traylit.core.Tool) -> bool {
     t.kind == "text" && traylit.core.is_ported(t.id)
 }
 
+/// Whether the open tool works on what is typed into it: a text, or an address.
 priv fn open_text_job(s: State) -> bool {
-    s.tool < s.tools.len() && makes_from_text(s.tools[s.tool])
+    s.tool < s.tools.len() && (makes_from_text(s.tools[s.tool]) || is_address_tool(s.tools[s.tool]))
+}
+
+/// Whether the tool downloads what is at an address, through the engine.
+priv fn is_address_tool(t: traylit.core.Tool) -> bool {
+    t.kind == "url" && traylit.core.is_ported(t.id)
+}
+
+priv fn open_address_job(s: State) -> bool {
+    s.tool < s.tools.len() && is_address_tool(s.tools[s.tool])
 }
 
 /// Whether the tool works on several files at once.
@@ -59,9 +69,13 @@ priv fn job_option(s: State) -> str {
     if id == "mega" { "$what:$quality" } else { what }
 }
 
-/// What the open tool is set to work on: its files, or its text if there are words in it.
+/// What the open tool is set to work on: its files, or its text if there are words in it, or its
+/// address if it is one of the tool's platform.
 priv fn chosen_sources(s: State) -> Vec<str> {
-    if open_text_job(s) {
+    if open_address_job(s) {
+        let typed = s.form.input.text().trim()
+        if traylit.engine.media_address(open_id(s), typed).is_some() { [typed] } else { [] }
+    } else if open_text_job(s) {
         let text = s.form.input.text().to_owned()
         if has_words(text) { [text] } else { [] }
     } else {
@@ -80,6 +94,9 @@ priv fn title_of(s: State, id: str) -> str {
         if t.id == id {
             return t.title.clone()
         }
+    }
+    if id == traylit.engine.HELPERS {
+        return tr(s.prefs.en, "Pomocné programy", "Helper programs")
     }
     if id == "export" { "Export" } else { id.clone() }
 }
@@ -158,7 +175,7 @@ priv fn set_up_file_tool(mut s: State) {
 priv fn keep_choice(mut s: State) {
     let .Some(run) = std.mem.replace(mut s.running, .None) else { return }
     let files = if run.job.kind == open_id(s) { chosen_sources(s) } else { run.files.clone() }
-    s.running = .Some(Running { job: run.job.clone(), stopping: run.stopping, files })
+    s.running = .Some(Running { job: run.job.clone(), stopping: run.stopping, files, percent: run.percent })
 }
 
 /// Takes `paths` as the open tool's files, or the first of them if it takes only one. None at all
@@ -213,7 +230,7 @@ priv fn remove_file(mut s: State) {
 
 priv fn set_option(mut s: State, value: str) -> Vec<Ask> {
     let id = open_id(s)
-    if s.page != .Tool || !open_file_tool(s) {
+    if s.page != .Tool || !(open_file_tool(s) || open_address_job(s)) {
         return []
     }
     let .Some(option) = offered(s.tools[s.tool], value) else { return [] }
@@ -249,7 +266,7 @@ priv fn start_job(mut s: State) -> Vec<Ask> {
 priv fn cancel_job(mut s: State) -> Vec<Ask> {
     let .Some(run) = std.mem.replace(mut s.running, .None) else { return [] }
     let asks: Vec<Ask> = if run.stopping { [] } else { [.CancelJob] }
-    s.running = .Some(Running { job: run.job.clone(), stopping: true, files: run.files.clone() })
+    s.running = .Some(Running { job: run.job.clone(), stopping: true, files: run.files.clone(), percent: run.percent })
     asks
 }
 
@@ -283,8 +300,8 @@ priv fn job_ended(mut s: State, move outcome: Outcome) -> Vec<Ask> {
         tell_on_page(mut s, move done)
     } else {
         s.notice = .Some(job_notice(s, done))
-        // An export has no page to be told on.
-        if run.job.kind == "export" {
+        // An export and the helper programs have no page to be told on.
+        if run.job.kind == "export" || run.job.kind == traylit.engine.HELPERS {
             s.told = .Some(move done)
         } else {
             s.finished.insert(run.job.kind.clone(), move done)
@@ -295,6 +312,7 @@ priv fn job_ended(mut s: State, move outcome: Outcome) -> Vec<Ask> {
     if s.page == .Library {
         asks.append_move(load_library(mut s))
     }
+    asks.append_move(helpers_ended(mut s, run.job.kind))
     asks
 }
 
