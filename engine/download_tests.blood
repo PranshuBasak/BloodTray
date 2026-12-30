@@ -9,6 +9,7 @@ priv const STAND_IN: str = r#"
 #include <wchar.h>
 int wmain(int argc, wchar_t** argv) {
     wchar_t here[1024], path[1200], line[2048], temp[1024] = L"";
+    if (GetEnvironmentVariableW(L"UNPACKED", temp, 1024)) { Sleep(60000); return 0; }
     GetModuleFileNameW(NULL, here, 1024);
     *wcsrchr(here, L'\\') = 0;
     swprintf(path, 1200, L"%ls\\args.txt", here);
@@ -27,11 +28,20 @@ int wmain(int argc, wchar_t** argv) {
     for (int i = 0; i <= turn; ++i) if (!fgetws(line, 2048, f)) return 9;
     fclose(f);
     line[wcscspn(line, L"\r\n")] = 0;
+    if (!wcscmp(line, L"hang")) {
+        // yt-dlp.exe is two programs as well: one unpacks the other and waits for it.
+        STARTUPINFOW start = { sizeof(start) };
+        PROCESS_INFORMATION child;
+        SetEnvironmentVariableW(L"UNPACKED", L"1");
+        if (!CreateProcessW(NULL, GetCommandLineW(), NULL, NULL, FALSE, 0, NULL, NULL, &start, &child)) return 7;
+        printf("TRAYLIT:   1.0%%\n"); fflush(stdout);
+        WaitForSingleObject(child.hProcess, INFINITE);
+        return 0;
+    }
     printf("[download] Destination: x\nTRAYLIT:   0.0%%\nTRAYLIT:  41.6%%\n"); fflush(stdout);
     if (!wcsncmp(line, L"say ", 4)) { fwprintf(stderr, L"%ls\n", line + 4); return 1; }
     if (!wcsncmp(line, L"part ", 5)) { f = fopen("clip.mp4", "w"); fputs("part", f); fclose(f); fwprintf(stderr, L"%ls\n", line + 5); return 1; }
     if (!wcscmp(line, L"skip")) return 0;
-    if (!wcscmp(line, L"hang")) { Sleep(60000); return 0; }
     Sleep(300);
     wchar_t* name = wcsrchr(line, L'\\') + 1;
     printf("TRAYLIT: 100.0%%\n"); fflush(stdout);
@@ -79,7 +89,7 @@ priv fn try_plan(root: str, programs: Programs, plan: str, kind: str, option: st
     let tried = try {
         Tried { file: make_download(job, work, programs, cancel, { percent => told.push(percent) })? }
     } catch {
-        std.sys.IoError { kind, path } => Tried { error: .Some(io_failed(kind, path)) },
+        std.sys.IoError { kind: why, path } => Tried { error: .Some(io_failed(why, path)) },
         e => Tried { error: .Some(e) },
     }
     tried.told = told
@@ -192,7 +202,7 @@ test "a cancelled download ends within a second and leaves nothing running" {
             e => .Some(e),
         }
         assert error == .Some(.Cancelled) && stopped > 0 && std.sys.Clock.now() - stopped < 1_000_000_000
-        // Windows would not let go of the files of a program that still runs.
+        // Windows would not let go of the files of a program that still runs, nor would the one it started.
         remove_work_folder(work)
         assert !std.sys.Fs.exists(work)?
         std.sys.Fs.remove(inside(home, YTDLP))?

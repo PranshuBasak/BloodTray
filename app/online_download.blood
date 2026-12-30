@@ -72,7 +72,7 @@ priv fn draw_helpers(s: State, mut v: ui.View<Msg>, compact: bool, width: f32, w
         v.text("why", why, words)
         for one in missing {
             whole += one.size
-            v.text(one.name, "${one.name}  ·  ${one.site}  ·  ${size_in_words(one.size)}", about)
+            v.text(one.name, std.text.join([one.name.clone(), one.site.clone(), size_in_words(one.size)], if compact { " · " } else { "  ·  " }), about)
         }
     }
     if s.online.failed is .Some(error) {
@@ -89,7 +89,8 @@ priv fn draw_helpers(s: State, mut v: ui.View<Msg>, compact: bool, width: f32, w
         }
         return
     }
-    let button = "${tr(en, "Stáhnout pomocné programy", "Get the helper programs")} (${size_in_words(whole)})"
+    let what = if open_id(s) == "limiter" { tr(en, "Stáhnout ovladač", "Get the driver") } else { tr(en, "Stáhnout pomocné programy", "Get the helper programs") }
+    let button = "$what (${size_in_words(whole)})"
     let _ = width
     action(mut v, "fetch", button, .Primary, s.running.is_none(), height, compact, .Online(.FetchHelpers))
 }

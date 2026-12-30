@@ -143,15 +143,20 @@ test "a transfer that is refused, unreachable or no address fails with its numbe
     }
 }
 
+/// Waits until something has come over the line, and says how much.
+priv fn first_bytes(line: u64) -> u64 needs { OnlineSys, std.tasks.Tasks } {
+    let limit = now() + 5_000_000_000
+    while read_line(line).bytes == 0 && now() < limit {
+        let _ = try std.tasks.sleep(std.time.millis(5))
+    }
+    read_line(line).bytes
+}
+
 test "stopping a transfer does not wait for it" {
     provide { std.sys.Host, std.tasks.PoolTasks, OnlineNative, OnlineSys.Live } {
         let (seen, _) = with_server({ home =>
             let line = OnlineSys.line_start("$home/slow", 1, 0)
-            let limit = now() + 5_000_000_000
-            while read_line(line).bytes == 0 && now() < limit {
-                let _ = try std.tasks.sleep(std.time.millis(5))
-            }
-            let came = read_line(line).bytes
+            let came = first_bytes(line)
             let before = now()
             OnlineSys.line_stop(line)
             (came, now() - before)
