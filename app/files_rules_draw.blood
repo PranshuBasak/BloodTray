@@ -38,7 +38,7 @@ priv fn draw_rules(s: State, mut v: ui.View<Msg>, compact: bool, width: f32) {
 priv fn draw_profiles(s: State, mut v: ui.View<Msg>, compact: bool, width: f32) {
     let en = s.prefs.en
     let p = s.files.sorter
-    labelled(mut v, "name", tr(en, "Název nového profilu s kopií pravidel", "Name of a new profile with a copy of the rules"), tr(en, "Např. Škola", "e.g. School"), p.name, false, compact, { move text => Msg.Files(.Sorter(.Name(move text))) })
+    labelled(mut v, "name", (tr(en, "Název nového profilu s kopií pravidel", "Name of a new profile with a copy of the rules"), tr(en, "Např. Škola", "e.g. School")), p.name, false, compact, { move text => Msg.Files(.Sorter(.Name(move text))) })
     action(mut v, "copy", tr(en, "Vytvořit kopii", "Create copy"), .Primary, p.config.takes_name(p.name), button_height(compact), compact, .Files(.Sorter(.CopyProfile)))
     if p.config.profiles.len() < 2 {
         return
@@ -66,11 +66,11 @@ priv fn draw_rule(s: State, mut v: ui.View<Msg>, rule: traylit.files.Rule, place
     }
 }
 
-/// A field with a label over it. `example` shows while it is empty.
-priv fn labelled(mut v: ui.View<Msg>, key: str, label: str, example: str, value: str, bad: bool, compact: bool, send: |move str| -> Msg) {
+/// A field with a label over it. The example, which is the second of `words`, shows while it is empty.
+priv fn labelled(mut v: ui.View<Msg>, key: str, words: (str, str), value: str, bad: bool, compact: bool, send: |move str| -> Msg) {
     v.col(key, ui.Box { gap: 4.0 }) { mut v =>
-        say(mut v, "label", label, ink(), compact)
-        line_field(mut v, "field", if value.is_empty() { example.clone() } else { label.clone() }, value, compact, bad, .Left, send)
+        say(mut v, "label", words.0, ink(), compact)
+        line_field(mut v, "field", if value.is_empty() { words.1.clone() } else { words.0.clone() }, value, compact, bad, .Left, send)
     }
 }
 
@@ -82,16 +82,16 @@ priv fn draw_rule_edit(s: State, mut v: ui.View<Msg>, edit: RuleEdit, compact: b
     let en = s.prefs.en
     let rule = edit.rule
     let wrong = !rule.folder.trim().is_empty() && !traylit.files.is_subfolder(rule.folder.trim())
-    labelled(mut v, "folder", if rule.ignore { tr(en, "Název pravidla", "Name of the rule") } else { tr(en, "Podsložka", "Subfolder") }, tr(en, "Fotky/Rodina", "Photos/Family"), rule.folder, wrong, compact, { move text => part_msg(.Folder(move text)) })
+    labelled(mut v, "folder", (if rule.ignore { tr(en, "Název pravidla", "Name of the rule") } else { tr(en, "Podsložka", "Subfolder") }, tr(en, "Fotky/Rodina", "Photos/Family")), rule.folder, wrong, compact, { move text => part_msg(.Folder(move text)) })
     if wrong {
         say(mut v, "wrong", tr(en, "Použij jen názvy podsložek, například Fotky/Rodina.", "Use only names of subfolders, such as Photos/Family."), alarm(), compact)
     }
-    labelled(mut v, "ext", tr(en, "Přípony, oddělené čárkou", "Extensions, with commas between"), "jpg, jpeg, heic, png", rule.ext, false, compact, { move text => part_msg(.Ext(move text)) })
-    labelled(mut v, "words", tr(en, "Název obsahuje aspoň jedno", "The name has one of these in it"), tr(en, "rodina, babička, prázdniny", "family, grandma, vacation"), rule.words, false, compact, { move text => part_msg(.Words(move text)) })
+    labelled(mut v, "ext", (tr(en, "Přípony, oddělené čárkou", "Extensions, with commas between"), "jpg, jpeg, heic, png"), rule.ext, false, compact, { move text => part_msg(.Ext(move text)) })
+    labelled(mut v, "words", (tr(en, "Název obsahuje aspoň jedno", "The name has one of these in it"), tr(en, "rodina, babička, prázdniny", "family, grandma, vacation")), rule.words, false, compact, { move text => part_msg(.Words(move text)) })
     remark(mut v, "both", tr(en, "Když vyplníš obojí, musí sedět obojí. Hvězdička * bere všechny přípony.", "If you fill in both, both have to fit. An asterisk * takes every extension."), compact)
-    labelled(mut v, "exclude", tr(en, "Vynechat názvy obsahující", "Leave out names with"), tr(en, "práce, soukromé", "work, private"), rule.exclude, false, compact, { move text => part_msg(.Exclude(move text)) })
-    labelled(mut v, "size", tr(en, "Nejmenší velikost v MB", "Least size in MB"), "0", if rule.min_mb == 0 { "" } else { "${rule.min_mb}" }, false, compact, { move text => part_msg(.Size(move text)) })
-    labelled(mut v, "days", tr(en, "Nejmenší stáří ve dnech", "Least age in days"), "0", if rule.days == 0 { "" } else { "${rule.days}" }, false, compact, { move text => part_msg(.Days(move text)) })
+    labelled(mut v, "exclude", (tr(en, "Vynechat názvy obsahující", "Leave out names with"), tr(en, "práce, soukromé", "work, private")), rule.exclude, false, compact, { move text => part_msg(.Exclude(move text)) })
+    labelled(mut v, "size", (tr(en, "Nejmenší velikost v MB", "Least size in MB"), "0"), if rule.min_mb == 0 { "" } else { "${rule.min_mb}" }, false, compact, { move text => part_msg(.Size(move text)) })
+    labelled(mut v, "days", (tr(en, "Nejmenší stáří ve dnech", "Least age in days"), "0"), if rule.days == 0 { "" } else { "${rule.days}" }, false, compact, { move text => part_msg(.Days(move text)) })
     draw_switch(mut v, "ignore", tr(en, "Nechat tyhle soubory na místě", "Keep these files in place"), "", rule.ignore, compact, part_msg(.Ignore))
     if !rule.ignore {
         let groups: Vec<str> = ["none", "year", "month", "type"]

@@ -126,7 +126,7 @@ pub fn SorterConfig.copy_to(mut c: SorterConfig, name: str) -> bool {
 /// Forgets the profile in use, unless it is the only one.
 pub fn SorterConfig.remove_chosen(mut c: SorterConfig) {
     if c.profiles.len() > 1 {
-        let _ = try c.profiles.remove(c.chosen())
+        let _ = (try c.profiles.remove(c.chosen())).is_ok()
         c.profile = c.profiles[0].name.clone()
     }
 }

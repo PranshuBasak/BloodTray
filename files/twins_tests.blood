@@ -38,15 +38,14 @@ test "exact copies are found by what is in them, wherever they lie" {
         std.sys.write_text("$root\\empty 2", "")?
         // Three large files that differ only at their very end, if at all.
         let long = Vec.filled<u8>(300_000, 7)
-        std.sys.Fs.write("$root\\big 1", long.clone())?
-        std.sys.Fs.write("$root\\složka\\big 2", long.clone())?
+        std.sys.Fs.write("$root\\big 1", long)?
+        std.sys.Fs.write("$root\\složka\\big 2", long)?
         long[299_999] = 8
         std.sys.Fs.write("$root\\big 3", long)?
         // What a junction leads to is not another copy.
         junction("$root\\round", "$root\\složka")?
         let programs = traylit.engine.Programs { temp: root.clone() }
-        let told: u64 = 0
-        let report = find_twins(root, false, programs, halt, { p => told = p.files })?
+        let report = find_twins(root, false, programs, halt, { _ => {} })?
         assert report.checked == 6 && report.skipped == 1 && report.groups.len() == 2
         assert report.groups[0].exact && report.groups[0].size == 300_000 && names_of(report.groups[0]) == ["big 1", "big 2"]
         assert report.groups[1].exact && names_of(report.groups[1]) == ["dvě.bin", "one.bin"]

@@ -381,7 +381,7 @@ priv fn agree_in_sorter(mut s: State) -> Vec<Ask> {
         .RemoveRule => {
             if s.files.sorter.edit is .Some(edit) && edit.place is .Some(place) {
                 let chosen = s.files.sorter.config.chosen()
-                let _ = try s.files.sorter.config.profiles[chosen].rules.remove(place)
+                let _ = (try s.files.sorter.config.profiles[chosen].rules.remove(place)).is_ok()
             }
             s.files.sorter.edit = .None
             rules_changed(mut s)
@@ -429,11 +429,11 @@ priv fn edit_rules(mut s: State, move edit: SorterEdit) -> Vec<Ask> {
         },
         .New => s.files.sorter.edit = .Some(RuleEdit { rule: traylit.files.new_rule("", "", "") }),
         .Family => s.files.sorter.edit = .Some(RuleEdit { rule: traylit.files.family_rule(s.prefs.en) }),
-        .Part(part) => if s.files.sorter.edit is .Some(edit) {
-            s.files.sorter.edit = .Some(RuleEdit { place: edit.place, rule: with_part(edit.rule, part) })
+        .Part(part) => if s.files.sorter.edit is .Some(open) {
+            s.files.sorter.edit = .Some(RuleEdit { place: open.place, rule: with_part(open.rule, part) })
         },
-        .Duplicate => if s.files.sorter.edit is .Some(edit) {
-            s.files.sorter.edit = .Some(RuleEdit { rule: edit.rule.clone() })
+        .Duplicate => if s.files.sorter.edit is .Some(open) {
+            s.files.sorter.edit = .Some(RuleEdit { rule: open.rule.clone() })
         },
         .Save => return save_rule(mut s),
         _ => {}
@@ -477,7 +477,7 @@ priv fn save_rule(mut s: State) -> Vec<Ask> {
     if edit.place is .Some(place) {
         s.files.sorter.config.profiles[chosen].rules[place] = rule
     } else {
-        let _ = try s.files.sorter.config.profiles[chosen].rules.insert(0, rule)
+        let _ = (try s.files.sorter.config.profiles[chosen].rules.insert(0, rule)).is_ok()
     }
     s.files.sorter.edit = .None
     rules_changed(mut s)

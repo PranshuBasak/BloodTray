@@ -345,7 +345,7 @@ pub fn sort_files(root: str, move moves: Vec<Move>, history: str, p: Places, sto
         all.batches[at].created = move made
     }
     // The files are moved, whatever comes of this. What was written first is enough to take it back.
-    let _ = try store_history(history, all)
+    let _ = (try store_history(history, all)).is_ok()
     report
 }
 
@@ -384,6 +384,6 @@ pub fn undo_last(history: str, p: Places, stop: () -> bool) -> Report needs { Fi
         all.batches[at].moves = move left
         all.batches[at].tried = true
     }
-    let _ = try store_history(history, all)
+    let _ = (try store_history(history, all)).is_ok()
     report
 }

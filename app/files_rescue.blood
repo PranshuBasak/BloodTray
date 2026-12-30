@@ -30,6 +30,7 @@ pub enum RescueOrder {
     Bin,
 }
 
+@derive(Copy)
 pub enum RescueNews {
     Ready(bool),
     Failed,

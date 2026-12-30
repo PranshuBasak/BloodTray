@@ -122,25 +122,14 @@ test "the pages of the area files are in the language of the app" {
             ("disk", "Projít znovu", "Scan again"), ("uninstall", "Všechny aplikace ve Windows", "All apps in Windows"),
             ("duplicate", "Porovnat soubory", "Compare files"), ("restore", "Otevřít koš", "Open Recycle Bin"), ("sorter", "Pravidla", "Rules"),
         ] {
-            for en in [true, false] {
+            for (en, own, other) in [(true, english.clone(), czech.clone()), (false, czech.clone(), english.clone())] {
                 let rig = files_rig(id, en, 476.0, 300.0)?
                 files_pictured(mut rig.app.state)
                 frame(mut rig)
-                assert shows(rig, if en { english.clone() } else { czech.clone() }) || heard_in(rig, if en { english } else { czech })
-                assert !shows(rig, if en { czech.clone() } else { english.clone() })
+                assert shows(rig, own) && !shows(rig, other)
             }
         }
     }
-}
-
-/// Whether a name that is heard has `words` in it.
-priv fn heard_in(rig: Rig, words: str) -> bool {
-    for node in heard(rig) {
-        if node.name.contains(words) {
-            return true
-        }
-    }
-    false
 }
 
 test "the pages of the area files can be used with the keyboard" {
