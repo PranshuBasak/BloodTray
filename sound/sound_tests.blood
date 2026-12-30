@@ -161,3 +161,34 @@ test "what this test plays comes back through Windows as it was played, and with
         assert half < 0.7 * whole
     }
 }
+
+test "a whole line goes from a program through Blood to the speakers, within the time it has" {
+    provide { SoundNative, SoundSys.Live, std.sys.Clock.Live } {
+        let outputs = devices(false)?
+        if outputs.is_empty() {
+            return
+        }
+        let studio = new_studio()
+        let out = SoundSys.line_open(0, 0, "", outputs[0].id, 0)
+        defer SoundSys.line_stop(out)
+        assert SoundSys.line_start(out) == 1
+        // This program itself, which the mixer never offers: half of it comes back, so it stays unheard.
+        let line = start_boost(SoundSys.own_pid(), outputs[0].id, 150)
+        defer SoundSys.line_stop(line)
+        let block = Vec.filled<f32>(2 * BLOCK, UNHEARD)
+        let (blocks, peak, longest): (u64, f32, f32) = (0, 0.0, 0.0)
+        for _ in 0..200 {
+            let _ = SoundSys.line_write(out, block)
+            SoundSys.line_wait(10)
+            blocks += studio.turn()
+            peak = std.f32.max(peak, read_meter(line, .Peak))
+            longest = std.f32.max(longest, read_meter(line, .Work))
+        }
+        assert standing(line) == .Goes && blocks > 100
+        assert peak > 0.2 * UNHEARD && peak < 3.0 * UNHEARD && longest < 1.0
+        // It is over at once, and its place is free soon after.
+        SoundSys.line_stop(line)
+        SoundSys.line_stop(out)
+        assert standing(line) == .Ended && SoundSys.lines_end(1000) == 0
+    }
+}

@@ -1,0 +1,113 @@
+namespace traylit.sound
+
+// Recorded speech: its file, and what a few seconds of it say about the microphone.
+
+/// The gain that suits, whether there is noise to take away, and how loud the voice and the noise are.
+@derive(Copy)
+pub struct Tuned {
+    pub gain: f32,
+    pub noisy: bool,
+    pub voice: f32,
+    pub noise: f32,
+}
+
+/// The fewest blocks that say anything: half a second.
+priv const FEWEST_BLOCKS: u64 = 50
+
+/// Chooses a gain from the effective value of each block and the loudest sample of all of them. Speech comes
+/// to lie at about -20 dB, and its peaks below -3. None if nobody spoke.
+pub fn tune(blocks: Vec<f32>, peak: f32) -> Option<Tuned> {
+    if blocks.len() < FEWEST_BLOCKS {
+        return .None
+    }
+    let sorted = blocks.clone()
+    sorted.sort_by { a, b => if a < b { std.Ordering.Less } else if a > b { std.Ordering.Greater } else { std.Ordering.Equal } }
+    let noise = decibels(sorted[sorted.len() / 10])
+    let voice = decibels(sorted[sorted.len() * 9 / 10])
+    if voice - noise < 10.0 {
+        return .None
+    }
+    let gain = std.f32.round(std.f32.clamp(std.f32.min(-20.0 - voice, -3.0 - decibels(peak)), -20.0, 30.0) * 2.0) / 2.0
+    .Some(Tuned { gain, noisy: noise + gain > -60.0, voice, noise })
+}
+
+/// The bytes before the samples: 16 bits, one channel. The two sizes are right once the file is whole.
+priv fn wav_head(bytes: u32) -> std.bytes.Bytes {
+    let b = std.bytes.Bytes.with_capacity(HEAD)
+    b.push_str("RIFF")
+    b.push_u32_le(36 + bytes)
+    b.push_str("WAVEfmt ")
+    b.push_u32_le(16)
+    b.push_u16_le(1)
+    b.push_u16_le(1)
+    b.push_u32_le(RATE.to_u32())
+    b.push_u32_le(RATE.to_u32() * 2)
+    b.push_u16_le(2)
+    b.push_u16_le(16)
+    b.push_str("data")
+    b.push_u32_le(bytes)
+    b
+}
+
+priv const HEAD: u64 = 44
+
+/// The most samples a file of this kind can say it has: six hours.
+priv const MOST_BYTES: u64 = 2_147_000_000
+
+/// A file that speech is written to. It is open only while something is written, so there is nothing to
+/// close when a run ends in the middle.
+pub struct Take {
+    pub path: str,
+    priv bytes: u64 = 0,
+}
+
+pub fn start_file(path: str) -> Take needs { std.sys.Fs } fails { std.sys.IoError } {
+    write_with(path, .CreateNew, { fd => try std.sys.Fs.write_all(fd, wav_head(0)) })?
+    Take { path: path.clone() }
+}
+
+/// Opens the file, has `write` write into it, and closes it, also after a failure.
+priv fn write_with(path: str, how: std.sys.OpenHow, write: std.os.Fd -> Result<(), std.sys.IoError>) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let fd = std.sys.Fs.open(path, how)?
+    let written = write(fd)
+    std.sys.Fs.close(move fd)?
+    if written is .Err(e) {
+        fail e
+    }
+}
+
+/// How long it is, in seconds.
+pub fn Take.seconds(t: Take) -> f64 {
+    t.bytes.to_f64() / 2.0 / RATE.to_f64()
+}
+
+/// Whether nothing more fits into it.
+pub fn Take.full(t: Take) -> bool {
+    t.bytes >= MOST_BYTES
+}
+
+pub fn Take.add(mut t: Take, samples: [f32]) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let packed = std.bytes.Bytes.with_capacity(2 * samples.len())
+    for i in 0..samples.len() {
+        packed.push_u16_le((std.f32.clamp(sane(samples[i]), -1.0, 1.0) * 32767.0).to_i16().to_u16())
+    }
+    write_with(t.path, .Append, { fd => try std.sys.Fs.write_all(fd, packed) })?
+    t.bytes += packed.len()
+}
+
+/// Makes the file `path` whole by writing how much is in it, also one that a run left which ended in the
+/// middle. False if there is nothing in it.
+pub fn finish_file(path: str) -> bool needs { std.sys.Fs } fails { std.sys.IoError } {
+    let size = std.sys.Fs.stat(path)?.len
+    if size < HEAD + 2 || size > MOST_BYTES + 100_000_000 {
+        return false
+    }
+    let bytes = (size - HEAD) / 2 * 2
+    write_with(path, .ReadWrite, { fd => try write_sizes(fd, bytes) })?
+    true
+}
+
+priv fn write_sizes(fd: std.os.Fd, bytes: u64) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let _ = std.sys.Fs.write_at(fd, 0, wav_head(bytes.to_u32()))?
+    std.sys.Fs.sync(fd, .Stable)?
+}

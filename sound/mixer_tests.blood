@@ -1,0 +1,203 @@
+namespace traylit.sound
+
+// The mixer against the stand-in for Windows: no program of this PC is touched.
+
+priv fn row_of(v: MixerView, pid: u32) -> Row {
+    for row in v.rows {
+        if row.pid == pid {
+            return row.clone()
+        }
+    }
+    Row { pid, name: "nobody", level: 999 }
+}
+
+test "the programs of a device are listed once each, by name, and Traylit is not among them" {
+    let room = new_room()
+    defer std.sync.Shared.release_mutex(move room)
+    provide { Pretend(room.share()) } {
+        asked(room, { mut r =>
+            r.sessions.push(Session { pid: 200, level: 60, muted: true, active: false })
+            r.sessions.push(Session { pid: 777, active: false })
+        })
+        let m = Mixer {}
+        let v = m.turn("", .Look)?
+        assert v.id == "out-1" && v.devices.len() == 2 && v.devices[1].name == "Headphones"
+        assert [row.name.clone() for row in v.rows] == ["Browser", "music", "PID 0", "PID 777"]
+        let music = row_of(v, 200)
+        assert music.level == 60 && music.muted && music.active && !music.boostable
+        let browser = row_of(v, 300)
+        assert browser.level == 40 && browser.boostable && browser.route.is_empty()
+        assert !row_of(v, 0).boostable && !row_of(v, 777).boostable
+        assert m.turn("out-2", .Look)?.rows.is_empty()
+    }
+}
+
+test "the volume and the mute of one program are changed, and of no other" {
+    let room = new_room()
+    defer std.sync.Shared.release_mutex(move room)
+    provide { Pretend(room.share()) } {
+        let m = Mixer {}
+        let v = m.turn("out-1", .Volume(300, 73))?
+        assert row_of(v, 300).level == 73 && row_of(v, 200).level == 100
+        assert row_of(m.turn("out-1", .Mute(300, true))?, 300).muted
+        assert !row_of(m.turn("out-1", .Mute(300, false))?, 300).muted
+        assert row_of(m.turn("out-1", .Route(300, "out-2"))?, 300).route == "out-2"
+        assert row_of(m.turn("out-1", .Route(300, ""))?, 300).route.is_empty()
+        // The sounds of Windows and Traylit itself have no device of their own to give.
+        let _ = m.turn("out-1", .Route(0, "out-2"))?
+        let _ = m.turn("out-1", .Route(900, "out-2"))?
+        assert asked(room, { mut r => r.routes.len() }) == 1
+    }
+}
+
+test "a boost plays the program once more, follows its slider and ends with it" {
+    let room = new_room()
+    defer std.sync.Shared.release_mutex(move room)
+    provide { Pretend(room.share()) } {
+        let m = Mixer {}
+        assert row_of(m.turn("out-1", .Volume(300, 150))?, 300).level == 150
+        let (count, origin, pid, target, percent, started) = asked(room, { mut r => (r.lines.len(), r.lines[0].origin, r.lines[0].pid, r.lines[0].target.clone(), r.lines[0].numbers[1], r.lines[0].started) })
+        assert count == 1 && origin == FROM_PROGRAM && pid == 300 && target == "out-1" && percent == 150.0 && started
+        assert asked(room, { mut r => r.sessions[1].level }) == 100
+        // The same line gets louder, and never above the most.
+        assert row_of(m.turn("out-1", .Volume(300, 900))?, 300).level == MOST_PERCENT
+        assert asked(room, { mut r => (r.lines.len(), r.lines[0].numbers[1]) }) == (1u64, 200.0f32)
+        assert m.boosting() && !m.watch()
+        // What is only looked at stays.
+        assert row_of(m.turn("out-1", .Look)?, 300).level == 200
+        assert row_of(m.turn("out-1", .Volume(300, 100))?, 300).level == 100
+        assert !m.boosting() && asked(room, { mut r => r.lines.is_empty() })
+    }
+}
+
+test "a boost ends when its program is muted, made quieter, silent or gone, and when the mixer ends" {
+    for step in 0u64..8 {
+        let room = new_room()
+        defer std.sync.Shared.release_mutex(move room)
+        provide { Pretend(room.share()) } {
+            let m = Mixer {}
+            let _ = m.turn("out-1", .Volume(200, 180))?
+            assert m.boosting()
+            match step {
+                0 => { let _ = m.turn("out-1", .Mute(200, true))? }
+                1 => asked(room, { mut r => r.sessions[0].muted = true }),
+                2 => asked(room, { mut r => r.sessions[0].level = 70 }),
+                3 => asked(room, { mut r => r.sessions[0].active = false }),
+                4 => asked(room, { mut r => r.sessions = [] }),
+                5 => { let _ = m.turn("out-2", .Look)? }
+                6 => { let _ = m.turn("out-1", .Route(200, "out-2"))? }
+                _ => m.end(),
+            }
+            assert !m.watch()
+            assert !m.boosting() && asked(room, { mut r => r.lines.is_empty() })
+        }
+    }
+}
+
+test "a boost whose device goes away says so once, and the volume of Windows is left" {
+    let room = new_room()
+    defer std.sync.Shared.release_mutex(move room)
+    provide { Pretend(room.share()) } {
+        let m = Mixer {}
+        let _ = m.turn("out-1", .Volume(200, 180))?
+        asked(room, { mut r => r.breaks = -2004287484 })
+        let told = try m.turn("out-1", .Look)
+        assert told is .Err(why) && why == .NoBoost
+        assert !m.boosting() && row_of(m.turn("out-1", .Look)?, 200).level == 100
+        // The device itself is gone.
+        asked(room, { mut r => r.outputs.retain { one => one.0 != "out-1" } })
+        let gone = try m.turn("out-1", .Look)
+        assert gone is .Err(why) && why == .DeviceGone
+        asked(room, { mut r => r.outputs = [] })
+        let none = m.turn("", .Look)?
+        assert none.id.is_empty() && none.rows.is_empty()
+    }
+}
+
+test "what would be heard twice, or come back to Traylit, is not boosted" {
+    let room = new_room()
+    defer std.sync.Shared.release_mutex(move room)
+    provide { Pretend(room.share()) } {
+        asked(room, { mut r =>
+            r.sessions.push(Session { pid: 201 })
+            // Traylit was started by this one.
+            r.sessions.push(Session { pid: 100 })
+        })
+        let m = Mixer {}
+        let _ = m.turn("out-1", .Volume(200, 150))?
+        let child = try m.turn("out-1", .Volume(201, 150))
+        assert child is .Err(why) && why == .Overlap
+        for pid in [100u32, 0, 12345] {
+            let refused = try m.turn("out-1", .Volume(pid, 150))
+            assert refused is .Err(why) && why == .NoBoost
+        }
+        assert asked(room, { mut r => r.lines.len() }) == 1
+    }
+}
+
+test "a chain of parents that goes in circles or has gaps is no way to Traylit" {
+    let all: Map<u32, Process> = Map.new()
+    all.insert(5, Process { name: "a", parent: 6 })
+    all.insert(6, Process { name: "b", parent: 5 })
+    all.insert(7, Process { name: "c", parent: 0 })
+    all.insert(8, Process { name: "d", parent: 99 })
+    assert is_under(all, 5, 6) && !is_under(all, 5, 7) && !is_under(all, 5, 8) && is_under(all, 5, 5)
+    // In doubt it is.
+    assert is_under(all, 1, 5)
+}
+
+/// So many blocks of a steady sound for the first line.
+priv fn feed(room: std.sync.Shared<std.sync.Mutex<Room>>, blocks: u64, level: f32) {
+    asked(room, { mut r =>
+        for _ in 0..blocks {
+            r.lines[0].blocks.push(Vec.filled<f32>(2 * BLOCK, level))
+        }
+    })
+}
+
+test "the thread for the sound works on every line by its own numbers" {
+    let room = new_room()
+    defer std.sync.Shared.release_mutex(move room)
+    provide { Pretend(room.share()), std.sys.Clock.Live } {
+        let studio = new_studio()
+        assert studio.turn() == 0
+        let line = start_listening("mic-1", "out-1", 50, 6.0206, false)
+        feed(room, 6, 0.25)
+        // A few blocks at once, so that other lines have their turn.
+        assert studio.turn() == 4 && studio.turn() == 2 && studio.turn() == 0
+        let played = asked(room, { mut r => r.lines[0].played.clone() })
+        assert played.len() == 6 * 2 * BLOCK && std.f32.abs(played[100] - 0.25) < 0.001
+        assert std.f32.abs(read_meter(line, .Peak) - 0.5) < 0.001 && read_meter(line, .Peak) == 0.0
+        set_knob(line, .Level, 0.0)
+        feed(room, 1, 0.25)
+        assert studio.turn() == 1 && asked(room, { mut r => r.lines[0].played[6 * 2 * BLOCK + 5] }) == 0.0
+        stop_line(line)
+        assert studio.turn() == 0 && standing(line) == .Ended
+    }
+}
+
+test "speech is kept only while it is recorded, and what the drive is too slow for is told" {
+    let room = new_room()
+    defer std.sync.Shared.release_mutex(move room)
+    provide { Pretend(room.share()), std.sys.Clock.Live } {
+        let studio = new_studio()
+        let line = start_take("mic-1", Care { gain: 0.0, hush: false, low_cut: false, leveler: false })
+        let out = Vec.filled<f32>(4 * BLOCK, 9.0)
+        feed(room, 2, 0.25)
+        assert studio.turn() == 2 && SoundSys.line_kept(line, mut out) == 0
+        set_knob(line, .Keep, 1.0)
+        feed(room, 2, 0.25)
+        assert studio.turn() == 2 && SoundSys.line_kept(line, mut out) == 2 * BLOCK && out[17] == 0.25
+        assert read_meter(line, .Lost) == 0.0
+        asked(room, { mut r => r.keeps = BLOCK })
+        feed(room, 3, 0.25)
+        assert studio.turn() == 3 && read_meter(line, .Lost) == 1.0
+        let _ = SoundSys.line_kept(line, mut out)
+        // Two numbers for each block: how loud it came in, and its peak.
+        set_knob(line, .Keep, 2.0)
+        set_care(line, Care { gain: 20.0, hush: false, low_cut: false, leveler: false })
+        feed(room, 3, -0.25)
+        assert studio.turn() == 3 && SoundSys.line_kept(line, mut out) == 6
+        assert std.f32.abs(out[0] - 0.25) < 0.0001 && out[1] == 0.25 && read_meter(line, .Peak) > 0.9
+    }
+}
