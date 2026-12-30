@@ -1,0 +1,552 @@
+namespace traylit.app
+
+// What the pages of the area "sound" ask for, and what the worker does with it, against a stand-in for
+// Windows. Nothing here plays, records or changes anything on the PC.
+
+/// The page of `id` in a window of this size.
+priv fn sound_rig(id: str, en: bool, width: f32, height: f32) -> Rig needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed, std.json.Bad } {
+    let rig = open_rig(state_in(en, true)?, width, height)
+    open_page(mut rig, id)
+    rig
+}
+
+/// The settings asked for the worker among `asks`.
+priv fn sound_orders(asks: Vec<Ask>) -> Vec<SoundOrder> {
+    let orders: Vec<SoundOrder> = []
+    for ask in asks {
+        if ask is .Sound(order) {
+            orders.push(order.clone())
+        }
+    }
+    orders
+}
+
+/// Some turns of the loop: the window's thread, the worker and its news, one after the other.
+priv fn sound_steps(mut rig: Rig, mut desk: SoundDesk, news: std.sync.Channel<SoundMsg>, turns: u64) needs { traylit.sound.SoundSys, traylit.vision.VisionSys, std.sys.Clock, std.sys.Fs } {
+    for _ in 0..turns {
+        for msg in sound_turn(mut rig.app.state) {
+            deliver(mut rig, msg.clone())
+        }
+        for order in sound_orders(taken(mut rig)) {
+            do_sound_order(mut desk, order, news)
+        }
+        watch_sound(mut desk, news)
+        loop {
+            let came = news.try_recv()
+            let .Ok(came) = move came else { break }
+            deliver(mut rig, .Sound(move came))
+        }
+    }
+    frame(mut rig)
+}
+
+test "the mixer lists programs, sets one volume, boosts it and gives the boost up again" {
+    let room = new_sound_room()
+    defer std.sync.Shared.release_mutex(move room)
+    let news = std.sync.Channel.new<SoundMsg>(0)
+    defer std.sync.Channel.release(move news)
+    provide { std.sys.Host, traylit.vision.VisionSys, SoundPretend(room.share()) } {
+        let rig = sound_rig("mixer", true, 980.0, 660.0)?
+        let desk = new_sound_desk()
+        assert shows(rig, "Loading audio devices…")
+        sound_steps(mut rig, mut desk, news, 3)
+        assert shows(rig, "Browser  ·  300") && shows(rig, "System sounds") && has_button(rig, "Output: Speakers")
+        deliver(mut rig, .Sound(.Slide(.App(300), 73)))
+        sound_steps(mut rig, mut desk, news, 1)
+        assert sound_in(room, { mut r => (r.sessions[1].level, r.sessions[0].level, r.lines.len()) }) == (73u32, 100u32, 0u64)
+        // Typed, and louder than Windows can.
+        deliver(mut rig, .Sound(.Type(.App(300), "150 %")))
+        deliver(mut rig, .Sound(.TypeDone))
+        sound_steps(mut rig, mut desk, news, 2)
+        assert sound_in(room, { mut r => (r.sessions[1].level, r.lines.len(), r.lines[0].numbers[1]) }) == (100u32, 1u64, 150.0f32)
+        assert mixer_level(rig.app.state, 300) == 150
+        // It goes on while other pages show.
+        deliver(mut rig, .Back)
+        sound_steps(mut rig, mut desk, news, 6)
+        assert rig.app.state.sound.here.is_empty() && sound_in(room, { mut r => r.lines.len() }) == 1
+        open_page(mut rig, "mixer")
+        sound_steps(mut rig, mut desk, news, 2)
+        activate(mut rig, "Mute: Browser  ·  300")
+        sound_steps(mut rig, mut desk, news, 2)
+        assert has_button(rig, "Unmute: Browser  ·  300") && sound_in(room, { mut r => (r.sessions[1].muted, r.lines.len()) }) == (true, 0u64)
+        // A program that is mute cannot be boosted: its slider ends at 100.
+        deliver(mut rig, .Sound(.Slide(.App(300), 180)))
+        assert mixer_level(rig.app.state, 300) == 100
+    }
+}
+
+test "a program gets a device of its own and the one of Windows again, and only what plays is listed on wish" {
+    let room = new_sound_room()
+    defer std.sync.Shared.release_mutex(move room)
+    let news = std.sync.Channel.new<SoundMsg>(0)
+    defer std.sync.Channel.release(move news)
+    provide { std.sys.Host, traylit.vision.VisionSys, SoundPretend(room.share()) } {
+        let rig = sound_rig("mixer", true, 980.0, 900.0)?
+        let desk = new_sound_desk()
+        sound_steps(mut rig, mut desk, news, 3)
+        activate(mut rig, "Output for music")
+        activate(mut rig, "Headphones")
+        sound_steps(mut rig, mut desk, news, 2)
+        assert sound_in(room, { mut r => r.routes.clone() }) == [(200u32, "out-2")]
+        activate(mut rig, "Output for music")
+        activate(mut rig, "Same as Windows")
+        sound_steps(mut rig, mut desk, news, 2)
+        assert sound_in(room, { mut r => r.routes.clone() }) == [(200u32, "")]
+        activate(mut rig, "Only active apps")
+        assert shows(rig, "music  ·  200") && !shows(rig, "System sounds")
+        activate(mut rig, "Output: Speakers")
+        activate(mut rig, "Headphones")
+        sound_steps(mut rig, mut desk, news, 2)
+        assert shows(rig, "Play audio in an app or select another output.")
+    }
+}
+
+test "a mixer whose device goes away, or that Windows refuses, says so and goes on with the default one" {
+    let room = new_sound_room()
+    defer std.sync.Shared.release_mutex(move room)
+    let news = std.sync.Channel.new<SoundMsg>(0)
+    defer std.sync.Channel.release(move news)
+    provide { std.sys.Host, traylit.vision.VisionSys, SoundPretend(room.share()) } {
+        let rig = sound_rig("mixer", true, 980.0, 660.0)?
+        let desk = new_sound_desk()
+        sound_steps(mut rig, mut desk, news, 3)
+        deliver(mut rig, .Sound(.Slide(.App(200), 170)))
+        sound_steps(mut rig, mut desk, news, 1)
+        // The boost breaks, and Windows' own volume is left.
+        sound_in(room, { mut r => r.breaks = -2004287484 })
+        sound_steps(mut rig, mut desk, news, 4)
+        assert drawn_all(rig).contains("App boost unavailable") && mixer_level(rig.app.state, 200) == 170
+        sound_in(room, { mut r => r.breaks = 0 })
+        activate(mut rig, "Refresh")
+        rig.app.state.sound.turns += 100
+        sound_steps(mut rig, mut desk, news, 3)
+        assert mixer_level(rig.app.state, 200) == 100 && !drawn_all(rig).contains("App boost unavailable")
+        sound_in(room, { mut r => r.outputs.retain { one => one.0 != "out-1" } })
+        rig.app.state.sound.turns += 100
+        sound_steps(mut rig, mut desk, news, 1)
+        assert drawn_all(rig).contains("The audio device is not connected.")
+        rig.app.state.sound.turns += 100
+        sound_steps(mut rig, mut desk, news, 1)
+        assert has_button(rig, "Output: Headphones")
+        sound_in(room, { mut r => r.outputs = [] })
+        rig.app.state.sound.turns += 100
+        sound_steps(mut rig, mut desk, news, 2)
+        rig.app.state.sound.turns += 100
+        sound_steps(mut rig, mut desk, news, 2)
+        assert drawn_all(rig).contains("Windows has no audio output.")
+    }
+}
+
+test "of many places of a slider the worker does the last" {
+    let many: Vec<SoundOrder> = [.Mixer("a", .Volume(1, 10)), .Mixer("a", .Volume(1, 11)), .Mixer("a", .Volume(2, 5)), .Mixer("a", .Look), .Microphone("m", .Level(3)), .Microphone("m", .Level(4))]
+    let left = [i for i in 0..many.len() if i + 1 == many.len() || !sound_outdone(many[i], many[i + 1])]
+    assert left == [1u64, 2, 3, 5]
+}
+
+test "a boost of the microphone is only made when it is applied, and is remembered" {
+    let room = new_sound_room()
+    defer std.sync.Shared.release_mutex(move room)
+    let news = std.sync.Channel.new<SoundMsg>(0)
+    defer std.sync.Channel.release(move news)
+    provide { std.sys.Host, traylit.vision.VisionSys, SoundPretend(room.share()) } {
+        let rig = sound_rig("microphone", true, 980.0, 660.0)?
+        let desk = new_sound_desk()
+        sound_steps(mut rig, mut desk, news, 3)
+        assert shows(rig, "Now  0 dB") && !has_button(rig, "Apply")
+        deliver(mut rig, .Sound(.Microphone(.Draft("15"))))
+        assert shows(rig, "20 dB  −  4.5 dB (Windows)  =  15.5 dB")
+        // Reading how it stands does not take away what is typed.
+        rig.app.state.sound.turns += 100
+        sound_steps(mut rig, mut desk, news, 2)
+        assert sound_in(room, { mut r => r.input.now }) == 12.0 && rig.app.state.sound.microphone.draft == .Some("15")
+        activate(mut rig, "Apply")
+        sound_steps(mut rig, mut desk, news, 1)
+        assert sound_in(room, { mut r => (r.input.now, (r.amplifier ?? r.input).now) }) == (7.5f32, 20.0f32)
+        assert shows(rig, "Now  15.5 dB") && rig.app.state.prefs.options.lookup("microphone.trim.mic-1").is_some()
+        // Beyond Windows it is Traylit's, and is kept for this microphone.
+        deliver(mut rig, .Sound(.Microphone(.Draft("45"))))
+        assert drawn_all(rig).contains("Extra gain only affects listening in Traylit.")
+        activate(mut rig, "Apply")
+        sound_steps(mut rig, mut desk, news, 1)
+        assert rig.app.state.prefs.options.lookup("microphone.extra.mic-1") == .Some("15") && shows(rig, "Now  45 dB")
+        for wrong in ["", "x", "-3", "9999999"] {
+            deliver(mut rig, .Sound(.Microphone(.Draft(wrong.clone()))))
+            assert drawn_all(rig).contains("Enter a value in the range 0–999999 dB") && !has_button(rig, "Apply")
+        }
+        // Somebody has moved the level of Windows by hand: what was taken off no longer counts.
+        deliver(mut rig, .Sound(.Microphone(.Draft("5"))))
+        activate(mut rig, "Apply")
+        sound_steps(mut rig, mut desk, news, 1)
+        sound_in(room, { mut r => r.input.now = 3.0 })
+        rig.app.state.sound.turns += 100
+        sound_steps(mut rig, mut desk, news, 1)
+        assert rig.app.state.prefs.options.lookup("microphone.trim.mic-1").is_none()
+    }
+}
+
+test "the user hears the microphone until it is stopped, muted or out of sight" {
+    let room = new_sound_room()
+    defer std.sync.Shared.release_mutex(move room)
+    let news = std.sync.Channel.new<SoundMsg>(0)
+    defer std.sync.Channel.release(move news)
+    provide { std.sys.Host, traylit.vision.VisionSys, SoundPretend(room.share()) } {
+        for way in 0u64..5 {
+            let rig = sound_rig("microphone", true, 980.0, 660.0)?
+            let desk = new_sound_desk()
+            sound_steps(mut rig, mut desk, news, 3)
+            activate(mut rig, "Listen")
+            // The page alone opens nothing.
+            sound_steps(mut rig, mut desk, news, 2)
+            assert sound_in(room, { mut r => r.lines.is_empty() })
+            activate(mut rig, "Noise filter")
+            activate(mut rig, "Listen to myself")
+            sound_steps(mut rig, mut desk, news, 2)
+            let (source, target, level, hush) = sound_in(room, { mut r => (r.lines[0].source.clone(), r.lines[0].target.clone(), r.lines[0].numbers[1], r.lines[0].numbers[5]) })
+            assert source == "mic-1" && target == "out-1" && level == 20.0 && hush == 1.0
+            deliver(mut rig, .Sound(.Slide(.ListenLevel, 35)))
+            sound_steps(mut rig, mut desk, news, 1)
+            assert sound_in(room, { mut r => r.lines[0].numbers[1] }) == 35.0
+            match way {
+                0 => activate(mut rig, "Stop listening"),
+                1 => {
+                    activate(mut rig, "Levels")
+                    activate(mut rig, "Mute")
+                }
+                2 => deliver(mut rig, .Back),
+                3 => rig.app.state.minimized = true,
+                _ => {
+                    // The microphone is pulled out.
+                    sound_in(room, { mut r => r.breaks = -2004287484 })
+                }
+            }
+            sound_steps(mut rig, mut desk, news, 3)
+            assert sound_in(room, { mut r => r.lines.is_empty() }) && !rig.app.state.sound.microphone.listening
+            assert way != 4 || drawn_all(rig).contains("The audio device is not connected.")
+            sound_in(room, { mut r => {
+                r.breaks = 0
+                r.muted = false
+            } })
+        }
+    }
+}
+
+test "listening begins quietly when Traylit makes the microphone louder than Windows can" {
+    let room = new_sound_room()
+    defer std.sync.Shared.release_mutex(move room)
+    let news = std.sync.Channel.new<SoundMsg>(0)
+    defer std.sync.Channel.release(move news)
+    provide { std.sys.Host, traylit.vision.VisionSys, SoundPretend(room.share()) } {
+        let rig = sound_rig("microphone", true, 980.0, 660.0)?
+        rig.app.state.prefs.options.insert("microphone.extra.mic-1", "24")
+        let desk = new_sound_desk()
+        sound_steps(mut rig, mut desk, news, 3)
+        activate(mut rig, "Listen")
+        assert shows(rig, "Traylit +24 dB  ·  Start at low volume")
+        activate(mut rig, "Listen to myself")
+        sound_steps(mut rig, mut desk, news, 1)
+        assert sound_in(room, { mut r => (r.lines[0].numbers[1], r.lines[0].numbers[2]) }) == (5.0f32, 24.0f32)
+    }
+}
+
+test "the voice changer goes on while other pages show, follows its sliders and never starts at the loudspeakers" {
+    let room = new_sound_room()
+    defer std.sync.Shared.release_mutex(move room)
+    let news = std.sync.Channel.new<SoundMsg>(0)
+    defer std.sync.Channel.release(move news)
+    provide { std.sys.Host, traylit.vision.VisionSys, SoundPretend(room.share()) } {
+        let rig = sound_rig("voice", true, 980.0, 900.0)?
+        let desk = new_sound_desk()
+        sound_steps(mut rig, mut desk, news, 2)
+        assert has_button(rig, "Output: Choose output") && !has_button(rig, "Start") && drawn_all(rig).contains("vb-audio.com/Cable")
+        sound_in(room, { mut r => r.outputs.push(("out-3", "CABLE Input (VB-Audio Virtual Cable)")) })
+        activate(mut rig, "Refresh")
+        sound_steps(mut rig, mut desk, news, 1)
+        assert has_button(rig, "Output: CABLE Input (VB-Audio Virtual Cable)") && !drawn_all(rig).contains("It is not installed here.")
+        activate(mut rig, "Deep")
+        activate(mut rig, "Start")
+        sound_steps(mut rig, mut desk, news, 2)
+        let (target, halftones, tone, hush) = sound_in(room, { mut r => (r.lines[0].target.clone(), r.lines[0].numbers[3], r.lines[0].numbers[4], r.lines[0].numbers[5]) })
+        assert target == "out-3" && halftones == -4.0 && tone == -0.4 && hush == 1.0 && shows(rig, "Live · Voice effects")
+        deliver(mut rig, .Sound(.Type(.Halftones, "2,5")))
+        sound_steps(mut rig, mut desk, news, 1)
+        assert sound_in(room, { mut r => r.lines[0].numbers[3] }) == 2.5 && rig.app.state.prefs.options.lookup("voice.pitch") == .Some("5")
+        deliver(mut rig, .Back)
+        sound_steps(mut rig, mut desk, news, 3)
+        assert sound_in(room, { mut r => r.lines.len() }) == 1
+        // The cable is gone while another page shows: whoever is spoken to hears nothing, so it is told.
+        sound_in(room, { mut r => r.breaks = -2004287484 })
+        watch_sound(mut desk, news)
+        loop {
+            let came = news.try_recv()
+            let .Ok(came) = move came else { break }
+            deliver(mut rig, .Sound(move came))
+        }
+        let told = [ask.clone() for ask in taken(mut rig) if ask is .Notify(_, _)]
+        assert told.len() == 1 && sound_in(room, { mut r => r.lines.is_empty() })
+        sound_in(room, { mut r => r.breaks = 0 })
+        open_page(mut rig, "voice")
+        sound_steps(mut rig, mut desk, news, 2)
+        assert drawn_all(rig).contains("The audio device is not connected.")
+        activate(mut rig, "Start")
+        sound_steps(mut rig, mut desk, news, 1)
+        activate(mut rig, "Stop")
+        sound_steps(mut rig, mut desk, news, 1)
+        assert sound_in(room, { mut r => r.lines.is_empty() }) && has_button(rig, "Start")
+    }
+}
+
+/// So many blocks of 10 ms for the last line, worked on as the thread for the sound does.
+priv fn sound_feed(room: std.sync.Shared<std.sync.Mutex<SoundRoom>>, mut studio: traylit.sound.Studio, blocks: u64, level: f32) needs { traylit.sound.SoundSys, std.sys.Clock } {
+    sound_in(room, { mut r =>
+        let last = r.lines.len() - 1
+        for _ in 0..blocks {
+            r.lines[last].blocks.push(Vec.filled<f32>(2 * traylit.sound.BLOCK, level))
+        }
+    })
+    while studio.turn() > 0 {}
+}
+
+test "speech is recorded into a file of its own, also while another page shows" {
+    let room = new_sound_room()
+    defer std.sync.Shared.release_mutex(move room)
+    let news = std.sync.Channel.new<SoundMsg>(0)
+    defer std.sync.Channel.release(move news)
+    provide { std.sys.Host, traylit.vision.VisionSys, SoundPretend(room.share()) } {
+        let dir = std.r#test.TempDir.with_prefix("traylit-voice")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let rig = sound_rig("narration", true, 980.0, 900.0)?
+        rig.app.state.prefs.folder = dir.path().clone()
+        let desk = new_sound_desk()
+        let studio = traylit.sound.new_studio()
+        sound_steps(mut rig, mut desk, news, 2)
+        assert sound_in(room, { mut r => (r.lines.len(), r.lines[0].source.clone(), r.lines[0].target.is_empty()) }) == (1u64, "mic-1", true)
+        sound_feed(room, mut studio, 5, 0.1)
+        activate(mut rig, "Record")
+        sound_steps(mut rig, mut desk, news, 1)
+        sound_feed(room, mut studio, 120, 0.1)
+        sound_steps(mut rig, mut desk, news, 1)
+        assert has_button(rig, "Stop · 0:01")
+        // Nothing with a result's name is there before it is whole.
+        assert !std.sys.Fs.exists(inside(dir.path(), "Voice"))?
+        deliver(mut rig, .Back)
+        sound_steps(mut rig, mut desk, news, 2)
+        assert sound_in(room, { mut r => r.lines.len() }) == 1
+        open_page(mut rig, "narration")
+        sound_steps(mut rig, mut desk, news, 2)
+        activate(mut rig, "Stop · 0:01")
+        sound_steps(mut rig, mut desk, news, 1)
+        let .Some(entry) = rig.app.state.sound.narration.last.clone() else { fail std.Malformed { at: 0 } }
+        assert entry.name.starts_with("Traylit Voice 20") && entry.path == inside(inside(dir.path(), "Voice"), entry.name)
+        assert entry.size == 44 + 120 * 960 && traylit.engine.unchanged(dir.path(), entry)
+        assert std.sys.Fs.list(dir.path())?.len() == 1 && shows(rig, entry.name)
+        activate(mut rig, "Play")
+        activate(mut rig, "Show in folder")
+        assert taken(mut rig) == [Ask.OpenFile(entry.path.clone()), Ask.Reveal(entry.path.clone())]
+        // A file that has changed since is not moved to the Recycle Bin.
+        std.sys.Fs.write(entry.path, [1u8, 2, 3])?
+        activate(mut rig, "Recycle")
+        sound_steps(mut rig, mut desk, news, 1)
+        assert drawn_all(rig).contains("The take could not be moved") && std.sys.Fs.exists(entry.path)?
+        // Leaving the page closes the microphone.
+        deliver(mut rig, .Back)
+        sound_steps(mut rig, mut desk, news, 2)
+        assert sound_in(room, { mut r => r.lines.is_empty() })
+    }
+}
+
+test "a recording is saved when the microphone goes away, when the app ends, and after a crash" {
+    for way in 0u64..3 {
+        let room = new_sound_room()
+        defer std.sync.Shared.release_mutex(move room)
+        let news = std.sync.Channel.new<SoundMsg>(0)
+        defer std.sync.Channel.release(move news)
+        provide { std.sys.Host, traylit.vision.VisionSys, SoundPretend(room.share()) } {
+            let dir = std.r#test.TempDir.with_prefix("traylit-voice")?
+            defer std.r#test.TempDir.close_quiet(move dir)
+            let rig = sound_rig("narration", true, 980.0, 900.0)?
+            rig.app.state.prefs.folder = dir.path().clone()
+            let desk = new_sound_desk()
+            let studio = traylit.sound.new_studio()
+            sound_steps(mut rig, mut desk, news, 2)
+            activate(mut rig, "Record")
+            sound_steps(mut rig, mut desk, news, 1)
+            sound_feed(room, mut studio, 50, 0.1)
+            sound_steps(mut rig, mut desk, news, 1)
+            match way {
+                0 => {
+                    sound_in(room, { mut r => r.breaks = -2004287484 })
+                    sound_steps(mut rig, mut desk, news, 1)
+                    assert drawn_all(rig).contains("The audio device is not connected.") && has_button(rig, "Play")
+                }
+                1 => end_sound_desk(mut desk, news),
+                _ => {
+                    // Nothing was ended. The next run finds the file when the page is opened.
+                    let again = sound_rig("narration", true, 980.0, 900.0)?
+                    again.app.state.prefs.folder = dir.path().clone()
+                    let next = new_sound_desk()
+                    sound_steps(mut again, mut next, news, 3)
+                    assert drawn_all(again).contains("A recording from last time that was cut off has been saved.")
+                }
+            }
+            let files = std.sys.Fs.list(inside(dir.path(), "Voice"))?
+            assert files.len() == 1 && std.sys.Fs.stat(inside(inside(dir.path(), "Voice"), files[0].name))?.len == 44 + 50 * 960
+            assert std.sys.Fs.list(dir.path())?.len() == 1
+        }
+    }
+}
+
+test "only what a recording left is taken for one" {
+    provide { std.sys.Host } {
+        let dir = std.r#test.TempDir.with_prefix("traylit-voice")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let other = inside(dir.path(), ".traylit-voice-7")
+        std.sys.Fs.make_dir_all(other)?
+        std.sys.Fs.write(inside(other, "Traylit Voice 1.wav"), Vec.filled<u8>(100, 0))?
+        std.sys.Fs.write(inside(other, "notes.txt"), [1u8])?
+        assert !mend_narrations(dir.path()) && std.sys.Fs.list(other)?.len() == 2
+        assert !mend_narrations("") && !mend_narrations(inside(dir.path(), "nowhere"))
+    }
+}
+
+test "a recording that cannot be written says so, and what the drive was too slow for too" {
+    let room = new_sound_room()
+    defer std.sync.Shared.release_mutex(move room)
+    let news = std.sync.Channel.new<SoundMsg>(0)
+    defer std.sync.Channel.release(move news)
+    provide { std.sys.Host, traylit.vision.VisionSys, SoundPretend(room.share()) } {
+        let dir = std.r#test.TempDir.with_prefix("traylit-voice")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let rig = sound_rig("narration", true, 980.0, 900.0)?
+        // The output folder is a file.
+        let file = inside(dir.path(), "file")
+        std.sys.Fs.write(file, [1u8])?
+        rig.app.state.prefs.folder = file
+        let desk = new_sound_desk()
+        let studio = traylit.sound.new_studio()
+        sound_steps(mut rig, mut desk, news, 2)
+        activate(mut rig, "Record")
+        sound_steps(mut rig, mut desk, news, 1)
+        assert drawn_all(rig).contains("The recording could not be saved.") && has_button(rig, "Record")
+        desk.narration.output = dir.path().clone()
+        activate(mut rig, "Record")
+        sound_steps(mut rig, mut desk, news, 1)
+        sound_in(room, { mut r => r.keeps = 4800 })
+        sound_feed(room, mut studio, 20, 0.1)
+        sound_steps(mut rig, mut desk, news, 1)
+        activate(mut rig, "Stop · 0:00")
+        sound_steps(mut rig, mut desk, news, 1)
+        assert drawn_all(rig).contains("a part of the recording is missing") && has_button(rig, "Play")
+        // The folder goes away in the middle.
+        activate(mut rig, "Record")
+        sound_steps(mut rig, mut desk, news, 1)
+        std.sys.Fs.remove_tree(desk.narration.folder)?
+        sound_feed(room, mut studio, 5, 0.1)
+        sound_steps(mut rig, mut desk, news, 1)
+        assert drawn_all(rig).contains("The recording could not be saved.") && has_button(rig, "Record")
+    }
+}
+
+test "a gain is chosen after five seconds of speech, and a bad one is not" {
+    let room = new_sound_room()
+    defer std.sync.Shared.release_mutex(move room)
+    let news = std.sync.Channel.new<SoundMsg>(0)
+    defer std.sync.Channel.release(move news)
+    provide { std.sys.Host, traylit.vision.VisionSys, SoundPretend(room.share()) } {
+        let rig = sound_rig("narration", true, 980.0, 900.0)?
+        rig.app.state.prefs.options.insert("narration.denoise", "false")
+        rig.app.state.prefs.options.insert("narration.lowcut", "false")
+        let desk = new_sound_desk()
+        let studio = traylit.sound.new_studio()
+        sound_steps(mut rig, mut desk, news, 2)
+        assert !rig.app.state.sound.narration.hush
+        activate(mut rig, "Auto-tune")
+        sound_steps(mut rig, mut desk, news, 1)
+        assert !has_button(rig, "Record") && shows(rig, "Speak normally · 5 s")
+        for part in 0u64..10 {
+            sound_feed(room, mut studio, 52, if part % 2 == 0 { 0.001 } else { 0.03 })
+            sound_steps(mut rig, mut desk, news, 1)
+        }
+        assert drawn_all(rig).contains("Voice -30 dB, noise -60 dB. Gain set to +10.5 dB.")
+        assert rig.app.state.prefs.options.lookup("narration.gain") == .Some("21") && rig.app.state.sound.narration.hush
+        sound_steps(mut rig, mut desk, news, 1)
+        assert sound_in(room, { mut r => (r.lines[0].numbers[2], r.lines[0].numbers[5], r.lines[0].numbers[8]) }) == (10.5f32, 1.0f32, 0.0f32)
+        activate(mut rig, "Auto-tune")
+        sound_steps(mut rig, mut desk, news, 1)
+        sound_feed(room, mut studio, 510, 0.0)
+        sound_steps(mut rig, mut desk, news, 2)
+        assert drawn_all(rig).contains("No clear voice detected.") && rig.app.state.sound.narration.gain == 21
+    }
+}
+
+test "without a microphone, and with one that Windows keeps to itself, the pages say what to do" {
+    let room = new_sound_room()
+    defer std.sync.Shared.release_mutex(move room)
+    let news = std.sync.Channel.new<SoundMsg>(0)
+    defer std.sync.Channel.release(move news)
+    provide { std.sys.Host, traylit.vision.VisionSys, SoundPretend(room.share()) } {
+        sound_in(room, { mut r => r.breaks = 0x80070005u32.to_i32() })
+        let rig = sound_rig("narration", true, 980.0, 660.0)?
+        let desk = new_sound_desk()
+        sound_steps(mut rig, mut desk, news, 3)
+        assert drawn_all(rig).contains("Privacy & security → Microphone") && !has_button(rig, "Record")
+        sound_in(room, { mut r => {
+            r.breaks = 0
+            r.inputs = []
+        } })
+        for id in ["microphone", "voice", "narration"] {
+            let page = sound_rig(id, true, 980.0, 660.0)?
+            sound_steps(mut page, mut desk, news, 3)
+            assert drawn_all(page).contains("No microphone detected.")
+            assert sound_in(room, { mut r => r.lines.is_empty() })
+        }
+    }
+}
+
+test "a page that is pictured asks nothing of Windows" {
+    let room = new_sound_room()
+    defer std.sync.Shared.release_mutex(move room)
+    provide { std.sys.Host, SoundPretend(room.share()) } {
+        for id in traylit.core.SOUND_PORTED {
+            let rig = sound_rig(id, true, 980.0, 660.0)?
+            sound_pictured(mut rig.app.state)
+            let _ = taken(mut rig)
+            for _ in 0..40 {
+                assert sound_turn(mut rig.app.state).is_empty()
+            }
+        }
+        assert sound_in(room, { mut r => r.made }) == 0
+    }
+}
+
+test "the worker ends what goes on when the app quits, within a second" {
+    let room = new_sound_room()
+    defer std.sync.Shared.release_mutex(move room)
+    provide { std.sys.Host, std.tasks.PoolTasks, traylit.vision.VisionSys, SoundPretend(room.share()) } {
+        let todo = std.sync.Channel.new<SoundOrder>(0)
+        let news = std.sync.Channel.new<SoundMsg>(0)
+        let quit: std.sync.Shared<std.sync.Atomic<u64>> = std.sync.Shared.new_atomic<u64>(0)
+        let _ = todo.try_send(.Mixer("out-1", .Volume(300, 160)))
+        let _ = todo.try_send(.Voice { mic: "mic-1", output: "out-2", percent: 40, halftones: 3.0, tone: 0.0 })
+        let _ = todo.try_send(.Listen { mic: "mic-1", output: "out-1", percent: 10, gain: 0.0, hush: false })
+        let took: u64 = 0
+        scope {
+            let worker = fork { sound_work(todo, news, traylit.engine.Programs {}, quit) }
+            for _ in 0..1000 {
+                if sound_in(room, { mut r => r.lines.len() }) == 3 {
+                    break
+                }
+                std.sys.Clock.sleep(std.time.millis(5))
+            }
+            assert sound_in(room, { mut r => r.lines.len() }) == 3
+            let begun = std.sys.Clock.now()
+            ask_to_stop(quit)
+            std.sync.Channel.close(todo)
+            worker.join_ok()
+            took = std.sys.Clock.now() - begun
+        }
+        assert sound_in(room, { mut r => r.lines.is_empty() }) && took < 1_000_000_000
+        std.sync.Channel.release(move todo)
+        std.sync.Channel.release(move news)
+        std.sync.Shared.release_atomic(move quit)
+    }
+}

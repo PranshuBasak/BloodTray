@@ -303,7 +303,7 @@ priv fn draw_microphone(s: State, mut v: ui.View<Msg>, compact: bool, width: f32
         draw_microphone_button(s, mut v, view, compact, width)
     }
     let small: f32 = if compact { 60.0 } else { 84.0 }
-    let height: f32 = if compact { 27.0 } else { 34.0 }
+    let height: f32 = if compact { 30.0 } else { 34.0 }
     let name = tr(en, "Vstup Windows", "Windows input")
     let st = text_style(mut v, bold(if compact { 13.0 } else { 15.0 }), ink())
     v.col("input", ui.Box { gap: 2.0 }) { mut v =>

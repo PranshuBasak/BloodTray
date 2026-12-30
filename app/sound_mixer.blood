@@ -161,7 +161,7 @@ priv fn draw_mixer_row(s: State, mut v: ui.View<Msg>, row: traylit.sound.Row, de
     let name = if row.pid == 0 { tr(en, "Systémové zvuky", "System sounds") } else { "${row.name}  ·  ${row.pid}" }
     let key = "$MIXER_ROUTE${row.pid}"
     let open = s.sound.open_list == key
-    let height: f32 = if compact { 27.0 } else { 34.0 }
+    let height: f32 = if compact { 30.0 } else { 34.0 }
     let small: f32 = if compact { 60.0 } else { 84.0 }
     let sides = (if row.pid != 0 { 3.0f32 } else { 2.0 }) * (small + CHOICE_GAP)
     let font = bold(if compact { 13.0 } else { 15.0 })

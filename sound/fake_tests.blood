@@ -94,13 +94,16 @@ priv fn on_line(room: std.sync.Shared<std.sync.Mutex<Room>>, line: u64, none: f3
     })
 }
 
-/// The next block that comes in on a line, or with `kept` all that waits for its file.
-priv fn next_of(room: std.sync.Shared<std.sync.Mutex<Room>>, line: u64, kept: bool) -> Vec<f32> {
+/// The next block that comes in on a line, or with `kept` at most so much of what waits for its file.
+priv fn next_of(room: std.sync.Shared<std.sync.Mutex<Room>>, line: u64, kept: bool, most: u64) -> Vec<f32> {
     asked(room, { mut r =>
         for i in 0..r.lines.len() {
             if r.lines[i].line == line {
                 if kept {
-                    return std.mem.replace(mut r.lines[i].kept, [])
+                    let all = std.mem.replace(mut r.lines[i].kept, [])
+                    let count = std.num.min(all.len(), most)
+                    r.lines[i].kept = all.slice(count, all.len())
+                    return all.slice(0, count)
                 }
                 return if r.lines[i].blocks.is_empty() { [] } else { r.lines[i].blocks.remove(0) ?? [] }
             }
@@ -302,7 +305,7 @@ priv layer Pretend(move room: std.sync.Shared<std.sync.Mutex<Room>>): SoundSys {
     }
 
     fn line_read(line: u64, mut out: [f32]) -> u32 {
-        let block = next_of(room, line, false)
+        let block = next_of(room, line, false, 0)
         if block.len() != out.len() {
             return 0
         }
@@ -336,7 +339,7 @@ priv layer Pretend(move room: std.sync.Shared<std.sync.Mutex<Room>>): SoundSys {
     }
 
     fn line_kept(line: u64, mut out: [f32]) -> u64 {
-        let got = next_of(room, line, true)
+        let got = next_of(room, line, true, out.len())
         let count = std.num.min(got.len(), out.len())
         for i in 0..count {
             out[i] = got[i]
