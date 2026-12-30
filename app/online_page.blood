@@ -7,6 +7,8 @@ namespace traylit.app
 pub struct OnlineState {
     /// What a tool still needs from the internet before it can work, once that has been looked for.
     pub missing: Option<(str, Vec<traylit.engine.Helper>)> = .None,
+    /// Why the open tool did not get it.
+    pub failed: Option<traylit.engine.Error> = .None,
     /// The speed test, and whether it is to go on. The turn of the loop starts and ends it.
     pub check: traylit.online.Check,
     pub checking: bool = false,
@@ -61,6 +63,7 @@ priv fn online_opened(mut s: State, id: str) -> Vec<Ask> {
         return []
     }
     s.online.missing = .None
+    s.online.failed = .None
     [.Online(.LookFor(id.clone()))]
 }
 
@@ -101,6 +104,7 @@ priv fn fetch_missing(mut s: State) -> Vec<Ask> {
     let job = traylit.engine.Job { kind: traylit.engine.HELPERS, source: "", option: open_id(s), en: s.prefs.en }
     s.running = .Some(Running { job: job.clone(), stopping: false, files: [] })
     s.notice = .None
+    s.online.failed = .None
     // The banner of the running job pushes the cards down.
     forget_cards(mut s)
     [.StartJob(move job)]
@@ -110,6 +114,9 @@ priv fn fetch_missing(mut s: State) -> Vec<Ask> {
 priv fn helpers_ended(mut s: State, kind: str) -> Vec<Ask> {
     let id = open_id(s)
     let about = kind == traylit.engine.HELPERS || kind == id
+    if kind == traylit.engine.HELPERS && s.told is .Some(done) && done.job.option == id {
+        s.online.failed = if done.outcome is .Failed(error) && error != .Cancelled { .Some(error.clone()) } else { .None }
+    }
     if s.page == .Tool && about && area_of(id) == .Some(.Online) && needs_helpers(id) { [.Online(.LookFor(id))] } else { [] }
 }
 
@@ -151,6 +158,7 @@ priv fn turn_check(mut s: State) -> bool needs { traylit.online.OnlineSys } {
     if !here {
         s.online.checking = false
     }
+    let was = s.online.checking
     if s.online.checking {
         let _ = s.online.check.turn()
         s.online.checking = s.online.check.running()
@@ -160,7 +168,8 @@ priv fn turn_check(mut s: State) -> bool needs { traylit.online.OnlineSys } {
     let target = dial_target(s)
     let off = target - s.online.needle
     if off == 0.0 {
-        return here && s.online.checking
+        // How it ended is new as well, also if the needle stays where it was.
+        return here && was
     }
     s.online.needle = if std.f32.abs(off) < 0.05 { target } else { s.online.needle + off * NEEDLE_STEP }
     here

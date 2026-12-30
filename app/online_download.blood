@@ -14,7 +14,7 @@ priv fn is_wrong_address(s: State) -> bool {
 priv fn draw_download(s: State, mut v: ui.View<Msg>, compact: bool, width: f32) {
     let en = s.prefs.en
     let t = s.tools[s.tool]
-    section(mut v, "label", tr(en, "Odkaz", "Link"), compact)
+    section(mut v, "link", tr(en, "Odkaz", "Link"), compact)
     draw_address(s, mut v, compact)
     if is_wrong_address(s) {
         let st = text_style(mut v, regular(body_size(compact)), alarm())
@@ -74,6 +74,11 @@ priv fn draw_helpers(s: State, mut v: ui.View<Msg>, compact: bool, width: f32, w
             whole += one.size
             v.text(one.name, "${one.name}  ·  ${one.site}  ·  ${size_in_words(one.size)}", about)
         }
+    }
+    if s.online.failed is .Some(error) {
+        // The banner has no room for all of it.
+        let wrong = text_style(mut v, regular(body_size(compact)), alarm())
+        v.text("failed", traylit.engine.message(error, en), wrong)
     }
     let height = button_height(compact)
     if s.running is .Some(run) && run.job.kind == traylit.engine.HELPERS {

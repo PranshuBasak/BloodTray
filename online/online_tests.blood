@@ -1,7 +1,7 @@
 namespace traylit.online
 
 test "the clock goes on" {
-    provide { OnlineSys } {
+    provide { OnlineNative, OnlineSys.Live } {
         let first = now()
         assert first > 0 && now() >= first
     }

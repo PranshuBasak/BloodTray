@@ -267,13 +267,15 @@ priv fn draw_programs(s: State, mut v: ui.View<Msg>, compact: bool, width: f32, 
                 let one = rows[i]
                 let mark = if one.pid != 0 { "PID ${one.pid}" } else { "× ${one.count}" }
                 let words = fit(mut v, one.name, font, room)
+                let speed = l.limit.shown(one.speed.to_f64() / 125.0)
+                let name = if l.measured { "${one.name}, $mark, $speed" } else { "${one.name}, $mark" }
                 v.stack("${one.name} ${one.pid}", ui.Box { h: .Fixed(row), style: plain }) { mut v =>
                     if one.speed > 0 && peak > 0 {
                         let part = one.speed.to_f32() / peak.to_f32()
                         v.rect("bar", ui.Box { w: .Fixed(std.f32.max((width - 8.0) * part, 14.0)), h: .Fill, style: fill })
                     }
                     if !live {
-                        hit_area(mut v, "${one.name}, $mark", framed(ui.Color.clear(), ui.Color.srgb(255, 255, 255, 0.06), ui.Color.clear()), .Online(.Limiter(.Choose(one.name.clone(), one.pid))))
+                        hit_area(mut v, name, framed(ui.Color.clear(), ui.Color.srgb(255, 255, 255, 0.06), ui.Color.clear()), .Online(.Limiter(.Choose(one.name.clone(), one.pid))))
                         v.describe(0, one.parent)
                     }
                     v.row("face", ui.Box { h: .Fill, align: .Center, gap: 8.0, pad: ui.Insets.xy(12.0, 0.0) }) { mut v =>
@@ -288,7 +290,7 @@ priv fn draw_programs(s: State, mut v: ui.View<Msg>, compact: bool, width: f32, 
                         }
                         if l.measured {
                             v.col("speed", ui.Box { w: .Fixed(96.0) }) { mut v =>
-                                v.text("words", l.limit.shown(one.speed.to_f64() / 125.0), if one.speed > 0 { lit_style } else { side_style })
+                                v.text("words", speed, if one.speed > 0 { lit_style } else { side_style })
                             }
                         }
                     }

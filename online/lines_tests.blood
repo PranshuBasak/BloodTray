@@ -112,7 +112,7 @@ priv fn ended(line: u64) -> Reading needs { OnlineSys, std.tasks.Tasks } {
 }
 
 test "a transfer counts what comes, what goes and how long an answer takes" {
-    provide { std.sys.Host, std.tasks.PoolTasks, OnlineSys } {
+    provide { std.sys.Host, std.tasks.PoolTasks, OnlineNative, OnlineSys.Live } {
         let (seen, sent) = with_server({ home => [
             ended(OnlineSys.line_start("$home/file?x=1", 1, 0)),
             ended(OnlineSys.line_start("$home/up", 2, 700_001)),
@@ -129,7 +129,7 @@ test "a transfer counts what comes, what goes and how long an answer takes" {
 }
 
 test "a transfer that is refused, unreachable or no address fails with its number" {
-    provide { std.sys.Host, std.tasks.PoolTasks, OnlineSys } {
+    provide { std.sys.Host, std.tasks.PoolTasks, OnlineNative, OnlineSys.Live } {
         let (seen, _) = with_server({ home => [
             ended(OnlineSys.line_start("$home/busy", 1, 0)),
             ended(OnlineSys.line_start("$home/busy", 0, 3)),
@@ -144,7 +144,7 @@ test "a transfer that is refused, unreachable or no address fails with its numbe
 }
 
 test "stopping a transfer does not wait for it" {
-    provide { std.sys.Host, std.tasks.PoolTasks, OnlineSys } {
+    provide { std.sys.Host, std.tasks.PoolTasks, OnlineNative, OnlineSys.Live } {
         let (seen, _) = with_server({ home =>
             let line = OnlineSys.line_start("$home/slow", 1, 0)
             let limit = now() + 5_000_000_000
@@ -174,7 +174,7 @@ priv fn run_check(mut c: Check) -> u64 needs { OnlineSys, std.tasks.Tasks } {
 }
 
 test "a whole test measures all three against a server" {
-    provide { std.sys.Host, std.tasks.PoolTasks, OnlineSys } {
+    provide { std.sys.Host, std.tasks.PoolTasks, OnlineNative, OnlineSys.Live } {
         let (seen, sent) = with_server({ home =>
             let c = new_check(Places { ping: "$home/ping", files: ["$home/file"], spare: "$home/file", upload: "$home/up" })
             let news = run_check(mut c)
@@ -188,7 +188,7 @@ test "a whole test measures all three against a server" {
 }
 
 test "a test without a network says so" {
-    provide { std.sys.Host, std.tasks.PoolTasks, OnlineSys } {
+    provide { std.sys.Host, std.tasks.PoolTasks, OnlineNative, OnlineSys.Live } {
         let c = new_check(Places { ping: "http://127.0.0.1:1/", files: ["http://127.0.0.1:1/"], spare: "http://127.0.0.1:1/", upload: "http://127.0.0.1:1/" })
         let _ = run_check(mut c)
         assert c.trouble == .Some(.NoInternet) && c.ping.is_none() && c.lines.is_empty()

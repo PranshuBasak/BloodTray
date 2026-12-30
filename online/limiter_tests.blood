@@ -58,7 +58,7 @@ test "the graph counts only what came between two readings of one adapter" {
 }
 
 test "Windows says what this PC has received and what runs on it" {
-    provide { std.sys.Host, OnlineSys } {
+    provide { std.sys.Host, OnlineNative, OnlineSys.Live } {
         let counts = adapter_counts()
         assert counts.is_some()
         for (id, _) in counts ?? [] {
@@ -79,7 +79,7 @@ test "Windows says what this PC has received and what runs on it" {
 }
 
 test "the filter for a process names its ports, but none that others have too" {
-    provide { OnlineSys } {
+    provide { OnlineNative, OnlineSys.Live } {
         // TCP 80 and 443 and UDP 53, of which another has 443 and TCP 53.
         let mine: Vec<u8> = [0, 80, 0, 0, 187, 1, 1, 53, 0]
         let others: Vec<u8> = [0, 187, 1, 0, 53, 0]
@@ -93,14 +93,14 @@ test "the filter for a process names its ports, but none that others have too" {
 }
 
 test "the shaper holds back as long as the rate asks" {
-    provide { OnlineSys } {
+    provide { OnlineNative, OnlineSys.Live } {
         let took = OnlineSys.limiter_pace(250_000, 250_000)
         assert took > 930_000 && took < 2_000_000
     }
 }
 
 test "the copy with administrator rights refuses what the app would not ask of it" {
-    provide { std.sys.Host, OnlineSys } {
+    provide { std.sys.Host, OnlineNative, OnlineSys.Live } {
         let key = "0123456789abcdef0123456789abcdef"
         assert is_limiter(["--limiter", key.clone(), "monitor"]) && !is_limiter([]) && !is_limiter(["--work"])
         let wrong: Vec<Vec<str>> = [["--limiter"], ["--limiter", key.clone()], ["--limiter", "short", "monitor"], ["--limiter", "${key[..31]}\\", "monitor"], ["--limiter", key.clone(), "relative"]]
