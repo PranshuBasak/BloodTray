@@ -47,6 +47,10 @@ test "only old work folders that the engine could have made are removed" {
         plant(root, ".traylit-12", ["stderr.log", "probe.txt", "fit-0.log", "fit-0.log.mbtree", "a - fit.mp4"])?
         plant(root, ".traylit-13", ["stderr.log", "models.tar.bz2"])?
         plant(root, ".traylit-13\\models", ["vocals.int8.onnx"])?
+        // yt-dlp unpacks itself beside what it fetches.
+        plant(root, ".traylit-15", ["stderr.log"])?
+        plant(root, ".traylit-15\\download", ["stderr.log", "stdout.log", "a clip.mp4.part"])?
+        plant(root, ".traylit-15\\download\\_MEI123\\lib", ["ssl.pyd"])?
         // What it cannot.
         plant(root, ".traylit-14", ["stderr.log"])?
         plant(root, ".traylit-14\\made", [])?
@@ -68,7 +72,7 @@ test "only old work folders that the engine could have made are removed" {
         let now = std.sys.Clock.wall().ns
         assert remove_leftovers(root, now + DAY_NS - 60_000_000_000, cancel) == 0
         assert names_left(root)? == all
-        assert remove_leftovers(root, now + DAY_NS + 60_000_000_000, cancel) == 6
+        assert remove_leftovers(root, now + DAY_NS + 60_000_000_000, cancel) == 7
         assert names_left(root)? == [".traylit-10", ".traylit-14", ".traylit-4", ".traylit-5", ".traylit-6", ".traylit-7x", ".traylit-8", "deep", "mine"]
         assert names_left("$root\\.traylit-4")? == ["a.txt", "b.txt"]
         assert names_left("$root\\.traylit-6")? == ["inner", "stderr.log"]

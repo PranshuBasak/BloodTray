@@ -85,8 +85,7 @@ priv struct Leftover {
 }
 
 /// Notes what is in `folder`, the work folder itself if `top`. Folders in it are only known ones there,
-/// and any if `deep`. False if a job could not have left it
-/// so, or not long enough ago.
+/// and any if `deep`. False if a job could not have left it so, or not long enough ago.
 priv fn look_into(folder: str, top: bool, deep: bool, now_ns: i64, cancel: std.sync.Shared<std.sync.Atomic<u64>>, mut found: Leftover) -> bool needs { std.sys.Fs } fails { std.sys.IoError } {
     // A name that is not UTF-8 is something the engine did not put there.
     let listing = std.sys.Fs.list_lossless(folder)?

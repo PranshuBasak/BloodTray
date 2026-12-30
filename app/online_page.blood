@@ -177,7 +177,7 @@ priv fn turn_check(mut s: State) -> bool needs { traylit.online.OnlineSys } {
 
 /// The worker of this area: does one order after another until `orders` is closed. It gives up what
 /// it is doing once `quit` is set. `news` go to `update_online`.
-priv fn online_work(orders: std.sync.Channel<OnlineOrder>, news: std.sync.Channel<OnlineMsg>, programs: traylit.engine.Programs, quit: std.sync.Shared<std.sync.Atomic<u64>>) needs { traylit.online.OnlineSys, std.sys.Clock, std.sys.Fs, std.sys.Process } {
+priv fn online_work(orders: std.sync.Channel<OnlineOrder>, news: std.sync.Channel<OnlineMsg>, programs: traylit.engine.Programs, quit: std.sync.Shared<std.sync.Atomic<u64>>) needs { traylit.online.OnlineSys, std.sys.Fs } {
     loop {
         let next = try orders.recv()
         let .Ok(order) = next else { return }
