@@ -1,0 +1,75 @@
+namespace traylit.core
+
+priv const DIGEST: str = "37ad482273a85291e59720836892afd5e5595af13a7ede5a6847d1c18608c5f7"
+
+/// One release as GitHub lists it, with a setup if `digest` is not empty.
+priv fn listed(tag: str, preview: bool, digest: str) -> str {
+    let files = if digest.is_empty() { "" } else {
+        "{\"name\":\"Traylit-${tag}-setup.exe\",\"size\":5000,\"digest\":\"sha256:$digest\",\"browser_download_url\":\"https://evil.example/x.exe\"}"
+    }
+    "{\"tag_name\":\"$tag\",\"draft\":false,\"prerelease\":$preview,\"body\":\"new\",\"assets\":[$files]}"
+}
+
+priv fn newest(list: Vec<str>, current: str) -> str {
+    let json = "[${std.text.join(list, ",")}]"
+    match newer_release(json, "me/app", current) {
+        .None => "?",
+        .Some(.None) => "",
+        .Some(.Some(release)) => release.tag.clone(),
+    }
+}
+
+test "a repository is taken by its name or its address, and nothing else is" {
+    for text in ["ddcash/Traylit", " https://github.com/ddcash/Traylit ", "github.com/ddcash/Traylit.git", "HTTPS://GitHub.com/ddcash/Traylit/releases/latest"] {
+        assert repo_from(text) == .Some("ddcash/Traylit")
+    }
+    for text in ["", "ddcash", "/Traylit", "ddcash/", "dd cash/x", "a/..", "-a/b", "https://gitlab.com/a/b", "a/b?c", "a@b/c", "a/b\"c"] {
+        assert repo_from(text) is .None
+    }
+}
+
+test "versions come in the order of their numbers and stages" {
+    let sorted = ["0.1.0-alpha", "v0.1.0-preview", "0.1.0-preview.2", "0.1.0-preview.10", "0.1.0", "v0.2.0-1", "0.2.0", "0.10.0", "1.0.0"]
+    for i in 0..sorted.len() {
+        for j in 0..sorted.len() {
+            let .Some(a) = version_from(sorted[i]) else { assert false; return }
+            let .Some(b) = version_from(sorted[j]) else { assert false; return }
+            assert is_after(a, b) == (i > j)
+        }
+    }
+    for text in ["", "v", "1.2", "1.2.3.4", "1.2.x", "1..2", "+1.2.3", "1.2.3-", "1.2.3-a/b"] {
+        assert version_from(text) is .None
+    }
+}
+
+test "the newest release with a setup is offered, and a preview only to a preview" {
+    let list: Vec<str> = [listed("v0.1.0-preview", true, DIGEST), listed("v0.3.0-beta", true, DIGEST), listed("v0.2.0", false, DIGEST), listed("v0.1.5", false, DIGEST)]
+    assert newest(list, "0.1.0") == "v0.2.0"
+    assert newest(list, "0.1.0-preview") == "v0.3.0-beta"
+    assert newest(list, "0.2.0") == ""
+    assert newest(list, "9.0.0") == ""
+    assert newest([], "0.1.0") == ""
+}
+
+test "a release without a setup that can be checked is passed over" {
+    assert newest([listed("v0.4.0", false, ""), listed("v0.3.0", false, "abc"), listed("v0.2.0", false, DIGEST), listed("nightly", false, DIGEST)], "0.1.0") == "v0.2.0"
+}
+
+test "what is not a list of releases is no answer" {
+    assert newer_release("{\"message\":\"Not Found\"}", "me/app", "0.1.0") is .None
+    assert newer_release("<html>", "me/app", "0.1.0") is .None
+}
+
+test "the setup's address is of the repository that was asked for" {
+    let .Some(.Some(release)) = newer_release("[${listed("v0.2.0", false, DIGEST)}]", "me/app", "0.1.0") else { assert false; return }
+    assert setup_address(release) == "https://github.com/me/app/releases/download/v0.2.0/Traylit-v0.2.0-setup.exe"
+    assert release.digest == DIGEST
+}
+
+test "the app's own version and repository are read" {
+    let .Some(origin) = read_origin("{\"version\":\"0.2.0-preview\",\"repo\":\"ddcash/Traylit\"}") else { assert false; return }
+    assert origin.version == "0.2.0-preview" && origin.repo == "ddcash/Traylit"
+    for bad in ["", "{}", "[]", "{\"version\":\"x\",\"repo\":\"a/b\"}", "{\"version\":\"1.0.0\",\"repo\":\"a\"}"] {
+        assert read_origin(bad) is .None
+    }
+}
