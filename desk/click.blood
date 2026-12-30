@@ -194,6 +194,7 @@ pub layer Hand.Windows: Hand needs { DeskSys, std.sys.Clock } {
 }
 
 /// What stops the thread: a key of the plan, or the page.
+@derive(Copy)
 priv struct Brake {
     priv key: u32,
 }

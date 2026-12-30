@@ -57,6 +57,7 @@ pub enum ClickerOrder {
     Stop,
 }
 
+@derive(Copy)
 pub enum ClickerNews {
     Step(traylit.desk.ClickNews),
     Ended(Option<traylit.desk.Balk>),

@@ -261,14 +261,14 @@ priv fn Keeper.back(mut k: Keeper, device: str) needs { Screens } {
 
 /// Gives the display this curve and vibrance, if it has others.
 priv fn put_back(device: str, was: Option<Vec<u16>>, level: Option<i64>) needs { Screens } {
-    if was is .Some(was) {
-        let there = Screens.ramp(device) is .Some(now) && now == was
+    if was is .Some(curve) {
+        let there = Screens.ramp(device) is .Some(now) && now == curve
         if !there {
-            let _ = Screens.set_ramp(device, was)
+            let _ = Screens.set_ramp(device, curve)
         }
     }
-    if level is .Some(level) && Screens.vibrance(device) is .Some(v) && v.now != level {
-        let _ = Screens.set_vibrance(device, level)
+    if level is .Some(step) && Screens.vibrance(device) is .Some(v) && v.now != step {
+        let _ = Screens.set_vibrance(device, step)
     }
 }
 

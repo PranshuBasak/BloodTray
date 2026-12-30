@@ -2,6 +2,7 @@ namespace traylit.app
 
 // The page of the cover, a see-through window over all monitors of which captures get only black.
 
+@derive(Copy)
 pub struct DeskCoverState {
     /// Whether it is up. `desk_turn` keeps it in step, as F6 takes the cover away too.
     pub on: bool = false,
@@ -9,6 +10,7 @@ pub struct DeskCoverState {
     pub error: Option<traylit.desk.CoverError> = .None,
 }
 
+@derive(Copy)
 pub enum DeskCoverNews {
     /// What came of the switch.
     Set(Option<traylit.desk.CoverError>),

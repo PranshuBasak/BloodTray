@@ -164,7 +164,7 @@ test "the window goes away for a screenshot and comes back with it" {
         let _ = taken(mut rig)
         activate(mut rig, "Select area")
         let options = DeskShotOptions { delay: 3 }
-        assert taken(mut rig) == [Ask.ShowWindow(false), Ask.Desk(.Shot(.Take { whole: false, wait_ms: 3220, options: options.clone(), folder: "C:\\out" }))]
+        assert taken(mut rig) == [Ask.ShowWindow(false), Ask.Desk(.Shot(.Take { whole: false, wait_ms: 3220, options, folder: "C:\\out" }))]
         assert !rig.app.state.visible
         // One at a time.
         deliver(mut rig, .Desk(.Shot(.Hotkey)))
