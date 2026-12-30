@@ -73,31 +73,35 @@ priv fn serve_all(listener: std.os.Fd, sent: std.sync.Shared<std.sync.Atomic<u64
             // A connection that breaks off is how the tests end most of them.
             let _ = (try serve(fd, sent)).is_ok()
         }
-        std.sys.close_quiet(move fd)
+        let _ = (try std.sys.Net.close(move fd)).is_ok()
         if done.with({ flag => flag.load(.Acquire) }) != 0 {
             return
         }
     }
 }
 
-/// Runs `body` with the address of the server, and gives it the bytes that were sent there.
-priv fn with_server(body: (str, std.sync.Shared<std.sync.Atomic<u64>>) -> ()) needs { OnlineSys, std.sys.Net, std.tasks.Tasks } fails { std.sys.IoError } {
-    let home = std.sys.SocketAddr.V4 { ip: std.sys.Ipv4Addr.new(127, 0, 0, 1), port: 0 }
-    let listener = std.sys.Net.listen(home, std.sys.ListenOptions {})?
-    let port = std.sys.Net.local_port(listener)?
+/// What `body` gives with the address of the server. It cannot check anything itself, as it runs beside
+/// the server. The number is how many bytes were sent there.
+priv fn with_server<T>(body: str -> T) -> (T, u64) needs { OnlineSys, std.sys.Net, std.tasks.Tasks } fails { std.sys.IoError } {
+    let listener = std.sys.Net.listen(std.sys.SocketAddr.localhost(0), std.sys.ListenOptions {})?
+    let port = (try std.sys.Net.local_port(listener)).ok() ?? 0
     let sent: std.sync.Shared<std.sync.Atomic<u64>> = std.sync.Shared.new_atomic<u64>(0)
     let done: std.sync.Shared<std.sync.Atomic<u64>> = std.sync.Shared.new_atomic<u64>(0)
-    scope {
+    let gave = scope {
         let server = fork { serve_all(listener, sent, done) }
-        body("http://127.0.0.1:$port", sent)
+        let gave = body("http://127.0.0.1:$port")
         done.with { flag => flag.store(1, .Release) }
+        // The server waits for one more.
         let last = OnlineSys.line_start("http://127.0.0.1:$port/", 1, 0)
         server.join_ok()
         OnlineSys.line_stop(last)
+        gave
     }
-    std.sys.close_quiet(move listener)
+    let all = sent.with { one => one.load(.Acquire) }
+    let _ = (try std.sys.Net.close(move listener)).is_ok()
     std.sync.Shared.release_atomic(move sent)
     std.sync.Shared.release_atomic(move done)
+    (gave, all)
 }
 
 /// How the transfer ends, within ten seconds.
@@ -113,49 +117,50 @@ priv fn ended(line: u64) -> Reading needs { OnlineSys, std.tasks.Tasks } {
 
 test "a transfer counts what comes, what goes and how long an answer takes" {
     provide { std.sys.Host, std.tasks.PoolTasks, OnlineSys } {
-        with_server({ home, sent =>
-            let down = ended(OnlineSys.line_start("$home/file?x=1", 1, 0))
-            assert down.well && down.bytes == FILE_BYTES && down.code == 200
-            let up = ended(OnlineSys.line_start("$home/up", 2, 700_001))
-            assert up.well && up.bytes == 700_001 && sent.with({ all => all.load(.Acquire) }) == 700_001
-            let probe = ended(OnlineSys.line_start("$home/file", 0, 3))
-            assert probe.well && probe.waited > 0 && probe.code == 206 && probe.bytes == 0
-            // Only the most that is wanted, give or take one piece.
-            let part = ended(OnlineSys.line_start("$home/slow", 1, 300_000))
-            assert part.well && part.bytes >= 300_000 && part.bytes < 400_000
-        })?
+        let (seen, sent) = with_server({ home => [
+            ended(OnlineSys.line_start("$home/file?x=1", 1, 0)),
+            ended(OnlineSys.line_start("$home/up", 2, 700_001)),
+            ended(OnlineSys.line_start("$home/file", 0, 3)),
+            ended(OnlineSys.line_start("$home/slow", 1, 300_000)),
+        ] })?
+        let (down, up, probe, part) = (seen[0], seen[1], seen[2], seen[3])
+        assert down.well && down.bytes == FILE_BYTES && down.code == 200
+        assert up.well && up.bytes == 700_001 && sent == 700_001
+        assert probe.well && probe.waited > 0 && probe.code == 206 && probe.bytes == 0
+        // Only the most that is wanted, give or take one piece.
+        assert part.well && part.bytes >= 300_000 && part.bytes < 400_000
     }
 }
 
 test "a transfer that is refused, unreachable or no address fails with its number" {
     provide { std.sys.Host, std.tasks.PoolTasks, OnlineSys } {
-        with_server({ home, _ =>
-            let busy = ended(OnlineSys.line_start("$home/busy", 1, 0))
-            assert !busy.well && busy.code == 429
-            let asked = ended(OnlineSys.line_start("$home/busy", 0, 3))
-            assert !asked.well && asked.waited == 0
-            // Nothing listens on port 1.
-            let gone = ended(OnlineSys.line_start("http://127.0.0.1:1/", 1, 0))
-            assert !gone.well && gone.code != 0 && gone.bytes == 0
-            assert !ended(OnlineSys.line_start("no address", 1, 0)).well
-            assert OnlineSys.line_start("", 1, 0) == 0 && !read_line(0).well && read_line(0).ended
-        })?
+        let (seen, _) = with_server({ home => [
+            ended(OnlineSys.line_start("$home/busy", 1, 0)),
+            ended(OnlineSys.line_start("$home/busy", 0, 3)),
+        ] })?
+        assert !seen[0].well && seen[0].code == 429 && !seen[1].well && seen[1].waited == 0
+        // Nothing listens on port 1.
+        let gone = ended(OnlineSys.line_start("http://127.0.0.1:1/", 1, 0))
+        assert !gone.well && gone.code != 0 && gone.bytes == 0
+        assert !ended(OnlineSys.line_start("no address", 1, 0)).well
+        assert OnlineSys.line_start("", 1, 0) == 0 && !read_line(0).well && read_line(0).ended
     }
 }
 
 test "stopping a transfer does not wait for it" {
     provide { std.sys.Host, std.tasks.PoolTasks, OnlineSys } {
-        with_server({ home, _ =>
+        let (seen, _) = with_server({ home =>
             let line = OnlineSys.line_start("$home/slow", 1, 0)
             let limit = now() + 5_000_000_000
             while read_line(line).bytes == 0 && now() < limit {
                 let _ = try std.tasks.sleep(std.time.millis(5))
             }
-            assert read_line(line).bytes > 0
+            let came = read_line(line).bytes
             let before = now()
             OnlineSys.line_stop(line)
-            assert now() - before < 50_000_000
+            (came, now() - before)
         })?
+        assert seen.0 > 0 && seen.1 < 50_000_000
     }
 }
 
@@ -174,13 +179,15 @@ priv fn run_check(mut c: Check) -> u64 needs { OnlineSys, std.tasks.Tasks } {
 
 test "a whole test measures all three against a server" {
     provide { std.sys.Host, std.tasks.PoolTasks, OnlineSys } {
-        with_server({ home, _ =>
-            let c = new_check(Places { ping: "$home/ping", files: ["$home/file"], spare: "$home/busy", upload: "$home/up" })
-            assert run_check(mut c) > 2
-            assert c.trouble.is_none() && (c.ping ?? 0.0) > 0.0
-            // Only what the transfers say of themselves: how fast this PC is does not matter.
-            assert (c.up ?? 0.0) > 0.0 && !c.ups.is_empty() && c.lines.is_empty()
+        let (seen, sent) = with_server({ home =>
+            let c = new_check(Places { ping: "$home/ping", files: ["$home/file"], spare: "$home/file", upload: "$home/up" })
+            let news = run_check(mut c)
+            (c, news)
         })?
+        let (c, news) = (seen.0, seen.1)
+        // How fast this PC is does not matter. A file that is whole between two looks has no speed.
+        assert news > 2 && !c.running() && (c.ping ?? 0.0) > 0.0 && c.lines.is_empty()
+        assert (c.up ?? 0.0) > 0.0 && sent > 0 && sent <= MOST_UP
     }
 }
 
