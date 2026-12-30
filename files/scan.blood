@@ -1,0 +1,206 @@
+namespace traylit.files
+
+// Walking through folders: a few threads of the C++ side list them, and what to do with what is in them is
+// decided here. A link or a junction is never followed, and nothing that is only online is fetched.
+
+/// How many folders are listed at once. More are not faster, and make a hard disk slower.
+priv const LISTERS: u32 = 6
+
+/// How long one wait for the next list lasts before `stop` is asked again.
+priv const TAKE_MS: u32 = 50
+
+/// The least time between two reports.
+priv const TELL_NS: u64 = 100_000_000
+
+/// The shortest entry of a list: attributes, size and the length of the name.
+priv const ENTRY: u64 = 16
+
+@derive(Copy, Eq)
+pub enum WalkError {
+    Cancelled,
+    /// The folder is not there, is a link, or may not be read.
+    Unreadable,
+}
+
+/// How far a scan has come.
+pub struct Progress {
+    pub count: u64 = 0,
+    pub bytes: u64 = 0,
+    pub path: str = "",
+    pub skipped: u64 = 0,
+    /// Everything has been read and is being summed up.
+    pub sorting: bool = false,
+}
+
+/// One entry of a folder's list.
+priv struct Seen {
+    priv attributes: u64,
+    priv size: u64,
+    /// `""` if the name is not proper text, so that no path can lead to it.
+    priv name: str,
+}
+
+/// The list of one folder.
+priv struct Listed {
+    priv id: u64,
+    /// Whether it could be read to its end.
+    priv whole: bool,
+    priv entries: Vec<Seen>,
+}
+
+/// The next list in `bytes`, which starts at `at`, and where the one after it starts.
+priv fn read_list(bytes: [u8], at: u64) -> (Listed, u64) {
+    let count = std.bytes.load_u32_le(bytes, at + 12).to_u64()
+    let listed = Listed { id: std.bytes.load_u64_le(bytes, at), whole: std.bytes.load_u32_le(bytes, at + 8) != 0, entries: Vec.with_capacity(count) }
+    let next = at + 16
+    for _ in 0..count {
+        let length = std.bytes.load_u32_le(bytes, next + 12).to_u64()
+        let name = std.text.from_utf8_lossy(bytes[next + ENTRY..next + ENTRY + length])
+        listed.entries.push(Seen { attributes: std.bytes.load_u32_le(bytes, next).to_u64(), size: std.bytes.load_u64_le(bytes, next + 4), name })
+        next += ENTRY + length
+    }
+    (move listed, next)
+}
+
+/// Whether `path` is a folder that can be walked through.
+priv fn is_folder(path: str) -> bool needs { FilesSys } {
+    look(path) is .Some(seen) && seen.is_dir() && seen.attributes & LINK == 0
+}
+
+/// Lists the folder `root`, which has the number 0, and every folder that `take` asks for in return: it
+/// gets each list, and gives the numbers and paths of those to list too. Between the lists it gets nothing,
+/// and whenever it gives nothing, this is given up.
+priv fn walk(root: str, take: (move Option<Listed>) -> Option<Vec<(u64, str)>>) needs { FilesSys } fails { WalkError } {
+    if !is_folder(root) {
+        fail .Unreadable
+    }
+    let lister = FilesSys.lister_open(LISTERS)
+    if lister == 0 {
+        fail .Unreadable
+    }
+    defer FilesSys.lister_close(lister)
+    let waiting: u64 = FilesSys.lister_ask(lister, 0, std.bytes.of_str(root)).to_u64()
+    let room = Vec.filled<u8>(1 << 16, 0)
+    while waiting > 0 {
+        if take(.None).is_none() {
+            fail .Cancelled
+        }
+        let got = FilesSys.lister_take(lister, TAKE_MS, mut room)
+        if got > room.len() {
+            room = Vec.filled<u8>(got + got / 4, 0)
+            continue
+        }
+        let at: u64 = 0
+        while at < got {
+            let (listed, next) = read_list(room.view_of()[..got], at)
+            at = next
+            waiting -= 1
+            if listed.id == 0 && !listed.whole && listed.entries.is_empty() {
+                fail .Unreadable
+            }
+            let .Some(more) = take(.Some(move listed)) else { fail .Cancelled }
+            for (id, path) in more {
+                waiting += FilesSys.lister_ask(lister, id, std.bytes.of_str(path)).to_u64()
+            }
+        }
+    }
+}
+
+/// Reads the names and sizes of everything in the folder `root`. It changes nothing. `stop` is asked again
+/// and again whether to give up, and `tell` hears how far it is.
+pub fn scan(root: str, stop: () -> bool, tell: (Progress) -> ()) -> Tree needs { FilesSys, std.sys.Clock } fails { WalkError } {
+    let t = new_tree(root)
+    let bytes: u64 = 0
+    let last = root.clone()
+    let told = std.sys.Clock.now()
+    walk(root, { move came =>
+        let next: Vec<(u64, str)> = []
+        if came is .Some(listed) {
+            last = t.path(listed.id)
+            for id in take_in(mut t, last, listed, mut bytes) {
+                next.push((id, within(last, t.name(id).to_owned())))
+            }
+            .Some(next)
+        } else {
+            let now = std.sys.Clock.now()
+            if now >= told + TELL_NS {
+                told = now
+                tell(Progress { count: t.count(), bytes, path: last.clone(), skipped: t.denied + t.links })
+            }
+            if stop() { .None } else { .Some(next) }
+        }
+    })?
+    tell(Progress { count: t.count(), bytes, path: root.clone(), skipped: t.denied + t.links, sorting: true })
+    if !t.finish(stop) {
+        fail .Cancelled
+    }
+    t
+}
+
+/// What is in a folder.
+@derive(Copy, Eq)
+pub struct Weight {
+    pub bytes: u64 = 0,
+    /// Something in it is kept online, or in step with an online storage.
+    pub online: bool = false,
+}
+
+/// How much is in the folder `root` now. It ends early with more than `most`, or with something online.
+pub fn weigh(root: str, most: u64, stop: () -> bool) -> Weight needs { FilesSys } fails { WalkError } {
+    let folders: Vec<str> = [root.clone()]
+    let found = Weight {}
+    let enough = false
+    let walked = try walk(root, { move came =>
+        let next: Vec<(u64, str)> = []
+        if came is .Some(listed) {
+            let home = folders[listed.id].clone()
+            for one in listed.entries {
+                if one.attributes & (ONLINE | OFFLINE | FETCHED) != 0 {
+                    found.online = true
+                } else if one.attributes & (LINK | DIRECTORY) == 0 {
+                    found.bytes = std.u64.saturating_add(found.bytes, one.size)
+                } else if one.attributes & LINK == 0 && !one.name.is_empty() {
+                    let path = within(home, one.name)
+                    next.push((folders.len(), path.clone()))
+                    folders.push(path)
+                }
+            }
+        }
+        enough = found.online || found.bytes > most
+        if enough || stop() { .None } else { .Some(next) }
+    })
+    if !enough {
+        walked?
+    }
+    found
+}
+
+/// Puts the list of the folder at `path` into the tree, and returns the numbers of the folders in it.
+priv fn take_in(mut t: Tree, path: str, listed: Listed, mut bytes: u64) -> Vec<u64> {
+    if !listed.whole {
+        deny(mut t, path)
+    }
+    let folders: Vec<u64> = []
+    begin(mut t, listed.id)
+    for one in listed.entries {
+        if one.attributes & LINK != 0 {
+            t.links += 1
+        } else if one.name.is_empty() {
+            deny(mut t, path)
+        } else {
+            let dir = one.attributes & DIRECTORY != 0
+            // What is only online takes no space here, and listing such a folder would fetch it.
+            let away = one.attributes & (OFFLINE | FETCHED) != 0
+            let size = if away { 0 } else { one.size }
+            let id = add(mut t, listed.id, one.name, size, dir)
+            if away {
+                t.online += 1
+            } else if dir {
+                folders.push(id)
+            } else {
+                bytes += size
+            }
+        }
+    }
+    folders
+}

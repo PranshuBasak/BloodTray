@@ -1,0 +1,201 @@
+namespace traylit.app
+
+// The page of the uninstaller. Nothing is started here: what the page asks for is only looked at.
+
+priv fn apps_rig(en: bool) -> Rig needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed, std.json.Bad } {
+    let rig = files_rig("uninstall", en, 980.0, 660.0)?
+    let _ = taken(mut rig)
+    deliver(mut rig, .Files(.AppsNews(.List(demo_programs()))))
+    rig
+}
+
+/// The page with the uninstaller of Photo Lab started, and `found` left of it.
+priv fn review_rig(listed: bool, found: Vec<Remains>) -> Rig needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed, std.json.Bad } {
+    let rig = apps_rig(true)?
+    let program = demo_programs()[3].clone()
+    activate(mut rig, "Photo Lab, ~1.4 GB")
+    deliver(mut rig, .Files(.AppsNews(.Way(program.id.clone(), .Installer("{x}")))))
+    activate(mut rig, "Uninstall…")
+    activate(mut rig, "Start uninstaller")
+    deliver(mut rig, .Files(.AppsNews(.Started(.None))))
+    let asks = taken(mut rig)
+    assert asks.contains(Ask.Files(.Apps(.Review(program.clone())))) && shows(rig, "Looking for leftovers…")
+    deliver(mut rig, .Files(.AppsNews(.Reviewed { id: program.id.clone(), listed, found: found.clone() })))
+    rig
+}
+
+priv fn left_of_photo_lab() -> Vec<Remains> {
+    [
+        Remains { path: r"C:\Users\Demo\AppData\Roaming\Photo Lab", size: 73_400_320, inside: 412, stamp: .Some(traylit.files.Stamp { index: 5 }) },
+        Remains { path: r"C:\Program Files\Photo Lab", size: 2048, inside: 1, stamp: .None },
+    ]
+}
+
+test "the list of programs can be searched and ordered" {
+    provide { std.sys.SystemFs } {
+        let rig = files_rig("uninstall", true, 980.0, 660.0)?
+        assert taken(mut rig).contains(Ask.Files(.Apps(.List))) && shows(rig, "Reading the list of programs…")
+        deliver(mut rig, .Files(.AppsNews(.List(demo_programs()))))
+        assert has_button(rig, "Audio Studio, ~820.0 MB") && shows(rig, "Programs: 7")
+        assert found_programs(rig.app.state.files.apps) == [0, 1, 2, 3, 4, 5, 6]
+        activate(mut rig, "Change the order")
+        assert found_programs(rig.app.state.files.apps) == [4, 5, 3, 0, 6, 1, 2]
+        type_into(mut rig, "Search…", "NORTH")
+        assert shows(rig, "Programs: 3") && !has_button(rig, "Racing, ~38.3 GB")
+        deliver(mut rig, .Files(.Apps(.Query("nothing"))))
+        assert shows(rig, "Nothing found.")
+        activate(mut rig, "Refresh the list")
+        activate(mut rig, "All apps in Windows")
+        assert taken(mut rig) == [Ask.Files(.Apps(.List)), Ask.Files(.Apps(.WindowsPage))]
+        deliver(mut rig, .Files(.AppsNews(.PageFailed)))
+        assert shows(rig, "Couldn't start it. Try Windows Settings > Apps.")
+        // Coming back shows all of them.
+        deliver(mut rig, .Go(.Tools))
+        deliver(mut rig, .Open(index_of(rig, "uninstall")))
+        assert shows(rig, "Programs: 7")
+    }
+}
+
+test "an uninstaller is started only after a question that names it, and once" {
+    provide { std.sys.SystemFs } {
+        let rig = apps_rig(true)?
+        let program = demo_programs()[3].clone()
+        activate(mut rig, "Photo Lab, ~1.4 GB")
+        assert taken(mut rig) == [Ask.Files(.Apps(.Way(program.clone())))]
+        // How it would be removed is not known yet.
+        deliver(mut rig, .Files(.Apps(.Ask)))
+        deliver(mut rig, .Files(.Apps(.Start)))
+        assert taken(mut rig).is_empty() && !has_button(rig, "Start uninstaller")
+        // An answer about another program.
+        deliver(mut rig, .Files(.AppsNews(.Way("0:Editor", .Settings))))
+        deliver(mut rig, .Files(.Apps(.Ask)))
+        assert !has_button(rig, "Open Windows Settings")
+        deliver(mut rig, .Files(.AppsNews(.Way(program.id.clone(), .Own(r"C:\Program Files\Photo Lab\unins000.exe")))))
+        deliver(mut rig, .Files(.Apps(.Start)))
+        assert taken(mut rig).is_empty()
+        activate(mut rig, "Uninstall…")
+        assert shows(rig, r"C:\Program Files\Photo Lab\unins000.exe") && taken(mut rig).is_empty()
+        activate(mut rig, "Cancel")
+        activate(mut rig, "Uninstall…")
+        // Coming back to the page asks anew.
+        deliver(mut rig, .Go(.Tools))
+        deliver(mut rig, .Open(index_of(rig, "uninstall")))
+        assert has_button(rig, "Uninstall…") && !has_button(rig, "Start uninstaller")
+        let _ = taken(mut rig)
+        activate(mut rig, "Uninstall…")
+        activate(mut rig, "Start uninstaller")
+        assert taken(mut rig) == [Ask.Files(.Apps(.Start(program.clone())))]
+        deliver(mut rig, .Files(.Apps(.Start)))
+        deliver(mut rig, .Files(.Apps(.Leave)))
+        assert taken(mut rig).is_empty() && shows(rig, "Starting the uninstaller…")
+        deliver(mut rig, .Files(.AppsNews(.Started(.Some(.Failed)))))
+        assert shows(rig, "Couldn't start it. Try Windows Settings > Apps.") && taken(mut rig) == [Ask.Files(.Apps(.List))]
+        activate(mut rig, "Uninstall…")
+        activate(mut rig, "Start uninstaller")
+        deliver(mut rig, .Files(.AppsNews(.Started(.Some(.Changed)))))
+        assert shows(rig, "Windows lists this program differently now. The list is refreshed, choose it again.")
+    }
+}
+
+test "a program that Windows has to remove is only looked up there" {
+    provide { std.sys.SystemFs } {
+        let rig = apps_rig(true)?
+        activate(mut rig, "Editor, ~96.0 MB")
+        deliver(mut rig, .Files(.AppsNews(.Way("0:Editor", .Settings))))
+        activate(mut rig, "Uninstall…")
+        let _ = taken(mut rig)
+        activate(mut rig, "Copy name")
+        assert taken(mut rig) == [Ask.Copy("Editor")] && has_button(rig, "Open Windows Settings") && !has_button(rig, "Start uninstaller")
+        activate(mut rig, "Cancel")
+        activate(mut rig, "Scan its folder on the map")
+        assert open_id(rig.app.state) == "disk"
+        assert taken(mut rig).contains(Ask.Files(.Disk(.Scan { turn: 1, root: r"C:\Program Files\Editor" })))
+    }
+}
+
+test "what a program left is shown with its size and goes one folder at a time" {
+    provide { std.sys.SystemFs } {
+        let rig = review_rig(false, left_of_photo_lab())?
+        let _ = taken(mut rig)
+        assert shows(rig, r"C:\Users\Demo\AppData\Roaming\Photo Lab") && shows(rig, "70.0 MB  ·  entries inside: 412")
+        // The one in Program Files can only be looked at.
+        assert shows(rig, "Traylit moves nothing here. Remove it yourself if you don't need it.")
+        deliver(mut rig, .Files(.Apps(.AskDrop(1))))
+        deliver(mut rig, .Files(.Apps(.AskDrop(9))))
+        deliver(mut rig, .Files(.Apps(.Drop)))
+        assert taken(mut rig).is_empty() && !has_button(rig, "Move to bin")
+        activate(mut rig, "Move to Recycle Bin…")
+        assert shows(rig, "The whole folder goes to the Recycle Bin, with settings and any saved games. Look inside first.")
+        activate(mut rig, "Look at the folder")
+        assert taken(mut rig) == [Ask.Reveal(r"C:\Users\Demo\AppData\Roaming\Photo Lab")]
+        activate(mut rig, "Cancel")
+        deliver(mut rig, .Files(.Apps(.Drop)))
+        assert taken(mut rig).is_empty()
+        activate(mut rig, "Move to Recycle Bin…")
+        activate(mut rig, "Move to bin")
+        let order = Ask.Files(.Apps(.Drop { program: demo_programs()[3].clone(), left: left_of_photo_lab()[0].clone() }))
+        assert taken(mut rig) == [order]
+        deliver(mut rig, .Files(.Apps(.Drop)))
+        // A late answer to an earlier look does not bring the question back.
+        deliver(mut rig, .Files(.AppsNews(.Reviewed { id: "0:Photo Lab", listed: false, found: left_of_photo_lab() })))
+        assert taken(mut rig).is_empty() && shows(rig, "Moving to the Recycle Bin…")
+        deliver(mut rig, .Files(.AppsNews(.Dropped(.Some(.NoBin)))))
+        assert shows(rig, "This drive has no Recycle Bin, so it would be gone for good. Nothing was moved.")
+        activate(mut rig, "Move to Recycle Bin…")
+        activate(mut rig, "Move to bin")
+        let _ = taken(mut rig)
+        deliver(mut rig, .Files(.AppsNews(.Dropped(.None))))
+        assert notice_is(rig, "Moved to Recycle Bin") && taken(mut rig).contains(Ask.Files(.Apps(.Review(demo_programs()[3].clone()))))
+        deliver(mut rig, .Files(.AppsNews(.Reviewed { id: "0:Photo Lab", listed: false, found: [] })))
+        assert shows(rig, "Nothing is left of it in the usual places.")
+        activate(mut rig, "Done")
+        assert taken(mut rig) == [Ask.Files(.Apps(.List))] && rig.app.state.files.apps.removed.is_none() && shows(rig, "Programs: 7")
+    }
+}
+
+test "while Windows lists a program its folders are not offered" {
+    provide { std.sys.SystemFs } {
+        let rig = review_rig(true, [])?
+        assert shows(rig, "Windows still lists this program. Finish uninstalling it, then check again.") && !has_button(rig, "Move to Recycle Bin…")
+        let _ = taken(mut rig)
+        activate(mut rig, "Check again")
+        assert taken(mut rig) == [Ask.Files(.Apps(.Review(demo_programs()[3].clone())))]
+        // The list says so, until the user is done with it.
+        deliver(mut rig, .Files(.Apps(.Leave)))
+        assert has_button(rig, "Check for leftovers: Photo Lab")
+        // An answer to a look that is not wanted any more.
+        deliver(mut rig, .Files(.AppsNews(.Reviewed { id: "0:Photo Lab", listed: false, found: left_of_photo_lab() })))
+        assert !has_button(rig, "Move to Recycle Bin…")
+    }
+}
+
+test "the map leads to the programs in a folder, and warns before that folder goes" {
+    provide { std.sys.SystemFs } {
+        let rig = map_rig(980.0, 660.0)?
+        deliver(mut rig, .Files(.DiskNews(.Looked(DiskDetail { programs: 7, ..detail_of(1, true) }))))
+        activate(mut rig, "Move to Recycle Bin…")
+        assert shows(rig, "Installed programs are in it: 7. Uninstall them first.")
+        activate(mut rig, "Cancel")
+        deliver(mut rig, .Files(.DiskNews(.Looked(DiskDetail { path: r"C:\Program Files", programs: 7, ..detail_of(4, false) }))))
+        activate(mut rig, "Programs in it: 7")
+        deliver(mut rig, .Files(.AppsNews(.List(demo_programs()))))
+        assert open_id(rig.app.state) == "uninstall" && shows(rig, "Programs: 7") && rig.app.state.files.apps.query == r"C:\Program Files"
+        // Something online says so, rather than that it is protected.
+        let map = map_rig(980.0, 660.0)?
+        deliver(mut map, .Files(.DiskNews(.Looked(DiskDetail { why: .Some(.Online), ..detail_of(5, false) }))))
+        activate(mut map, "Move to Recycle Bin…")
+        assert shows(map, "This is in OneDrive or another online storage and would go from there too. Delete it in Explorer.") && !has_button(map, "Move to bin")
+    }
+}
+
+test "a folder dropped while something goes to the Recycle Bin starts no scan" {
+    provide { std.sys.SystemFs } {
+        let rig = map_rig(980.0, 660.0)?
+        deliver(mut rig, .Files(.DiskNews(.Looked(detail_of(1, true)))))
+        activate(mut rig, "Move to Recycle Bin…")
+        activate(mut rig, "Move to bin")
+        let _ = taken(mut rig)
+        deliver(mut rig, .Host(.Drop { paths: ["D:\\x"] }))
+        assert taken(mut rig).is_empty() && rig.app.state.files.disk.moving && rig.app.state.files.disk.tree.is_some()
+    }
+}

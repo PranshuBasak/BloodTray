@@ -1,0 +1,115 @@
+namespace traylit.app
+
+// How the rules of the sorter look, their profiles, and the page on which one is changed.
+
+priv fn draw_rules(s: State, mut v: ui.View<Msg>, compact: bool, width: f32) {
+    let en = s.prefs.en
+    let p = s.files.sorter
+    let height = list_height(compact)
+    let names: Vec<str> = [profile.name.clone() for profile in p.config.profiles]
+    say(mut v, "profile", tr(en, "Profil pravidel", "Rule profile"), ink(), compact)
+    chips(mut v, "profiles", names, p.config.chosen(), width, { i => Msg.Files(.Sorter(.Profile(i))) })
+    action(mut v, "manage", if p.profiles { tr(en, "Zavřít správu profilů", "Close profile options") } else { tr(en, "Spravovat profily…", "Manage profiles…") }, .Plain, true, height, compact, .Files(.Sorter(.Profiles)))
+    if p.profiles {
+        draw_profiles(s, mut v, compact, width)
+        return
+    }
+    v.row("new", ui.Box { gap: BUTTON_GAP }) { mut v =>
+        action(mut v, "rule", tr(en, "+ Nové pravidlo", "+ New rule"), .Primary, true, button_height(compact), compact, .Files(.Sorter(.New)))
+        action(mut v, "family", tr(en, "+ Rodinné fotky", "+ Family photos"), .Plain, true, button_height(compact), compact, .Files(.Sorter(.Family)))
+    }
+    remark(mut v, "first", tr(en, "Platí první pravidlo, které sedí. Kliknutím na název ho upravíš.", "The first rule that fits counts. Click a name to change it."), compact)
+    let rules = p.config.rules()
+    v.col("rules", ui.Box { gap: 4.0 }) { mut v =>
+        for i in 0..rules.len() {
+            draw_rule(s, mut v, rules[i], i, compact, width)
+        }
+    }
+    remark(mut v, "games", tr(en, "Hry se poznají podle názvu a podle značek spouštěčů v zástupci. Výběr zkontroluj v náhledu.", "Games are told by name and by marks of launchers in the shortcut. Check them in the preview."), compact)
+    if p.sure == .Some(.Defaults) {
+        say(mut v, "sure", tr(en, "Nahradit pravidla tohoto profilu výchozími?", "Replace the rules of this profile with the first ones?"), ink(), compact)
+        answers(mut v, tr(en, "Zrušit", "Cancel"), tr(en, "Obnovit výchozí", "Restore defaults"), true, compact, .Files(.Sorter(.Leave)), .Files(.Sorter(.Agree)))
+    } else {
+        action(mut v, "defaults", tr(en, "Obnovit výchozí pravidla…", "Restore default rules…"), .Plain, true, height, compact, .Files(.Sorter(.Ask(.Defaults))))
+    }
+}
+
+/// A new profile as a copy of the one in use, and removing that one.
+priv fn draw_profiles(s: State, mut v: ui.View<Msg>, compact: bool, width: f32) {
+    let en = s.prefs.en
+    let p = s.files.sorter
+    labelled(mut v, "name", (tr(en, "Název nového profilu s kopií pravidel", "Name of a new profile with a copy of the rules"), tr(en, "Např. Škola", "e.g. School")), p.name, false, compact, { move text => Msg.Files(.Sorter(.Name(move text))) })
+    action(mut v, "copy", tr(en, "Vytvořit kopii", "Create copy"), .Primary, p.config.takes_name(p.name), button_height(compact), compact, .Files(.Sorter(.CopyProfile)))
+    if p.config.profiles.len() < 2 {
+        return
+    }
+    if p.sure == .Some(.RemoveProfile) {
+        say(mut v, "sure", "${tr(en, "Smazat profil a jeho pravidla?", "Delete this profile and its rules?")} ${p.config.profile}", ink(), compact)
+        answers(mut v, tr(en, "Zrušit", "Cancel"), tr(en, "Smazat profil", "Delete profile"), true, compact, .Files(.Sorter(.Leave)), .Files(.Sorter(.Agree)))
+    } else {
+        action(mut v, "remove", "${tr(en, "Smazat profil…", "Delete profile…")} ${p.config.profile}", .Plain, true, button_height(compact), compact, .Files(.Sorter(.Ask(.RemoveProfile))))
+    }
+}
+
+/// A rule: whether it is on, its subfolder, and the buttons that change its place.
+priv fn draw_rule(s: State, mut v: ui.View<Msg>, rule: traylit.files.Rule, place: u64, compact: bool, width: f32) {
+    let en = s.prefs.en
+    let high = list_height(compact)
+    let title = if rule.ignore { "${tr(en, "Nechat na místě", "Keep in place")}: ${rule.folder}" } else { rule.folder.clone() }
+    v.row_ix(place, ui.Box { h: .Fixed(high), align: .Center, gap: 5.0 }) { mut v =>
+        check_box(s, mut v, "on", "${tr(en, "Pravidlo zapnuté", "Rule on")}: $title", rule.enabled, high, .Files(.Sorter(.Switch(place))))
+        v.col("name", ui.Box { w: .Fixed(width - 3.0 * high - 15.0) }) { mut v =>
+            list_line(mut v, "open", title, if rule.ext.is_empty() { rule.words.clone() } else { "" }, compact, width - 3.0 * high - 15.0, .Files(.Sorter(.Open(place))))
+        }
+        small_button(mut v, "up", "↑", "${tr(en, "Výš", "Move up")}: $title", high, compact, .Files(.Sorter(.Raise(place))))
+        small_button(mut v, "down", "↓", "${tr(en, "Níž", "Move down")}: $title", high, compact, .Files(.Sorter(.Lower(place))))
+    }
+}
+
+/// A field with a label over it. The example, which is the second of `words`, shows while it is empty.
+priv fn labelled(mut v: ui.View<Msg>, key: str, words: (str, str), value: str, bad: bool, compact: bool, send: |move str| -> Msg) {
+    v.col(key, ui.Box { gap: 4.0 }) { mut v =>
+        say(mut v, "label", words.0, ink(), compact)
+        line_field(mut v, "field", if value.is_empty() { words.1.clone() } else { words.0.clone() }, value, compact, bad, .Left, send)
+    }
+}
+
+priv fn part_msg(part: RulePart) -> Msg {
+    .Files(.Sorter(.Part(part.clone())))
+}
+
+priv fn draw_rule_edit(s: State, mut v: ui.View<Msg>, edit: RuleEdit, compact: bool, width: f32) {
+    let en = s.prefs.en
+    let rule = edit.rule
+    let wrong = !rule.folder.trim().is_empty() && !traylit.files.is_subfolder(rule.folder.trim())
+    labelled(mut v, "folder", (if rule.ignore { tr(en, "Název pravidla", "Name of the rule") } else { tr(en, "Podsložka", "Subfolder") }, tr(en, "Fotky/Rodina", "Photos/Family")), rule.folder, wrong, compact, { move text => part_msg(.Folder(move text)) })
+    if wrong {
+        say(mut v, "wrong", tr(en, "Použij jen názvy podsložek, například Fotky/Rodina.", "Use only names of subfolders, such as Photos/Family."), alarm(), compact)
+    }
+    labelled(mut v, "ext", (tr(en, "Přípony, oddělené čárkou", "Extensions, with commas between"), "jpg, jpeg, heic, png"), rule.ext, false, compact, { move text => part_msg(.Ext(move text)) })
+    labelled(mut v, "words", (tr(en, "Název obsahuje aspoň jedno", "The name has one of these in it"), tr(en, "rodina, babička, prázdniny", "family, grandma, vacation")), rule.words, false, compact, { move text => part_msg(.Words(move text)) })
+    remark(mut v, "both", tr(en, "Když vyplníš obojí, musí sedět obojí. Hvězdička * bere všechny přípony.", "If you fill in both, both have to fit. An asterisk * takes every extension."), compact)
+    labelled(mut v, "exclude", (tr(en, "Vynechat názvy obsahující", "Leave out names with"), tr(en, "práce, soukromé", "work, private")), rule.exclude, false, compact, { move text => part_msg(.Exclude(move text)) })
+    labelled(mut v, "size", (tr(en, "Nejmenší velikost v MB", "Least size in MB"), "0"), if rule.min_mb == 0 { "" } else { "${rule.min_mb}" }, false, compact, { move text => part_msg(.Size(move text)) })
+    labelled(mut v, "days", (tr(en, "Nejmenší stáří ve dnech", "Least age in days"), "0"), if rule.days == 0 { "" } else { "${rule.days}" }, false, compact, { move text => part_msg(.Days(move text)) })
+    draw_switch(mut v, "ignore", tr(en, "Nechat tyhle soubory na místě", "Keep these files in place"), "", rule.ignore, compact, part_msg(.Ignore))
+    if !rule.ignore {
+        let groups: Vec<str> = ["none", "year", "month", "type"]
+        let names: Vec<str> = [tr(en, "Žádné", "None"), tr(en, "Rok", "Year"), tr(en, "Rok a měsíc", "Year and month"), tr(en, "Přípona", "Extension")]
+        draw_picks(mut v, "group", tr(en, "Další členění podle poslední změny nebo typu", "Further subfolders by last change or type"), names, groups.find_index({ one => one == rule.group }) ?? 0, compact, width, { i => part_msg(.Group(groups[i].clone())) })
+    }
+    draw_switch(mut v, "enabled", tr(en, "Pravidlo je zapnuté", "This rule is on"), "", rule.enabled, compact, part_msg(.Enabled))
+    if edit.place.is_none() {
+        remark(mut v, "new", tr(en, "Nové pravidlo bude první v pořadí.", "A new rule comes first."), compact)
+    } else if s.files.sorter.sure == .Some(.RemoveRule) {
+        say(mut v, "sure", tr(en, "Smazat tohle pravidlo?", "Delete this rule?"), ink(), compact)
+        answers(mut v, tr(en, "Zrušit", "Cancel"), tr(en, "Smazat", "Delete"), true, compact, .Files(.Sorter(.Leave)), .Files(.Sorter(.Agree)))
+        return
+    } else {
+        v.row("more", ui.Box { gap: BUTTON_GAP }) { mut v =>
+            action(mut v, "twice", tr(en, "Duplikovat", "Duplicate"), .Plain, true, list_height(compact), compact, .Files(.Sorter(.Duplicate)))
+            action(mut v, "remove", tr(en, "Smazat pravidlo…", "Delete rule…"), .Plain, true, list_height(compact), compact, .Files(.Sorter(.Ask(.RemoveRule))))
+        }
+    }
+    answers(mut v, tr(en, "Zrušit", "Cancel"), tr(en, "Uložit pravidlo", "Save rule"), traylit.files.is_whole(rule), compact, .Files(.Sorter(.Leave)), .Files(.Sorter(.Save)))
+}

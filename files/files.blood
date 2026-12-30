@@ -1,12 +1,204 @@
 namespace traylit.files
 
-// Without a window: the disk map, the uninstaller, duplicates, restoring and the sorter.
+// Without a window: the disk map, the uninstaller, duplicates, restoring and the sorter. This file is
+// what Windows does for them.
 
-/// The C++ side, in `native/`, which `main` provides.
+/// The C++ side, in `native/`, which `main` provides. Any thread may call it: the calls share nothing but
+/// the lister, which has a lock, and the checksum they are given, which has one owner.
 pub shareable extern service FilesSys {
     fn ready() -> u32 = "traylit_files_ready"
+    fn told(attributes: u32, tag: u32) -> u32 = "traylit_files_told"
+    fn look(path: [u8], mut out: [u64]) -> u32 = "traylit_files_look"
+    fn resolve(path: [u8], mut out: [u8]) -> u64 = "traylit_files_resolve"
+    fn move_file(from: [u8], to: [u8]) -> u32 = "traylit_files_move"
+    fn make_dir(path: [u8]) -> u32 = "traylit_files_make_dir"
+    fn drop_empty_dir(path: [u8]) -> u32 = "traylit_files_drop_empty_dir"
+    fn recycle(path: [u8], mut out: [u8]) -> u64 = "traylit_files_recycle"
+    fn bin_room(path: [u8]) -> u64 = "traylit_files_bin_room"
+    fn folder(kind: u32, mut out: [u8]) -> u64 = "traylit_files_folder"
+    fn drives(mut out: [u64]) -> u64 = "traylit_files_drives"
+    fn sum_open(path: [u8]) -> u64 = "traylit_files_sum_open"
+    fn sum_step(sum: u64, most: u32) -> u32 = "traylit_files_sum_step"
+    fn sum_close(sum: u64, mut out: [u8]) -> u32 = "traylit_files_sum_close"
+    fn lister_open(threads: u32) -> u64 = "traylit_files_lister_open"
+    fn lister_ask(lister: u64, id: u64, path: [u8]) -> u32 = "traylit_files_lister_ask"
+    fn lister_take(lister: u64, wait_ms: u32, mut out: [u8]) -> u64 = "traylit_files_lister_take"
+    fn lister_close(lister: u64) = "traylit_files_lister_close"
+    fn programs(mut out: [u8]) -> u64 = "traylit_files_programs"
+    fn open(what: [u8], with: [u8]) -> u32 = "traylit_files_open"
 }
 
 pub fn ready() -> bool needs { FilesSys } {
     FilesSys.ready() != 0
+}
+
+// Attributes of files, as Windows numbers them.
+priv const HIDDEN: u64 = 0x2
+priv const SYSTEM: u64 = 0x4
+priv const DIRECTORY: u64 = 0x10
+/// A link, a junction, or anything else that is not what it looks like.
+priv const LINK: u64 = 0x400
+priv const OFFLINE: u64 = 0x1000
+/// A file kept online that Windows would fetch when it is opened or read.
+priv const FETCHED: u64 = 0x440000
+/// Not one of Windows: the C++ side sets it for what OneDrive and its like keep in step with the internet, in
+/// the place of `LINK`, as such a folder is what it looks like.
+priv const ONLINE: u64 = 0x8000_0000
+
+/// What tells a file or a folder from any other, and from itself after a change.
+@derive(Copy, Eq, std.Json)
+pub struct Stamp {
+    pub volume: u64 = 0,
+    pub index: u64 = 0,
+    pub size: u64 = 0,
+    /// In Windows' own time: tenths of a microsecond since 1601.
+    pub modified: u64 = 0,
+    pub created: u64 = 0,
+}
+
+@derive(Copy, Eq)
+pub struct Looked {
+    pub attributes: u64,
+    pub stamp: Stamp,
+}
+
+pub fn Looked.is_dir(l: Looked) -> bool {
+    l.attributes & DIRECTORY != 0
+}
+
+/// What is at `path`: of a link, the link itself.
+pub fn look(path: str) -> Option<Looked> needs { FilesSys } {
+    let seen: [u64; 6] = [0, 0, 0, 0, 0, 0]
+    if FilesSys.look(std.bytes.of_str(path), mut seen) == 0 {
+        return .None
+    }
+    .Some(Looked {
+        attributes: seen[0],
+        stamp: Stamp { size: seen[1], created: seen[2], modified: seen[3], volume: seen[4], index: seen[5] },
+    })
+}
+
+/// The text that `fill` puts into the room it is given, saying how long it is.
+priv fn text_from(fill: (mut [u8]) -> u64) -> str {
+    let room: u64 = 4096
+    loop {
+        let out = Vec.filled<u8>(room, 0)
+        let length = fill(mut out)
+        if length <= room {
+            return std.text.from_utf8_lossy(out.view_of()[..length])
+        }
+        // What there is to say can have grown by the next time.
+        room = length + 4096
+    }
+}
+
+/// Where `path` leads to with every link on the way followed, or `""`.
+pub fn resolve(path: str) -> str needs { FilesSys } {
+    text_from({ mut out => FilesSys.resolve(std.bytes.of_str(path), mut out) })
+}
+
+/// The folders of Windows and of the user that have to be known before anything is moved. One that Windows
+/// does not name is `""`.
+pub struct Places {
+    pub windows: str = "",
+    pub programs: str = "",
+    pub programs_x86: str = "",
+    pub program_data: str = "",
+    /// Where the profiles of all users are.
+    pub users: str = "",
+    pub profile: str = "",
+    pub roaming: str = "",
+    pub local: str = "",
+    pub desktop: str = "",
+    pub downloads: str = "",
+    /// This program.
+    pub exe: str = "",
+}
+
+pub fn places() -> Places needs { FilesSys } {
+    let found: Vec<str> = []
+    for kind in 0u32..11 {
+        found.push(text_from({ mut out => FilesSys.folder(kind, mut out) }))
+    }
+    Places {
+        windows: found[0].clone(),
+        programs: found[1].clone(),
+        programs_x86: found[2].clone(),
+        program_data: found[3].clone(),
+        users: found[4].clone(),
+        profile: found[5].clone(),
+        roaming: found[6].clone(),
+        local: found[7].clone(),
+        desktop: found[8].clone(),
+        downloads: found[9].clone(),
+        exe: found[10].clone(),
+    }
+}
+
+priv const LETTERS: str = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+
+/// A drive that is built in or plugged in.
+@derive(Eq)
+pub struct Drive {
+    /// `C:` and so on.
+    pub name: str,
+    pub total: u64,
+    pub free: u64,
+}
+
+pub fn drives() -> Vec<Drive> needs { FilesSys } {
+    let seen = Vec.filled<u64>(78, 0)
+    let count = FilesSys.drives(mut seen) / 3
+    let found: Vec<Drive> = []
+    for i in 0..count {
+        let letter = seen[3 * i]
+        found.push(Drive { name: "${LETTERS[letter..letter + 1]}:", total: seen[3 * i + 1], free: seen[3 * i + 2] })
+    }
+    found
+}
+
+/// How the way into the Recycle Bin ended.
+@derive(Eq)
+pub enum Binned {
+    /// Where the thing is now.
+    InBin(str),
+    /// Windows would have deleted it for good, and was stopped.
+    NoBin,
+    Failed,
+}
+
+/// Moves the file or folder at `path` to the Recycle Bin. `guard.blood` says whether it may.
+priv fn recycle(path: str) -> Binned needs { FilesSys } {
+    let out = Vec.filled<u8>(100_000, 0)
+    let length = FilesSys.recycle(std.bytes.of_str(path), mut out)
+    if length == 0 || length > out.len() {
+        return .Failed
+    }
+    match out[0] {
+        0 => .InBin(std.text.from_utf8_lossy(out.view_of()[1..length])),
+        1 => .NoBin,
+        _ => .Failed,
+    }
+}
+
+@derive(Copy, Eq)
+priv enum Moved {
+    Done,
+    /// Something is at the new path already.
+    Taken,
+    Failed,
+}
+
+/// Moves a file to another whole path on its drive, and never replaces anything.
+priv fn move_file(from: str, to: str) -> Moved needs { FilesSys } {
+    match FilesSys.move_file(std.bytes.of_str(from), std.bytes.of_str(to)) {
+        0 => .Done,
+        1 => .Taken,
+        _ => .Failed,
+    }
+}
+
+/// `path`, `name` within the folder `folder`.
+pub fn within(folder: str, name: str) -> str {
+    std.path.join_in(std.path.PathFlavor.Windows, folder, name)
 }

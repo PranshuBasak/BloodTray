@@ -1,0 +1,302 @@
+namespace traylit.app
+
+// The uninstaller's page: the programs Windows lists, the start of a program's own uninstaller, and then a
+// look at the folders that may be left.
+
+pub struct AppsState {
+    /// The programs, once they are known.
+    pub list: Option<Vec<traylit.files.Program>> = .None,
+    pub query: str = "",
+    pub by_size: bool = false,
+    pub lines: u64 = LIST_STEP,
+    pub open: Option<OpenProgram> = .None,
+    /// The program whose uninstaller has been started, until the user is done with it.
+    pub removed: Option<traylit.files.Program> = .None,
+    /// The page that looks for what it left.
+    pub review: Option<Review> = .None,
+    pub trouble: Option<AppsTrouble> = .None,
+}
+
+/// A program that is looked at.
+pub struct OpenProgram {
+    pub program: traylit.files.Program,
+    /// How it is removed, once that is known.
+    pub way: Option<traylit.files.WayOut> = .None,
+    /// The question whether to start that shows.
+    pub sure: bool = false,
+    pub starting: bool = false,
+}
+
+/// What a removed program may have left.
+pub struct Review {
+    /// Whether Windows still lists it, and the folders that were found. None while they are looked for.
+    pub found: Option<(bool, Vec<Remains>)> = .None,
+    /// The folder that the question is about, and whether it is on its way to the Recycle Bin.
+    pub sure: Option<u64> = .None,
+    pub moving: bool = false,
+}
+
+/// A folder with the name of a program that is gone.
+@derive(Eq)
+pub struct Remains {
+    pub path: str,
+    pub size: u64,
+    pub inside: u64,
+    /// None if it lies where Traylit moves nothing.
+    pub stamp: Option<traylit.files.Stamp>,
+}
+
+@derive(Copy, Eq)
+pub enum AppsTrouble {
+    /// Windows lists the program otherwise now.
+    Changed,
+    CannotStart,
+    Kept(traylit.files.Kept),
+}
+
+pub enum AppsEdit {
+    Refresh,
+    Query(str),
+    Sort,
+    More,
+    /// Look at the program with this id.
+    Open(str),
+    Leave,
+    Ask,
+    Start,
+    CopyName,
+    /// Scan its folder on the disk map.
+    Measure,
+    /// The list of programs in the settings of Windows.
+    WindowsPage,
+    Review,
+    CheckAgain,
+    AskDrop(u64),
+    Drop,
+    ShowLeftover(u64),
+    Done,
+}
+
+@derive(Eq)
+pub enum AppsOrder {
+    List,
+    /// How this one is removed.
+    Way(traylit.files.Program),
+    Start(traylit.files.Program),
+    Review(traylit.files.Program),
+    /// Move a folder that this one left to the Recycle Bin.
+    Drop { program: traylit.files.Program, left: Remains },
+    WindowsPage,
+}
+
+pub enum AppsNews {
+    List(Vec<traylit.files.Program>),
+    /// The way out of the program with this id.
+    Way(str, traylit.files.WayOut),
+    Started(Option<traylit.files.StartError>),
+    Reviewed { id: str, listed: bool, found: Vec<Remains> },
+    Dropped(Option<traylit.files.Kept>),
+    PageFailed,
+}
+
+priv fn apps_order(order: AppsOrder) -> Vec<Ask> {
+    [.Files(.Apps(order.clone()))]
+}
+
+/// The page comes back: a question that was open is asked anew.
+priv fn apps_opened(mut s: State) -> Vec<Ask> {
+    s.files.apps.trouble = .None
+    s.files.apps.query = ""
+    if s.files.apps.open is .Some(open) && !open.starting {
+        s.files.apps.open = .Some(OpenProgram { sure: false, ..open.clone() })
+    }
+    if s.files.apps.review is .Some(review) && !review.moving {
+        s.files.apps.review = .Some(Review { found: review.found.clone() })
+    }
+    apps_order(.List)
+}
+
+/// Opens the uninstaller with this program.
+priv fn show_program(mut s: State, program: traylit.files.Program) -> Vec<Ask> {
+    let asks = open_by_id(mut s, "uninstall")
+    if !is_apps_busy(s) {
+        s.files.apps.review = .None
+        asks.append_move(look_at_program(mut s, program))
+    }
+    asks
+}
+
+/// Opens the uninstaller with the programs whose folders are in `path`.
+priv fn show_programs_in(mut s: State, path: str) -> Vec<Ask> {
+    let asks = open_by_id(mut s, "uninstall")
+    if !is_apps_busy(s) {
+        s.files.apps.review = .None
+        s.files.apps.open = .None
+    }
+    s.files.apps.query = path.clone()
+    asks
+}
+
+/// Whether an uninstaller is being started, or a folder is on its way to the Recycle Bin.
+priv fn is_apps_busy(s: State) -> bool {
+    (s.files.apps.open is .Some(open) && open.starting) || (s.files.apps.review is .Some(review) && review.moving)
+}
+
+/// Opens the page of the tool `id`.
+priv fn open_by_id(mut s: State, id: str) -> Vec<Ask> {
+    let place = s.tools.find_index({ t => t.id == id }) ?? s.tools.len()
+    open_tool(mut s, place)
+}
+
+priv fn look_at_program(mut s: State, program: traylit.files.Program) -> Vec<Ask> {
+    s.files.apps.trouble = .None
+    s.files.apps.open = .Some(OpenProgram { program: program.clone() })
+    apps_order(.Way(program.clone()))
+}
+
+/// The programs that the search finds, in the order chosen, by their places in the list.
+priv fn found_programs(a: AppsState) -> Vec<u64> {
+    let .Some(list) = a.list else { return [] }
+    let wanted = traylit.core.lower(a.query.trim())
+    let places: Vec<u64> = []
+    for i in 0..list.len() {
+        let one = list[i]
+        if traylit.core.lower("${one.name}\n${one.publisher}\n${one.folder}").contains(wanted) {
+            places.push(i)
+        }
+    }
+    if a.by_size {
+        places.sort_by_key { i => std.u64.MAX - list[i].size }
+    }
+    places
+}
+
+priv fn edit_apps(mut s: State, move edit: AppsEdit) -> Vec<Ask> {
+    if is_apps_busy(s) {
+        return []
+    }
+    match move edit {
+        .Refresh => return apps_order(.List),
+        .Query(query) => {
+            s.files.apps.query = move query
+            s.files.apps.lines = LIST_STEP
+        }
+        .Sort => s.files.apps.by_size = !s.files.apps.by_size,
+        .More => s.files.apps.lines += LIST_STEP,
+        .Open(id) => {
+            let list = s.files.apps.list ?? []
+            for one in list {
+                if one.id == id {
+                    return look_at_program(mut s, one)
+                }
+            }
+        }
+        .Leave => leave_in_apps(mut s),
+        .Ask => if s.files.apps.open is .Some(open) && open.way.is_some() {
+            s.files.apps.trouble = .None
+            s.files.apps.open = .Some(OpenProgram { sure: true, ..open.clone() })
+        },
+        .Start => if s.files.apps.open is .Some(open) && open.sure {
+            let program = open.program.clone()
+            s.files.apps.open = .Some(OpenProgram { starting: true, ..open.clone() })
+            return apps_order(.Start(program))
+        },
+        .CopyName => if s.files.apps.open is .Some(open) {
+            let name = open.program.name.clone()
+            return copy_value(mut s, name, COPIED_VALUE_NS)
+        },
+        .Measure => if s.files.apps.open is .Some(open) && !open.program.folder.is_empty() {
+            let folder = open.program.folder.clone()
+            let asks = open_by_id(mut s, "disk")
+            asks.append_move(start_scan(mut s, folder))
+            return asks
+        },
+        .WindowsPage => return apps_order(.WindowsPage),
+        .Review | .CheckAgain => return start_review(mut s),
+        .AskDrop(place) => {
+            s.files.apps.trouble = .None
+            if s.files.apps.review is .Some(review) && review.found is .Some((_, found)) && place < found.len() && found[place].stamp.is_some() {
+                s.files.apps.review = .Some(Review { sure: .Some(place), ..review.clone() })
+            }
+        }
+        .Drop => return drop_leftover(mut s),
+        .ShowLeftover(place) => if s.files.apps.review is .Some(review) && review.found is .Some((_, found)) && place < found.len() {
+            return [.Reveal(found[place].path.clone())]
+        },
+        .Done => {
+            s.files.apps.removed = .None
+            s.files.apps.review = .None
+            s.files.apps.trouble = .None
+            return apps_order(.List)
+        }
+    }
+    []
+}
+
+/// One step back within the page.
+priv fn leave_in_apps(mut s: State) {
+    s.files.apps.trouble = .None
+    if s.files.apps.review is .Some(review) {
+        s.files.apps.review = if review.sure.is_some() { .Some(Review { sure: .None, ..review.clone() }) } else { .None }
+    } else if s.files.apps.open is .Some(open) {
+        s.files.apps.open = if open.sure { .Some(OpenProgram { sure: false, ..open.clone() }) } else { .None }
+    }
+}
+
+priv fn start_review(mut s: State) -> Vec<Ask> {
+    let .Some(program) = s.files.apps.removed.clone() else { return [] }
+    s.files.apps.trouble = .None
+    s.files.apps.open = .None
+    s.files.apps.review = .Some(Review {})
+    apps_order(.Review(program))
+}
+
+/// The user agrees that the folder of the question goes to the Recycle Bin.
+priv fn drop_leftover(mut s: State) -> Vec<Ask> {
+    let .Some(program) = s.files.apps.removed.clone() else { return [] }
+    let .Some(review) = s.files.apps.review.clone() else { return [] }
+    let .Some(place) = review.sure else { return [] }
+    let .Some((_, found)) = review.found.clone() else { return [] }
+    s.files.apps.review = .Some(Review { moving: true, ..review })
+    apps_order(.Drop { program, left: found[place].clone() })
+}
+
+priv fn apps_came(mut s: State, move news: AppsNews) -> Vec<Ask> {
+    match move news {
+        .List(list) => s.files.apps.list = .Some(move list),
+        .Way(id, way) => if s.files.apps.open is .Some(open) && open.program.id == id {
+            s.files.apps.open = .Some(OpenProgram { way: .Some(way), ..open.clone() })
+        },
+        .Started(failed) => {
+            let .Some(open) = s.files.apps.open.clone() else { return [] }
+            if failed is .Some(error) {
+                s.files.apps.trouble = .Some(if error == .Changed { AppsTrouble.Changed } else { AppsTrouble.CannotStart })
+                s.files.apps.open = .Some(OpenProgram { starting: false, sure: false, ..open })
+                return apps_order(.List)
+            }
+            s.files.apps.removed = .Some(open.program.clone())
+            return start_review(mut s)
+        }
+        .Reviewed { id, listed, found } => {
+            let current = s.files.apps.removed is .Some(program) && program.id == id && !is_apps_busy(s)
+            if current && s.files.apps.review.is_some() {
+                s.files.apps.review = .Some(Review { found: .Some((listed, move found)) })
+            }
+        }
+        .Dropped(kept) => {
+            if kept is .Some(why) {
+                s.files.apps.trouble = .Some(.Kept(why))
+                if s.files.apps.review is .Some(review) {
+                    s.files.apps.review = .Some(Review { found: review.found.clone() })
+                }
+                return []
+            }
+            let words = tr(s.prefs.en, "Přesunuto do koše", "Moved to Recycle Bin")
+            let asks = start_review(mut s)
+            say_done(mut s, words)
+            return asks
+        }
+        .PageFailed => s.files.apps.trouble = .Some(.CannotStart),
+    }
+    []
+}

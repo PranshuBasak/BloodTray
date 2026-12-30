@@ -2,13 +2,22 @@ Package {
     name: "traylit.files"
     version: "0.1.0"
     caps: []
+    // Only for the tests, which work on real files in temporary folders and run the real ffmpeg.
     test_caps: [.Clock, .Env, .Fs, .Process, .Random, .Scheduler]
+    deps: [
+        Dep { name: "image", source: .Blood }
+        Dep { name: "traylit.core" }
+        Dep { name: "traylit.pictures" }
+        Dep { name: "traylit.engine", allow_ffi: true }
+        // The engine's rename, which the test of similar videos needs beside it.
+        Dep { name: "traylit.vision", allow_ffi: true }
+    ]
     ffi: .Some { value: Ffi {
         symbols: ["traylit_files_*"]
         windows: Link {
-            c_sources: ["native/files.cpp"]
+            c_sources: ["native/files.cpp", "native/list.cpp", "native/programs.cpp"]
             c_flags: ["-std=c++20", "-DUNICODE", "-D_UNICODE", "-DNOMINMAX"]
-            libs: ["user32"]
+            libs: ["advapi32", "bcrypt", "ole32", "shell32", "user32", "uuid"]
         }
     } }
 }

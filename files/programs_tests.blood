@@ -1,0 +1,155 @@
+namespace traylit.files
+
+/// Notes what it is asked to open and opens nothing.
+pub layer Launcher.Notes(move notes: std.sync.Shared<std.sync.Mutex<Vec<str>>>): Launcher {
+    fn open(what: str, with: str) -> bool {
+        notes.with_mutex { mut seen => seen.push("$what|$with") }
+        !what.contains("broken")
+    }
+}
+
+/// What the C++ side writes of one program.
+priv fn written(values: Vec<str>) -> str {
+    "${std.text.join(values, "\u{1f}")}\u{1f}\u{1e}"
+}
+
+priv fn listed(name: str, folder: str, icon: str, command: str) -> str {
+    written(["0", "key-$name", name.clone(), "Maker", "1.0", folder.clone(), icon.clone(), command.clone(), "", "2048", "0", "0", "0"])
+}
+
+test "programs are read as Windows lists them, by name" {
+    let p = usual()
+    let text = "${listed("Zebra", r"C:\Apps\Zebra\", "", r"C:\Apps\Zebra\unins000.exe")}${listed("anchor", "", "", "x")}"
+    let found = read_programs(text, p)
+    assert found.len() == 2 && found[0].name == "anchor" && found[1].id == "0:key-Zebra" && found[1].size == 2_097_152
+    assert found[1].folder == r"C:\Apps\Zebra" && found[0].folder == "" && found[1].publisher == "Maker" && found[1].version == "1.0"
+}
+
+test "parts of Windows, updates and what cannot be removed are not listed" {
+    let p = usual()
+    let base: Vec<str> = ["0", "k", "App", "", "", "", "", "x", "", "0", "0", "0", "0"]
+    assert read_programs(written(base), p).len() == 1
+    for (at, value) in [(2u64, "  "), (7u64, ""), (8u64, "Parent"), (10u64, "1"), (11u64, "1")] {
+        let values = base.clone()
+        values[at] = value.clone()
+        assert read_programs(written(values), p).is_empty()
+    }
+    // Windows Installer needs no command, but a proper code.
+    let code = "{12345678-9abc-DEF0-1234-56789abcdef0}"
+    let values = base.clone()
+    values[1] = code.clone()
+    values[7] = ""
+    values[12] = "1"
+    assert read_programs(written(values), p)[0].code == code
+    for bad in ["{12345678-9abc-DEF0-1234-56789abcdef0", "12345678-9abc-DEF0-1234-56789abcdef012", "{12345678-9abc-DEF0-1234-56789abcdeg0}", "{12345678-9abc-DEF0-1234-56789abc /q}", ""] {
+        values[1] = bad.clone()
+        assert read_programs(written(values), p).is_empty() && installer_code(bad).is_empty()
+    }
+    assert read_programs("", p).is_empty() && read_programs("0\u{1f}k\u{1e}", p).is_empty()
+}
+
+test "the folder of a program is the one it names, or that of its icon or uninstaller" {
+    let p = usual()
+    assert folder_of(r"C:\Apps\Example", "", "", p) == r"C:\Apps\Example"
+    assert folder_of(r#""C:\Apps\Example\""#, "", "", p) == r"C:\Apps\Example"
+    assert folder_of("", r"C:\Apps\Example\x.exe,0", "", p) == r"C:\Apps\Example"
+    assert folder_of("", "", r#""C:\Apps\Example\unins000.exe""#, p) == r"C:\Apps\Example"
+    assert folder_of("", r"C:\Apps\Example\x.ico", r"C:\Apps\Example\unins000.exe", p) == ""
+    // Never a whole drive, nor Windows itself.
+    assert folder_of(r"C:\", "", "", p) == "" && folder_of("", r"C:\x.exe", "", p) == "" && folder_of(r"C:\Windows\App", "", "", p) == ""
+    for path in [r"\\server\app", r"Apps\Example", r"C:\Apps\..\Windows", "C:/Apps/Example"] {
+        assert folder_of(path, "", "", p) == ""
+    }
+}
+
+test "only an uninstaller in the program's own folder is started, and only one that Windows lists" {
+    provide { std.sys.Host, FilesSys } {
+        let temp = std.r#test.TempDir.with_prefix("traylit-removal")?
+        defer std.r#test.TempDir.close_quiet(move temp)
+        let root = resolve(std.r#test.TempDir.path(temp))
+        let p = made_up(root)
+        for folder in ["App", "Other", "broken"] {
+            std.sys.Fs.make_dir_all("$root\\$folder")?
+            // No program at all: nothing would run even if it were started.
+            std.sys.write_text("$root\\$folder\\unins000.exe", "no program")?
+            std.sys.write_text("$root\\$folder\\setup.exe", "no program")?
+        }
+        let app = Program { id: "0:a", name: "App", folder: "$root\\App", command: "\"$root\\App\\unins000.exe\"" }
+        assert way_out(app) == .Own("$root\\App\\unins000.exe")
+        for command in ["$root\\App\\setup.exe", "$root\\Other\\unins000.exe", "$root\\App\\unins001.exe", "\"$root\\App\\unins000.exe\" /SILENT", "unins000.exe", "cmd /c del x", ""] {
+            assert way_out(Program { command: command.clone(), ..app.clone() }) == .Settings
+        }
+        assert way_out(Program { folder: "", ..app.clone() }) == .Settings
+        let code = "{12345678-9ABC-DEF0-1234-56789ABCDEF0}"
+        assert way_out(Program { code: code.clone(), ..app.clone() }) == .Installer(code.clone())
+        assert way_out(Program { code: "/x whatever", ..app.clone() }) == .Own("$root\\App\\unins000.exe")
+
+        let notes = std.sync.Shared.new_mutex<Vec<str>>([])
+        defer std.sync.Shared.release_mutex(move notes)
+        provide { Launcher.Notes(notes.share()) } {
+            let broken = Program { id: "0:b", name: "B", folder: "$root\\broken", command: "$root\\broken\\unins000.exe" }
+            let plain = Program { id: "0:c", name: "C" }
+            let installer = Program { id: "0:d", name: "D", code: code.clone() }
+            let now: Vec<Program> = [app.clone(), broken.clone(), plain.clone(), installer.clone()]
+            start_removal(app, now, p)?
+            start_removal(plain, now, p)?
+            start_removal(installer, now, p)?
+            assert (try start_removal(broken, now, p)).err() == .Some(.Failed)
+            // Not when anything about it has changed since the user saw it.
+            assert (try start_removal(Program { version: "2", ..app.clone() }, now, p)).err() == .Some(.Changed)
+            assert (try start_removal(app, [], p)).err() == .Some(.Changed)
+        }
+        let said = notes.with_mutex { mut seen => seen.clone() }
+        assert said == ["$root\\App\\unins000.exe|", "ms-settings:appsfeatures|", "$root\\Win\\System32\\msiexec.exe|/x $code", "$root\\broken\\unins000.exe|"]
+    }
+}
+
+test "a path belongs to the program with the nearest folder, and to none if two share it" {
+    let a = Program { folder: r"C:\Apps\Example" }
+    let b = Program { folder: r"C:\Apps\Example\Plugin" }
+    let path = r"C:\apps\Example\plugin\bin"
+    assert owner_of([a.clone()], path) == .Some(0) && owner_of([a.clone(), b.clone()], path) == .Some(1)
+    assert owner_of([a.clone(), a.clone()], path) == .None && owner_of([a.clone(), a.clone(), b.clone()], path) == .Some(2)
+    assert owner_of([a.clone(), Program {}], r"C:\Apps\Example2") == .None
+    assert programs_in([a.clone(), b.clone(), Program {}], r"C:\apps") == 2 && programs_in([a.clone(), b.clone()], b.folder) == 1 && programs_in([a, b], r"D:\") == 0
+}
+
+test "leftovers are folders with exactly the name of a program that is gone" {
+    provide { std.sys.Host, FilesSys } {
+        let temp = std.r#test.TempDir.with_prefix("traylit-leftovers")?
+        defer std.r#test.TempDir.close_quiet(move temp)
+        let root = resolve(std.r#test.TempDir.path(temp))
+        let p = made_up(root)
+        for folder in ["${p.local}\\Example App", "${p.roaming}\\Example App", "${p.roaming}\\Example App 2", "${p.programs}\\Example App", "${p.local}\\Programs\\Example App", "${p.local}\\Google", "${p.local}\\Abc"] {
+            std.sys.Fs.make_dir_all(folder)?
+        }
+        let one = Program { id: "0:e", name: "Example App", folder: "${p.programs}\\Example App" }
+        assert leftovers(one, [], p) == ["${p.local}\\Example App", "${p.roaming}\\Example App", "${p.programs}\\Example App"]
+        // Its own folder counts only where it said it was.
+        assert leftovers(Program { folder: "", ..one.clone() }, [], p).len() == 2
+        // Still listed, by its key or by its name.
+        assert leftovers(one, [Program { id: "0:e", name: "Renamed" }], p).is_empty()
+        assert leftovers(one, [Program { id: "2:x", name: "example app " }], p).is_empty()
+        // Another program lives in one of them, or around it.
+        assert leftovers(one, [Program { id: "1", name: "Plugin", folder: "${p.roaming}\\Example App\\plugin" }], p) == ["${p.local}\\Example App", "${p.programs}\\Example App"]
+        for name in ["Google", "Abc", "..", "..\\Example App", "Example App\\", "Example App.", "", "C:\\Windows", "nul "] {
+            assert leftovers(Program { id: "0:x", name: name.clone() }, [], p).is_empty()
+        }
+        // What is there may lead somewhere else.
+        std.sys.Fs.make_dir_all("$root\\elsewhere")?
+        junction("${p.local}\\Linked", "$root\\elsewhere")?
+        assert leftovers(Program { id: "0:l", name: "Linked" }, [], p).is_empty()
+        assert FilesSys.drop_empty_dir(std.bytes.of_str("${p.local}\\Linked")) == 1
+        // Those of the made up program files are shown, but nothing may move them.
+        assert recyclable("${p.programs}\\Example App", p).is_none() && recyclable("${p.roaming}\\Example App", p).is_some()
+    }
+}
+
+test "the programs of this PC can be read, and nothing else" {
+    provide { FilesSys } {
+        for one in programs(places()) {
+            assert !one.name.is_empty() && !one.id.is_empty()
+        }
+        assert !programs(places()).is_empty()
+    }
+}

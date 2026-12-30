@@ -151,6 +151,8 @@ pub enum Dialog {
     Folder,
     /// Where to copy these files of the library.
     Export(Vec<str>),
+    /// The folder that this tool of the area "files" is to look at.
+    Files(str),
 }
 
 /// The menu of one tool's card, at the point of the window that was right clicked.

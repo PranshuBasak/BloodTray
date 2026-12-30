@@ -1,0 +1,72 @@
+namespace traylit.files
+
+priv fn near(a: f32, b: f32) -> bool {
+    std.f32.abs(a - b) < 0.05
+}
+
+test "the places are as large as the shares" {
+    let whole = Spot { x: 0.0, y: 0.0, w: 600.0, h: 400.0 }
+    let areas: Vec<f32> = [0.0, 0.0, 0.0]
+    share_out([0.0, 3.0, 5.0, 6.0], whole, whole, { i, at => areas[i] = at.w * at.h })
+    assert near(areas[0], 120_000.0) && near(areas[1], 80_000.0) && near(areas[2], 40_000.0)
+}
+
+test "nothing has no place, and what is out of sight neither" {
+    let whole = Spot { x: 0.0, y: 0.0, w: 100.0, h: 100.0 }
+    let given: u64 = 0
+    share_out([0.0], whole, whole, { _, _ => given += 1 })
+    share_out([0.0, 0.0, 0.0], whole, whole, { _, _ => given += 1 })
+    share_out([0.0, 1.0], whole, Spot { x: 200.0, y: 0.0, w: 10.0, h: 10.0 }, { _, _ => given += 1 })
+    share_out([0.0, 1.0], Spot { w: 0.5, ..whole }, whole, { _, _ => given += 1 })
+    assert given == 0
+}
+
+test "a folder that is large enough shows what is in it, under its name" {
+    let t = small_tree()
+    let tiles = t.tiles(0, Sight { w: 600.0, h: 400.0 })
+    let ids = [tile.id for tile in tiles]
+    assert ids.contains(4) && ids.contains(2) && ids.contains(6)
+    for i in 0..tiles.len() {
+        let tile = tiles[i]
+        assert tile.at.x >= 0.0 && tile.at.y >= 0.0 && tile.at.x + tile.at.w <= 600.0 && tile.at.y + tile.at.h <= 400.0
+        if tile.depth > 0 {
+            // The folder came before, and has it within.
+            let home = tiles.find_index({ one => one.id == t.parent(tile.id) }) ?? tiles.len()
+            assert home < i && tiles[home].split && tiles[home].at.holds(tile.at.x, tile.at.y) && tile.at.y >= tiles[home].at.y + 19.0
+        }
+    }
+    let small = t.tiles(0, Sight { w: 80.0, h: 60.0 })
+    assert [tile.depth for tile in small if tile.depth > 0].is_empty()
+}
+
+test "closer up there is less and more of it" {
+    let t = small_tree()
+    let whole = t.tiles(0, Sight { w: 100.0, h: 80.0 })
+    let close = t.tiles(0, Sight { w: 100.0, h: 80.0, zoom: 8.0, x: -350.0, y: -280.0 })
+    assert whole.len() == 4
+    // The lower right corner, where the small ones are.
+    assert [tile.id for tile in close if tile.id == 4].is_empty() && !close.is_empty()
+    for tile in close {
+        assert touches(tile.at, Spot { x: 0.0, y: 0.0, w: 100.0, h: 80.0 })
+    }
+}
+
+test "there is an end to the number of rectangles" {
+    let t = new_tree("C:\\")
+    let many: Vec<Found> = [file("$i", 100) for i in 0u64..20_000]
+    let _ = t.fill(0, many)
+    assert t.finish({ => false })
+    assert t.tiles(0, Sight { w: 1600.0, h: 1000.0 }).len() <= 2 * MOST_TILES
+}
+
+test "the map comes closer to the pointer, and never leaves its window" {
+    let s = Sight { w: 100.0, h: 80.0 }
+    let close = s.closer(4.0, 75.0, 40.0)
+    assert close.zoom == 4.0 && close.x == -75.0 && close.y == 0.0
+    // What was under the pointer still is.
+    let spot = Spot { x: 75.0, y: 40.0, w: 1.0, h: 1.0 }.seen(s, close)
+    assert near(spot.x, 75.0) && near(spot.y, 40.0) && near(spot.w, 4.0)
+    assert close.dragged(1000.0, -1000.0) == Sight { x: 150.0, y: -120.0, ..close }
+    assert close.closer(0.01, 0.0, 0.0) == s && s.dragged(5.0, 5.0) == s && s.closer(1000.0, 50.0, 40.0).zoom == 128.0
+    assert near(spot.seen(close, s).x, 75.0)
+}

@@ -1,0 +1,389 @@
+namespace traylit.files
+
+// The sorter at work: which files lie in a folder and where the rules would put them, moving them, and
+// taking the last sorting back, also after a restart.
+
+/// How much of a shortcut is looked through.
+priv const SHORTCUT_BYTES: u64 = 65_536
+
+/// A file of the folder, and where it is to go.
+@derive(Eq)
+pub struct Item {
+    pub name: str,
+    pub stamp: Stamp = Stamp {},
+    /// `""` leaves it where it is.
+    pub folder: str = "",
+    pub selected: bool = false,
+}
+
+/// What a look at a folder has found.
+pub struct Preview {
+    /// The folder itself, without links on the way to it.
+    pub root: str,
+    pub items: Vec<Item> = [],
+    /// How many files and folders were left out.
+    pub skipped: u64 = 0,
+    /// Where something with the name of a file lies already: `item_key` of each.
+    pub taken: Vec<str> = [],
+}
+
+@derive(Copy, Eq)
+pub enum SortError {
+    /// The folder belongs to Windows, a program or another user, or it is a whole drive.
+    Protected,
+    /// The folder is not there any more.
+    Missing,
+    /// There is nothing to move or to take back.
+    Nothing,
+    /// The list of what has been moved cannot be read. Nothing is moved while it cannot be added to.
+    BadHistory,
+    CannotSave,
+    Cancelled,
+}
+
+/// Whether the sorter touches a file with these attributes: one that is hidden, a link, or only online is
+/// not for it. One of OneDrive that is on this PC too is: Windows moves it in both places.
+priv fn is_usual(attributes: u64) -> bool {
+    attributes & (HIDDEN | SYSTEM | LINK | OFFLINE | FETCHED) == 0
+}
+
+/// What the usual file at `path` is now.
+priv fn file_at(path: str) -> Option<Stamp> needs { FilesSys } {
+    let .Some(seen) = look(path) else { return .None }
+    if seen.is_dir() || !is_usual(seen.attributes) { .None } else { .Some(seen.stamp) }
+}
+
+/// The ending of `name` in lower case, without its dot.
+priv fn ending_of(name: str) -> str {
+    let found = try std.text.rfind(name, ".")
+    match found {
+        .Ok(dot) if dot > 0 => traylit.core.lower(name[dot + 1..].clone()),
+        _ => "",
+    }
+}
+
+/// The marks of games in the shortcut at `path`. It is only read, never followed.
+priv fn game_marks(path: str) -> str needs { std.sys.Fs } {
+    let bytes = std.bytes.Bytes.new()
+    try {
+        let fd = std.sys.Fs.open(path, .Read)?
+        defer std.sys.close_quiet(move fd)
+        let _ = std.sys.Fs.read_at(fd, 0, SHORTCUT_BYTES, mut bytes)?
+    } catch {
+        // One that cannot be read has no marks.
+        std.sys.IoError { .. } => return "",
+    }
+    // A shortcut has its text in UTF-16. Without the zeros it can be searched as plain text.
+    let plain: Vec<u8> = []
+    for b in bytes.view_of() {
+        if b != 0 {
+            plain.push(b)
+        }
+    }
+    let text = traylit.core.lower(std.text.from_utf8_lossy(plain.view_of()))
+    std.text.join([mark.clone() for mark in GAMES.split(", ") if text.contains(mark)], " ")
+}
+
+/// Windows' own time is counted from 1601, in tenths of a microsecond.
+priv fn unix_ns(time: u64) -> i64 {
+    let epoch: u64 = 116_444_736_000_000_000
+    if time < epoch { 0 } else { (std.num.min(time - epoch, 90_000_000_000_000_000) * 100).to_i64() }
+}
+
+/// The month in which something was changed, by the clock on the wall here.
+priv fn month_of(ns: i64) -> str needs { std.sys.Clock } {
+    let local = (try std.time.local(std.time.Timestamp { ns })).ok()
+    if local is .Some(date) { std.time.format_civil(date, "%Y-%m") } else { "" }
+}
+
+priv fn is_unfinished(ext: str) -> bool {
+    is_one_of(ext, ["part", "crdownload", "tmp", "download", "partial"])
+}
+
+/// Looks at the files right in `folder` and at what the rules say of each. It changes nothing.
+pub fn preview(folder: str, rules: Vec<Rule>, p: Places, stop: () -> bool) -> Preview needs { FilesSys, std.sys.Clock, std.sys.Fs } fails { SortError } {
+    let .Some(root) = sortable(folder, p) else {
+        fail if resolve(folder).is_empty() { SortError.Missing } else { SortError.Protected }
+    }
+    let entries = try {
+        std.sys.Fs.list(root)?
+    } catch {
+        std.sys.IoError { .. } => fail .Missing,
+    }
+    let now = std.sys.Clock.wall().ns
+    let own = traylit.core.lower((try std.path.file_name_in(std.path.PathFlavor.Windows, p.exe)).ok() ?? "")
+    let found = Preview { root: root.clone(), skipped: entries.len() }
+    for entry in entries {
+        if stop() {
+            fail .Cancelled
+        }
+        let name = traylit.core.lower(entry.name)
+        let ext = ending_of(entry.name)
+        if !is_component(entry.name) || name == "desktop.ini" || name == own || is_unfinished(ext) {
+            continue
+        }
+        let path = within(root, entry.name)
+        let .Some(stamp) = file_at(path) else { continue }
+        let marks = if ext == "url" || ext == "lnk" { game_marks(path) } else { "" }
+        let changed = unix_ns(stamp.modified)
+        let traits = Traits {
+            key: "$name $marks",
+            ext,
+            size: stamp.size,
+            days: (std.num.max(now - changed, 0) / 86_400_000_000_000).to_u64(),
+            month: month_of(changed),
+        }
+        let item = Item { name: entry.name.clone(), stamp }
+        let place = rules.find_index { rule => rule_fits(rule, traits) }
+        if place is .Some(at) && !rules[at].ignore {
+            item.folder = rule_target(rules[at], traits)
+            item.selected = is_subfolder(item.folder)
+        }
+        found.items.push(move item)
+        found.skipped -= 1
+    }
+    // Those that go somewhere first, folder by folder.
+    found.items.sort_by_key { item => (!item.selected, traylit.core.lower(item.folder), traylit.core.lower(item.name)) }
+    let folders: Vec<str> = [rule.folder.trim().replace("\\", "/") for rule in rules]
+    for item in found.items {
+        folders.push(item.folder.clone())
+    }
+    found.taken = taken_in(root, folders, [item.name.clone() for item in found.items])
+    found
+}
+
+/// What tells a name in a subfolder from others.
+pub fn item_key(folder: str, name: str) -> str {
+    traylit.core.lower("$folder/$name")
+}
+
+/// Which of `names` there are already in which of the subfolders `folders` of `root`.
+pub fn taken_in(root: str, folders: Vec<str>, names: Vec<str>) -> Vec<str> needs { std.sys.Fs } {
+    let wanted: Set<str> = Set.new()
+    for name in names {
+        let _ = wanted.insert(traylit.core.lower(name))
+    }
+    let done: Set<str> = Set.new()
+    let taken: Vec<str> = []
+    for folder in folders {
+        if !is_subfolder(folder) || !done.insert(traylit.core.lower(folder)) {
+            continue
+        }
+        for entry in (try std.sys.Fs.list(within(root, folder.replace("/", "\\")))).ok() ?? [] {
+            if wanted.contains(traylit.core.lower(entry.name)) {
+                taken.push(item_key(folder, entry.name))
+            }
+        }
+    }
+    taken
+}
+
+/// One file that was moved, or is about to be.
+@derive(Eq, std.Json)
+pub struct Move {
+    pub name: str,
+    pub folder: str,
+    pub stamp: Stamp,
+}
+
+/// One sorting of a folder.
+@derive(Eq, std.Json)
+pub struct Batch {
+    pub root: str,
+    /// When it was, as it is shown.
+    pub when: str,
+    pub moves: Vec<Move>,
+    /// The subfolders that were made for it.
+    pub created: Vec<str> = [],
+    /// It has been taken back before, but for these moves.
+    pub tried: bool = false,
+}
+
+@derive(std.Json)
+priv struct History {
+    priv batches: Vec<Batch> = [],
+}
+
+/// How a sorting ended, or taking one back.
+@derive(Eq)
+pub struct Report {
+    pub done: u64 = 0,
+    /// The files that stayed where they were.
+    pub failed: Vec<str> = [],
+}
+
+/// The sortings that can be taken back, the last one at the end. None if there have been none.
+priv fn load_history(path: str) -> History needs { std.sys.Fs } fails { SortError } {
+    try {
+        if !std.sys.Fs.exists(path)? {
+            return History {}
+        }
+        std.json.decode<History>(std.sys.Fs.read_text(path)?)?
+    } catch {
+        std.sys.IoError { .. } | std.Malformed { .. } | std.json.Bad { .. } => fail .BadHistory,
+    }
+}
+
+/// Replaces the file as a whole, once the new one is safe on the disk.
+priv fn store_history(path: str, history: History) needs { std.sys.Fs } fails { SortError } {
+    try {
+        std.sys.Fs.make_dir_all((try std.path.parent_in(std.path.PathFlavor.Windows, path)).ok() ?? "")?
+        std.sys.Fs.write_durable(path, std.bytes.of_str(std.json.encode(history)).view_of(), .Stable)?
+    } catch {
+        std.sys.IoError { .. } => fail .CannotSave,
+    }
+}
+
+/// The last sorting that can be taken back, if there is one.
+pub fn last_batch(path: str) -> Option<Batch> needs { std.sys.Fs } fails { SortError } {
+    let history = load_history(path)?
+    if history.batches.is_empty() { .None } else { history.batches.get_cloned(history.batches.len() - 1) }
+}
+
+/// The selected ones of `items`, as they are to be moved.
+pub fn moves_of(items: Vec<Item>) -> Vec<Move> {
+    [Move { name: item.name.clone(), folder: item.folder.clone(), stamp: item.stamp } for item in items if item.selected]
+}
+
+/// Makes sure that the subfolder `folder` of `root` is one, and that no part of it is a link. With `made`,
+/// what is missing is made and noted there; without, it has to be there.
+priv fn check_folders(root: str, folder: str, make: bool, mut made: Vec<str>) -> bool needs { FilesSys } {
+    if !is_subfolder(folder) {
+        return false
+    }
+    let sub = ""
+    for part in folder.replace("\\", "/").split("/") {
+        sub = if sub.is_empty() { part.clone() } else { within(sub, part) }
+        let whole = within(root, sub)
+        if make && look(whole).is_none() {
+            if FilesSys.make_dir(std.bytes.of_str(whole)) != 0 {
+                return false
+            }
+            made.push(sub.clone())
+        }
+        let .Some(seen) = look(whole) else { return false }
+        if !seen.is_dir() || !is_usual(seen.attributes) {
+            return false
+        }
+    }
+    true
+}
+
+/// Moves one file into its subfolder, or with `back` out of it. Only the very file that was looked at goes,
+/// and only to a name that nothing has.
+priv fn move_one(root: str, one: Move, back: bool, mut made: Vec<str>) -> bool needs { FilesSys } {
+    if !is_component(one.name) || !is_subfolder(one.folder) {
+        return false
+    }
+    let loose = within(root, one.name)
+    let sorted = within(within(root, one.folder.replace("/", "\\")), one.name)
+    if back && !check_folders(root, one.folder, false, mut made) {
+        return false
+    }
+    if file_at(if back { sorted } else { loose }) != .Some(one.stamp) {
+        return false
+    }
+    if !back && !check_folders(root, one.folder, true, mut made) {
+        return false
+    }
+    let went = if back { move_file(sorted, loose) } else { move_file(loose, sorted) }
+    went == .Done
+}
+
+/// Removes those of the subfolders `made` that are empty, the innermost first.
+priv fn drop_made(root: str, made: Vec<str>) needs { FilesSys } {
+    let none: Vec<str> = []
+    for i in 0..made.len() {
+        let sub = made[made.len() - 1 - i]
+        if check_folders(root, sub, false, mut none) {
+            // Windows keeps one that has something in it.
+            let _ = FilesSys.drop_empty_dir(std.bytes.of_str(within(root, sub)))
+        }
+    }
+}
+
+/// Whether `root`, as it was written down, is still a folder that may be sorted, and leads nowhere else.
+priv fn check_root(root: str, p: Places) needs { FilesSys } fails { SortError } {
+    let .Some(whole) = sortable(root, p) else {
+        fail if look(root).is_none() { SortError.Missing } else { SortError.Protected }
+    }
+    if traylit.core.lower(whole) != traylit.core.lower(root) {
+        fail .Protected
+    }
+}
+
+/// Moves the files of `moves` in the folder `root`, and notes that in the file `history` first, so that it can
+/// be taken back even if this is interrupted.
+pub fn sort_files(root: str, move moves: Vec<Move>, history: str, p: Places, stop: () -> bool) -> Report needs { FilesSys, std.sys.Clock, std.sys.Fs } fails { SortError } {
+    if moves.is_empty() {
+        fail .Nothing
+    }
+    check_root(root, p)?
+    let all = load_history(history)?
+    let local = (try std.time.local(std.sys.Clock.wall())).ok()
+    let when = if local is .Some(date) { std.time.format_civil(date, "%Y-%m-%d  %H:%M") } else { "" }
+    all.batches.push(Batch { root: root.clone(), when, moves: move moves })
+    store_history(history, all)?
+    let at = all.batches.len() - 1
+    let batch = all.batches[at].clone()
+    let made: Vec<str> = []
+    let kept: Vec<Move> = []
+    let report = Report {}
+    for one in batch.moves {
+        if !stop() && move_one(root, one, false, mut made) {
+            report.done += 1
+            kept.push(one.clone())
+        } else {
+            report.failed.push(one.name.clone())
+        }
+    }
+    if kept.is_empty() {
+        drop_made(root, made)
+        all.batches.truncate(at)
+    } else {
+        all.batches[at].moves = move kept
+        all.batches[at].created = move made
+    }
+    // The files are moved, whatever comes of this. What was written first is enough to take it back.
+    let _ = (try store_history(history, all)).is_ok()
+    report
+}
+
+/// Takes the last sorting back. What has changed since stays, and can be tried again. Files that are gone
+/// are given up with the second try, or no earlier sorting could ever be taken back.
+pub fn undo_last(history: str, p: Places, stop: () -> bool) -> Report needs { FilesSys, std.sys.Fs } fails { SortError } {
+    let all = load_history(history)?
+    if all.batches.is_empty() {
+        fail .Nothing
+    }
+    let at = all.batches.len() - 1
+    let batch = all.batches[at].clone()
+    check_root(batch.root, p)?
+    let none: Vec<str> = []
+    let left: Vec<Move> = []
+    let gone = true
+    let report = Report {}
+    for one in batch.moves {
+        // It never went, as the sorting was interrupted, or it is back already.
+        let home = is_component(one.name) && file_at(within(batch.root, one.name)) == .Some(one.stamp)
+        if home {
+            continue
+        }
+        if !stop() && move_one(batch.root, one, true, mut none) {
+            report.done += 1
+        } else {
+            report.failed.push(one.name.clone())
+            left.push(one.clone())
+            gone = gone && look(within(within(batch.root, one.folder.replace("/", "\\")), one.name)).is_none()
+        }
+    }
+    drop_made(batch.root, batch.created)
+    if left.is_empty() || (batch.tried && gone && report.done == 0 && !stop()) {
+        all.batches.truncate(at)
+    } else {
+        all.batches[at].moves = move left
+        all.batches[at].tried = true
+    }
+    let _ = (try store_history(history, all)).is_ok()
+    report
+}

@@ -1,0 +1,191 @@
+namespace traylit.app
+
+// The threads of the area "files" with real files, all of them made here in a temporary folder. Nothing goes to
+// the Recycle Bin, no program is started, and the list of sortings is one of the test's own.
+
+/// Notes what it is asked to open and opens nothing.
+layer Unopened(move notes: std.sync.Shared<std.sync.Mutex<Vec<str>>>): traylit.files.Launcher {
+    fn open(what: str, with: str) -> bool {
+        notes.with_mutex { mut seen => seen.push("$what|$with") }
+        !what.starts_with("ms-settings:")
+    }
+}
+
+/// A PC within `root`.
+priv fn made_places(root: str) -> traylit.files.Places {
+    traylit.files.Places {
+        windows: "$root\\Win", programs: "$root\\Programs", programs_x86: "$root\\Programs86", program_data: "$root\\Data", users: "$root\\People",
+        profile: "$root\\People\\me", roaming: "$root\\People\\me\\Roaming", local: "$root\\People\\me\\Local", desktop: "$root\\People\\me\\Desktop",
+        downloads: "$root\\People\\me\\Downloads", exe: "$root\\Apps\\Traylit\\Traylit.exe",
+    }
+}
+
+/// What has been told so far.
+priv fn told(news: std.sync.Channel<FilesMsg>) -> Vec<FilesMsg> {
+    let found: Vec<FilesMsg> = []
+    while news.try_recv() is .Ok(msg) {
+        found.push(msg.clone())
+    }
+    found
+}
+
+/// The first thing told that `wanted` takes, within twenty seconds.
+priv fn wait_for<T>(news: std.sync.Channel<FilesMsg>, wanted: (FilesMsg) -> Option<T>) -> Option<T> needs { std.sys.Clock, std.tasks.Tasks } {
+    let limit = std.sys.Clock.now() + 20_000_000_000
+    while std.sys.Clock.now() < limit {
+        while news.try_recv() is .Ok(msg) {
+            let found = wanted(msg)
+            if found.is_some() {
+                return found
+            }
+        }
+        // A nap cut short only looks again sooner.
+        let _ = try std.tasks.sleep(std.time.millis(5))
+    }
+    .None
+}
+
+test "the worker scans, shows and weighs, keeps what is not what was agreed to, and ends with the app" {
+    provide { std.sys.Host, std.tasks.PoolTasks, traylit.files.FilesSys } {
+        let temp = std.r#test.TempDir.with_prefix("traylit-fileswork")?
+        defer std.r#test.TempDir.close_quiet(move temp)
+        let root = traylit.files.resolve(std.r#test.TempDir.path(temp))
+        std.sys.Fs.make_dir_all("$root\\in")?
+        std.sys.write_text("$root\\in\\a.txt", "12345")?
+        std.sys.write_text("$root\\b.txt", "12345")?
+        let orders = std.sync.Channel.new<FilesOrder>(0)
+        defer std.sync.Channel.release(move orders)
+        let news = std.sync.Channel.new<FilesMsg>(0)
+        defer std.sync.Channel.release(move news)
+        let quit = std.sync.Shared.new_atomic<u64>(0)
+        defer std.sync.Shared.release_atomic(move quit)
+        let programs = traylit.engine.Programs { temp: root.clone() }
+        let sight = traylit.files.Sight { w: 400.0, h: 200.0 }
+        scope {
+            let work = fork { files_work(orders, news, programs, quit) }
+            let _ = orders.try_send(.Drives)
+            assert wait_for(news, { msg => if msg is .Drives(drives) { .Some(drives.len() > 0) } else { .None } }) == .Some(true)
+            let _ = orders.try_send(.Disk(.Scan { turn: 1, root: root.clone() }))
+            let info = wait_for(news, { msg => if msg is .DiskNews(.Scanned { turn, info }) { .Some((turn, info.size, info.count)) } else { .None } })
+            assert info == .Some((1, 10, 3))
+            let _ = orders.try_send(.Disk(.Show(DiskWish { here: 0, sight, query: "", largest: true, rows: 10 })))
+            let shown = wait_for(news, { msg => if msg is .DiskNews(.Shown(view)) { .Some((view.lines.len(), view.all, view.size)) } else { .None } })
+            assert shown == .Some((2, 2, 10))
+            // The numbers of what is in the folder: find that of `in`.
+            let _ = orders.try_send(.Disk(.Show(DiskWish { here: 0, sight, query: "in", largest: false, rows: 10 })))
+            let id = wait_for(news, { msg => if msg is .DiskNews(.Shown(view)) { .Some(view.lines[0].id) } else { .None } }) ?? 0
+            let _ = orders.try_send(.Disk(.Look(id)))
+            let looked = wait_for(news, { msg => if msg is .DiskNews(.Looked(detail)) { .Some(detail.clone()) } else { .None } })
+            assert looked is .Some(detail) && detail.path == "$root\\in" && detail.size == 5 && detail.inside == 1 && detail.stamp.is_some() && detail.why.is_none() && detail.programs == 0
+            // Another thing than the one that was looked at, and the folder of the scan itself.
+            for (which, stamp) in [(id, traylit.files.Stamp { index: 1 }), (0u64, traylit.files.Stamp {}), (99u64, traylit.files.Stamp {})] {
+                let _ = orders.try_send(.Disk(.Recycle { id: which, stamp }))
+                let kept = wait_for(news, { msg => if msg is .DiskNews(.Recycled { kept, .. }) { .Some(kept) } else { .None } })
+                assert kept == .Some(.Some(.Changed))
+            }
+            assert (try std.sys.Fs.read_text("$root\\in\\a.txt")).ok() == .Some("12345")
+            // One that was stopped tells nothing, and the one after it does.
+            let _ = orders.try_send(.Twins(.Find { turn: 2, folder: root.clone(), near: false }))
+            let _ = orders.try_send(.Twins(.Stop))
+            let _ = orders.try_send(.Twins(.Find { turn: 3, folder: root.clone(), near: false }))
+            let found = wait_for(news, { msg => if msg is .TwinsNews(.Found { turn, report }) && turn == 3 { .Some(report.groups.len()) } else { .None } })
+            assert found == .Some(1)
+            // It ends at once, though there is something to do.
+            let _ = orders.try_send(.Disk(.Scan { turn: 4, root: root.clone() }))
+            ask_to_stop(quit)
+            let since = std.sys.Clock.now()
+            std.sync.Channel.close(orders)
+            work.join_ok()
+            assert std.sys.Clock.now() - since < 1_000_000_000
+        }
+    }
+}
+
+test "the sorter's thread looks, moves, remembers and takes back" {
+    provide { std.sys.Host, traylit.files.FilesSys } {
+        let temp = std.r#test.TempDir.with_prefix("traylit-sorterwork")?
+        defer std.r#test.TempDir.close_quiet(move temp)
+        let root = traylit.files.resolve(std.r#test.TempDir.path(temp))
+        let p = made_places(root)
+        let news = std.sync.Channel.new<FilesMsg>(0)
+        defer std.sync.Channel.release(move news)
+        std.sys.Fs.make_dir_all(p.desktop)?
+        std.sys.write_text("${p.desktop}\\a.txt", "x")?
+        assert sorter_history(p) == "$root\\People\\me\\Roaming\\Traylit\\sorter-history.json" && sorter_history(traylit.files.Places {}).is_empty()
+        do_sorter(.Look { turn: 1, folder: p.desktop.clone(), rules: traylit.files.default_rules(true) }, p, news, { => false })
+        do_sorter(.Look { turn: 2, folder: p.windows.clone(), rules: [] }, p, news, { => false })
+        let said = told(news)
+        assert said.len() == 2 && said[1] is .SorterNews(.Failed { turn: 2, error: .Missing })
+        let moves: Vec<traylit.files.Move> = if said[0] is .SorterNews(.Seen { preview, .. }) { traylit.files.moves_of(preview.items) } else { [] }
+        assert moves.len() == 1
+        // Without a place for the list nothing is moved.
+        do_sorter(.Move { root: p.desktop.clone(), moves: moves.clone() }, traylit.files.Places { roaming: "", ..p.clone() }, news, { => false })
+        assert told(news)[0] is .SorterNews(.Failed { error: .CannotSave, .. }) && std.sys.Fs.exists("${p.desktop}\\a.txt")?
+        do_sorter(.Move { root: p.desktop.clone(), moves }, p, news, { => false })
+        do_sorter(.Last, p, news, { => false })
+        let said = told(news)
+        assert said[0] is .SorterNews(.Ended { report, undo }) && report.done == 1 && !undo
+        assert said[1] is .SorterNews(.Last(.Some(last))) && last.count == 1 && last.lines == ["Documents/a.txt"] && last.root == p.desktop
+        assert std.sys.Fs.read_text("${p.desktop}\\Documents\\a.txt")? == "x"
+        do_sorter(.Undo, p, news, { => false })
+        do_sorter(.Undo, p, news, { => false })
+        do_sorter(.Last, p, news, { => false })
+        let said = told(news)
+        assert said[0] is .SorterNews(.Ended { report, undo }) && report.done == 1 && undo
+        assert said[1] is .SorterNews(.Failed { error: .Nothing, .. }) && said[2] is .SorterNews(.Last(.None))
+        assert std.sys.Fs.read_text("${p.desktop}\\a.txt")? == "x" && !std.sys.Fs.exists("${p.desktop}\\Documents")?
+        std.sys.write_text(sorter_history(p), "{")?
+        do_sorter(.Last, p, news, { => false })
+        assert told(news)[0] is .SorterNews(.Failed { error: .BadHistory, .. })
+    }
+}
+
+test "a program that is not listed is not removed, and its leftovers stay if they are not what was seen" {
+    provide { std.sys.Host, traylit.files.FilesSys } {
+        let temp = std.r#test.TempDir.with_prefix("traylit-appswork")?
+        defer std.r#test.TempDir.close_quiet(move temp)
+        let root = traylit.files.resolve(std.r#test.TempDir.path(temp))
+        let p = made_places(root)
+        let news = std.sync.Channel.new<FilesMsg>(0)
+        defer std.sync.Channel.release(move news)
+        let notes = std.sync.Shared.new_mutex<Vec<str>>([])
+        defer std.sync.Shared.release_mutex(move notes)
+        // No program of this PC has this name or this key.
+        let program = traylit.files.Program { id: "9:traylit-test", name: "Traylit test 4f1c", command: "$root\\unins000.exe", folder: root.clone() }
+        let left = "${p.roaming}\\Traylit test 4f1c"
+        std.sys.Fs.make_dir_all(left)?
+        std.sys.write_text("$left\\save.dat", "123")?
+        provide { Unopened(notes.share()) } {
+            do_apps(.Start(program.clone()), p, news, { => false })
+            do_apps(.Review(program.clone()), p, news, { => false })
+            do_apps(.WindowsPage, p, news, { => false })
+            let said = told(news)
+            assert said.len() == 3 && said[0] is .AppsNews(.Started(.Some(.Changed))) && said[2] is .AppsNews(.PageFailed)
+            let found: Vec<Remains> = if said[1] is .AppsNews(.Reviewed { listed: false, found, .. }) { found.clone() } else { [] }
+            assert found.len() == 1 && found[0].path == left && found[0].size == 3 && found[0].inside == 1 && found[0].stamp.is_some()
+            if found.len() == 1 {
+                // Another folder with the same name, one that is no leftover, and one that may not be moved.
+                for bad in [
+                    Remains { stamp: .Some(traylit.files.Stamp { index: 1 }), ..found[0].clone() },
+                    Remains { path: "${p.desktop}", ..found[0].clone() },
+                    Remains { stamp: .None, ..found[0].clone() },
+                ] {
+                    do_apps(.Drop { program: program.clone(), left: bad.clone() }, p, news, { => false })
+                    assert told(news)[0] is .AppsNews(.Dropped(.Some(_)))
+                }
+                // The app ends while it is weighed.
+                do_apps(.Drop { program: program.clone(), left: found[0].clone() }, p, news, { => true })
+                assert told(news)[0] is .AppsNews(.Dropped(.Some(_)))
+                assert weigh(left, p, { => true }).stamp.is_none()
+            }
+            do_rescue(.Start { from: "C:", to: "D:", kind: "all" }, p, news)
+            do_rescue(.Check, p, news)
+            do_rescue(.Bin, p, news)
+            do_rescue(.Store, p, news)
+            let said = told(news)
+            assert said.len() == 2 && said[0] is .RescueNews(.Failed) && said[1] is .RescueNews(.Ready(false))
+        }
+        assert std.sys.Fs.read_text("$left\\save.dat")? == "123"
+        assert notes.with_mutex { mut seen => seen.clone() } == ["ms-settings:appsfeatures|", "shell:RecycleBinFolder|", "https://apps.microsoft.com/detail/9n26s50ln705|"]
+    }
+}
