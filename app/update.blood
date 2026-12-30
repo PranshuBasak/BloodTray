@@ -169,6 +169,14 @@ priv fn apply(mut s: State, move msg: Msg) -> Vec<Ask> {
         .SetOrder(order) => set_order(mut s, order),
         .SetReveal(on) => set_reveal(mut s, on),
         .SetPinned(on) => set_pinned(mut s, on),
+        .RepoText(text) => type_repo(mut s, text),
+        .SetAutoUpdate(on) => set_auto_update(mut s, on),
+        .CheckUpdate(asked) => check_update(mut s, asked),
+        .InstallUpdate => install_update(mut s),
+        .InstallFailed => {
+            s.update = .Failed(.UpdateFailed)
+            []
+        }
     }
 }
 
@@ -247,6 +255,7 @@ priv fn go(mut s: State, page: Page) {
     // Nor is anything more awaited for it, or to be confirmed on it.
     s.form.awaiting = 0
     s.copied = .None
+    s.repo_typed = .None
     forget_cards(mut s)
 }
 

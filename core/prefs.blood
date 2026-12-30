@@ -17,6 +17,10 @@ pub struct Prefs {
     pub options: Map<str, str>,
     /// Where results go; `""` is the default output folder.
     pub folder: str = "",
+    /// The repository to look for updates in, as `owner/name`; `""` is the one this copy is from.
+    pub update_repo: str = "",
+    /// Whether to look for updates without being asked.
+    pub update_auto: bool = false,
     pub size: (f32, f32) = WINDOW_SIZE,
     pub compact_size: (f32, f32) = COMPACT_SIZE,
     pub look: Look,
@@ -197,6 +201,9 @@ priv fn prefs_from(move raw: std.json.Value) -> Prefs {
     p.favs = list_of<str>(raw, "favs")
     p.options = map_of<str>(raw, "options")
     p.folder = member_as<str>(raw, "folder") ?? ""
+    // What is no repository is as good as none.
+    p.update_repo = repo_from(member_as<str>(raw, "update_repo") ?? "") ?? ""
+    p.update_auto = member_as<bool>(raw, "update_auto") ?? p.update_auto
     p.size = window_size(raw, "size", p.size)
     p.compact_size = window_size(raw, "compact_size", p.compact_size)
     let look = member_as<std.json.Value>(raw, "look") ?? std.json.object().finish()
@@ -241,6 +248,8 @@ priv fn file_members(p: Prefs) -> Map<str, std.json.Value> {
     file.insert("favs", json_of(p.favs.clone()))
     file.insert("options", json_of(p.options.clone()))
     file.insert("folder", json_of(p.folder.clone()))
+    file.insert("update_repo", json_of(p.update_repo.clone()))
+    file.insert("update_auto", json_of(p.update_auto))
     let size: Vec<f32> = [p.size.0, p.size.1]
     let compact_size: Vec<f32> = [p.compact_size.0, p.compact_size.1]
     file.insert("size", json_of(size))

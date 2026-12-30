@@ -218,6 +218,7 @@ priv fn draw_settings(s: State, mut v: ui.View<Msg>, compact: bool, width: f32) 
     draw_switch(mut v, "reveal", reveal, reveals, s.prefs.reveal_result, compact, .SetReveal(!s.prefs.reveal_result))
     let pinned = tr(en, "Vždy navrchu", "Always on top")
     draw_switch(mut v, "pinned", pinned, "", s.prefs.pinned, compact, .SetPinned(!s.prefs.pinned))
+    draw_updates(s, mut v, compact, width)
     draw_order(s, mut v, compact, width)
     draw_hidden(s, mut v, compact, width)
 }

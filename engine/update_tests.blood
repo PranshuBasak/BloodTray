@@ -1,0 +1,43 @@
+namespace traylit.engine
+
+test "only the setup of a release on GitHub is fetched, and only with a digest" {
+    provide { std.sys.Host, traylit.vision.VisionSys } {
+        let cancel = stop_flag()
+        let right = "https://github.com/me/app/releases/download/v1.0.0/Traylit-1.0.0-setup.exe"
+        let cases: Vec<(str, str)> = [("http://github.com/a/b/x.exe", "a".repeat(64)), ("https://evil.example/x.exe", "a".repeat(64)), (right.clone(), ""), (right.clone(), "a".repeat(63)), (right.clone(), "A".repeat(64))]
+        for (source, digest) in cases {
+            let batch = process_all(Job { kind: "update", source: source.clone(), option: digest.clone() }, "", Programs {}, cancel)
+            assert batch.made.is_empty() && batch.failed.len() == 1 && batch.failed[0].1 == .InvalidOption
+        }
+        std.sync.Shared.release_atomic(move cancel)
+    }
+}
+
+test "a setup that is not the one listed is refused" {
+    provide { std.sys.Host } {
+        let dir = std.r#test.TempDir.with_prefix("traylit-update")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let path = join(std.r#test.TempDir.path(dir), "setup.exe")
+        std.sys.write_text(path, "abc")?
+        check_setup(path, "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad")?
+        std.sys.write_text(path, "abd")?
+        let refused = try {
+            check_setup(path, "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad")?
+            false
+        } catch {
+            Error.BadUpdate => true,
+            _ => ?,
+        }
+        assert refused
+    }
+}
+
+test "a name that is no repository is not looked for" {
+    provide { std.sys.Host } {
+        let cancel = stop_flag()
+        for repo in ["", "a", "a/b/c", "https://github.com/a/b"] {
+            assert (try find_update(repo, "1.0.0", Programs {}, cancel)) is .Err(.NoRepository)
+        }
+        std.sync.Shared.release_atomic(move cancel)
+    }
+}

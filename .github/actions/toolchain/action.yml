@@ -19,6 +19,29 @@ runs:
     - name: Setup
       shell: cmd
       run: powershell -ExecutionPolicy Bypass -File tools\setup.ps1
+    # The runner's Windows has an ONNX Runtime that is too old, or none.
+    - name: ONNX Runtime
+      shell: pwsh
+      run: |
+        $wheel = "$env:RUNNER_TEMP\wheel"
+        python -m pip download onnxruntime==1.23.2 --only-binary=:all: --no-deps --python-version 3.12 --platform win_amd64 -d $wheel
+        if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+        $zip = (Get-ChildItem $wheel -Filter onnxruntime*.whl).FullName
+        Copy-Item $zip "$wheel\onnxruntime.zip"
+        Expand-Archive "$wheel\onnxruntime.zip" "$wheel\files"
+        New-Item -ItemType Directory -Force .toolchain\onnxruntime | Out-Null
+        foreach ($part in 'capi\onnxruntime.dll', 'LICENSE', 'ThirdPartyNotices.txt') { Copy-Item "$wheel\files\onnxruntime\$part" .toolchain\onnxruntime }
+        Copy-Item .toolchain\onnxruntime\onnxruntime.dll "$env:SystemRoot\System32" -Force
+    - name: ffmpeg
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+      run: |
+        # The full build, whose filters the tests of the QR codes use, and the programs themselves
+        # rather than stand-ins that start them.
+        gh release download --repo GyanD/codexffmpeg --pattern '*-full_build.zip' --dir "$RUNNER_TEMP/ffmpeg"
+        unzip -q -j "$RUNNER_TEMP"/ffmpeg/*.zip '*/bin/ffmpeg.exe' '*/bin/ffprobe.exe' -d "$RUNNER_TEMP/ffmpeg/bin"
+        cygpath -w "$RUNNER_TEMP/ffmpeg/bin" >> "$GITHUB_PATH"
     - name: Packages
       shell: cmd
       run: tools\b.cmd blood pkg fetch

@@ -79,6 +79,10 @@ priv fn process_in_work_folder(job: Job, output: str, programs: Programs, cancel
         // The one that puts the files themselves into the folder, as they are.
         return [copy_out(job.source, output, cancel)?]
     }
+    if job.kind == "update" {
+        // Not a result: it stays out of the output folder.
+        return [fetch_setup(job, programs, cancel)?]
+    }
     if job.kind != "qr" && !is_local_file(job.source) {
         fail .MissingFile
     }

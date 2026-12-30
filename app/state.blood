@@ -153,6 +153,19 @@ pub enum Dialog {
     Export(Vec<str>),
 }
 
+/// What is known about a newer version.
+@derive(Eq)
+pub enum Update {
+    Unknown,
+    Checking,
+    /// There was none.
+    Newest,
+    Found(traylit.core.Release),
+    Failed(traylit.engine.Error),
+    /// The setup runs. It closes the app.
+    Installing,
+}
+
 /// The menu of one tool's card, at the point of the window that was right clicked.
 @derive(Copy)
 pub struct Menu {
@@ -187,6 +200,13 @@ pub struct State {
     pub dialog: Option<Dialog>,
     /// Where results go while `prefs.folder` is empty. `main` sets it; the settings page shows it.
     pub default_folder: str,
+    /// What this copy is. `main` sets it.
+    pub origin: traylit.core.Origin,
+    pub update: Update,
+    /// Whether what `update` says was asked for by the user, not by the app itself.
+    pub update_asked: bool,
+    /// What has been typed as the repository for updates, until the page is left.
+    pub repo_typed: Option<str>,
     pub notice: Option<Notice>,
     pub visible: bool,
     /// Whether the window is minimized. `main`'s watch sets it.
@@ -257,6 +277,10 @@ pub fn State.new(move prefs: traylit.core.Prefs, move english: Vec<traylit.core.
         told: .None,
         dialog: .None,
         default_folder: "",
+        origin: traylit.core.Origin { version: "0.0.0", repo: "" },
+        update: .Unknown,
+        update_asked: false,
+        repo_typed: .None,
         notice: .None,
         visible: true,
         minimized: false,

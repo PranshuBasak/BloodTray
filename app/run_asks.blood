@@ -25,6 +25,8 @@ priv enum Act {
     Load(LoadOrder),
     CopyFiles(Vec<str>),
     OpenFile(str),
+    /// Start this setup.
+    RunSetup(str),
     CancelJob,
     /// Show a notification with this title and text.
     Notify(str, str),
@@ -59,6 +61,8 @@ priv struct Driver {
     priv resize_due: Option<(f32, f32)> = .None,
     /// Whether the window is to stay on top, if that is to change.
     priv pin: Option<bool> = .None,
+    /// When the app is to look for updates again by itself.
+    priv check_ns: u64 = 0,
     /// The language the tray menu is in.
     priv menu_en: bool = false,
 }
@@ -159,6 +163,11 @@ priv fn carry_out(mut d: Driver, s: State, ask: Ask, outside: |Act| -> Answer) -
             let _ = outside(.Load(.Recycle { folder: results_folder(s), entries: entries.clone() }))
             .None
         }
+        .FindUpdate(repo, current) => {
+            let _ = outside(.Load(.Update { repo: repo.clone(), current: current.clone() }))
+            .None
+        }
+        .RunSetup(setup) => if outside(.RunSetup(setup.clone())) == .Refused { .Some(.InstallFailed) } else { .None },
         .CopyFiles(paths) => if outside(.CopyFiles(paths.clone())) == .Refused { .Some(.CopyFailed(.None)) } else { .None },
         .OpenFile(path) => if outside(.OpenFile(path.clone())) == .Refused { .Some(.OpenFailed) } else { .None },
         .CancelJob => {

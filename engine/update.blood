@@ -1,0 +1,94 @@
+namespace traylit.engine
+
+// Updates: asking GitHub what a repository has released, and fetching the setup of a release. Windows'
+// own curl does the talking, as for the models of Voice Split.
+
+/// The longest answer about a repository's releases that is read.
+priv const MAX_LIST_BYTES: u64 = 8_000_000
+
+/// How curl is told what to do before the address: nothing of the user's own settings, and https only.
+/// A connection that stands still is given up.
+priv fn curl_args(out: str) -> Vec<str> {
+    let args: Vec<str> = ["-q", "--fail", "--silent", "--show-error", "--location", "--proto", "=https"]
+    args.append_move(["--connect-timeout", "15", "--speed-limit", "1000", "--speed-time", "60", "-o", out.clone()])
+    args
+}
+
+/// The release of `repo`, an `owner/name`, that is newer than the version `current`, if there is one.
+pub fn find_update(repo: str, current: str, programs: Programs, cancel: std.sync.Shared<std.sync.Atomic<u64>>) -> Option<traylit.core.Release> needs { std.sys.Fs, std.sys.Process } fails { Error } {
+    if traylit.core.repo_from(repo) != .Some(repo.clone()) {
+        fail .NoRepository
+    }
+    try {
+        std.sys.Fs.make_dir_all(programs.downloads_dir)?
+        let work = make_work_folder(programs.downloads_dir)?
+        defer remove_work_folder(work)
+        let (list, log) = (join(work, "releases.json"), join(work, LOG_NAME))
+        let args = curl_args(list)
+        args.append_move(["--max-time", "30", "-A", "Traylit", "-H", "Accept: application/vnd.github+json"])
+        args.push("https://api.github.com/repos/$repo/releases?per_page=30")
+        if !ended_well(join(programs.system_dir, "curl.exe"), move args, log, "", cancel)? {
+            // 404 is the answer for a repository that is not there or is private.
+            fail if read_log(log).contains("404") { Error.NoRepository } else { Error.CheckFailed }
+        }
+        if std.sys.Fs.stat(list)?.len > MAX_LIST_BYTES {
+            fail .CheckFailed
+        }
+        let text = std.text.from_utf8_lossy(std.sys.Fs.read(list)?.view_of())
+        let .Some(found) = traylit.core.newer_release(text, repo, current) else { fail .CheckFailed }
+        found
+    } catch {
+        std.sys.IoError { kind, path } => fail io_failed(kind, path),
+        _ => ?,
+    }
+}
+
+/// The job that fetches the setup of `release`.
+pub fn update_job(release: traylit.core.Release, en: bool) -> Job {
+    Job { kind: "update", source: traylit.core.setup_address(release), option: release.digest.clone(), en }
+}
+
+/// Fetches the setup that is the source of `job` and returns where it is, if it has the digest that is
+/// the option of `job`. It stays there for the setup to be run; a later start of the app removes it.
+priv fn fetch_setup(job: Job, programs: Programs, cancel: std.sync.Shared<std.sync.Atomic<u64>>) -> str needs { std.sys.Fs, std.sys.Process } fails { std.sys.IoError, Error } {
+    if !job.source.starts_with("https://github.com/") || !job.source.ends_with(".exe") || !traylit.core.is_digest(job.option) {
+        fail .InvalidOption
+    }
+    std.sys.Fs.make_dir_all(programs.downloads_dir)?
+    let work = make_work_folder(programs.downloads_dir)?
+    errdefer remove_work_folder(work)
+    let setup = join(work, "Traylit-setup.exe")
+    let args = curl_args(setup)
+    args.append_move(["--retry", "2", "--max-filesize", "600000000", job.source.clone()])
+    if !ended_well(join(programs.system_dir, "curl.exe"), move args, join(work, LOG_NAME), "", cancel)? {
+        fail .UpdateFailed
+    }
+    check_setup(setup, job.option)?
+    setup
+}
+
+/// Fails unless the file `setup` has this digest.
+priv fn check_setup(setup: str, digest: str) needs { std.sys.Fs } fails { std.sys.IoError, Error } {
+    if digest_of(setup)? != digest {
+        fail .BadUpdate
+    }
+}
+
+/// Starts `setup`, which closes this app, installs the new version into `folder` and starts that. True
+/// once it runs; it goes on after this app has ended.
+pub fn start_setup(setup: str, folder: str) -> bool needs { std.sys.Process } {
+    let command = std.sys.command(setup)
+    // As they are: the setup takes all that follows `/D=` for the folder, and knows no quotes there.
+    // `/UPDATE` is for `tools\installer.nsi`, which then starts the app again.
+    command.raw_win_args = .Some("/S /UPDATE /D=$folder")
+    let options = std.sys.SpawnOptions { stdin: .Null, stdout: .Null, stderr: .Null, own_group: true, reset_sigpipe: true, detached: true }
+    let started = try std.sys.spawn_io(command, options)
+    let .Ok(child) = move started else { return false }
+    match std.sys.IoChild.detach(move child) {
+        .Ok(_) => true,
+        .Err(std.sys.IoDetachError { child: left, .. }) => {
+            left.abort()
+            false
+        }
+    }
+}

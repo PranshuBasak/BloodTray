@@ -58,8 +58,15 @@ try {
     Confirm-That 'the app was closed for it' ($app.WaitForExit(5000) -and $app.ExitCode -eq 0)
     Confirm-That 'the update went to the same folder, whole' (Test-Same $folder)
 
+    # As Traylit starts it for an update: the new version opens by itself, in the same folder.
     $app = Start-Process (Join-Path $folder 'Traylit.exe') -PassThru
     Start-Sleep 4
+    Confirm-That 'an update that Traylit starts works' ((Invoke-Setup $setup "/S /UPDATE /D=$folder") -eq 0)
+    Confirm-That 'the app was closed for it, too' ($app.WaitForExit(5000))
+    $again = { Get-Process Traylit -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq (Join-Path $folder 'Traylit.exe') } }
+    Confirm-That 'the new version opened by itself' (Wait-Until { & $again })
+    Start-Sleep 4
+    $app = & $again
     # What a user added must outlive the app.
     Set-Content -LiteralPath (Join-Path $folder 'tools\ffmpeg.exe') 'mine'
     Set-Content -LiteralPath (Join-Path $folder 'my notes.txt') 'mine'

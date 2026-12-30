@@ -24,6 +24,8 @@ priv enum LoadOrder {
     Thumb(traylit.engine.Entry),
     Rename { folder: str, entry: traylit.engine.Entry, name: str },
     Recycle { folder: str, entries: Vec<traylit.engine.Entry> },
+    /// What the repository `repo` has that is newer than the version `current`.
+    Update { repo: str, current: str },
 }
 
 priv enum Loaded {
@@ -36,6 +38,8 @@ priv enum Loaded {
     Renamed(Option<traylit.engine.Error>),
     /// How many files were to go, how many did not, and why the last of them.
     Recycled { all: u64, failed: u64, why: Option<traylit.engine.Error> },
+    /// What came of looking for a newer version in this repository.
+    Update { repo: str, found: Result<Option<traylit.core.Release>, traylit.engine.Error> },
 }
 
 /// Where the loader finds what it needs.
@@ -140,6 +144,10 @@ priv fn loaded_by(order: LoadOrder, places: LoadPlaces, quit: std.sync.Shared<st
             let picture = traylit.engine.small_picture(entry, places.thumbs, places.programs, quit)
             // Also without one, so that the page asks for the next.
             .Some(.Thumb { key: thumb_key(entry), picture: move picture })
+        }
+        .Update { repo, current } => {
+            let found = try traylit.engine.find_update(repo, current, places.programs, quit)
+            .Some(.Update { repo: repo.clone(), found: move found })
         }
         .Rename { folder, entry, name } => {
             let failed = (try traylit.engine.rename_entry(folder, entry, name)).err()

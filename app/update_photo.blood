@@ -111,6 +111,7 @@ priv fn take_loaded(mut s: State, move loaded: Loaded) -> Option<Vec<Ask>> {
         }
         .Thumb { .. } => return .None,
         .Renamed(failed) => return .Some(renamed(mut s, failed)),
+        .Update { repo, found } => return update_came(mut s, repo, move found),
         .Recycled { all, failed, why } => return .Some(recycled(mut s, all, failed, why)),
     }
     .Some([])

@@ -7,6 +7,7 @@ Package {
     test_caps: [.Clock, .Env, .Fs, .Process, .Scheduler, .Stdio]
     deps: [
         Dep { name: "image", source: .Blood }
+        Dep { name: "traylit.core" }
         Dep { name: "traylit.pictures" }
         Dep { name: "traylit.vision", allow_ffi: true }
     ]

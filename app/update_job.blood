@@ -81,7 +81,11 @@ priv fn title_of(s: State, id: str) -> str {
             return t.title.clone()
         }
     }
-    if id == "export" { "Export" } else { id.clone() }
+    match id {
+        "export" => "Export",
+        "update" => tr(s.prefs.en, "Aktualizace", "Update"),
+        _ => id.clone(),
+    }
 }
 
 /// `value` as an option of the tool `t`, written as the engine reads it, or `.None` if the tool
@@ -267,6 +271,9 @@ priv fn tell_on_page(mut s: State, move done: Finished) {
 /// that tool is opened.
 priv fn job_ended(mut s: State, move outcome: Outcome) -> Vec<Ask> {
     let .Some(run) = std.mem.replace(mut s.running, .None) else { return [] }
+    if run.job.kind == "update" {
+        return setup_came(mut s, move outcome)
+    }
     let asks: Vec<Ask> = []
     if s.prefs.reveal_result && made_by(outcome).get_cloned(0) is .Some(first) {
         asks.push(.Reveal(first))

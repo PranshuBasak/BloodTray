@@ -73,7 +73,7 @@ priv fn launch(render: bool, args: Vec<str>) -> u8 needs { ui.WindowHost, trayli
     )
     let prefs = load_settings(places, english_for(traylit.host.display_language()))
     let program_path = (try std.sys.Process.self_path()).ok() ?? ""
-    let beside = (try std.path.parent_in(std.path.host_flavor(), program_path)).ok() ?? ""
+    let beside = program_folder()
     let assets = try {
         load_assets(inside(beside, "assets"))?
     } catch {
@@ -92,6 +92,7 @@ priv fn launch(render: bool, args: Vec<str>) -> u8 needs { ui.WindowHost, trayli
     let pictured = pictured_page(args, assets.english)
     let state = State.new(if pictured.is_some() { picture_prefs() } else { move prefs }, assets.english.clone(), assets.czech.clone(), tray)
     state.default_folder = places.results.clone()
+    state.origin = traylit.core.Origin { version: assets.origin.version.clone(), repo: assets.origin.repo.clone() }
     match pictured {
         // Nothing it asks for is needed for a picture.
         .Some(.Tool(tool)) => { let _ = open_tool(mut state, tool) }
@@ -119,7 +120,11 @@ priv fn launch(render: bool, args: Vec<str>) -> u8 needs { ui.WindowHost, trayli
     let tidied = if render { "" } else { results_folder(program.state) }
     let quit: std.sync.Shared<std.sync.Atomic<u64>> = std.sync.Shared.new_atomic<u64>(0)
     let places_of_loader = LoadPlaces {
-        programs: traylit.engine.Programs { tools_dir: programs.tools_dir.clone() },
+        programs: traylit.engine.Programs {
+            tools_dir: programs.tools_dir.clone(),
+            system_dir: programs.system_dir.clone(),
+            downloads_dir: programs.downloads_dir.clone(),
+        },
         thumbs: inside(if places.data.is_empty() { programs.temp.clone() } else { places.data.clone() }, "thumbs"),
     }
     let now = std.sys.Clock.wall().ns
@@ -167,7 +172,7 @@ priv fn complain(words: str, render: bool) needs { traylit.host.HostSys, std.sys
 }
 
 /// The window, from its opening until the app is to quit.
-priv fn show(mut p: Program, render: bool, data: str, bitmaps: Vec<IconBitmap>, mark: Vec<u8>, orders: std.sync.Channel<JobOrder>, ended: std.sync.Channel<Outcome>, loads: std.sync.Channel<LoadOrder>, loaded: std.sync.Channel<Loaded>, cancel: std.sync.Shared<std.sync.Atomic<u64>>) -> u8 needs { ui.WindowHost, traylit.host.HostSys, std.sys.Clock, std.sys.Fs, std.sys.Random } {
+priv fn show(mut p: Program, render: bool, data: str, bitmaps: Vec<IconBitmap>, mark: Vec<u8>, orders: std.sync.Channel<JobOrder>, ended: std.sync.Channel<Outcome>, loads: std.sync.Channel<LoadOrder>, loaded: std.sync.Channel<Loaded>, cancel: std.sync.Shared<std.sync.Atomic<u64>>) -> u8 needs { ui.WindowHost, traylit.host.HostSys, std.sys.Clock, std.sys.Fs, std.sys.Random, std.sys.Process } {
     let runner = ui.app.Runner.open<ui.app.Main, Msg>()
     defer runner.close()
     runner.set_quit_policy(.Explicit)
@@ -264,6 +269,9 @@ priv fn show(mut p: Program, render: bool, data: str, bitmaps: Vec<IconBitmap>, 
         if !render {
             // The icon can come after the start.
             p.state.tray = traylit.host.has_tray()
+            if update_due(mut p.driver, p.state, std.sys.Clock.now()) {
+                news.push(.CheckUpdate(false))
+            }
             if write_prefs(mut p.driver, p.state.prefs, data, std.sys.Clock.now()) is .Some(failure) {
                 news.push(failure.clone())
             }
@@ -370,7 +378,7 @@ priv fn declare(p: Program, mut sh: ui.app.Shell<ui.app.Main, Msg>) {
 }
 
 /// Handles one message, and what it leaves for the window's commands.
-priv fn hear(mut p: Program, move msg: Msg, mut commands: ui.Cmds<Msg>, orders: std.sync.Channel<JobOrder>, loads: std.sync.Channel<LoadOrder>, cancel: std.sync.Shared<std.sync.Atomic<u64>>) needs { ui.WindowHost, traylit.host.HostSys, std.sys.Clock, std.sys.Fs, std.sys.Random } {
+priv fn hear(mut p: Program, move msg: Msg, mut commands: ui.Cmds<Msg>, orders: std.sync.Channel<JobOrder>, loads: std.sync.Channel<LoadOrder>, cancel: std.sync.Shared<std.sync.Atomic<u64>>) needs { ui.WindowHost, traylit.host.HostSys, std.sys.Clock, std.sys.Fs, std.sys.Random, std.sys.Process } {
     let window = p.window
     p.state.held = traylit.host.held_keys()
     serve(mut p.driver, mut p.state, move msg, { act => outside(act, window, orders, loads, cancel) })
@@ -392,7 +400,7 @@ priv fn hear(mut p: Program, move msg: Msg, mut commands: ui.Cmds<Msg>, orders: 
 }
 
 /// Does what `serve` asks of the outside.
-priv fn outside(act: Act, window: u64, orders: std.sync.Channel<JobOrder>, loads: std.sync.Channel<LoadOrder>, cancel: std.sync.Shared<std.sync.Atomic<u64>>) -> Answer needs { ui.WindowHost, traylit.host.HostSys } {
+priv fn outside(act: Act, window: u64, orders: std.sync.Channel<JobOrder>, loads: std.sync.Channel<LoadOrder>, cancel: std.sync.Shared<std.sync.Atomic<u64>>) -> Answer needs { ui.WindowHost, traylit.host.HostSys, std.sys.Process } {
     match act {
         .Copy(text) => answered(traylit.host.copy_text(text)),
         // What `ui.Window.clipboard_read` calls; a message handler has no `ui.Window`.
@@ -413,12 +421,19 @@ priv fn outside(act: Act, window: u64, orders: std.sync.Channel<JobOrder>, loads
         .Load(order) => answered(loads.try_send(order.clone()) is .Ok(_)),
         .CopyFiles(paths) => answered(traylit.host.copy_files(paths)),
         .OpenFile(path) => answered(traylit.host.open_file(path)),
+        .RunSetup(setup) => answered(traylit.engine.start_setup(setup, program_folder())),
         .CancelJob => {
             ask_to_stop(cancel)
             .Done
         }
         .Notify(title, text) => answered(traylit.host.notify(title, text)),
     }
+}
+
+/// The folder that this program is in.
+priv fn program_folder() -> str needs { std.sys.Process } {
+    let path = (try std.sys.Process.self_path()).ok() ?? ""
+    (try std.path.parent_in(std.path.host_flavor(), path)).ok() ?? ""
 }
 
 priv fn answered(ok: bool) -> Answer {

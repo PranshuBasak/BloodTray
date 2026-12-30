@@ -1,0 +1,49 @@
+namespace traylit.engine
+
+// Tests that go online. They run only where TRAYLIT_ONLINE is set, as on GitHub Actions, so that the
+// others do not need a connection.
+
+priv fn is_online() -> bool needs { std.sys.Env } {
+    std.sys.Env.var("TRAYLIT_ONLINE").is_some()
+}
+
+/// The programs of Windows, and `root` for what is downloaded.
+priv fn windows_programs(root: str) -> Programs needs { std.sys.Env } {
+    let windows = std.sys.Env.var("SystemRoot") ?? r"C:\Windows"
+    Programs { system_dir: inside(windows, "System32"), downloads_dir: inside(root, "Models"), temp: root.clone() }
+}
+
+test "a newer version is found on GitHub, fetched and checked" {
+    provide { std.sys.Host, traylit.vision.VisionSys } {
+        if !is_online() {
+            return
+        }
+        let temp = std.r#test.TempDir.with_prefix("traylit-online")?
+        defer std.r#test.TempDir.close_quiet(move temp)
+        let programs = windows_programs(std.r#test.TempDir.path(temp))
+        let cancel = stop_flag()
+        defer std.sync.Shared.release_atomic(move cancel)
+        let found = find_update("PranshuBasak/Traylit", "0.0.1-first", programs, cancel)?
+        let .Some(release) = found else { assert false; return }
+        let made = process(update_job(release, true), "", programs, cancel)?
+        assert made.len() == 1 && digest_of(made[0])? == release.digest
+        // A copy that is newer than all is offered nothing.
+        assert find_update("PranshuBasak/Traylit", "999.0.0", programs, cancel)?.is_none()
+        let wrong = Job { kind: "update", source: traylit.core.setup_address(release), option: "0".repeat(64) }
+        assert process_all(wrong, "", programs, cancel).failed[0].1 == .BadUpdate
+    }
+}
+
+test "a repository that is not there is told from no connection" {
+    provide { std.sys.Host } {
+        if !is_online() {
+            return
+        }
+        let temp = std.r#test.TempDir.with_prefix("traylit-online")?
+        defer std.r#test.TempDir.close_quiet(move temp)
+        let cancel = stop_flag()
+        defer std.sync.Shared.release_atomic(move cancel)
+        let answer = try find_update("PranshuBasak/no-such-repository-here", "1.0.0", windows_programs(std.r#test.TempDir.path(temp)), cancel)
+        assert answer is .Err(.NoRepository)
+    }
+}

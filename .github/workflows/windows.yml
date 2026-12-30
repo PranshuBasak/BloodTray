@@ -4,6 +4,7 @@ name: Windows
 on:
   push:
     branches: ["**"]
+    tags: ["v*"]
   pull_request:
   workflow_dispatch:
 
@@ -28,24 +29,57 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/toolchain
-      - name: ffmpeg
-        if: matrix.part != 'core'
-        run: choco install ffmpeg --no-progress -y
       - name: Test ${{ matrix.part }}
         shell: cmd
+        env:
+          TRAYLIT_ONLINE: 1
         run: tools\b.cmd blood test ${{ matrix.part }}
 
-  build:
+  # The zip and the setup of a release, and the setup tried out: it installs, updates and removes.
+  # For a tag they go to the releases of the repository that the tag is in, as a preview if the tag has
+  # a stage after a dash. That repository is where the app then looks for updates.
+  package:
     runs-on: windows-2022
     timeout-minutes: 45
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/toolchain
-      - name: Build
-        shell: cmd
-        run: tools\build.cmd
+      - name: NSIS
+        shell: pwsh
+        run: if (-not (Test-Path "${env:ProgramFiles(x86)}\NSIS\makensis.exe")) { choco install nsis --no-progress -y }
+      - name: Version
+        id: version
+        shell: bash
+        run: |
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then echo "version=${GITHUB_REF_NAME#v}"; else echo "version=0.0.${GITHUB_RUN_NUMBER}-build"; fi >> "$GITHUB_OUTPUT"
+      - name: Package
+        shell: pwsh
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          foreach ($step in 'package', 'installer', 'installer_test') {
+            if ($step -eq 'package') { & powershell -ExecutionPolicy Bypass -File tools\package.ps1 $env:VERSION -Repository $env:GITHUB_REPOSITORY }
+            else { & powershell -ExecutionPolicy Bypass -File "tools\$step.ps1" $env:VERSION }
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
       - uses: actions/upload-artifact@v4
         with:
           name: Traylit
-          path: out
+          path: |
+            out/release/*.zip
+            out/release/*.exe
           if-no-files-found: error
+      - name: Release
+        if: startsWith(github.ref, 'refs/tags/v') && github.event_name == 'push'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          notes="docs/releases/$VERSION.md"
+          args=(--title "Traylit $VERSION" --verify-tag)
+          if [[ "$VERSION" == *-* ]]; then args+=(--prerelease); fi
+          if [[ -f "$notes" ]]; then args+=(--notes-file "$notes"); else args+=(--generate-notes); fi
+          gh release create "$GITHUB_REF_NAME" out/release/*.zip out/release/*-setup.exe "${args[@]}"

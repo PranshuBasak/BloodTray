@@ -133,7 +133,9 @@ test "the output folder stays while a job runs" {
 
 test "hidden tools are listed on the settings page and shown again from there" {
     provide { std.sys.SystemFs } {
-        let rig = settings_page()?
+        // High enough for the whole page.
+        let rig = open_rig(state_in(true, true)?, 980.0, 1000.0)
+        deliver(mut rig, .Go(.Settings))
         let hint = "Right-click a tool in the menu to hide it. Search still finds it."
         assert shows(rig, hint) && !has_button(rig, "Show in the menu")
         deliver(mut rig, .Hide(index_of(rig, "uuid")))

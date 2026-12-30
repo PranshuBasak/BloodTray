@@ -1,0 +1,55 @@
+namespace traylit.app
+
+// The part of the settings page about new versions of the app.
+
+/// What is known about a newer version, and the colour to say it in.
+priv fn update_words(s: State) -> (str, ui.Color) {
+    let en = s.prefs.en
+    match s.update {
+        .Unknown => (tr(en, "Kontroluje se jen GitHub, a jen když chceš.", "Only GitHub is asked, and only when you want."), muted()),
+        .Checking => (tr(en, "Kontroluji…", "Checking…"), muted()),
+        .Newest => (tr(en, "Máš nejnovější verzi.", "You have the newest version."), accent()),
+        .Found(release) => if is_updating(s) {
+            (tr(en, "Stahuji a ověřuji aktualizaci…", "Downloading and verifying the update…"), muted())
+        } else {
+            ("${release.tag}: ${tr(en, "Traylit se zavře, nainstaluje ji a znovu se otevře.", "Traylit will close, install it and open again.")}", accent())
+        },
+        .Failed(error) => (traylit.engine.message(error, en), red()),
+        .Installing => (tr(en, "Instaluji. Traylit se hned zavře.", "Installing. Traylit is about to close."), muted()),
+    }
+}
+
+/// The version, the repository that new ones come from, and the button that looks for one or installs
+/// the one that was found.
+priv fn draw_updates(s: State, mut v: ui.View<Msg>, compact: bool, width: f32) {
+    let en = s.prefs.en
+    let label = text_style(mut v, setting_font(compact), ink())
+    let (words, color) = update_words(s)
+    let about = text_style(mut v, regular(if compact { 12.0 } else { 13.0 }), color)
+    let button: f32 = if compact { 112.0 } else { 150.0 }
+    let height: f32 = if compact { 31.0 } else { 38.0 }
+    let shown: str = if s.repo_typed is .Some(text) { text.clone() } else { update_repo(s) }
+    let bad = bad_repo(s)
+    v.col("updates", ui.Box { gap: if compact { 5.0 } else { 8.0 } }) { mut v =>
+        v.text("label", "${tr(en, "Aktualizace", "Updates")}  ·  Traylit ${s.origin.version}", label)
+        v.row("line", ui.Box { h: .Fixed(height), align: .Center, gap: CHOICE_GAP }) { mut v =>
+            v.col("repo", ui.Box { w: .Fixed(width - button - CHOICE_GAP) }) { mut v =>
+                line_field(mut v, "field", tr(en, "Úložiště na GitHubu", "GitHub repository"), shown, compact, bad, .Left, { move text => Msg.RepoText(move text) })
+            }
+            v.col("go", ui.Box { w: .Fixed(button) }) { mut v =>
+                if s.update is .Found(_) {
+                    let ready = s.running.is_none()
+                    action(mut v, "install", tr(en, "Aktualizovat", "Update now"), .Primary, ready, height, compact, .InstallUpdate)
+                } else {
+                    let ready = !bad && s.update != .Checking && s.update != .Installing
+                    action(mut v, "check", tr(en, "Zkontrolovat", "Check now"), .Plain, ready, height, compact, .CheckUpdate(true))
+                }
+            }
+        }
+        v.text("state", words, about)
+        rule(mut v)
+    }
+    let alone = tr(en, "Hledat aktualizace automaticky", "Check for updates automatically")
+    let daily = tr(en, "Při spuštění a pak jednou denně. Nic se nenainstaluje samo.", "At the start and then once a day. Nothing is installed by itself.")
+    draw_switch(mut v, "auto update", alone, daily, s.prefs.update_auto, compact, .SetAutoUpdate(!s.prefs.update_auto))
+}

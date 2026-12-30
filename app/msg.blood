@@ -123,6 +123,15 @@ pub enum Msg {
     SetOrder(traylit.core.Order),
     SetReveal(bool),
     SetPinned(bool),
+    /// What has been typed as the repository for updates.
+    RepoText(str),
+    SetAutoUpdate(bool),
+    /// Look for a newer version. True if the user asked for it.
+    CheckUpdate(bool),
+    /// Fetch and install the version that was found.
+    InstallUpdate,
+    /// The setup could not be started.
+    InstallFailed,
 }
 
 /// What `update` wants done outside itself.
@@ -149,6 +158,10 @@ pub enum Ask {
     RecycleFiles(Vec<traylit.engine.Entry>),
     /// Put these files on the clipboard. If it refuses, send `Msg.CopyFailed`.
     CopyFiles(Vec<str>),
+    /// Look in this repository for what is newer than this version.
+    FindUpdate(str, str),
+    /// Start this setup, which closes the app. If it does not start, send `Msg.InstallFailed`.
+    RunSetup(str),
     /// Open the file with the user's program for it. If that fails, send `Msg.OpenFailed`.
     OpenFile(str),
     /// Let the user choose one file, or several where the open tool takes them, and send `Msg.Picked`, also if no dialog opens.

@@ -83,7 +83,7 @@ test "the shipped assets load" {
 /// Copies the assets to `dir`.
 priv fn copy_assets(dir: str) needs { std.sys.Fs } fails { std.sys.IoError } {
     std.sys.Fs.make_dir_all(dir)?
-    for name in ["en.json", "cs.json", "icons.json", "mark.png", "icon.ico"] {
+    for name in ["en.json", "cs.json", "icons.json", "mark.png", "release.json", "icon.ico"] {
         std.sys.Fs.write("$dir\\$name", std.sys.Fs.read("assets/$name")?)?
     }
 }
@@ -104,7 +104,7 @@ test "an asset that is missing or damaged is named" {
         defer std.r#test.TempDir.close_quiet(move temp)
         let root = std.r#test.TempDir.path(temp)
         assert unreadable_in("$root\\none") == "$root\\none\\en.json"
-        for name in ["en.json", "cs.json", "icons.json", "mark.png", "icon.ico"] {
+        for name in ["en.json", "cs.json", "icons.json", "mark.png", "release.json", "icon.ico"] {
             let dir = "$root\\$name.gone"
             copy_assets(dir)?
             assert unreadable_in(dir) == ""
@@ -118,7 +118,7 @@ test "an asset that is missing or damaged is named" {
         // A picture that is damaged only goes unshown.
         let spoiled = "$root\\spoiled"
         copy_assets(spoiled)?
-        for name in ["icons.json", "mark.png", "icon.ico"] {
+        for name in ["icons.json", "mark.png", "release.json", "icon.ico"] {
             std.sys.write_text("$spoiled\\$name", "not that")?
         }
         assert unreadable_in(spoiled) == ""

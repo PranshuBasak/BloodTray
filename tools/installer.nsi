@@ -126,6 +126,16 @@ Section "Traylit"
   WriteRegDWORD HKCU "${KEY}" "EstimatedSize" $0
 SectionEnd
 
+; Started by Traylit itself to bring in a new version: it was open, so it comes back.
+Function .onInstSuccess
+  ${GetParameters} $0
+  ClearErrors
+  ${GetOptions} $0 "/UPDATE" $1
+  ${IfNot} ${Errors}
+    Exec '"$INSTDIR\Traylit.exe"'
+  ${EndIf}
+FunctionEnd
+
 Section /o "$(DESKTOP)"
   CreateShortcut "$DESKTOP\Traylit.lnk" "$INSTDIR\Traylit.exe"
 SectionEnd
