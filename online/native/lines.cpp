@@ -36,7 +36,13 @@ struct Line {
 struct Handle {
     HINTERNET h = nullptr;
     explicit Handle(HINTERNET handle) : h(handle) {}
-    ~Handle() { if (h) WinHttpCloseHandle(h); }
+    // Closing must not cover up the error that led to it.
+    ~Handle() {
+        if (!h) return;
+        const DWORD error = GetLastError();
+        WinHttpCloseHandle(h);
+        SetLastError(error);
+    }
     Handle(const Handle&) = delete;
     Handle& operator=(const Handle&) = delete;
     explicit operator bool() const { return h != nullptr; }

@@ -4,6 +4,7 @@ namespace traylit.online
 // another. `/file` is a file of a million bytes, `/busy` wants no more tests, `/slow` never ends.
 
 priv const FILE_BYTES: u64 = 1_000_000
+priv const ENDS: str = "Connection: close\r\n"
 
 /// The path of a request and how long its body is, from its head.
 priv fn asked_for(head: str) -> (str, u64) {
@@ -18,49 +19,44 @@ priv fn asked_for(head: str) -> (str, u64) {
     (if parts.len() > 1 { parts[1].clone() } else { "" }, length)
 }
 
-/// Answers the requests of one connection until the other side has had enough.
+/// Answers the one request of a connection. It is closed then, as WinHTTP would keep it for the whole
+/// process, and this server has only one hand.
 priv fn serve(fd: std.os.Fd, sent: std.sync.Shared<std.sync.Atomic<u64>>) needs { std.sys.Net } fails { std.sys.IoError } {
     let got = std.bytes.Bytes.new()
-    let block = std.text.from_utf8_lossy(Vec.filled<u8>(50_000, 'x').view_of())
-    loop {
-        let at = (try std.text.find(std.text.from_utf8_lossy(got.view_of()), "\r\n\r\n")).ok()
-        let .Some(at) = at else {
-            if std.sys.Net.recv_upto(fd, mut got, 65536)? == 0 {
-                return
-            }
-            continue
+    let end: Option<u64> = .None
+    while end.is_none() {
+        if std.sys.Net.recv_upto(fd, mut got, 65536)? == 0 {
+            return
         }
-        let head = std.text.from_utf8_lossy(got.view_of()[..at])
-        let (path, length) = asked_for(head)
-        let have = got.len() - at - 4
-        while have < length {
-            let piece = std.bytes.Bytes.new()
-            let count = std.sys.Net.recv_upto(fd, mut piece, 65536)?
-            if count == 0 {
-                return
-            }
-            have += count
+        end = (try std.text.find(std.text.from_utf8_lossy(got.view_of()), "\r\n\r\n")).ok()
+    }
+    let at = end ?? 0
+    let head = std.text.from_utf8_lossy(got.view_of()[..at])
+    let (path, length) = asked_for(head)
+    let have = got.len() - at - 4
+    while have < length {
+        let piece = std.bytes.Bytes.new()
+        let count = std.sys.Net.recv_upto(fd, mut piece, 65536)?
+        if count == 0 {
+            return
         }
-        sent.with { all => { let _ = all.fetch_add(length, .AcqRel) } }
-        got.clear()
-        let ranged = std.text.ascii_lower_str(head).contains("range: bytes=0-0")
-        if path == "/busy" {
-            std.sys.Net.send(fd, "HTTP/1.1 429 Too Many Requests\r\nContent-Length: 0\r\n\r\n")?
-        } else if ranged && path.starts_with("/file") {
-            std.sys.Net.send(fd, "HTTP/1.1 206 Partial Content\r\nContent-Range: bytes 0-0/$FILE_BYTES\r\nContent-Length: 1\r\n\r\nx")?
-        } else if path.starts_with("/file") {
-            std.sys.Net.send(fd, "HTTP/1.1 200 OK\r\nContent-Length: $FILE_BYTES\r\n\r\n")?
-            for _ in 0..FILE_BYTES / 50_000 {
-                std.sys.Net.send(fd, block)?
-            }
-        } else if path == "/slow" {
-            std.sys.Net.send(fd, "HTTP/1.1 200 OK\r\nContent-Length: 900000000\r\n\r\n")?
-            loop {
-                std.sys.Net.send(fd, block)?
-            }
-        } else {
-            std.sys.Net.send(fd, "HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n")?
+        have += count
+    }
+    sent.with { all => { let _ = all.fetch_add(length, .AcqRel) } }
+    let ranged = std.text.ascii_lower_str(head).contains("range: bytes=0-0")
+    if path == "/busy" {
+        std.sys.Net.send(fd, "HTTP/1.1 429 Too Many Requests\r\n${ENDS}Content-Length: 0\r\n\r\n")?
+    } else if ranged && path.starts_with("/file") {
+        std.sys.Net.send(fd, "HTTP/1.1 206 Partial Content\r\n${ENDS}Content-Range: bytes 0-0/$FILE_BYTES\r\nContent-Length: 1\r\n\r\nx")?
+    } else if path.starts_with("/file") || path == "/slow" {
+        let whole = if path == "/slow" { 900_000_000 } else { FILE_BYTES }
+        let block = std.text.from_utf8_lossy(Vec.filled<u8>(50_000, 'x').view_of())
+        std.sys.Net.send(fd, "HTTP/1.1 200 OK\r\n${ENDS}Content-Length: $whole\r\n\r\n")?
+        for _ in 0..whole / 50_000 {
+            std.sys.Net.send(fd, block)?
         }
+    } else {
+        std.sys.Net.send(fd, "HTTP/1.1 200 OK\r\n${ENDS}Content-Length: 0\r\n\r\n")?
     }
 }
 
