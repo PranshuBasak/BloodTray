@@ -41,7 +41,7 @@ Measured: the shaper holds 250 kB at 250 kB/s back for 0.93 to 2 s (the test's l
 
 ## Tried for real
 
-On 31 December 2026, with the user's consent: the app's own code fetched yt-dlp 2026.12.12 and Node.js v26.15.1 into `%APPDATA%\Traylit\Tools` (both digests right, 46 s with the build of the test), and then a clip of 150 s under Creative Commons from YouTube at 360p. The MP4 had picture and sound and decoded whole. The clip was deleted.
+On 31 December 2026, with the user's consent: the app's own code fetched yt-dlp 2026.12.12 and Node.js v26.15.1 into `%APPDATA%\Traylit\Tools` (both digests right, 46 s with the build of the test), and then a clip of 150 s under Creative Commons from YouTube at 360p. The job ended well: its own check found a picture no higher than asked for, and the MP4 had 6,723,627 bytes, where yt-dlp had announced about 6,698,000 for picture and sound together. It was deleted before it was played, so nobody has looked at it or heard it.
 
 ## Not tried
 
