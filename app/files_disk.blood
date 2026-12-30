@@ -55,6 +55,7 @@ pub struct TreeInfo {
     pub count: u64,
     pub denied: u64,
     pub links: u64,
+    pub online: u64,
     pub denied_paths: Vec<str>,
 }
 
@@ -92,8 +93,12 @@ pub struct DiskDetail {
     pub inside: u64,
     /// What it was when it was looked at. None if it may not be moved.
     pub stamp: Option<traylit.files.Stamp>,
+    /// Why it may not.
+    pub why: Option<traylit.files.Kept> = .None,
     /// The program whose folder it is in.
     pub owner: Option<traylit.files.Program>,
+    /// How many programs have their folders in it.
+    pub programs: u64 = 0,
 }
 
 @derive(Copy, Eq)
@@ -138,6 +143,8 @@ pub enum DiskEdit {
     CopyPath,
     /// Go to the uninstaller with the program of what is looked at.
     Owner,
+    /// Go to the uninstaller with the programs that are in what is looked at.
+    Programs,
     Resized,
 }
 
@@ -184,6 +191,10 @@ priv fn clear_disk(mut s: State) {
 }
 
 priv fn start_scan(mut s: State, root: str) -> Vec<Ask> {
+    // A folder can be dropped at any time, but the map stays until what is on its way is gone.
+    if s.files.disk.moving {
+        return []
+    }
     clear_disk(mut s)
     s.files.turn += 1
     let turn = s.files.turn
@@ -340,7 +351,7 @@ priv fn edit_disk(mut s: State, move edit: DiskEdit) -> Vec<Ask> {
                 if detail.stamp.is_some() {
                     s.files.disk.sure = true
                 } else {
-                    s.files.disk.trouble = .Some(.Kept(.Protected))
+                    s.files.disk.trouble = .Some(.Kept(detail.why ?? .Protected))
                 }
             }
         }
@@ -355,6 +366,10 @@ priv fn edit_disk(mut s: State, move edit: DiskEdit) -> Vec<Ask> {
         .Owner => if s.files.disk.detail is .Some(detail) && detail.owner is .Some(owner) {
             let program = owner.clone()
             return show_program(mut s, program)
+        },
+        .Programs => if s.files.disk.detail is .Some(detail) && detail.programs > 0 {
+            let path = detail.path.clone()
+            return show_programs_in(mut s, path)
         },
         .Resized => {}
     }

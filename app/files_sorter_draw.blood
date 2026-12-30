@@ -50,7 +50,7 @@ priv fn draw_sort_end(s: State, mut v: ui.View<Msg>, compact: bool, width: f32) 
     if report.failed.is_empty() {
         return
     }
-    say(mut v, "left", "${tr(en, "Zůstalo na místě", "Left where they were")}: ${report.failed.len()}. ${tr(en, "Jméno je obsazené, soubor se změnil nebo ho něco používá.", "The name is taken, the file changed, or something uses it.")}", alarm(), compact)
+    say(mut v, "left", "${tr(en, "Zůstalo na místě", "Left where they were")}: ${report.failed.len()}. ${tr(en, "Jméno je obsazené, soubor se změnil, zmizel nebo ho něco používá.", "The name is taken, or the file changed, is gone, or is in use.")}", alarm(), compact)
     let font = regular(if compact { 12.0 } else { 13.0 })
     let st = text_style(mut v, font, muted())
     v.col("failed", ui.Box { gap: 2.0 }) { mut v =>
@@ -184,7 +184,11 @@ priv fn draw_sort_question(s: State, mut v: ui.View<Msg>, preview: traylit.files
     let en = s.prefs.en
     let moves = traylit.files.moves_of(preview.items)
     let st = text_style(mut v, bold(if compact { 16.0 } else { 20.0 }), ink())
-    v.text("heading", "${tr(en, "Přesunout souborů", "Files to move")}: ${moves.len()}", st)
+    let bytes: u64 = 0
+    for one in moves {
+        bytes = std.u64.saturating_add(bytes, one.stamp.size)
+    }
+    v.text("heading", "${tr(en, "Přesunout souborů", "Files to move")}: ${moves.len()}  ·  ${size_in_words(bytes)}", st)
     draw_path(mut v, "folder", preview.root, compact, width)
     let folders: Vec<(str, u64)> = []
     for one in moves {
@@ -216,7 +220,7 @@ priv fn draw_undo(s: State, mut v: ui.View<Msg>, compact: bool, width: f32) {
     say(mut v, "when", "${last.when}  ·  ${tr(en, "souborů", "files")}: ${last.count}", ink(), compact)
     draw_path(mut v, "root", last.root, compact, width)
     action(mut v, "undo", tr(en, "Vrátit poslední úklid", "Undo the last sorting"), .Primary, true, button_height(compact), compact, .Files(.Sorter(.Undo)))
-    remark(mut v, "hint", tr(en, "Změněné soubory a ty, jejichž jméno už je obsazené, zůstanou. Zkusit to můžeš znovu.", "Files that changed, or whose old name is taken, stay. You can try again."), compact)
+    remark(mut v, "hint", tr(en, "Změněné soubory a ty, jejichž jméno už je obsazené, zůstanou. Zkusit to můžeš znovu. Co mezitím zmizelo, druhý pokus vynechá.", "Files that changed, or whose old name is taken, stay. You can try again. The second try gives up what is gone."), compact)
     let font = regular(if compact { 12.0 } else { 13.0 })
     let st = text_style(mut v, font, muted())
     v.col("files", ui.Box { gap: 3.0 }) { mut v =>

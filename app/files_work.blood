@@ -15,11 +15,12 @@ priv fn files_work(orders: std.sync.Channel<FilesOrder>, news: std.sync.Channel<
     let search_wanted = std.sync.Shared.new_atomic<u64>(0)
     let search_halt = std.sync.Shared.new_atomic<u64>(0)
     let sort_halt = std.sync.Shared.new_atomic<u64>(0)
+    let ending = std.sync.Shared.new_atomic<u64>(0)
     scope {
-        let a = fork { disk_work(disk, news, scan_wanted) }
+        let a = fork { disk_work(disk, news, scan_wanted, ending) }
         let b = fork { twins_work(twins, news, programs, search_wanted, search_halt) }
         let c = fork { sorter_work(sorter, news, sort_halt) }
-        let d = fork { quick_work(quick, news) }
+        let d = fork { quick_work(quick, news, ending) }
         loop {
             let next = try orders.recv()
             let .Ok(order) = next else { break }
@@ -56,6 +57,7 @@ priv fn files_work(orders: std.sync.Channel<FilesOrder>, news: std.sync.Channel<
                 other => { let _ = quick.try_send(other.clone()) }
             }
         }
+        put_number(ending, 1)
         put_number(scan_wanted, 0)
         put_number(search_wanted, 0)
         put_number(search_halt, 1)
@@ -77,6 +79,7 @@ priv fn files_work(orders: std.sync.Channel<FilesOrder>, news: std.sync.Channel<
     std.sync.Shared.release_atomic(move search_wanted)
     std.sync.Shared.release_atomic(move search_halt)
     std.sync.Shared.release_atomic(move sort_halt)
+    std.sync.Shared.release_atomic(move ending)
 }
 
 priv fn put_number(at: std.sync.Shared<std.sync.Atomic<u64>>, number: u64) {
@@ -88,7 +91,7 @@ priv fn number_in(at: std.sync.Shared<std.sync.Atomic<u64>>) -> u64 {
 }
 
 /// The thread of the disk map. It keeps the map of the last scan.
-priv fn disk_work(orders: std.sync.Channel<DiskOrder>, news: std.sync.Channel<FilesMsg>, wanted: std.sync.Shared<std.sync.Atomic<u64>>) needs { traylit.files.FilesSys, std.sys.Clock } {
+priv fn disk_work(orders: std.sync.Channel<DiskOrder>, news: std.sync.Channel<FilesMsg>, wanted: std.sync.Shared<std.sync.Atomic<u64>>, ending: std.sync.Shared<std.sync.Atomic<u64>>) needs { traylit.files.FilesSys, std.sys.Clock } {
     let tree: Option<traylit.files.Tree> = .None
     let places = traylit.files.places()
     let apps: Option<Vec<traylit.files.Program>> = .None
@@ -100,15 +103,15 @@ priv fn disk_work(orders: std.sync.Channel<DiskOrder>, news: std.sync.Channel<Fi
             let later = orders.try_recv()
             let .Ok(newer) = later else { break }
             if !(newer is .Show(_)) {
-                do_disk(order, mut tree, mut apps, places, news, wanted)
+                do_disk(order, mut tree, mut apps, places, news, wanted, ending)
             }
             order = newer.clone()
         }
-        do_disk(order, mut tree, mut apps, places, news, wanted)
+        do_disk(order, mut tree, mut apps, places, news, wanted, ending)
     }
 }
 
-priv fn do_disk(order: DiskOrder, mut tree: Option<traylit.files.Tree>, mut apps: Option<Vec<traylit.files.Program>>, places: traylit.files.Places, news: std.sync.Channel<FilesMsg>, wanted: std.sync.Shared<std.sync.Atomic<u64>>) needs { traylit.files.FilesSys, std.sys.Clock } {
+priv fn do_disk(order: DiskOrder, mut tree: Option<traylit.files.Tree>, mut apps: Option<Vec<traylit.files.Program>>, places: traylit.files.Places, news: std.sync.Channel<FilesMsg>, wanted: std.sync.Shared<std.sync.Atomic<u64>>, ending: std.sync.Shared<std.sync.Atomic<u64>>) needs { traylit.files.FilesSys, std.sys.Clock } {
     match order {
         .Scan { turn, root } => {
             tree = .None
@@ -138,19 +141,19 @@ priv fn do_disk(order: DiskOrder, mut tree: Option<traylit.files.Tree>, mut apps
                 tell(news, .DiskNews(.Looked(disk_detail(whole, id, apps ?? [], places))))
             }
         }
-        .Recycle { id, stamp } => if recycle_on_map(mut tree, id, stamp, places) is .Some((kept, info)) {
+        .Recycle { id, stamp } => if recycle_on_map(mut tree, id, stamp, places, { => asked_to_stop(ending) }) is .Some((kept, info)) {
             tell(news, .DiskNews(.Recycled { id, kept, info }))
         },
     }
 }
 
 /// Moves what has the number `id` to the Recycle Bin and takes it off the map.
-priv fn recycle_on_map(mut tree: Option<traylit.files.Tree>, id: u64, stamp: traylit.files.Stamp, places: traylit.files.Places) -> Option<(Option<traylit.files.Kept>, TreeInfo)> needs { traylit.files.FilesSys } {
+priv fn recycle_on_map(mut tree: Option<traylit.files.Tree>, id: u64, stamp: traylit.files.Stamp, places: traylit.files.Places, stop: () -> bool) -> Option<(Option<traylit.files.Kept>, TreeInfo)> needs { traylit.files.FilesSys } {
     let taken = std.mem.replace(mut tree, .None)
     let .Some(whole) = move taken else { return .None }
     let kept: Option<traylit.files.Kept> = .Some(.Changed)
     if id != 0 && whole.has(id) {
-        kept = traylit.files.recycle_checked(whole.path(id), stamp, whole.size(id), places)
+        kept = traylit.files.recycle_checked(whole.path(id), stamp, whole.size(id), places, stop)
         if kept.is_none() {
             whole.prune(id)
         }
@@ -166,7 +169,7 @@ priv fn tell(news: std.sync.Channel<FilesMsg>, move msg: FilesMsg) {
 }
 
 priv fn tree_info(tree: traylit.files.Tree) -> TreeInfo {
-    TreeInfo { root: tree.root.clone(), size: tree.size(0), count: tree.count(), denied: tree.denied, links: tree.links, denied_paths: tree.denied_paths.clone() }
+    TreeInfo { root: tree.root.clone(), size: tree.size(0), count: tree.count(), denied: tree.denied, links: tree.links, online: tree.online, denied_paths: tree.denied_paths.clone() }
 }
 
 priv fn disk_view(tree: traylit.files.Tree, wish: DiskWish) -> DiskView {
@@ -194,7 +197,9 @@ priv fn disk_detail(tree: traylit.files.Tree, id: u64, apps: Vec<traylit.files.P
         dir: tree.is_dir(id),
         inside: tree.inside(id),
         stamp: traylit.files.recyclable(path, places),
+        why: traylit.files.why_not(path, places),
         owner,
+        programs: if tree.is_dir(id) { traylit.files.programs_in(apps, path) } else { 0 },
         path,
     }
 }
@@ -282,7 +287,7 @@ priv fn last_sort(batch: traylit.files.Batch) -> LastSort {
 }
 
 /// The thread for what is quick: the drives, the programs, and starting something.
-priv fn quick_work(orders: std.sync.Channel<FilesOrder>, news: std.sync.Channel<FilesMsg>) needs { traylit.files.FilesSys, std.sys.Clock } {
+priv fn quick_work(orders: std.sync.Channel<FilesOrder>, news: std.sync.Channel<FilesMsg>, ending: std.sync.Shared<std.sync.Atomic<u64>>) needs { traylit.files.FilesSys, std.sys.Clock } {
     let places = traylit.files.places()
     provide { traylit.files.Launcher.Live } {
         loop {
@@ -290,7 +295,7 @@ priv fn quick_work(orders: std.sync.Channel<FilesOrder>, news: std.sync.Channel<
             let .Ok(order) = next else { return }
             match order {
                 .Drives => tell(news, .Drives(traylit.files.drives())),
-                .Apps(one) => do_apps(one, places, news),
+                .Apps(one) => do_apps(one, places, news, { => asked_to_stop(ending) }),
                 .Rescue(one) => do_rescue(one, places, news),
                 _ => {}
             }
@@ -298,7 +303,7 @@ priv fn quick_work(orders: std.sync.Channel<FilesOrder>, news: std.sync.Channel<
     }
 }
 
-priv fn do_apps(order: AppsOrder, places: traylit.files.Places, news: std.sync.Channel<FilesMsg>) needs { traylit.files.FilesSys, traylit.files.Launcher, std.sys.Clock } {
+priv fn do_apps(order: AppsOrder, places: traylit.files.Places, news: std.sync.Channel<FilesMsg>, stop: () -> bool) needs { traylit.files.FilesSys, traylit.files.Launcher, std.sys.Clock } {
     match order {
         .List => tell(news, .AppsNews(.List(traylit.files.programs(places)))),
         .Way(program) => tell(news, .AppsNews(.Way(program.id.clone(), traylit.files.way_out(program)))),
@@ -310,11 +315,11 @@ priv fn do_apps(order: AppsOrder, places: traylit.files.Places, news: std.sync.C
             let apps = traylit.files.programs(places)
             let found: Vec<Remains> = []
             for path in traylit.files.leftovers(program, apps, places) {
-                found.push(weigh(path, places))
+                found.push(weigh(path, places, stop))
             }
             tell(news, .AppsNews(.Reviewed { id: program.id.clone(), listed: traylit.files.is_listed(program, apps), found }))
         }
-        .Drop { program, left } => tell(news, .AppsNews(.Dropped(drop_left(program, left, places)))),
+        .Drop { program, left } => tell(news, .AppsNews(.Dropped(drop_left(program, left, places, stop)))),
         .WindowsPage => if !traylit.files.open_apps_page() {
             tell(news, .AppsNews(.PageFailed))
         },
@@ -322,9 +327,9 @@ priv fn do_apps(order: AppsOrder, places: traylit.files.Places, news: std.sync.C
 }
 
 /// How much is in a folder that a program left, and whether it may be moved.
-priv fn weigh(path: str, places: traylit.files.Places) -> Remains needs { traylit.files.FilesSys, std.sys.Clock } {
+priv fn weigh(path: str, places: traylit.files.Places, stop: () -> bool) -> Remains needs { traylit.files.FilesSys, std.sys.Clock } {
     let until = std.sys.Clock.now() + 20_000_000_000
-    let read = try traylit.files.scan(path, { => std.sys.Clock.now() > until }, { _ => {} })
+    let read = try traylit.files.scan(path, { => stop() || std.sys.Clock.now() > until }, { _ => {} })
     let (size, inside): (u64, u64) = match read {
         .Ok(tree) => (tree.size(0), tree.count()),
         .Err(_) => (0, 0),
@@ -335,12 +340,12 @@ priv fn weigh(path: str, places: traylit.files.Places) -> Remains needs { trayli
 }
 
 /// Moves a folder that `program` left to the Recycle Bin, if it still is one.
-priv fn drop_left(program: traylit.files.Program, left: Remains, places: traylit.files.Places) -> Option<traylit.files.Kept> needs { traylit.files.FilesSys } {
+priv fn drop_left(program: traylit.files.Program, left: Remains, places: traylit.files.Places, stop: () -> bool) -> Option<traylit.files.Kept> needs { traylit.files.FilesSys } {
     let .Some(stamp) = left.stamp else { return .Some(.Protected) }
     if !traylit.files.leftovers(program, traylit.files.programs(places), places).contains(left.path) {
         return .Some(.Changed)
     }
-    traylit.files.recycle_checked(left.path, stamp, left.size, places)
+    traylit.files.recycle_checked(left.path, stamp, left.size, places, stop)
 }
 
 priv fn do_rescue(order: RescueOrder, places: traylit.files.Places, news: std.sync.Channel<FilesMsg>) needs { traylit.files.FilesSys, traylit.files.Launcher } {

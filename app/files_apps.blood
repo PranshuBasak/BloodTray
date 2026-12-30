@@ -106,6 +106,7 @@ priv fn apps_order(order: AppsOrder) -> Vec<Ask> {
 /// The page comes back: a question that was open is asked anew.
 priv fn apps_opened(mut s: State) -> Vec<Ask> {
     s.files.apps.trouble = .None
+    s.files.apps.query = ""
     if s.files.apps.open is .Some(open) && !open.starting {
         s.files.apps.open = .Some(OpenProgram { sure: false, ..open.clone() })
     }
@@ -118,9 +119,27 @@ priv fn apps_opened(mut s: State) -> Vec<Ask> {
 /// Opens the uninstaller with this program.
 priv fn show_program(mut s: State, program: traylit.files.Program) -> Vec<Ask> {
     let asks = open_by_id(mut s, "uninstall")
-    s.files.apps.review = .None
-    asks.append_move(look_at_program(mut s, program))
+    if !is_apps_busy(s) {
+        s.files.apps.review = .None
+        asks.append_move(look_at_program(mut s, program))
+    }
     asks
+}
+
+/// Opens the uninstaller with the programs whose folders are in `path`.
+priv fn show_programs_in(mut s: State, path: str) -> Vec<Ask> {
+    let asks = open_by_id(mut s, "uninstall")
+    if !is_apps_busy(s) {
+        s.files.apps.review = .None
+        s.files.apps.open = .None
+    }
+    s.files.apps.query = path.clone()
+    asks
+}
+
+/// Whether an uninstaller is being started, or a folder is on its way to the Recycle Bin.
+priv fn is_apps_busy(s: State) -> bool {
+    (s.files.apps.open is .Some(open) && open.starting) || (s.files.apps.review is .Some(review) && review.moving)
 }
 
 /// Opens the page of the tool `id`.
@@ -153,8 +172,7 @@ priv fn found_programs(a: AppsState) -> Vec<u64> {
 }
 
 priv fn edit_apps(mut s: State, move edit: AppsEdit) -> Vec<Ask> {
-    let busy = (s.files.apps.open is .Some(open) && open.starting) || (s.files.apps.review is .Some(review) && review.moving)
-    if busy {
+    if is_apps_busy(s) {
         return []
     }
     match move edit {
@@ -260,7 +278,7 @@ priv fn apps_came(mut s: State, move news: AppsNews) -> Vec<Ask> {
             return start_review(mut s)
         }
         .Reviewed { id, listed, found } => {
-            let current = s.files.apps.removed is .Some(program) && program.id == id
+            let current = s.files.apps.removed is .Some(program) && program.id == id && !is_apps_busy(s)
             if current && s.files.apps.review.is_some() {
                 s.files.apps.review = .Some(Review { found: .Some((listed, move found)) })
             }

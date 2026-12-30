@@ -308,6 +308,9 @@ priv fn draw_disk_facts(s: State, mut v: ui.View<Msg>, compact: bool, width: f32
     let en = s.prefs.en
     let .Some(tree) = s.files.disk.tree else { return }
     remark(mut v, "facts", "${size_in_words(tree.size)}  ·  ${tr(en, "položek", "entries")}: ${grouped(tree.count)}", compact)
+    if tree.online > 0 {
+        remark(mut v, "online", "${tr(en, "Jen online, tady nezabírají místo", "Only online, taking no space here")}: ${grouped(tree.online)}", compact)
+    }
     if tree.denied + tree.links == 0 {
         return
     }
@@ -345,6 +348,9 @@ priv fn draw_detail(s: State, mut v: ui.View<Msg>, detail: DiskDetail, compact: 
         } else {
             tr(en, "Přesunout tenhle soubor do koše?", "Move this file to the Recycle Bin?")
         }, ink(), compact)
+        if detail.programs > 0 {
+            say(mut v, "programs", "${tr(en, "Jsou v ní nainstalované programy", "Installed programs are in it")}: ${detail.programs}. ${tr(en, "Nejdřív je odinstaluj.", "Uninstall them first.")}", alarm(), compact)
+        }
         remark(mut v, "back", tr(en, "Z koše ho můžeš obnovit.", "You can restore it from the Recycle Bin."), compact)
         answers(mut v, tr(en, "Zrušit", "Cancel"), tr(en, "Do koše", "Move to bin"), true, compact, .Files(.Disk(.Leave)), .Files(.Disk(.Recycle)))
         return
@@ -360,6 +366,8 @@ priv fn draw_detail(s: State, mut v: ui.View<Msg>, detail: DiskDetail, compact: 
     }
     if detail.owner is .Some(owner) {
         action(mut v, "owner", "${tr(en, "Odinstalovat", "Uninstall")}: ${owner.name}", .Plain, true, height, compact, .Files(.Disk(.Owner)))
+    } else if detail.programs > 0 {
+        action(mut v, "programs", "${tr(en, "Programy uvnitř", "Programs in it")}: ${detail.programs}", .Plain, true, height, compact, .Files(.Disk(.Programs)))
     }
     // The folder of the scan itself is not on its own map.
     if detail.id != 0 {
