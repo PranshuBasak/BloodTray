@@ -9,7 +9,7 @@ if not exist out\assets mkdir out\assets
 if not exist out\models mkdir out\models
 call "%ROOT%\tools\b.cmd" blood build traylit.app.main --release -o out\Traylit.exe
 if errorlevel 1 goto :failed
-for %%f in (assets\*.json assets\mark.png assets\icon.ico) do (
+for %%f in (assets\*.json assets\*.cjs assets\*.html assets\mark.png assets\icon.ico) do (
     copy /y "%%f" out\assets\ >nul || goto :failed
 )
 copy /y .toolchain\models\u2netp.onnx out\models\ >nul || goto :failed
