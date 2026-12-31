@@ -166,7 +166,7 @@ test "the picture is black on white with room around it" {
 }
 
 test "a reader that is not ours reads the picture" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         let temp = std.r#test.TempDir.with_prefix("bloodtray-qr")?
         defer std.r#test.TempDir.close_quiet(move temp)
         let file = "${std.r#test.TempDir.path(temp)}\\code.png"

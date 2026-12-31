@@ -3,7 +3,7 @@ Package {
     version: "1.0.0"
     caps: []
     // Only for the tests: ffmpeg reads the QR codes back.
-    test_caps: [.Clock, .Env, .Fs, .Process]
+    test_caps: [.Clock, .Env, .Fs, .Process, .Scheduler]
     deps: [
         Dep { name: "image", source: .Blood }
     ]

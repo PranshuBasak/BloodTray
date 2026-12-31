@@ -3,8 +3,8 @@ namespace bloodtray.files
 // Walking through folders: a few threads of the C++ side list them, and what to do with what is in them is
 // decided here. A link or a junction is never followed, and nothing that is only online is fetched.
 
-/// How many folders are listed at once. More are not faster, and make a hard disk slower.
-priv const LISTERS: u32 = 6
+/// How many folders are listed at once.
+priv const LISTERS: u32 = 12
 
 /// How long one wait for the next list lasts before `stop` is asked again.
 priv const TAKE_MS: u32 = 50

@@ -124,7 +124,7 @@ test "a file gets a new name, but never one that is taken" {
 }
 
 test "an export copies files and replaces none" {
-    provide { std.sys.Host, bloodtray.vision.VisionSys } {
+    provide { std.sys.Host, bloodtray.vision.VisionSys, std.tasks.PoolTasks } {
         let temp = std.r#test.TempDir.with_prefix("bloodtray-export")?
         defer std.r#test.TempDir.close_quiet(move temp)
         let root = std.r#test.TempDir.path(temp)
@@ -155,7 +155,7 @@ test "an export copies files and replaces none" {
 }
 
 test "pictures and videos get a small picture, which is kept" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         let temp = std.r#test.TempDir.with_prefix("bloodtray-thumb")?
         defer std.r#test.TempDir.close_quiet(move temp)
         let root = std.r#test.TempDir.path(temp)

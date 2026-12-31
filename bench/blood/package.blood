@@ -1,0 +1,14 @@
+Package {
+    name: "bloodtray.bench"
+    version: "1.0.0"
+    // Times BloodTray's tools beside QUANT's, see bench/README.md.
+    entry: "bloodtray.bench.main"
+    caps: [.Clock, .Env, .Fs, .Process, .Random, .Scheduler, .Stdio]
+    deps: [
+        Dep { name: "bloodtray.core" }
+        Dep { name: "bloodtray.engine", allow_ffi: true }
+        Dep { name: "bloodtray.files", allow_ffi: true }
+        Dep { name: "bloodtray.pictures" }
+        Dep { name: "bloodtray.vision", allow_ffi: true }
+    ]
+}

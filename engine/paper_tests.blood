@@ -37,7 +37,7 @@ test "several documents can only have done what fits all of them" {
 }
 
 test "the pages of a PDF become pictures and text, in order" {
-    provide { std.sys.Host, bloodtray.vision.VisionSys } {
+    provide { std.sys.Host, bloodtray.vision.VisionSys, std.tasks.PoolTasks } {
         let temp = std.r#test.TempDir.with_prefix("bloodtray-pages")?
         defer std.r#test.TempDir.close_quiet(move temp)
         let root = std.r#test.TempDir.path(temp)
@@ -57,7 +57,7 @@ test "the pages of a PDF become pictures and text, in order" {
 }
 
 test "a picture becomes a PDF that Windows opens" {
-    provide { std.sys.Host, bloodtray.vision.VisionSys } {
+    provide { std.sys.Host, bloodtray.vision.VisionSys, std.tasks.PoolTasks } {
         let temp = std.r#test.TempDir.with_prefix("bloodtray-to-pdf")?
         defer std.r#test.TempDir.close_quiet(move temp)
         let root = std.r#test.TempDir.path(temp)
@@ -72,7 +72,7 @@ test "a picture becomes a PDF that Windows opens" {
 }
 
 test "what cannot be done with a document has its reason" {
-    provide { std.sys.Host, bloodtray.vision.VisionSys } {
+    provide { std.sys.Host, bloodtray.vision.VisionSys, std.tasks.PoolTasks } {
         let temp = std.r#test.TempDir.with_prefix("bloodtray-papers")?
         defer std.r#test.TempDir.close_quiet(move temp)
         let root = std.r#test.TempDir.path(temp)

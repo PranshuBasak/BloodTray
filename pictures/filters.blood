@@ -8,7 +8,7 @@ pub struct BadOption {}
 
 /// `img` as the tool `kind` with `option` makes it. The tools that only write another format leave
 /// it alone.
-pub fn apply(kind: str, option: str, move img: image.Image) -> image.Image fails { Error, BadOption } {
+pub fn apply(kind: str, option: str, move img: image.Image) -> image.Image needs { std.tasks.Tasks } fails { Error, BadOption } {
     match kind {
         "crop" => {
             let (wide, high) = shape(option)?
@@ -116,64 +116,149 @@ priv fn avatar(img: image.Image, side: u32) -> image.Image fails { Error } {
     out
 }
 
+/// How many rows of a picture with a border are made at once.
+priv const BORDER_ROWS: u64 = 32
+
 /// `img` on white, with `edge` more white pixels on every side.
-priv fn bordered(img: image.Image, edge: u64) -> image.Image {
+priv fn bordered(img: image.Image, edge: u64) -> image.Image needs { std.tasks.Tasks } {
     let (w, h) = (img.w.to_u64() + 2 * edge, img.h.to_u64() + 2 * edge)
+    let (row, from) = (img.w.to_u64() * 4, img.pixels.view_of())
     let pixels = Vec.filled<u8>(w * h * 4, 255)
-    for y in 0..img.h.to_u64() {
-        let to = ((y + edge) * w + edge) * 4
-        let from = y * img.w.to_u64() * 4
-        for x in 0..img.w.to_u64() {
-            let alpha = img.pixels[from + x * 4 + 3].to_u32()
-            for c in 0..3 {
-                let value = img.pixels[from + x * 4 + c].to_u32()
-                pixels[to + x * 4 + c] = ((value * alpha + 255 * (255 - alpha) + 127) / 255).to_u8()
+    std.tasks.par_for_chunks_mut(mut pixels.slice_mut(0, w * h * 4), w * 4 * BORDER_ROWS, { piece, mut part =>
+        for i in 0..part.len() / (w * 4) {
+            let y = piece * BORDER_ROWS + i
+            if y >= edge && y < h - edge {
+                let to = (i * w + edge) * 4
+                on_white(from[(y - edge) * row..(y - edge + 1) * row], mut part[to..to + row])
             }
         }
-    }
+    })
     image.Image { w: w.to_u32(), h: h.to_u32(), pixels }
 }
+
+/// Puts the pixels `from` on the white `to`.
+priv fn on_white(from: [u8], mut to: [u8]) {
+    let at: u64 = 0
+    while at < from.len() {
+        if at + 32 <= from.len() {
+            let eight = std.simd.u8x32.load(from, at)
+            if (eight == 255u8).bitmask() & 0x8888_8888 == 0x8888_8888 {
+                std.simd.u8x32.store(eight, mut to, at)
+                at += 32
+                continue
+            }
+        }
+        let alpha = from[at + 3].to_u32()
+        for c in at..at + 3 {
+            to[c] = ((from[c].to_u32() * alpha + 255 * (255 - alpha) + 127) / 255).to_u8()
+        }
+        at += 4
+    }
+}
+
+/// How many bytes a thread does before it takes the next ones: whole pixels, and whole eights of them.
+priv const PIECE: u64 = 262_144
 
 /// The nearest whole number a channel can hold that is not above `value`.
 priv fn channel(value: f64) -> u8 {
     std.f64.clamp(value, 0.0, 255.0).to_u64().to_u8()
 }
 
-priv fn recolored(move img: image.Image, option: str) -> image.Image fails { BadOption } {
+priv fn recolored(move img: image.Image, option: str) -> image.Image needs { std.tasks.Tasks } fails { BadOption } {
     let out = move img
-    let count = out.pixels.len() / 4
+    let all = out.pixels.len()
     match option {
-        "gray" => {
-            for i in 0..count {
-                let (r, g, b) = (out.pixels[i * 4].to_u32(), out.pixels[i * 4 + 1].to_u32(), out.pixels[i * 4 + 2].to_u32())
-                let level = ((2126 * r + 7152 * g + 722 * b) / 10000).to_u8()
-                for c in 0..3 {
-                    out.pixels[i * 4 + c] = level
-                }
-            }
-        }
-        "negative" => {
-            for i in 0..count {
-                for c in 0..3 {
-                    out.pixels[i * 4 + c] = 255 - out.pixels[i * 4 + c]
-                }
-            }
-        }
+        "gray" => std.tasks.par_for_chunks_mut(mut out.pixels.slice_mut(0, all), PIECE, { _, mut part => make_gray(mut part) }),
+        "negative" => std.tasks.par_for_chunks_mut(mut out.pixels.slice_mut(0, all), PIECE, { _, mut part => make_negative(mut part) }),
         "warm" => {
             let hue = hue_matrix(-12.0)
-            // The same for every pixel, so it is worked out once for each value.
-            let contrast: Vec<u8> = [channel(((v.to_f64() / 255.0 - 0.5) * 1.21 + 0.5) * 255.0) for v in 0u64..256]
-            for i in 0..count {
-                let (r, g, b) = (out.pixels[i * 4].to_f64(), out.pixels[i * 4 + 1].to_f64(), out.pixels[i * 4 + 2].to_f64())
-                for c in 0..3 {
-                    let turned = channel(hue[c * 3] * r + hue[c * 3 + 1] * g + hue[c * 3 + 2] * b)
-                    out.pixels[i * 4 + c] = contrast[turned.to_u64()]
-                }
-            }
+            std.tasks.par_for_chunks_mut(mut out.pixels.slice_mut(0, all), PIECE, { _, mut part => make_warm(mut part, hue) })
         }
         _ => fail BadOption {},
     }
     out
+}
+
+/// Eight pixels at `at` as three channels and what is to be seen of them, and back.
+@inline
+priv fn eight_at(line: [u8], at: u64) -> (simd<f32, 8>, simd<f32, 8>, simd<f32, 8>, simd<u32, 8>) {
+    let all = std.simd.u32x8.load(line, at)
+    let low = std.simd.u32x8.splat(255)
+    (
+        std.simd.u32x8.to_f32(all & low),
+        std.simd.u32x8.to_f32((all >> std.simd.u32x8.splat(8)) & low),
+        std.simd.u32x8.to_f32((all >> std.simd.u32x8.splat(16)) & low),
+        all & std.simd.u32x8.splat(0xFF00_0000),
+    )
+}
+
+@inline
+priv fn put_eight(mut line: [u8], at: u64, r: simd<f32, 8>, g: simd<f32, 8>, b: simd<f32, 8>, alpha: simd<u32, 8>) {
+    let (r, g, b) = (std.simd.f32x8.to_u32(r), std.simd.f32x8.to_u32(g), std.simd.f32x8.to_u32(b))
+    let all = r | (g << std.simd.u32x8.splat(8)) | (b << std.simd.u32x8.splat(16)) | alpha
+    std.simd.u32x8.store(all, mut line, at)
+}
+
+priv fn make_gray(mut line: [u8]) {
+    let at: u64 = 0
+    while at + 32 <= line.len() {
+        let (r, g, b, alpha) = eight_at(line, at)
+        // Whole numbers below 2^24, so that nothing is lost.
+        let sum = r * std.simd.f32x8.splat(2126.0) + g * std.simd.f32x8.splat(7152.0) + b * std.simd.f32x8.splat(722.0)
+        let level = sum / std.simd.f32x8.splat(10000.0)
+        put_eight(mut line, at, level, level, level, alpha)
+        at += 32
+    }
+    while at < line.len() {
+        let level = ((2126 * line[at].to_u32() + 7152 * line[at + 1].to_u32() + 722 * line[at + 2].to_u32()) / 10000).to_u8()
+        for c in at..at + 3 {
+            line[c] = level
+        }
+        at += 4
+    }
+}
+
+priv fn make_negative(mut line: [u8]) {
+    let at: u64 = 0
+    while at + 32 <= line.len() {
+        std.simd.u32x8.store(std.simd.u32x8.load(line, at) ^ std.simd.u32x8.splat(0x00FF_FFFF), mut line, at)
+        at += 32
+    }
+    while at < line.len() {
+        for c in at..at + 3 {
+            line[c] = 255 - line[c]
+        }
+        at += 4
+    }
+}
+
+priv fn make_warm(mut line: [u8], hue: [f64; 9]) {
+    let k: [f32; 9] = [0.0; 9]
+    for i in 0u64..9 {
+        k[i] = hue[i].to_f32()
+    }
+    let at: u64 = 0
+    while at + 32 <= line.len() {
+        let (r, g, b, alpha) = eight_at(line, at)
+        put_eight(mut line, at, warm_eight(r, g, b, k[0], k[1], k[2]), warm_eight(r, g, b, k[3], k[4], k[5]), warm_eight(r, g, b, k[6], k[7], k[8]), alpha)
+        at += 32
+    }
+    while at < line.len() {
+        let (r, g, b) = (line[at].to_f64(), line[at + 1].to_f64(), line[at + 2].to_f64())
+        for c in 0u64..3 {
+            let turned = channel(hue[c * 3] * r + hue[c * 3 + 1] * g + hue[c * 3 + 2] * b)
+            line[at + c] = channel(((turned.to_f64() / 255.0 - 0.5) * 1.21 + 0.5) * 255.0)
+        }
+        at += 4
+    }
+}
+
+/// One channel of eight pixels after the turn of the colours and the contrast around the middle.
+@inline
+priv fn warm_eight(r: simd<f32, 8>, g: simd<f32, 8>, b: simd<f32, 8>, x: f32, y: f32, z: f32) -> simd<f32, 8> {
+    let turned = std.simd.f32x8.clamp(r * std.simd.f32x8.splat(x) + g * std.simd.f32x8.splat(y) + b * std.simd.f32x8.splat(z), 0.0, 255.0)
+    let whole = std.simd.u32x8.to_f32(std.simd.f32x8.to_u32(turned))
+    std.simd.f32x8.clamp(whole * std.simd.f32x8.splat(1.21) - std.simd.f32x8.splat(26.775), 0.0, 255.0)
 }
 
 /// The matrix of CSS's `hue-rotate`, row by row.
@@ -187,121 +272,43 @@ priv fn hue_matrix(degrees: f64) -> [f64; 9] {
     ]
 }
 
-/// The weights of a pixel and of those 1, 2, .. away from it, which add up to one on both sides.
-priv fn bell(sigma: f64) -> Vec<f32> {
-    let reach = std.f64.ceil(3.0 * sigma).to_u64()
-    let weights: Vec<f64> = [std.f64.exp(-(i * i).to_f64() / (2.0 * sigma * sigma)) for i in 0..reach + 1]
-    let sum = -weights[0]
-    for w in weights {
-        sum += 2.0 * w
-    }
-    [(w / sum).to_f32() for w in weights]
-}
-
-priv fn clear(mut values: Vec<f32>) {
-    for value in mut values {
-        value = 0.0
-    }
-}
-
-/// Adds `weight` times each of `from` to `to`.
-priv fn add_scaled(mut to: [f32], from: [f32], weight: f32) {
-    let count = to.len()
-    let k = std.simd.f32x8.splat(weight)
-    let i: u64 = 0
-    while i + 8 <= count {
-        (std.simd.f32x8.load_slice(to, i) + std.simd.f32x8.load_slice(from, i) * k).store_slice(mut to, i)
-        i += 8
-    }
-    while i < count {
-        to[i] += from[i] * weight
-        i += 1
-    }
-}
-
-/// The row `y` of `img` blurred sideways, as colour times alpha and alpha. `line` is room to work in.
-priv fn blurred_row(img: image.Image, y: u64, weights: Vec<f32>, mut line: Vec<f32>, mut out: Vec<f32>) {
-    let w = img.w.to_u64()
-    let reach = weights.len() - 1
-    // The edge pixels go on past the edges.
-    for x in 0..w + 2 * reach {
-        let inside = std.num.clamp(x, reach, reach + w - 1) - reach
-        let at = (y * w + inside) * 4
-        let alpha = img.pixels[at + 3].to_f32()
-        for c in 0..3 {
-            line[x * 4 + c] = img.pixels[at + c].to_f32() * alpha
-        }
-        line[x * 4 + 3] = alpha
-    }
-    clear(mut out)
-    let size = w * 4
-    let from = line.view_of()
-    for i in 0..weights.len() {
-        let (left, right) = ((reach - i) * 4, (reach + i) * 4)
-        add_scaled(mut out.slice_mut(0, size), from[left..left + size], weights[i])
-        if i > 0 {
-            add_scaled(mut out.slice_mut(0, size), from[right..right + size], weights[i])
-        }
-    }
-}
-
-/// `img` through a Gauss filter. It works on colour times alpha, so that what cannot be seen gives no
-/// colour to what can.
-priv fn blurred(img: image.Image, sigma: f64) -> image.Image {
-    let weights = bell(sigma)
-    let reach = weights.len() - 1
-    let (w, h) = (img.w.to_u64(), img.h.to_u64())
-    let size = w * 4
-    let line = Vec.filled<f32>((w + 2 * reach) * 4, 0.0)
-    // The rows blurred sideways that the current one needs: row r is in the place r % rows.
-    let rows = 2 * reach + 1
-    let ring: Vec<Vec<f32>> = [Vec.filled<f32>(size, 0.0) for _ in 0..rows]
-    let ready: u64 = 0
-    let sum = Vec.filled<f32>(size, 0.0)
-    let pixels = Vec.with_capacity<u8>(size * h)
-    for y in 0..h {
-        while ready < h && ready <= y + reach {
-            blurred_row(img, ready, weights, mut line, mut ring[ready % rows])
-            ready += 1
-        }
-        clear(mut sum)
-        for i in 0..weights.len() {
-            let above = if y >= i { y - i } else { 0 }
-            add_scaled(mut sum.slice_mut(0, size), ring[above % rows].view_of(), weights[i])
-            if i > 0 {
-                let below = if y + i < h { y + i } else { h - 1 }
-                add_scaled(mut sum.slice_mut(0, size), ring[below % rows].view_of(), weights[i])
-            }
-        }
-        for x in 0..w {
-            let alpha = sum[x * 4 + 3]
-            for c in 0..3 {
-                let value = if alpha > 0.0 { sum[x * 4 + c] / alpha } else { 0.0 }
-                pixels.push(rounded(value))
-            }
-            pixels.push(rounded(alpha))
-        }
-    }
-    image.Image { w: img.w, h: img.h, pixels }
-}
-
-priv fn rounded(value: f32) -> u8 {
-    std.f32.clamp(value + 0.5, 0.0, 255.0).to_u32().to_u8()
-}
-
 /// `img` with what a blur takes away added once more, where that is more than a trace.
-priv fn sharpened(move img: image.Image, sigma: f64) -> image.Image {
+priv fn sharpened(move img: image.Image, sigma: f64) -> image.Image needs { std.tasks.Tasks } {
     let soft = blurred(img, sigma)
     let out = move img
-    for i in 0..out.pixels.len() {
-        if i % 4 == 3 {
-            continue
-        }
-        let value = out.pixels[i].to_i32()
-        let more = value - soft.pixels[i].to_i32()
-        if more > 5 || more < -5 {
-            out.pixels[i] = std.num.clamp(value + more, 0, 255).to_u8()
-        }
-    }
+    let all = out.pixels.len()
+    let from = soft.pixels.view_of()
+    std.tasks.par_for_chunks_mut(mut out.pixels.slice_mut(0, all), PIECE, { piece, mut part =>
+        sharpen_part(mut part, from[piece * PIECE..piece * PIECE + part.len()])
+    })
     out
+}
+
+priv fn sharpen_part(mut line: [u8], soft: [u8]) {
+    // What is to be seen of a pixel stays as it is.
+    let colors = std.simd.u32x8.splat(0x00FF_FFFF)
+    let trace = std.simd.u8x32.splat(5)
+    let none = std.simd.u8x32.splat(0)
+    let at: u64 = 0
+    while at + 32 <= line.len() {
+        let (value, smooth) = (std.simd.u8x32.load(line, at), std.simd.u8x32.load(soft, at))
+        let (more, less) = (std.simd.u8x32.sat_sub(value, smooth), std.simd.u8x32.sat_sub(smooth, value))
+        let up = std.simd.u8x32.select(more > trace, more, none)
+        let down = std.simd.u8x32.select(less > trace, less, none)
+        let old = std.simd.u32x8.load(line, at)
+        std.simd.u8x32.store(std.simd.u8x32.sat_sub(std.simd.u8x32.sat_add(value, up), down), mut line, at)
+        let new = std.simd.u32x8.load(line, at)
+        std.simd.u32x8.store((new & colors) | (old & (colors ^ std.simd.u32x8.splat(0xFFFF_FFFF))), mut line, at)
+        at += 32
+    }
+    while at < line.len() {
+        if at % 4 != 3 {
+            let value = line[at].to_i32()
+            let more = value - soft[at].to_i32()
+            if more > 5 || more < -5 {
+                line[at] = std.num.clamp(value + more, 0, 255).to_u8()
+            }
+        }
+        at += 1
+    }
 }

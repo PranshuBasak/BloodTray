@@ -49,7 +49,7 @@ test "the mask becomes transparency and leaves the colours alone" {
 }
 
 test "the background of a red disc goes" {
-    provide { std.sys.Host, bloodtray.vision.VisionSys } {
+    provide { std.sys.Host, bloodtray.vision.VisionSys, std.tasks.PoolTasks } {
         if !std.sys.Fs.exists("$MODELS/$CUT_MODEL")? {
             std.sys.Stdio.eprintln("Skipped: run tools\\setup.ps1 for the model.")
             return

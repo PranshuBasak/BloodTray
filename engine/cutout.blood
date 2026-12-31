@@ -14,7 +14,7 @@ priv const CUT_MEAN: [f32; 3] = [0.485, 0.456, 0.406]
 priv const CUT_SPREAD: [f32; 3] = [0.229, 0.224, 0.225]
 
 /// Makes the result of Remove background in the folder `made`.
-priv fn cut_out(job: Job, made: str, programs: Programs) needs { std.sys.Fs, bloodtray.vision.VisionSys } fails { std.sys.IoError, Error } {
+priv fn cut_out(job: Job, made: str, programs: Programs) needs { std.sys.Fs, bloodtray.vision.VisionSys, std.tasks.Tasks } fails { std.sys.IoError, Error } {
     let img = open_picture(job.source)?
     let input = cutout_input(img)?
     let mask = predict(join(programs.models_dir, CUT_MODEL), programs.tools_dir, input.view_of())?
