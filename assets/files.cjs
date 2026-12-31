@@ -8,7 +8,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 
 const GB = 1073741824;
-const LIMITS = {file: 2 * GB, all: 8 * GB, count: 1000, name: 1000, note: 65536, uploads: 4, downloads: 8, spare: 200 * 1048576};
+const LIMITS = {file: 2 * GB, all: 8 * GB, count: 1000, name: 1000, note: 65536, uploads: 3, downloads: 8, spare: 200 * 1048576};
 /** How long a session takes new requests, and how much longer what is under way may take. */
 const LASTS = 900000, LONGEST = 7200000;
 /** How long a transfer may stand still, and how long Traylit has to give a file its name. */

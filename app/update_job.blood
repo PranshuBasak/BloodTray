@@ -31,7 +31,7 @@ priv fn open_address_job(s: State) -> bool {
 
 /// Whether the tool works on several files at once.
 priv fn takes_many(id: str) -> bool {
-    id == "mega" || id == "paper"
+    id == "mega" || id == "paper" || id == "phone"
 }
 
 /// What can be made of the files of a tool for several, or done with them, as far as it is the same
@@ -217,7 +217,11 @@ priv fn picked(mut s: State, move paths: Vec<str>) -> Vec<Ask> {
     }
     let wanted = s.dialog == .Some(Dialog.File(open_id(s))) && s.page == .Tool
     s.dialog = .None
-    if wanted { take_files(mut s, move paths) } else { [] }
+    if !wanted {
+        return []
+    }
+    let id = open_id(s)
+    if area_of(id).is_some() { area_dropped(mut s, id, move paths) } else { take_files(mut s, move paths) }
 }
 
 priv fn remove_file(mut s: State) {

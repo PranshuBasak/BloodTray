@@ -1,0 +1,264 @@
+namespace traylit.app
+
+// Phone transfer: which files and which text the phone may have, and what it has sent.
+
+/// The most files that are offered at once, and the longest text.
+priv const MOST_LINK_FILES: u64 = 500
+priv const MOST_LINK_TEXT: u64 = 16000
+
+/// How many of the files that came are kept in mind.
+priv const MOST_LINK_KEPT: u64 = 50
+
+pub struct LinkPhoneState {
+    /// What the phone may fetch.
+    pub files: Vec<traylit.link.Offer> = [],
+    /// The number of the last file. A number never stands for another file.
+    pub last_id: u64 = 0,
+    /// How many of the files just chosen cannot be sent.
+    pub refused: u64 = 0,
+    /// The text that is being written, and the one that the phone shows.
+    pub draft: str = "",
+    pub note: str = "",
+    /// The text that came from the phone.
+    pub incoming: str = "",
+    /// The files that came in this session, the newest last, and one that could not be kept.
+    pub kept: Vec<str> = [],
+    pub trouble: Option<(str, traylit.engine.Error)> = .None,
+    pub counts: traylit.link.Counts = traylit.link.Counts {},
+    /// The name of the file that was moved last.
+    pub last: str = "",
+    /// Whether the session goes on while other pages show.
+    pub keep: bool = false,
+}
+
+@derive(Eq)
+pub enum LinkPhoneEdit {
+    Pick,
+    /// Take this file away again, by its number.
+    Remove(u64),
+    RemoveAll,
+    Draft(str),
+    ShareDraft,
+    RemoveNote,
+    Keep(bool),
+    Extend,
+    /// Show what came in its folder.
+    ShowKept,
+}
+
+/// A session begins: what the last one brought is forgotten.
+pub fn LinkPhoneState.begin(mut p: LinkPhoneState) {
+    p.incoming = ""
+    p.kept = []
+    p.trouble = .None
+    p.counts = traylit.link.Counts {}
+    p.last = ""
+    p.keep = false
+}
+
+/// Whether the session with files runs.
+priv fn link_files_run(s: State) -> bool {
+    s.link.session is .Some(session) && session.mode == "phone"
+}
+
+/// Tells the phone, if there is one, which files there are now.
+priv fn offer_link_files(s: State) -> Vec<Ask> {
+    if link_files_run(s) { [.Link(.Offer(s.link.phone.files.clone()))] } else { [] }
+}
+
+/// These files can be sent, `refused` others cannot.
+priv fn add_link_files(mut s: State, files: Vec<(str, u64)>, refused: u64) -> Vec<Ask> {
+    s.link.phone.refused = refused
+    for (path, size) in files {
+        let there = s.link.phone.files.find_index({ one => one.path == path }).is_some()
+        if there {
+            continue
+        }
+        if s.link.phone.files.len() >= MOST_LINK_FILES {
+            s.link.phone.refused += 1
+            continue
+        }
+        s.link.phone.last_id += 1
+        s.link.phone.files.push(traylit.link.Offer { id: s.link.phone.last_id, path: path.clone(), name: file_name(path), size })
+    }
+    offer_link_files(s)
+}
+
+priv fn edit_link_phone(mut s: State, move edit: LinkPhoneEdit) -> Vec<Ask> {
+    match move edit {
+        .Pick => pick_link_files(mut s, "phone"),
+        .Remove(id) => {
+            s.link.phone.files.retain { one => one.id != id }
+            s.link.phone.refused = 0
+            offer_link_files(s)
+        }
+        .RemoveAll => {
+            s.link.phone.files = []
+            s.link.phone.refused = 0
+            offer_link_files(s)
+        }
+        .Draft(text) => {
+            let cut = text.floor_char_boundary(std.num.min(text.len(), MOST_LINK_TEXT))
+            s.link.phone.draft = text[..cut].clone()
+            []
+        }
+        .ShareDraft => {
+            s.link.phone.note = s.link.phone.draft.clone()
+            tell_link_note(s)
+        }
+        .RemoveNote => {
+            s.link.phone.note = ""
+            tell_link_note(s)
+        }
+        .Keep(on) => {
+            s.link.phone.keep = on && link_files_run(s)
+            []
+        }
+        .Extend => if link_files_run(s) { [.Link(.Extend)] } else { [] },
+        .ShowKept => {
+            let kept = s.link.phone.kept
+            if kept.is_empty() { [] } else { [.Reveal(kept[kept.len() - 1].clone())] }
+        }
+    }
+}
+
+priv fn tell_link_note(s: State) -> Vec<Ask> {
+    if link_files_run(s) { [.Link(.Note(s.link.phone.note.clone()))] } else { [] }
+}
+
+/// Opens the dialog for files of the open tool `id`. Its answer comes as if they were dropped.
+priv fn pick_link_files(mut s: State, id: str) -> Vec<Ask> {
+    if s.page != .Tool || open_id(s) != id || s.dialog.is_some() {
+        return []
+    }
+    s.dialog = .Some(.File(id.clone()))
+    [.PickFiles]
+}
+
+/// A file of the phone is in the output folder now.
+priv fn link_file_kept(mut s: State, path: str) -> Vec<Ask> {
+    s.link.phone.kept.push(path.clone())
+    if s.link.phone.kept.len() > MOST_LINK_KEPT {
+        let _ = try s.link.phone.kept.remove(0)
+    }
+    s.link.phone.trouble = .None
+    // Who looks at something else hears of it.
+    if link_shows(s) && in_sight(s) { [] } else { [.Notify(tr(s.prefs.en, "Soubor z telefonu", "File from your phone"), file_name(path))] }
+}
+
+priv fn link_files_edit(move edit: LinkPhoneEdit) -> Msg {
+    .Link(.Edit(.Phone(move edit)))
+}
+
+/// The files for the phone, with a button to add some.
+priv fn draw_link_files(s: State, mut v: ui.View<Msg>, compact: bool, width: f32) {
+    let en = s.prefs.en
+    let p = s.link.phone
+    let height = button_height(compact)
+    v.row("add", ui.Box { gap: CHOICE_GAP }) { mut v =>
+        v.col("pick", ui.Box {}) { mut v =>
+            action(mut v, "button", tr(en, "+ Přidat soubory z PC", "+ Add files from PC"), .Plain, true, height, compact, link_files_edit(.Pick))
+        }
+        if !p.files.is_empty() {
+            v.col("clear", ui.Box { w: .Fixed(if compact { 104.0 } else { 130.0 }) }) { mut v =>
+                action(mut v, "button", tr(en, "Odebrat vše", "Remove all"), .Plain, true, height, compact, link_files_edit(.RemoveAll))
+            }
+        }
+    }
+    if p.refused > 0 {
+        say(mut v, "refused", "${tr(en, "Poslat lze jen soubory. Vynecháno", "Only files can be sent. Left out")}: ${p.refused}", alarm(), compact)
+    }
+    let row = list_height(compact)
+    for file in p.files {
+        v.row("file ${file.id}", ui.Box { h: .Fixed(row), align: .Center, gap: CHOICE_GAP }) { mut v =>
+            v.col("name", ui.Box {}) { mut v =>
+                cut_line(mut v, Line { key: "words", text: file.name.clone(), full: file.path.clone(), size: body_size(compact), color: ink(), room: width - row - 90.0 })
+            }
+            v.col("size", ui.Box { w: .Fixed(74.0) }) { mut v =>
+                remark(mut v, "words", size_in_words(file.size), compact)
+            }
+            v.stack("remove", ui.Box { w: .Fixed(row - 4.0), h: .Fixed(row - 4.0) }) { mut v =>
+                hit_area(mut v, "${tr(en, "Odebrat", "Remove")} ${file.name}", framed(field_fill(), hover_fill(), line()), link_files_edit(.Remove(file.id)))
+                let sign = text_style(mut v, regular(15.0), ink())
+                centred(mut v, "×", sign)
+            }
+        }
+    }
+}
+
+/// The first `most` bytes of `text` or a little less, and a sign if there is more.
+priv fn link_first(text: str, most: u64) -> str {
+    if text.len() <= most { text.clone() } else { "${text[..text.floor_char_boundary(most)]}…" }
+}
+
+/// The text for the phone, and the one that came from it.
+priv fn draw_link_texts(s: State, mut v: ui.View<Msg>, compact: bool, width: f32) {
+    let en = s.prefs.en
+    let p = s.link.phone
+    if !p.incoming.is_empty() {
+        section(mut v, "from label", tr(en, "Z telefonu", "From phone"), compact)
+        let look = v.style(ui.Style { bg: .Some(field_fill()), border_w: 1.0, border: .Some(line()), radius: WIDGET_RADIUS })
+        v.col("incoming", ui.Box { pad: ui.Insets.all(10.0), style: look }) { mut v =>
+            // A long one would push all else away. The button copies the whole of it.
+            say(mut v, "words", link_first(p.incoming, 600), ink(), compact)
+        }
+        action(mut v, "copy incoming", tr(en, "Kopírovat text", "Copy text"), .Plain, true, button_height(compact), compact, .CopyValue(p.incoming.clone()))
+    }
+    let height: f32 = if compact { 30.0 } else { 32.0 }
+    v.row("draft", ui.Box { h: .Fixed(height), align: .Center, gap: CHOICE_GAP }) { mut v =>
+        v.col("field", ui.Box {}) { mut v =>
+            line_field(mut v, "input", tr(en, "Text nebo odkaz pro telefon", "Text or link for the phone"), p.draft, compact, false, .Left, { move text => Msg.Link(.Edit(.Phone(.Draft(move text)))) })
+            v.on_key(.Enter, ui.Mods {}, link_files_edit(.ShareDraft))
+        }
+        v.col("share", ui.Box { w: .Fixed(if compact { 74.0 } else { 90.0 }) }) { mut v =>
+            action(mut v, "button", tr(en, "Sdílet", "Share"), .Plain, !p.draft.is_empty() && p.draft != p.note, height, compact, link_files_edit(.ShareDraft))
+        }
+    }
+    if !p.note.is_empty() {
+        v.row("note", ui.Box { h: .Fixed(height), align: .Center, gap: CHOICE_GAP }) { mut v =>
+            v.col("words", ui.Box {}) { mut v =>
+                cut_line(mut v, Line { key: "words", text: "${tr(en, "V telefonu", "On the phone")}: ${p.note.replace("\n", " ")}", full: p.note.clone(), size: body_size(compact), color: good(), room: width - 100.0 })
+            }
+            v.col("remove", ui.Box { w: .Fixed(if compact { 74.0 } else { 90.0 }) }) { mut v =>
+                action(mut v, "button", tr(en, "Odebrat text", "Remove text"), .Plain, true, height, compact, link_files_edit(.RemoveNote))
+            }
+        }
+    }
+}
+
+/// How the transfers of the session stand, and what can be done with it.
+priv fn draw_link_transfers(s: State, mut v: ui.View<Msg>, compact: bool, width: f32) {
+    let en = s.prefs.en
+    let p = s.link.phone
+    let c = p.counts
+    let time = "${c.seconds / 60}:${if c.seconds % 60 < 10 { "0" } else { "" }}${c.seconds % 60}"
+    let words = "${tr(en, "Přijato", "Received")} ${c.received}   ·   ${tr(en, "Odesláno", "Sent")} ${c.sent}   ·   ${tr(en, "Zbývá", "Time left")} $time"
+    say(mut v, "counts", words, ink(), compact)
+    if c.busy > 0 && c.total > 0 {
+        let share = std.f32.clamp((c.done.to_f64() / c.total.to_f64()).to_f32(), 0.0, 1.0)
+        let done = v.style(ui.Style { bg: .Some(accent()), radius: 3.0 })
+        let ahead = v.style(ui.Style { bg: .Some(line()), radius: 3.0 })
+        v.row("progress", ui.Box { h: .Fixed(6.0) }) { mut v =>
+            v.describe(0, "${(share * 100.0).to_u64()} %")
+            v.rect("done", ui.Box { w: .Fixed(width * share), h: .Fixed(6.0), style: done })
+            v.rect("ahead", ui.Box { w: .Fixed(width * (1.0 - share)), h: .Fixed(6.0), style: ahead })
+        }
+        remark(mut v, "amount", "${size_in_words(c.done)} / ${size_in_words(c.total)}", compact)
+    }
+    if p.trouble is .Some((name, error)) {
+        say(mut v, "trouble", "$name: ${traylit.engine.message(error, en)}", alarm(), compact)
+    } else if !p.last.is_empty() {
+        let mark = if c.failed { tr(en, "Nepřeneseno", "Not transferred") } else { "✓" }
+        cut_line(mut v, Line { key: "last", text: "$mark  ${p.last}", full: p.last.clone(), size: body_size(compact), color: if c.failed { alarm() } else { good() }, room: width })
+    }
+    let height = button_height(compact)
+    v.row("session", ui.Box { gap: CHOICE_GAP }) { mut v =>
+        v.col("kept", ui.Box {}) { mut v =>
+            action(mut v, "button", tr(en, "Přijaté soubory", "Received files"), .Plain, !p.kept.is_empty(), height, compact, link_files_edit(.ShowKept))
+        }
+        v.col("extend", ui.Box {}) { mut v =>
+            action(mut v, "button", tr(en, "Obnovit 15 minut", "Reset to 15 minutes"), .Plain, true, height, compact, link_files_edit(.Extend))
+        }
+    }
+    draw_switch(mut v, "keep", tr(en, "Přenášet i na jiných stránkách", "Keep sharing on other pages"), "", p.keep, compact, link_files_edit(.Keep(!p.keep)))
+}

@@ -1,87 +1,194 @@
 namespace traylit.app
 
-// The pages of the area "link": what joins the PC and a phone. `areas.blood` calls what is here.
+// The pages of the area "link": what joins the PC and a phone, and a file and somebody elsewhere.
+// `areas.blood` calls what is here. What the user does is in `link_update.blood`, the pages are in
+// `link_draw.blood`, `link_phone.blood` and `link_share.blood`, and the thread is `link_work.blood`.
+
+/// How far a session with a phone is.
+@derive(Copy, Eq)
+pub enum LinkStage {
+    /// The server is being started.
+    Starts,
+    /// The page is there and no phone has come yet.
+    Shows,
+    /// A phone wants in, and the user has not said yes yet.
+    Asks,
+    /// The phone is in.
+    Here,
+}
+
+/// The session with a phone. There is only one at a time.
+pub struct LinkSession {
+    /// Which one it is, so that what an earlier one still says can be told.
+    pub number: u64,
+    /// The tool it belongs to.
+    pub mode: str,
+    pub stage: LinkStage = .Starts,
+    /// The address of the page, the mark of its certificate, and where programs on this PC find the camera.
+    pub url: str = "",
+    pub fingerprint: str = "",
+    pub view: str = "",
+    /// The code that both screens show, and where the phone is.
+    pub code: str = "",
+    pub ip: str = "",
+    /// What the browser is known by, `""` if it does not say.
+    pub browser: str = "",
+    /// Pictures of the camera in a second.
+    pub fps: u64 = 0,
+    /// Whether Windows' firewall would stop a phone.
+    pub blocked: bool = false,
+    /// The code has been allowed, and the phone is not told yet.
+    pub allowed: bool = false,
+}
 
 /// What the pages of this area keep. It stays while other pages show.
 pub struct LinkState {
-    pub idle: bool = true,
+    /// The networks, the displays and the devices that play sound, once they have been looked for.
+    pub looked: bool = false,
+    pub places: Vec<traylit.link.Place> = [],
+    pub screens: Vec<traylit.link.Screen> = [],
+    pub outputs: Vec<(str, str)> = [],
+    /// Which of the displays is chosen.
+    pub screen: u64 = 0,
+    pub session: Option<LinkSession> = .None,
+    /// How many sessions there have been.
+    pub sessions: u64 = 0,
+    /// How the last session of this tool ended, until the next.
+    pub ended: Option<(str, traylit.link.End)> = .None,
+    pub phone: LinkPhoneState = LinkPhoneState {},
+    pub share: LinkShareState = LinkShareState {},
+    /// The last picture of the camera, and the number of what is shown as a picture.
+    pub preview: Option<Photo> = .None,
+    pub shown: u64 = 0,
 }
 
 pub fn new_link() -> LinkState {
     LinkState {}
 }
 
-/// What the user did on a page of this area, or what `link_work` or `link_turn` has to tell.
+/// What the user did on a page of this area.
+@derive(Eq)
+pub enum LinkEdit {
+    /// Look for networks, displays and devices again.
+    Refresh,
+    Place(str),
+    Screen(u64),
+    Output(str),
+    Loud(u32),
+    /// Whether the link stays the same.
+    Reuse(bool),
+    Start,
+    Stop,
+    Allow,
+    Phone(LinkPhoneEdit),
+    Share(LinkShareEdit),
+    /// The tool's page was left.
+    Left,
+}
+
+/// What `link_work` or `link_turn` has to tell, or what the user did.
 pub enum LinkMsg {
-    Nothing,
+    Edit(LinkEdit),
+    Found(Vec<traylit.link.Place>, Vec<traylit.link.Screen>, Vec<(str, str)>),
+    /// The session with this number has something to tell.
+    News(u64, traylit.link.News),
+    Blocked(u64, bool),
+    Preview(u64, Photo, u64),
+    /// A file of the phone was kept, at this path, or not: its name and why.
+    Kept(u64, str),
+    NotKept(u64, str, traylit.engine.Error),
+    /// A new secret for a link that stays the same.
+    Bookmark(str),
+    /// These files are there, and so many bytes long; so many others cannot be sent.
+    Checked(str, Vec<(str, u64)>, u64),
+    /// The link for a file, and how it stands.
+    Stand(u64, str, traylit.link.Stand),
 }
 
 /// What `link_work` is to do, on its own thread.
 @derive(Eq)
 pub enum LinkOrder {
-    Nothing,
+    Look,
+    /// Start the session with this number. What a phone sends goes into this folder.
+    Start(u64, traylit.link.Setup, str),
+    Allow(str),
+    Stop,
+    Offer(Vec<traylit.link.Offer>),
+    Note(str),
+    Extend,
+    Loud(u32),
+    MakeBookmark,
+    /// See whether these files can be sent with the tool.
+    Check(str, Vec<str>),
+    /// Offer the file at this path, so long, to somebody elsewhere.
+    Send(u64, str, u64),
+    StopSending,
 }
 
 /// The tool `id` of this area has been opened.
 priv fn link_opened(mut s: State, id: str) -> Vec<Ask> {
-    let _ = id
-    s.link.idle = true
-    []
-}
-
-priv fn update_link(mut s: State, move msg: LinkMsg) -> Vec<Ask> {
-    match move msg {
-        .Nothing => {
-            s.link.idle = true
-            []
-        }
+    s.online.missing = .None
+    s.online.failed = .None
+    if s.link.ended is .Some((tool, _)) && tool != id {
+        s.link.ended = .None
     }
+    let asks: Vec<Ask> = [.Online(.LookFor(id.clone()))]
+    if id != "filelink" {
+        asks.push(.Link(.Look))
+    }
+    // The page may come back to a session that goes on.
+    s.link.shown += 1
+    asks
 }
 
 /// Files or folders were dropped on the page of the tool `id`.
 priv fn link_dropped(mut s: State, id: str, move paths: Vec<str>) -> Vec<Ask> {
-    let _ = (id.len(), paths.len())
-    s.link.idle = true
-    []
+    if paths.is_empty() {
+        return []
+    }
+    match id.clone() {
+        "phone" => [.Link(.Check(id.clone(), move paths))],
+        "filelink" => if s.link.share.running() {
+            []
+        } else if paths.len() > 1 {
+            s.notice = .Some(one_file_notice(s.prefs.en))
+            []
+        } else {
+            [.Link(.Check(id.clone(), move paths))]
+        },
+        _ => [],
+    }
 }
 
-/// Whether the page of `id` moves by itself, so that the window is drawn anew with each tick.
+/// Whether the page of `id` moves by itself, so that the window is drawn anew with each tick. Here the
+/// worker says when there is something new.
 priv fn link_ticks(s: State, id: str) -> bool {
-    let _ = id
-    !s.link.idle
+    let _ = (id.len(), s.link.looked)
+    false
 }
 
 priv fn link_page(s: State, mut v: ui.View<Msg>, id: str, compact: bool, width: f32) {
-    let _ = (id.len(), width)
-    let st = text_style(mut v, regular(body_size(compact)), muted())
-    v.text("later", tr(s.prefs.en, "Přijde v některé z dalších verzí", "Coming in a later version"), st)
+    if id == "filelink" {
+        draw_link_share(s, mut v, compact, width)
+    } else {
+        draw_link_tool(s, mut v, id, compact, width)
+    }
+}
+
+/// Whether the session may go on although its page is not there: only the one with files, and only if the
+/// user has said so.
+priv fn link_stays(s: State, session: LinkSession) -> bool {
+    (s.page == .Tool && open_id(s) == session.mode) || (session.mode == "phone" && s.link.phone.keep)
 }
 
 /// On the window's thread, on every turn of the loop (20 times a second), so it has to be quick.
 priv fn link_turn(mut s: State) -> Vec<Msg> needs { traylit.link.LinkSys } {
-    let _ = s.link.idle
-    []
+    if s.link.session is .Some(session) && !link_stays(s, session) { [.Link(.Edit(.Left))] } else { [] }
 }
 
-/// The worker of this area: does one order after another until `orders` is closed. It gives up what
-/// it is doing once `quit` is set. `news` go to `update_link`.
-priv fn link_work(orders: std.sync.Channel<LinkOrder>, news: std.sync.Channel<LinkMsg>, programs: traylit.engine.Programs, quit: std.sync.Shared<std.sync.Atomic<u64>>) needs { traylit.link.LinkSys, std.sys.Clock, std.sys.Fs, std.sys.Process } {
-    let _ = programs.temp.len()
-    loop {
-        let next = try orders.recv()
-        let .Ok(order) = next else { return }
-        if asked_to_stop(quit) {
-            return
-        }
-        match order {
-            .Nothing => {
-                let _ = news.try_send(.Nothing)
-            }
-        }
-    }
-}
-
-/// The app ends: gives back everything that was changed in Windows. On the window's thread.
+/// The app ends. The worker has ended the session and the link before it is joined; here only the pages
+/// forget them.
 priv fn link_closed(mut s: State) needs { traylit.link.LinkSys } {
-    s.link.idle = true
+    s.link.session = .None
+    s.link.share.stand = .None
 }

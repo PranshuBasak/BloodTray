@@ -117,7 +117,7 @@ priv fn helpers_ended(mut s: State, kind: str) -> Vec<Ask> {
     if kind == traylit.engine.HELPERS && s.told is .Some(done) && done.job.option == id {
         s.online.failed = if done.outcome is .Failed(error) && error != .Cancelled { .Some(error.clone()) } else { .None }
     }
-    if s.page == .Tool && about && area_of(id) == .Some(.Online) && needs_helpers(id) { [.Online(.LookFor(id))] } else { [] }
+    if s.page == .Tool && about && needs_helpers(id) { [.Online(.LookFor(id))] } else { [] }
 }
 
 /// Files or folders were dropped on the page of the tool `id`. None of these takes any.
