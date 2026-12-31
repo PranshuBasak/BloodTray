@@ -14,7 +14,7 @@ test("the words, the tools, the numbers and the credit are in the page", async (
   await page.goto("/");
   await expect(page.locator("#tools [data-tool]")).toHaveCount(103);
   const numbers = page.locator("#numbers");
-  for (const words of ["0.3 s", "0.2 %", "86–97 MB", "5.5 MB"]) await expect(numbers).toContainText(words);
+  for (const words of ["0.3 s", "0.7 %", "148 MB", "8.2 MB"]) await expect(numbers).toContainText(words);
   await expect(page.getByRole("link", { name: "QUANT" }).first()).toHaveAttribute("href", "https://github.com/noqter/QUANT");
   await expect(page.getByRole("link", { name: "noqter" }).first()).toHaveAttribute("href", "https://github.com/noqter");
   await expect(page.locator("#download")).toContainText("103 tools");

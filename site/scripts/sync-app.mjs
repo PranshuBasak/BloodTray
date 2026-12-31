@@ -56,7 +56,7 @@ export const COVERS = {
   video: ["frame", "coast.mp4"],
   audio: ["normalize", "interview.mp3"],
   utils: ["symbols", ""],
-  text: ["json", '{"name":"BloodTray","tools":60,"tray":true,"kinds":["images","video","audio"]}'],
+  text: ["json", '{"name":"BloodTray","tools":103,"tray":true,"kinds":["images","video","audio"]}'],
   time: ["countdown", ""],
 };
 
@@ -85,7 +85,8 @@ async function main() {
   await mkdir(shots, { recursive: true });
   await mkdir(join(site, "content"), { recursive: true });
   const temp = await mkdtemp(join(tmpdir(), "bloodtray-shots-"));
-  // A file takes the app a while to read, and its picture is taken after so many frames.
+  // A file takes the app a while to read, and its picture is taken after so many frames. An idle
+  // frame takes next to no time, so it is many: ffmpeg needs up to a second.
   const picture = async (/** @type {string} */ page, given = "", frames = 2) => {
     const png = join(temp, `${page}${given && "-given"}.png`);
     await promisify(execFile)(
@@ -104,7 +105,7 @@ async function main() {
     });
     await inParallel(Object.entries(COVERS), 3, async ([group, [tool, given]]) => {
       const file = /^[\w-]+\.\w+$/.test(given) ? join(site, "scripts", "demo", given) : given;
-      const page = (await picture(tool, file, given ? 6000 : 2)).extract({ ...PAGE, height: 1240 });
+      const page = (await picture(tool, file, given ? 40_000_000 : 2)).extract({ ...PAGE, height: 1240 });
       await page.webp({ quality: 86 }).toFile(join(shots, `kind-${group}.webp`));
     });
     await (await picture("images")).webp({ quality: 88 }).toFile(join(shots, "window.webp"));

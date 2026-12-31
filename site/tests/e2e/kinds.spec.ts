@@ -1,11 +1,11 @@
 import { expect, test } from "@playwright/test";
 
 const KINDS = [
-  ["Images", 18],
-  ["Video", 13],
-  ["Audio", 10],
-  ["Utilities", 10],
-  ["Text", 6],
+  ["Images", 19],
+  ["Video", 29],
+  ["Audio", 19],
+  ["Utilities", 24],
+  ["Text", 9],
   ["Time", 3],
 ] as const;
 
