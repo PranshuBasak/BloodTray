@@ -34,7 +34,7 @@ priv struct LinkHands {
 
 /// The worker of this area: does one order after another until `orders` is closed. It gives up what
 /// it is doing once `quit` is set. `news` go to `update_link`.
-priv fn link_work(orders: std.sync.Channel<LinkOrder>, news: std.sync.Channel<LinkMsg>, programs: bloodtray.engine.Programs, quit: std.sync.Shared<std.sync.Atomic<u64>>) needs { bloodtray.link.LinkSys, std.sys.Clock, std.sys.Fs } {
+priv fn link_work(orders: std.sync.Channel<LinkOrder>, news: std.sync.Channel<LinkMsg>, programs: bloodtray.engine.Programs, quit: std.sync.Shared<std.sync.Atomic<u64>>) needs { bloodtray.link.LinkSys, std.sys.Clock, std.sys.Fs, std.tasks.Tasks } {
     let hands = LinkHands {}
     let relay = bloodtray.link.RELAY_ADDRESS
     loop {
@@ -201,7 +201,7 @@ priv fn keep_link_certificate(folder: str, path: str, text: str) -> bool needs {
 }
 
 /// Moves the session and the link on, and tells what is new.
-priv fn look_at_links(mut h: LinkHands, news: std.sync.Channel<LinkMsg>, programs: bloodtray.engine.Programs) needs { bloodtray.link.LinkSys, std.sys.Clock, std.sys.Fs } {
+priv fn look_at_links(mut h: LinkHands, news: std.sync.Channel<LinkMsg>, programs: bloodtray.engine.Programs) needs { bloodtray.link.LinkSys, std.sys.Clock, std.sys.Fs, std.tasks.Tasks } {
     let now = std.sys.Clock.now()
     let heard: Vec<bloodtray.link.News> = []
     for session in mut h.sessions {
@@ -261,7 +261,7 @@ priv fn look_at_links(mut h: LinkHands, news: std.sync.Channel<LinkMsg>, program
 }
 
 /// Opens a picture of the camera. What a phone sends need not be one, and need not be small.
-priv fn open_link_picture(bytes: Vec<u8>) -> Photo fails { bloodtray.pictures.Error } {
+priv fn open_link_picture(bytes: Vec<u8>) -> Photo needs { std.tasks.Tasks } fails { bloodtray.pictures.Error } {
     let img = bloodtray.pictures.read(bytes, MOST_LINK_PIXELS)?
     let small = bloodtray.pictures.small_copy(img)?
     Photo { img: move img, small: move small, colors: [] }

@@ -861,7 +861,7 @@ test "a job that ends while the window is hidden is there when it comes back" {
 }
 
 test "a dropped folder is refused when it is started" {
-    provide { std.sys.SystemFs, std.sys.SystemProcess, bloodtray.vision.VisionSys } {
+    provide { std.sys.SystemFs, std.sys.SystemProcess, bloodtray.vision.VisionSys, std.tasks.PoolTasks } {
         let folder = std.sys.Fs.resolve("assets")?
         let rig = file_page("volume")?
         drop_on(mut rig, [folder.clone()])

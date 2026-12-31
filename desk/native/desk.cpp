@@ -77,6 +77,7 @@ HWND g_stage = nullptr;
 
 std::atomic<bool> g_covered{false};
 std::atomic<uint32_t> g_pressed{0};  // One bit for each hotkey that was pressed.
+std::atomic<DWORD> g_asker{0};       // The thread that asks for them, which is woken for each.
 
 // Only the stage thread touches these.
 struct Line {
@@ -257,6 +258,7 @@ uint32_t raise_cover(RECT part) {
 LRESULT CALLBACK stage_proc(HWND window, UINT message, WPARAM w, LPARAM l) {
     if (message == WM_HOTKEY && w < 32) {
         g_pressed |= 1u << w;
+        if (DWORD asker = g_asker) PostThreadMessageW(asker, WM_NULL, 0, 0);
         return 0;
     }
     if (message != kWorkMessage) return DefWindowProcW(window, message, w, l);
@@ -419,6 +421,7 @@ extern "C" uint32_t bloodtray_desk_hotkey(uint32_t id, uint32_t mods, uint32_t v
 
 // The hotkeys that were pressed since the last call, a bit for each.
 extern "C" uint32_t bloodtray_desk_pressed() {
+    g_asker = GetCurrentThreadId();
     return g_pressed.exchange(0);
 }
 

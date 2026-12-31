@@ -66,6 +66,8 @@ struct Keys {
     std::vector<Chord> chords;
     std::vector<uint32_t> events;
     std::atomic<bool> listening{false};
+    // The thread that asks what was pressed, which is woken for each.
+    std::atomic<DWORD> asker{0};
     int64_t heard = 0;
 
     static LRESULT CALLBACK proc(HWND w, UINT m, WPARAM a, LPARAM b) {
@@ -77,6 +79,7 @@ struct Keys {
     void fire(uint32_t event) {
         std::lock_guard lock(mutex);
         if (events.size() < 32) events.push_back(event);
+        if (DWORD t = asker) PostThreadMessageW(t, WM_NULL, 0, 0);
     }
     // The actions whose keys Windows refused, a bit for each.
     LRESULT take(HWND w, const std::vector<Chord>& wanted) {
@@ -363,6 +366,7 @@ extern "C" uint32_t bloodtray_record_keys(const int64_t* n, uint64_t count) {
 // The next shortcut pressed: its action plus one, or 0.
 extern "C" uint32_t bloodtray_record_keys_next() {
     auto& k = keys();
+    k.asker = GetCurrentThreadId();
     std::lock_guard lock(k.mutex);
     if (k.events.empty()) return 0;
     const uint32_t event = k.events.front();

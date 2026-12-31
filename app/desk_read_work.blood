@@ -44,7 +44,7 @@ priv fn desk_frame_of(img: image.Image) -> image.Image {
 }
 
 /// The thread for pictures of the screen and of files, for answers and for saving.
-priv fn desk_side_work(orders: std.sync.Channel<DeskReadOrder>, news: std.sync.Channel<DeskMsg>, replies: std.sync.Shared<std.sync.Atomic<u64>>, halt: std.sync.Shared<std.sync.Atomic<u64>>) needs { bloodtray.desk.DeskSys, std.sys.Clock, std.sys.Fs } {
+priv fn desk_side_work(orders: std.sync.Channel<DeskReadOrder>, news: std.sync.Channel<DeskMsg>, replies: std.sync.Shared<std.sync.Atomic<u64>>, halt: std.sync.Shared<std.sync.Atomic<u64>>) needs { bloodtray.desk.DeskSys, std.sys.Clock, std.sys.Fs, std.tasks.Tasks } {
     provide { bloodtray.desk.Eye.Windows, bloodtray.desk.Web.Windows } {
         loop {
             let next = try orders.recv()
@@ -56,7 +56,7 @@ priv fn desk_side_work(orders: std.sync.Channel<DeskReadOrder>, news: std.sync.C
     }
 }
 
-priv fn do_desk_side(order: DeskReadOrder, replies: std.sync.Shared<std.sync.Atomic<u64>>, halt: std.sync.Shared<std.sync.Atomic<u64>>, service: str) -> Option<DeskReadNews> needs { bloodtray.desk.Eye, bloodtray.desk.Web, std.sys.Clock, std.sys.Fs } {
+priv fn do_desk_side(order: DeskReadOrder, replies: std.sync.Shared<std.sync.Atomic<u64>>, halt: std.sync.Shared<std.sync.Atomic<u64>>, service: str) -> Option<DeskReadNews> needs { bloodtray.desk.Eye, bloodtray.desk.Web, std.sys.Clock, std.sys.Fs, std.tasks.Tasks } {
     match order {
         .Screens { translate } => .Some(.Screens { translate, screens: bloodtray.desk.Eye.screens() }),
         .Look { translate, turn, screen, wait_ms } => {
@@ -96,7 +96,7 @@ priv fn do_desk_side(order: DeskReadOrder, replies: std.sync.Shared<std.sync.Ato
     }
 }
 
-priv fn open_desk_picture(path: str) -> image.Image needs { std.sys.Fs } fails { DeskReadFailure } {
+priv fn open_desk_picture(path: str) -> image.Image needs { std.sys.Fs, std.tasks.Tasks } fails { DeskReadFailure } {
     let bytes = (try std.sys.Fs.read(path)).ok() ?? []
     let read = try bloodtray.pictures.read(bytes.view_of(), bloodtray.pictures.MAX_PIXELS)
     match move read {

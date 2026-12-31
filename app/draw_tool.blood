@@ -56,7 +56,7 @@ priv fn draw_tool_head(s: State, mut v: ui.View<Msg>, width: f32) {
     v.row("head", ui.Box { h: .Fixed(32.0), align: .Center, gap: 12.0 }) { mut v =>
         v.row("tile", ui.Box { w: .Fixed(32.0), h: .Fixed(32.0), align: .Center, justify: .Center, style: tile }) { mut v =>
             if s.icons.lookup("page-${t.id}") is .Some(image) {
-                v.image("icon", ui.Size { w: 19.0, h: 19.0 }, image)
+                put_icon(mut v, s.icons, "icon", 19.0, image)
             }
         }
         v.col("words", ui.Box {}) { mut v =>

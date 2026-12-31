@@ -46,7 +46,7 @@ priv struct LoadPlaces {
 }
 
 /// The loader: does one order at a time until `orders` is closed or `quit` is set.
-priv fn load(orders: std.sync.Channel<LoadOrder>, loaded: std.sync.Channel<Loaded>, places: LoadPlaces, quit: std.sync.Shared<std.sync.Atomic<u64>>) needs { std.sys.Clock, std.sys.Fs, std.sys.Process, bloodtray.vision.VisionSys } {
+priv fn load(orders: std.sync.Channel<LoadOrder>, loaded: std.sync.Channel<Loaded>, places: LoadPlaces, quit: std.sync.Shared<std.sync.Atomic<u64>>) needs { std.sys.Clock, std.sys.Fs, std.sys.Process, bloodtray.vision.VisionSys, std.tasks.Tasks } {
     let waiting: Vec<LoadOrder> = []
     loop {
         if waiting.is_empty() {
@@ -108,7 +108,7 @@ priv fn next_order(mut waiting: Vec<LoadOrder>) -> Option<LoadOrder> {
     next
 }
 
-priv fn loaded_by(order: LoadOrder, places: LoadPlaces, quit: std.sync.Shared<std.sync.Atomic<u64>>) -> Option<Loaded> needs { std.sys.Clock, std.sys.Fs, std.sys.Process, bloodtray.vision.VisionSys } {
+priv fn loaded_by(order: LoadOrder, places: LoadPlaces, quit: std.sync.Shared<std.sync.Atomic<u64>>) -> Option<Loaded> needs { std.sys.Clock, std.sys.Fs, std.sys.Process, bloodtray.vision.VisionSys, std.tasks.Tasks } {
     match order {
         .Photo { turn, path } => {
             let read = try read_photo(path)
@@ -170,7 +170,7 @@ priv fn date_in_words(ns: i64) -> str needs { std.sys.Clock } {
     if local is .Some(date) { std.time.format_civil(date, "%d.%m.%y  %H:%M") } else { "" }
 }
 
-priv fn read_photo(path: str) -> Photo needs { std.sys.Fs } fails { bloodtray.engine.Error } {
+priv fn read_photo(path: str) -> Photo needs { std.sys.Fs, std.tasks.Tasks } fails { bloodtray.engine.Error } {
     let bytes = try {
         std.sys.Fs.read(path)?
     } catch {

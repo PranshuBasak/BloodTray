@@ -26,7 +26,7 @@ priv fn expect_mega(format: str, line: str, values: [str; 3]) fails { Error } {
     let qualities: [str; 3] = ["small", "normal", "high"]
     for i in 0..3 {
         let args = mega_args("in.x", "$format:${qualities[i]}", "out.y")?
-        let expected = words("-hide_banner -nostdin -v error -n -protocol_whitelist file,pipe -threads 8 -i in.x -map_metadata -1 -map_chapters -1 -threads 8")
+        let expected = words("-hide_banner -nostdin -v error -n -protocol_whitelist file,pipe -threads 0 -i in.x -map_metadata -1 -map_chapters -1 -threads 0")
         for word in words(line) {
             expected.push(std.text.replace(word, "%", values[i]))
         }
@@ -76,7 +76,7 @@ test "the arguments for each format are the original's" {
         ]
         for (format, tail) in tails {
             let args = mega_args("in.x", "$format:${quality[i]}", "out.y")?
-            assert std.text.join(args, " ").ends_with("-threads 8 $video $tail out.y")
+            assert std.text.join(args, " ").ends_with("-threads 0 $video $tail out.y")
         }
         let fps: str = ["10", "15", "20"][i].clone()
         let width: str = ["480", "720", "960"][i].clone()

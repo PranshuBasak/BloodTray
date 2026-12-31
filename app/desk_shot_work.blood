@@ -10,7 +10,7 @@ priv fn desk_accent_number() -> u32 {
     ACCENT_INK.r.to_u32() * 65536 + ACCENT_INK.g.to_u32() * 256 + ACCENT_INK.b.to_u32()
 }
 
-priv fn desk_shot_work(orders: std.sync.Channel<DeskShotOrder>, news: std.sync.Channel<DeskMsg>, halt: std.sync.Shared<std.sync.Atomic<u64>>) needs { bloodtray.desk.DeskSys, std.sys.Clock, std.sys.Fs } {
+priv fn desk_shot_work(orders: std.sync.Channel<DeskShotOrder>, news: std.sync.Channel<DeskMsg>, halt: std.sync.Shared<std.sync.Atomic<u64>>) needs { bloodtray.desk.DeskSys, std.sys.Clock, std.sys.Fs, std.tasks.Tasks } {
     provide { bloodtray.desk.Eye.Windows } {
         loop {
             let next = try orders.recv()
@@ -37,7 +37,7 @@ priv fn desk_waited(ms: u64, halt: std.sync.Shared<std.sync.Atomic<u64>>) -> boo
     }
 }
 
-priv fn desk_do_shot(order: DeskShotOrder, halt: std.sync.Shared<std.sync.Atomic<u64>>) -> DeskShotNews needs { bloodtray.desk.Eye, std.sys.Clock, std.sys.Fs } {
+priv fn desk_do_shot(order: DeskShotOrder, halt: std.sync.Shared<std.sync.Atomic<u64>>) -> DeskShotNews needs { bloodtray.desk.Eye, std.sys.Clock, std.sys.Fs, std.tasks.Tasks } {
     let DeskShotOrder.Take { whole, wait_ms, options, folder } = order
     if !desk_waited(wait_ms, halt) {
         return .Cancelled
@@ -53,7 +53,7 @@ priv fn desk_do_shot(order: DeskShotOrder, halt: std.sync.Shared<std.sync.Atomic
 }
 
 /// Saves the picture and copies it, as `options` say.
-priv fn desk_keep_picture(img: image.Image, options: DeskShotOptions, folder: str) -> DeskShotNews needs { bloodtray.desk.Eye, std.sys.Clock, std.sys.Fs } {
+priv fn desk_keep_picture(img: image.Image, options: DeskShotOptions, folder: str) -> DeskShotNews needs { bloodtray.desk.Eye, std.sys.Clock, std.sys.Fs, std.tasks.Tasks } {
     let png = (try bloodtray.pictures.save(img, "png", 100)).ok() ?? []
     // Saved first: a clipboard that is busy must not lose the picture.
     let path = ""

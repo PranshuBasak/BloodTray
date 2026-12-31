@@ -205,7 +205,7 @@ priv fn disk_detail(tree: bloodtray.files.Tree, id: u64, apps: Vec<bloodtray.fil
 }
 
 /// The thread that looks for duplicates.
-priv fn twins_work(orders: std.sync.Channel<TwinsOrder>, news: std.sync.Channel<FilesMsg>, programs: bloodtray.engine.Programs, wanted: std.sync.Shared<std.sync.Atomic<u64>>, halt: std.sync.Shared<std.sync.Atomic<u64>>) needs { bloodtray.files.FilesSys, std.sys.Clock, std.sys.Fs, std.sys.Process } {
+priv fn twins_work(orders: std.sync.Channel<TwinsOrder>, news: std.sync.Channel<FilesMsg>, programs: bloodtray.engine.Programs, wanted: std.sync.Shared<std.sync.Atomic<u64>>, halt: std.sync.Shared<std.sync.Atomic<u64>>) needs { bloodtray.files.FilesSys, std.sys.Clock, std.sys.Fs, std.sys.Process, std.tasks.Tasks } {
     loop {
         let next = try orders.recv()
         let .Ok(order) = next else { return }
