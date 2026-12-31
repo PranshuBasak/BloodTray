@@ -2,13 +2,21 @@ Package {
     name: "bloodtray.record"
     version: "0.1.0"
     caps: []
+    // Only for the tests, which record a window and a tone of their own into temporary folders and look at the
+    // files with ffmpeg.
     test_caps: [.Clock, .Env, .Fs, .Process, .Random, .Scheduler]
     ffi: .Some { value: Ffi {
         symbols: ["bloodtray_record_*"]
         windows: Link {
-            c_sources: ["native/record.cpp"]
+            c_sources: [
+                "native/desktop.cpp", "native/encoders.cpp", "native/keys.cpp", "native/pipe.cpp", "native/record.cpp",
+                "native/save.cpp", "native/screen.cpp", "native/sound.cpp", "native/stage.cpp",
+            ]
             c_flags: ["-std=c++20", "-DUNICODE", "-D_UNICODE", "-DNOMINMAX"]
-            libs: ["user32"]
+            libs: [
+                "advapi32", "d3d11", "dwmapi", "dxgi", "gdi32", "mfuuid", "mmdevapi",
+                "ole32", "strmiids", "user32", "uuid", "windowsapp", "winmm",
+            ]
         }
     } }
 }

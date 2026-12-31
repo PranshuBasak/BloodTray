@@ -1,0 +1,394 @@
+namespace bloodtray.record
+
+// The real way through the encoders of this PC into files, which ffmpeg then looks at. What is recorded is made
+// here: pictures that the shim makes up, or a small window and a tone so quiet that it is hardly heard. Of
+// sound, only that of this very process is ever taken. Nothing is kept.
+
+extern service Stage {
+    fn open(zero: i64, width: u32, height: u32, level: u32) -> u64 = "bloodtray_record_stage_open"
+    fn window(stage: u64) -> u64 = "bloodtray_record_stage_window"
+    /// 0 closes the window, 1 makes it larger, 2 smaller.
+    fn act(stage: u64, what: u32) = "bloodtray_record_stage_do"
+    /// 1 once it plays, below 0 if there is no sound device.
+    fn sounding(stage: u64) -> i32 = "bloodtray_record_stage_sound"
+    fn times(stage: u64, k: u32, mut out: [i64]) = "bloodtray_record_stage_times"
+    fn close(stage: u64) = "bloodtray_record_stage_close"
+    fn timeline(ppm: i64, jitter: i64, seconds: i64) -> i64 = "bloodtray_record_try_timeline"
+    /// When the tones began by Windows' stamps on what the recorder got, in 100 ns of the recording's clock.
+    fn onsets(mut out: [i64]) -> u64 = "bloodtray_record_try_onsets"
+    fn loopback() -> i32 = "bloodtray_record_try_loopback"
+    fn pick_try(picker: u64, message: u32, key: u32, x: u32, y: u32) = "bloodtray_record_pick_try"
+}
+
+/// Where a file and its streams say how long they are, and what they are.
+priv fn probe(path: str) -> Map<str, str> needs { std.sys.Process } {
+    let found: Map<str, str> = Map.new()
+    let command = std.sys.command("ffprobe.exe")
+    command.args = ["-v", "error", "-show_entries", "stream=codec_type,codec_name,width,height,duration,nb_frames,color_space,color_range", "-of", "default=noprint_wrappers=0", path.clone()]
+    let output: Option<std.sys.Output> = try std.sys.Process.run(command)
+    let .Some(output) = output else { return found }
+    let kind = ""
+    let mine: Vec<(str, str)> = []
+    for line in output.stdout.lines() {
+        if line == "[/STREAM]" {
+            for (name, value) in mine {
+                found.insert("$kind.$name", value.clone())
+            }
+            mine = []
+        } else if (try line.find("=")).ok() is .Some(at) {
+            let (name, value) = (line[..at].clone(), line[at + 1..].clone())
+            if name == "codec_type" {
+                kind = value.clone()
+            }
+            mine.push((name, value))
+        }
+    }
+    found
+}
+
+priv fn seconds_of(all: Map<str, str>, name: str) -> f64 {
+    (try std.num.parse_f64(all.lookup(name) ?? "")).ok() ?? -1.0
+}
+
+/// Whether ffmpeg can read all of it without a complaint.
+priv fn plays(path: str) -> bool needs { std.sys.Process } {
+    let command = std.sys.command("ffmpeg.exe")
+    command.args = ["-v", "error", "-xerror", "-i", path.clone(), "-f", "null", "-"]
+    let output: Option<std.sys.Output> = try std.sys.Process.run(command)
+    output.is_some()
+}
+
+/// What ffmpeg makes of a file with these arguments.
+priv fn raw(path: str, more: Vec<str>) -> Vec<u8> needs { std.sys.Process } {
+    let command = std.sys.command("ffmpeg.exe")
+    let args: Vec<str> = ["-v", "error", "-i", path.clone()]
+    args.append_cloned(more)
+    args.push("-")
+    command.args = args
+    match try std.sys.run_bytes(command, 200_000_000) {
+        .Ok(output) => output.stdout.clone(),
+        .Err(_) => [],
+    }
+}
+
+/// When the picture gets lighter than `white_from` and when the tone begins, in ms.
+priv fn onsets(path: str, white_from: u8, gain: u64) -> (Vec<i64>, Vec<i64>) needs { std.sys.Process } {
+    let light = raw(path, ["-vf", "fps=500,scale=1:1:flags=area,format=gray", "-f", "rawvideo"])
+    let white: Vec<i64> = []
+    for i in 1..light.len() {
+        if light[i] > white_from && light[i - 1] <= white_from {
+            white.push(i.to_i64() * 2)
+        }
+    }
+    // The tone of the window is a thousandth of the loudest, so it is made louder first.
+    let sound = raw(path, ["-ac", "1", "-ar", "8000", "-af", "volume=$gain", "-f", "u8"])
+    let loud: Vec<i64> = []
+    let quiet_since: i64 = -10000
+    for i in 0..sound.len() {
+        let away = std.i64.abs(sound[i].to_i64() - 128)
+        if away > 8 {
+            if i.to_i64() - quiet_since > 8000 {
+                loud.push(i.to_i64() / 8)
+            }
+            quiet_since = i.to_i64()
+        }
+    }
+    (white, loud)
+}
+
+/// Runs the session in real time.
+priv fn live(mut s: Session, mut h: Heard, seconds: f64) needs { Studio, std.sys.Fs } {
+    run_for(mut s, mut h, (seconds * SECOND.to_f64()).to_i64())
+}
+
+priv fn paths(h: Heard, clip: bool) -> Vec<str> {
+    [one.0.clone() for one in h.saved if one.1 == clip]
+}
+
+/// Records and clips with one encoder into `dir`, and looks at what comes of it.
+priv fn check_encoder(encoder: str, dir: str) needs { Studio, std.sys.Fs, std.sys.Process } {
+    let same = Quality { fps: 30, height: 0, bitrate: 4, preset: "fast" }
+    let s = Session.new(Options { encoder: encoder.clone(), record: same.clone(), clip: same, eco: false, seconds: 5, sounds: false, hide_own: false }, dir)
+    Session.make_up(mut s, 640, 2)
+    let h = Heard {}
+    give(mut s, mut h, .Clips(true))
+    // An encoder can take a while to open when the PC is busy.
+    for _ in 0..30 {
+        if h.view.buffered < 5 {
+            live(mut s, mut h, 0.5)
+        }
+    }
+    assert h.view.ready && h.view.buffered == 5
+    give(mut s, mut h, .Record(true))
+    live(mut s, mut h, 1.5)
+    give(mut s, mut h, .Clip)
+    live(mut s, mut h, 1.0)
+    give(mut s, mut h, .Pause(true))
+    live(mut s, mut h, 1.0)
+    give(mut s, mut h, .Pause(false))
+    live(mut s, mut h, 1.5)
+    give(mut s, mut h, .Record(false))
+    let rest = s.finish(10 * SECOND)
+    hear(mut h, move rest)
+    assert h.troubles.is_empty()
+    let clips = paths(h, true)
+    let records = paths(h, false)
+    assert clips.len() == 1 && records.len() == 1
+    for (path, least, most) in [(clips[0].clone(), 5.0f64, 6.2f64), (records[0].clone(), 3.3, 4.6)] {
+        let all = probe(path)
+        let video = seconds_of(all, "video.duration")
+        assert video > least && video < most
+        assert std.f64.abs(video - seconds_of(all, "audio.duration")) < 0.05
+        assert all.lookup("video.codec_name") == .Some("h264") && all.lookup("audio.codec_name") == .Some("aac")
+        assert all.lookup("video.width") == .Some("640") && all.lookup("video.color_space") == .Some("bt709")
+        assert plays(path)
+    }
+    // The white second and the tone are of the same instant.
+    let (white, loud) = onsets(clips[0], 200, 1)
+    assert white.len() == 1 && loud.len() == 1 && std.i64.abs(white[0] - loud[0]) <= 5
+}
+
+test "the graphics card records, pauses and clips, and sound fits the picture" {
+    provide { RecordSys, std.sys.Host } {
+        provide { Studio.Windows(ffmpeg_on_path()) } {
+            let dir = std.r#test.TempDir.with_prefix("bloodtray-record")?
+            check_encoder("gpu", dir.path())
+            std.r#test.TempDir.close(move dir)?
+        }
+    }
+}
+
+test "Windows' own encoder records, pauses and clips, and sound fits the picture" {
+    provide { RecordSys, std.sys.Host } {
+        provide { Studio.Windows(ffmpeg_on_path()) } {
+            let dir = std.r#test.TempDir.with_prefix("bloodtray-record")?
+            check_encoder("cpu", dir.path())
+            std.r#test.TempDir.close(move dir)?
+        }
+    }
+}
+
+test "ffmpeg records, pauses and clips, and sound fits the picture" {
+    provide { RecordSys, std.sys.Host } {
+        provide { Studio.Windows(ffmpeg_on_path()) } {
+            let dir = std.r#test.TempDir.with_prefix("bloodtray-record")?
+            check_encoder("ffmpeg", dir.path())
+            std.r#test.TempDir.close(move dir)?
+        }
+    }
+}
+
+priv fn ffmpeg_on_path() -> str needs { std.sys.Env, std.sys.Fs } {
+    for folder in (std.sys.Env.var("PATH") ?? "").split(";") {
+        let path = std.path.join_in(.Windows, folder, "ffmpeg.exe")
+        if !folder.is_empty() && (try std.sys.Fs.exists(path)).ok() == .Some(true) {
+            return path
+        }
+    }
+    ""
+}
+
+test "a window of our own is recorded with our own sound, together, whatever becomes of its size" {
+    provide { RecordSys, Stage, std.sys.Host, std.tasks.PoolTasks } {
+        provide { Studio.Windows("") } {
+            let dir = std.r#test.TempDir.with_prefix("bloodtray-record")?
+            let began = Studio.now()
+            let stage = Stage.open(began, 400, 240, 30)
+            let o = Options { source: .Window(Stage.window(stage)), record: Quality { fps: 60, bitrate: 4 }, sounds: false, system_volume: 200 }
+            let s = Session.new(o, dir.path())
+            Session.make_up(mut s, 0, 1)
+            let h = Heard {}
+            give(mut s, mut h, .Record(true))
+            // An encoder can take a while to open when the PC is busy.
+            for _ in 0..20 {
+                if !h.view.ready {
+                    live(mut s, mut h, 0.5)
+                }
+            }
+            assert h.view.recording && h.view.ready
+            // When the file begins, on the recording's clock.
+            let since = if s.rec is .Some(rec) { rec.since } else { 0 }
+            let start = (s.take.zero - began + since) / 10_000
+            live(mut s, mut h, 6.0)
+            Stage.act(stage, 1)
+            live(mut s, mut h, 5.0)
+            Stage.act(stage, 2)
+            live(mut s, mut h, 5.0)
+            // The user closes the window.
+            Stage.act(stage, 0)
+            live(mut s, mut h, 3.0)
+            let sounded = Stage.sounding(stage)
+            // When each flash was really painted, and how long after it its tone really was, in ms: on a busy PC
+            // either can be late.
+            let painted: Vec<i64> = []
+            let late: Vec<i64> = []
+            for k in 0u32..8 {
+                let at: [i64; 2] = [0, 0]
+                Stage.times(stage, k, mut at)
+                if at[0] > 0 {
+                    painted.push(at[0] / 10_000)
+                    late.push(if at[1] > 0 { (at[1] - at[0]) / 10_000 } else { 0 })
+                }
+            }
+            Stage.close(stage)
+            assert h.troubles == [.WindowGone] && !h.view.recording && h.saved.len() == 1 && !Session.busy(s)
+            let path = h.saved[0].0.clone()
+            let all = probe(path)
+            assert seconds_of(all, "video.duration") > 15.0 && plays(path)
+            let (white, loud) = onsets(path, 90, 100)
+            // Those before the recording began are not in it.
+            let n = white.len()
+            assert n >= 3 && painted.len() >= n
+            for i in 1..n {
+                let real = painted[painted.len() - n + i] - painted[painted.len() - n]
+                assert std.i64.abs(white[i] - white[0] - real) < 50
+            }
+            // Without a sound device there is no tone, and the recording has silence.
+            if sounded == 1 {
+                assert loud.len() == n
+                let stamps: [i64; 8] = [0; 8]
+                let stamps_n = Stage.onsets(mut stamps)
+                for i in 0..n {
+                    let stamped = (stamps[stamps_n - n + i] - since) / 10_000
+                    // The tone is in the file where Windows' own stamp has it, however busy this PC is.
+                    assert std.i64.abs(stamped - loud[i]) <= 5
+                    let after = late[late.len() - n + i]
+                    let off = loud[i] - white[i] - after
+                    // Windows passes a tone on 26 to 42 ms after it was handed over, and later still while a
+                    // sound device wakes up. What is more than usual is not the recorder's.
+                    let passed_on = stamped - (painted[painted.len() - n + i] + after - start)
+                    assert std.i64.abs(off - std.num.max(passed_on - 42, 0)) < 50
+                }
+            }
+            std.r#test.TempDir.close(move dir)?
+        }
+    }
+}
+
+test "a source that is not there, and an encoder that is not there" {
+    provide { RecordSys, std.sys.Host } {
+        provide { Studio.Windows("") } {
+            for (take, why) in [
+                (Take { window: 1 }, Trouble.WindowGone),
+                (Take { synthetic: 640, encoder: "ffmpeg" }, .NoEncoder),
+                (Take { synthetic: 100, part: Part { left: 0, top: 0, width: 20, height: 20 } }, .BadSize),
+            ] {
+                let code: i32 = match Studio.open(take) {
+                    .Ok(open) => {
+                        Studio.close(open.handle)
+                        0
+                    }
+                    .Err(code) => code,
+                }
+                assert name_failure(code) == why
+            }
+            // A part of a picture has its own size, even if it reaches out of it.
+            for (part, width, height) in [(Part { left: 10, top: 20, width: 201, height: 100 }, 200i64, 100i64), (Part { left: 500, top: 0, width: 400, height: 400 }, 140, 360)] {
+                match Studio.open(Take { synthetic: 640, encoder: "cpu", part }) {
+                    .Ok(open) => {
+                        Studio.close(open.handle)
+                        assert open.width == width && open.height == height
+                    }
+                    .Err(code) => assert code == 0
+                }
+            }
+        }
+    }
+}
+
+test "sound devices that are not there leave silence, and are reported once" {
+    provide { RecordSys, std.sys.Host } {
+        provide { Studio.Windows("") } {
+            let sound = Studio.sound_open(Listen { zero: Studio.now(), kind: 3, mic: true })
+            Studio.sound_keep(sound, 100)
+            Studio.wait(Studio.now() + SECOND)
+            assert Studio.sound_news(sound) == 3 && Studio.sound_news(sound) == 0
+            // 200 ms of a second are not mixed yet.
+            assert Studio.sound_bytes(sound) >= 35 * 3840 && Studio.sound_bytes(sound) <= 42 * 3840
+            Studio.sound_close(sound)
+        }
+        provide { Stage } {
+            // Opened, but never started: 0, or that there is no device.
+            let code = Stage.loopback()
+            assert code == 0 || code == -2147023728
+        }
+    }
+}
+
+test "a sound card whose clock runs fast or slow stays with the picture for ten minutes" {
+    provide { Stage } {
+        for ppm in [0i64, 50, 300, -300, 1000] {
+            // In samples; 48 are one ms. The times themselves are up to 1 ms off.
+            assert Stage.timeline(ppm, 48, 600) <= 96
+        }
+        assert Stage.timeline(300, 0, 600) <= 48
+    }
+}
+
+test "a file that cannot be written fails, and a name that is taken stays taken" {
+    provide { RecordSys, std.sys.Host } {
+        provide { Studio.Windows("") } {
+            let .Ok(open) = Studio.open(Take { synthetic: 640, encoder: "cpu", zero: Studio.now() }) else { fail std.NotFound {} }
+            assert Studio.frame(open.handle, true, false, 0) == 1
+            let .Some(first) = Studio.packet(open.handle) else { fail std.NotFound {} }
+            assert first.id == 0 && first.key && first.bytes > 100
+            let dir = std.r#test.TempDir.with_prefix("bloodtray-record")?
+            for (folder, good) in [("missing\\", false), ("", true)] {
+                let path = "${dir.path()}\\${folder}a.mp4.part"
+                let save = Studio.save_open(Target { path: path.clone(), width: 640, height: 360, codec: 4, fps: 30, bitrate: 4, audio_rate: 192, sound: false })
+                Studio.save_video(save, open.handle, 0, 1)
+                Studio.save_end(save, SECOND)
+                let state = Studio.save_state(save)
+                while state.status == 0 {
+                    Studio.wait(Studio.now() + SECOND / 100)
+                    state = Studio.save_state(save)
+                }
+                Studio.save_close(save)
+                assert (state.status == 1) == good && (state.room > 0) == good
+                if good {
+                    assert (try std.sys.write_text("${dir.path()}\\taken.mp4", "mine")).is_ok()
+                    assert Studio.publish(path, "${dir.path()}\\taken.mp4") == 0
+                    assert Studio.publish(path, "${dir.path()}\\free.mp4") == 1
+                    assert Studio.publish(path, "${dir.path()}\\other.mp4") < 0
+                    let mine: Option<str> = try std.sys.Fs.read_text("${dir.path()}\\taken.mp4")
+                    assert mine == .Some("mine")
+                }
+            }
+            Studio.close(open.handle)
+            std.r#test.TempDir.close(move dir)?
+        }
+    }
+}
+
+test "a part is drawn with the mouse, and Escape gives it up" {
+    provide { RecordSys, Stage } {
+        // The window of the picker is never shown here, and these messages go to it alone.
+        for (messages, state, part) in [
+            ([(513u32, 0u32, 100u32, 50u32), (512, 0, 500, 400), (514, 0, 420, 250)], 1u32, [100i64, 50, 320, 200]),
+            // From the lower right to the upper left, after a click that is no part.
+            ([(513, 0, 10, 10), (514, 0, 20, 20), (513, 0, 420, 250)], 0, [0, 0, 0, 0]),
+            ([(513, 0, 100, 50), (512, 0, 500, 400), (256, 27, 0, 0)], 2, [0, 0, 0, 0]),
+        ] {
+            let picker = RecordSys.pick_open(0, std.bytes.of_str("hint"), 1)
+            assert picker != 0
+            for (message, key, x, y) in messages {
+                Stage.pick_try(picker, message, key, x, y)
+            }
+            let out: [i64; 4] = [0, 0, 0, 0]
+            assert RecordSys.pick_state(picker, mut out) == state && out == part
+            RecordSys.pick_close(picker)
+        }
+        assert RecordSys.pick_open(99, std.bytes.of_str(""), 1) == 0
+    }
+}
+
+test "cues are short sounds, and none at no volume" {
+    provide { RecordSys } {
+        // Not played.
+        let sizes: Vec<u64> = [RecordSys.cue(kind, 100, 1) for kind in 0u32..3]
+        for size in sizes {
+            assert size > 5000 && size < 24000
+        }
+        assert sizes[0] != sizes[1] && RecordSys.cue(0, 0, 1) == 0
+    }
+}

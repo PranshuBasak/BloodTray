@@ -1,12 +1,470 @@
 namespace bloodtray.record
 
-// Without a window: recording and clipping.
+// Without a window: recording and clipping. What Windows does is behind the service `Studio`, so that the
+// tests can put a made-up one in its place.
 
-/// The C++ side, in `native/`, which `main` provides.
+/// The C++ side, in `native/`, which `main` provides. Its functions say in their files what they do.
 pub shareable extern service RecordSys {
     fn ready() -> u32 = "bloodtray_record_ready"
+    fn now() -> i64 = "bloodtray_record_now"
+    fn wait(until: i64) = "bloodtray_record_wait"
+    fn sources(kind: u32, mut out: [u8]) -> u64 = "bloodtray_record_sources"
+    fn open(n: [i64], ffmpeg: [u8], mut out: [i64]) -> i32 = "bloodtray_record_open"
+    fn frame(capture: u64, flags: u32, slot: i64) -> i32 = "bloodtray_record_frame"
+    fn packet(capture: u64, mut out: [i64]) -> u32 = "bloodtray_record_packet"
+    fn forget(capture: u64, before: u64) = "bloodtray_record_forget"
+    fn close(capture: u64) = "bloodtray_record_close"
+    fn sound_open(n: [i64], output: [u8], input: [u8]) -> u64 = "bloodtray_record_sound_open"
+    fn sound_set(sound: u64, system: u32, system_gain: u32, mic: u32, mic_gain: u32) = "bloodtray_record_sound_set"
+    fn sound_keep(sound: u64, blocks: u64) = "bloodtray_record_sound_keep"
+    fn sound_news(sound: u64) -> u32 = "bloodtray_record_sound_news"
+    fn sound_bytes(sound: u64) -> u64 = "bloodtray_record_sound_bytes"
+    fn sound_close(sound: u64) = "bloodtray_record_sound_close"
+    fn save_open(n: [i64], path: [u8], ffmpeg: [u8]) -> u64 = "bloodtray_record_save_open"
+    fn save_sound(save: u64, sound: u64, from_time: i64) = "bloodtray_record_save_sound"
+    fn save_video(save: u64, capture: u64, first: u64, until: u64) -> u64 = "bloodtray_record_save_video"
+    fn save_pause(save: u64, at: i64) = "bloodtray_record_save_pause"
+    fn save_end(save: u64, at: i64) = "bloodtray_record_save_end"
+    fn save_state(save: u64, mut out: [i64]) -> i32 = "bloodtray_record_save_state"
+    fn save_close(save: u64) = "bloodtray_record_save_close"
+    fn publish(old: [u8], new: [u8]) -> i32 = "bloodtray_record_publish"
+    fn front(window: u64, monitor: u32, mut out: [i64], mut path: [u8]) -> u64 = "bloodtray_record_front"
+    fn front_window() -> u64 = "bloodtray_record_front_window"
+    fn programs(mut out: [u8]) -> u64 = "bloodtray_record_programs"
+    fn games(mut out: [u8]) -> u64 = "bloodtray_record_games"
+    fn owner(window: u64) -> u32 = "bloodtray_record_owner"
+    fn hide_own(on: u32) -> u32 = "bloodtray_record_hide_own"
+    fn stamp(mut out: [u8]) -> u64 = "bloodtray_record_stamp"
+    fn cue(kind: u32, volume: u32, silent: u32) -> u64 = "bloodtray_record_cue"
+    fn keys(n: [i64]) -> u32 = "bloodtray_record_keys"
+    fn keys_next() -> u32 = "bloodtray_record_keys_next"
+    fn keys_listen(on: u32) = "bloodtray_record_keys_listen"
+    fn keys_heard() -> i64 = "bloodtray_record_keys_heard"
+    fn keys_stop() = "bloodtray_record_keys_stop"
+    fn pick_open(monitor: u32, hint: [u8], unseen: u32) -> u64 = "bloodtray_record_pick_open"
+    fn pick_state(picker: u64, mut out: [i64]) -> u32 = "bloodtray_record_pick_state"
+    fn pick_close(picker: u64) = "bloodtray_record_pick_close"
 }
 
 pub fn ready() -> bool needs { RecordSys } {
     RecordSys.ready() != 0
+}
+
+/// A second in the unit of the shim's clock, 100 ns.
+pub const SECOND: i64 = 10_000_000
+
+/// A part of a picture. All of it if the width is 0.
+@derive(Copy, Eq)
+pub struct Part {
+    pub left: i64 = 0,
+    pub top: i64 = 0,
+    pub width: i64 = 0,
+    pub height: i64 = 0,
+}
+
+/// What a picture is taken of, and how it is encoded.
+@derive(Eq)
+pub struct Take {
+    pub monitor: u64 = 0,
+    /// Another program's window, or 0 for the monitor.
+    pub window: u64 = 0,
+    pub part: Part = Part {},
+    pub cursor: bool = true,
+    /// Above 0, made-up pictures of this width, for tests.
+    pub synthetic: i64 = 0,
+    pub fps: u64 = 60,
+    /// Mb/s.
+    pub bitrate: u64 = 16,
+    /// 0 for that of the source.
+    pub height: u64 = 0,
+    pub encoder: str = "auto",
+    pub preset: str = "balanced",
+    pub full_color: bool = false,
+    /// When the clock of this recording began.
+    pub zero: i64 = 0,
+}
+
+/// An open source with its encoder.
+@derive(Copy, Eq)
+pub struct Opened {
+    pub handle: u64,
+    pub width: i64,
+    pub height: i64,
+    /// As in `native/capture.h`: 1 NVENC, 2 NVENC with HEVC, 3 the graphics card, 4 Windows, 5 ffmpeg.
+    pub codec: i64,
+}
+
+/// An encoded picture, which stays in the shim.
+@derive(Copy, Eq)
+pub struct Picture {
+    pub id: u64,
+    pub at: i64,
+    pub key: bool,
+    pub bytes: u64,
+}
+
+/// Which sound is taken.
+@derive(Eq)
+pub struct Listen {
+    pub zero: i64 = 0,
+    /// 0 for the devices. For tests 1: only this program's own sound, 2: a made-up tone, 3: devices that are
+    /// not there.
+    pub kind: i64 = 0,
+    pub system: bool = true,
+    pub system_volume: u64 = 100,
+    pub mic: bool = false,
+    pub mic_volume: u64 = 100,
+    pub output: str = "",
+    pub input: str = "",
+}
+
+/// A file that is to be written.
+@derive(Eq)
+pub struct Target {
+    pub path: str,
+    pub width: i64,
+    pub height: i64,
+    pub codec: i64,
+    pub fps: u64,
+    pub bitrate: u64,
+    /// kb/s.
+    pub audio_rate: u64,
+    pub sound: bool,
+}
+
+/// How a file is coming along.
+@derive(Copy, Eq)
+pub struct Written {
+    /// 0 while it is written, 1 when it is whole, else why it failed.
+    pub status: i32 = 0,
+    /// Bytes that are not on the disk yet.
+    pub backlog: i64 = 0,
+    pub bytes: i64 = 0,
+    /// Bytes that are free on the disk, -1 if Windows does not say.
+    pub room: i64 = -1,
+    pub length: i64 = 0,
+}
+
+/// The program in front.
+@derive(Eq)
+pub struct Front {
+    pub window: u64 = 0,
+    /// Whether it fills the monitor.
+    pub full: bool = false,
+    /// Empty for BloodTray itself.
+    pub path: str = "",
+}
+
+@derive(Copy, Eq)
+pub enum Cue {
+    Start,
+    Stop,
+    Saved,
+}
+
+/// What recording needs of Windows.
+pub shareable service Studio {
+    /// The clock of all times, in 100 ns.
+    fn now() -> i64;
+    fn wait(until: i64);
+    /// The source, or why it cannot be opened.
+    fn open(take: Take) -> Result<Opened, i32>;
+    /// Takes a picture for the time `slot`: 1 if one went to the encoder, 0 if nothing has changed, 2 if the
+    /// monitor had to be opened again, and else why it failed. `repeat` takes an unchanged one too.
+    fn frame(capture: u64, key: bool, repeat: bool, slot: i64) -> i32;
+    fn packet(capture: u64) -> Option<Picture>;
+    /// Lets go of the pictures before this one.
+    fn forget(capture: u64, before: u64);
+    fn close(capture: u64);
+    fn sound_open(listen: Listen) -> u64;
+    fn sound_set(sound: u64, listen: Listen);
+    /// Keeps the last so many blocks of 20 ms.
+    fn sound_keep(sound: u64, blocks: u64);
+    /// Bit 0: the computer's sound has just gone, bit 1: the microphone, bit 2: all of it, for good.
+    fn sound_news(sound: u64) -> u32;
+    fn sound_bytes(sound: u64) -> u64;
+    fn sound_close(sound: u64);
+    fn save_open(target: Target) -> u64;
+    /// Gives the file the sound from this time on.
+    fn save_sound(save: u64, sound: u64, from_time: i64);
+    /// Gives the file these pictures.
+    fn save_video(save: u64, capture: u64, first: u64, until: u64);
+    fn save_pause(save: u64, at: i64);
+    fn save_end(save: u64, at: i64);
+    fn save_state(save: u64) -> Written;
+    fn save_close(save: u64);
+    /// Gives a finished file its name: 1, or 0 if the name is taken, or why it failed.
+    fn publish(old: str, new: str) -> i32;
+    fn front(window: u64, monitor: u64) -> Front;
+    /// The front window that can be recorded, or 0.
+    fn front_window() -> u64;
+    /// The programs that have a window.
+    fn programs() -> Vec<str>;
+    /// The programs that Windows takes for games.
+    fn games() -> Vec<str>;
+    /// The process that a window belongs to, 0 if it is gone.
+    fn owner(window: u64) -> u32;
+    /// Leaves BloodTray's own window out of the picture of the monitor, or no more.
+    fn hide_own(on: bool) -> bool;
+    /// The local time for a file name.
+    fn stamp() -> str;
+    fn cue(cue: Cue, volume: u64);
+}
+
+/// The numbers of `native/capture.h` for the encoders of the settings.
+priv fn codec_of(encoder: str) -> i64 {
+    match encoder.clone() {
+        "nvenc" => 1,
+        "hevc" => 2,
+        "gpu" => 3,
+        "cpu" => 4,
+        "ffmpeg" => 5,
+        _ => 0,
+    }
+}
+
+priv fn preset_of(preset: str) -> i64 {
+    match preset.clone() {
+        "fast" => 0,
+        "quality" => 2,
+        _ => 1,
+    }
+}
+
+priv fn bit(on: bool) -> i64 {
+    if on { 1 } else { 0 }
+}
+
+priv fn flag(on: bool) -> u32 {
+    if on { 1 } else { 0 }
+}
+
+/// `ffmpeg` is its path, for a Windows that cannot encode by itself.
+pub layer Studio.Windows(move ffmpeg: str): Studio needs { RecordSys } {
+    fn now() -> i64 {
+        RecordSys.now()
+    }
+    fn wait(until: i64) {
+        RecordSys.wait(until)
+    }
+    fn open(take: Take) -> Result<Opened, i32> {
+        let part = take.part
+        let n: Vec<i64> = [
+            take.monitor.to_i64(), take.window.to_i64(), take.fps.to_i64(), take.bitrate.to_i64(), take.height.to_i64(), bit(take.cursor),
+            take.synthetic, codec_of(take.encoder), preset_of(take.preset), bit(take.full_color), take.zero,
+            part.left, part.top, part.left + part.width, part.top + part.height, 0,
+        ]
+        let out: [i64; 5] = [0, 0, 0, 0, 0]
+        let code = RecordSys.open(n, std.bytes.of_str(ffmpeg), mut out)
+        if code == 0 { .Ok(Opened { handle: out[0].to_u64(), width: out[1], height: out[2], codec: out[3] }) } else { .Err(code) }
+    }
+    fn frame(capture: u64, key: bool, repeat: bool, slot: i64) -> i32 {
+        RecordSys.frame(capture, flag(key) + 2 * flag(repeat), slot)
+    }
+    fn packet(capture: u64) -> Option<Picture> {
+        let out: [i64; 4] = [0, 0, 0, 0]
+        if RecordSys.packet(capture, mut out) == 0 {
+            return .None
+        }
+        .Some(Picture { id: out[0].to_u64(), at: out[1], key: out[2] != 0, bytes: out[3].to_u64() })
+    }
+    fn forget(capture: u64, before: u64) {
+        RecordSys.forget(capture, before)
+    }
+    fn close(capture: u64) {
+        RecordSys.close(capture)
+    }
+    fn sound_open(listen: Listen) -> u64 {
+        let n: Vec<i64> = [listen.zero, listen.kind, 0, bit(listen.system), listen.system_volume.to_i64(), bit(listen.mic), listen.mic_volume.to_i64()]
+        RecordSys.sound_open(n, std.bytes.of_str(listen.output), std.bytes.of_str(listen.input))
+    }
+    fn sound_set(sound: u64, listen: Listen) {
+        RecordSys.sound_set(sound, flag(listen.system), listen.system_volume.to_u32(), flag(listen.mic), listen.mic_volume.to_u32())
+    }
+    fn sound_keep(sound: u64, blocks: u64) {
+        RecordSys.sound_keep(sound, blocks)
+    }
+    fn sound_news(sound: u64) -> u32 {
+        RecordSys.sound_news(sound)
+    }
+    fn sound_bytes(sound: u64) -> u64 {
+        RecordSys.sound_bytes(sound)
+    }
+    fn sound_close(sound: u64) {
+        RecordSys.sound_close(sound)
+    }
+    fn save_open(target: Target) -> u64 {
+        let n: Vec<i64> = [
+            target.width, target.height, target.fps.to_i64(), target.bitrate.to_i64(), target.audio_rate.to_i64(),
+            bit(target.codec == 2), bit(target.sound), bit(target.codec == 5),
+        ]
+        RecordSys.save_open(n, std.bytes.of_str(target.path), std.bytes.of_str(ffmpeg))
+    }
+    fn save_sound(save: u64, sound: u64, from_time: i64) {
+        RecordSys.save_sound(save, sound, from_time)
+    }
+    fn save_video(save: u64, capture: u64, first: u64, until: u64) {
+        let _ = RecordSys.save_video(save, capture, first, until)
+    }
+    fn save_pause(save: u64, at: i64) {
+        RecordSys.save_pause(save, at)
+    }
+    fn save_end(save: u64, at: i64) {
+        RecordSys.save_end(save, at)
+    }
+    fn save_state(save: u64) -> Written {
+        let out: [i64; 5] = [0, 0, 0, 0, 0]
+        let status = RecordSys.save_state(save, mut out)
+        Written { status, backlog: out[0], bytes: out[1], room: out[2], length: out[4] }
+    }
+    fn save_close(save: u64) {
+        RecordSys.save_close(save)
+    }
+    fn publish(old: str, new: str) -> i32 {
+        RecordSys.publish(std.bytes.of_str(old), std.bytes.of_str(new))
+    }
+    fn front(window: u64, monitor: u64) -> Front {
+        front_now(window, monitor)
+    }
+    fn front_window() -> u64 {
+        RecordSys.front_window()
+    }
+    fn programs() -> Vec<str> {
+        shown_programs()
+    }
+    fn games() -> Vec<str> {
+        known_games()
+    }
+    fn owner(window: u64) -> u32 {
+        RecordSys.owner(window)
+    }
+    fn hide_own(on: bool) -> bool {
+        RecordSys.hide_own(flag(on)) != 0
+    }
+    fn stamp() -> str {
+        stamp_now()
+    }
+    fn cue(cue: Cue, volume: u64) {
+        let kind: u32 = match cue {
+            .Start => 0,
+            .Stop => 1,
+            .Saved => 2,
+        }
+        let _ = RecordSys.cue(kind, volume.to_u32(), 0)
+    }
+}
+
+priv fn front_now(window: u64, monitor: u64) -> Front needs { RecordSys } {
+    let out: [i64; 2] = [0, 0]
+    let path = said({ mut text => RecordSys.front(window, monitor.to_u32(), mut out, mut text) })
+    Front { window: out[0].to_u64(), full: out[1] != 0, path }
+}
+
+priv fn shown_programs() -> Vec<str> needs { RecordSys } {
+    said({ mut out => RecordSys.programs(mut out) }).lines()
+}
+
+priv fn known_games() -> Vec<str> needs { RecordSys } {
+    said({ mut out => RecordSys.games(mut out) }).lines()
+}
+
+priv fn stamp_now() -> str needs { RecordSys } {
+    said({ mut out => RecordSys.stamp(mut out) })
+}
+
+/// The text that `fill` puts into the room it is given, saying how long it is.
+priv fn said(fill: (mut [u8]) -> u64) -> str {
+    let room: u64 = 4096
+    loop {
+        let out = Vec.filled<u8>(room, 0)
+        let length = fill(mut out)
+        if length <= room {
+            return std.text.from_utf8_lossy(out.view_of()[..length])
+        }
+        // What there is to say can have grown by the next time.
+        room = length + 4096
+    }
+}
+
+/// A monitor that can be recorded, in the pixels of the screen.
+@derive(Copy, Eq)
+pub struct Monitor {
+    pub width: u64,
+    pub height: u64,
+}
+
+/// A sound device, by the name that Windows has for it and the one that it shows.
+@derive(Eq)
+pub struct Device {
+    pub id: str,
+    pub name: str,
+    pub mic: bool,
+}
+
+/// What there is to record.
+@derive(Eq)
+pub struct Sources {
+    pub monitors: Vec<Monitor> = [],
+    /// Windows of other programs and their titles.
+    pub windows: Vec<(u64, str)> = [],
+    pub devices: Vec<Device> = [],
+}
+
+pub fn sources() -> Sources needs { RecordSys } {
+    read_sources(
+        said({ mut out => RecordSys.sources(0, mut out) }),
+        said({ mut out => RecordSys.sources(1, mut out) }),
+        said({ mut out => RecordSys.sources(2, mut out) }),
+    )
+}
+
+priv fn number(text: str) -> u64 {
+    (try std.num.parse_u64(text)).ok() ?? 0
+}
+
+priv fn read_sources(monitors: str, windows: str, devices: str) -> Sources {
+    let all = Sources {}
+    for line in monitors.lines() {
+        let parts = line.split("\t")
+        if parts.len() == 3 {
+            all.monitors.push(Monitor { width: number(parts[0]), height: number(parts[1]) })
+        }
+    }
+    for line in windows.lines() {
+        let parts = line.split("\t")
+        if parts.len() == 2 && number(parts[0]) != 0 {
+            all.windows.push((number(parts[0]), parts[1].clone()))
+        }
+    }
+    for line in devices.lines() {
+        let parts = line.split("\t")
+        if parts.len() == 3 {
+            all.devices.push(Device { id: parts[0].clone(), name: parts[1].clone(), mic: parts[2] == "1" })
+        }
+    }
+    all
+}
+
+/// The shim's clock, in 100 ns.
+pub fn clock() -> i64 needs { RecordSys } {
+    RecordSys.now()
+}
+
+/// Lets the user draw a part of the monitor with the mouse, under the words `hint`. 0 if that cannot be.
+pub fn open_picker(monitor: u64, hint: str) -> u64 needs { RecordSys } {
+    RecordSys.pick_open(monitor.to_u32(), std.bytes.of_str(hint), 0)
+}
+
+/// What was drawn: `.None` while it goes on, `.Some(.None)` if nothing was.
+pub fn picked_part(picker: u64) -> Option<Option<Part>> needs { RecordSys } {
+    let out: [i64; 4] = [0, 0, 0, 0]
+    match RecordSys.pick_state(picker, mut out) {
+        0 => .None,
+        1 => .Some(.Some(Part { left: out[0], top: out[1], width: out[2], height: out[3] })),
+        _ => .Some(.None),
+    }
+}
+
+pub fn close_picker(picker: u64) needs { RecordSys } {
+    RecordSys.pick_close(picker)
 }

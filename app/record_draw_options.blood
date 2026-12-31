@@ -1,0 +1,293 @@
+namespace bloodtray.app
+
+// The tabs with the settings of recording and clipping.
+
+/// A ready-made quality.
+priv fn record_profiles(clips: bool) -> Vec<bloodtray.record.Quality> {
+    [
+        bloodtray.record.Quality { fps: 30, height: 720, bitrate: 6, preset: "fast" },
+        bloodtray.record.Quality { fps: 60, height: 1080, bitrate: 16, preset: "fast" },
+        if clips { bloodtray.record.Quality { fps: 60, height: 1080, bitrate: 12, preset: "balanced" } } else { bloodtray.record.Quality {} },
+        bloodtray.record.Quality { fps: 60, height: 0, bitrate: if clips { 24 } else { 32 }, preset: "quality" },
+    ]
+}
+
+/// The settings with this quality for clips or for recordings.
+priv fn record_with_quality(o: bloodtray.record.Options, clips: bool, move q: bloodtray.record.Quality) -> bloodtray.record.Options {
+    let next = o.clone()
+    if clips {
+        next.clip = move q
+        next.eco = false
+    } else {
+        next.record = move q
+    }
+    next
+}
+
+priv fn draw_record_video(s: State, mut v: ui.View<Msg>, clips: bool, compact: bool, width: f32) {
+    let en = s.prefs.en
+    let o = s.record.options
+    if s.record.view.recording {
+        record_say(mut v, "locked", tr(en, "Pro změnu videa zastav nahrávání.", "Stop recording to change video."), muted(), compact)
+        record_hint(mut v, "now", "${record_source_name(s)} · ${record_quality_name(en, o.record)}", compact)
+        return
+    }
+    draw_record_source(s, mut v, compact, width)
+    let q = if clips { o.clip.clone() } else { o.record.clone() }
+    let profiles = record_profiles(clips)
+    let names: Vec<str> = [tr(en, "Úsporné", "Light"), tr(en, "Hraní", "Gaming"), tr(en, "Vyvážené", "Balanced"), tr(en, "Detaily", "Detailed")]
+    let chosen = if clips && o.eco { names.len() } else { profiles.find_index({ one => one == q }) ?? names.len() }
+    v.col("profiles", ui.Box {}) { mut v =>
+        choices(mut v, names, chosen, compact, { i => Msg.Record(.Set(record_with_quality(o, clips, profiles[i].clone()))) })
+    }
+    let real = if clips { bloodtray.record.quality_for(o, .Clips) } else { q.clone() }
+    record_hint(mut v, "size", "${record_quality_name(en, real)} · ${tr(en, "asi", "about")} ${bloodtray.record.minute_megabytes(real.bitrate)} MB/min", compact)
+    if clips {
+        record_switch(mut v, "eco", tr(en, "Úsporné klipy", "Eco clips"), tr(en, "Až 15 FPS a 5 Mb/s.", "Up to 15 FPS and 5 Mb/s."), o.eco, compact, bloodtray.record.Options { eco: !o.eco, ..o.clone() })
+    }
+    let heights: Vec<RecordChoice> = []
+    for height in bloodtray.record.HEIGHTS {
+        heights.push(RecordChoice { name: record_height_name(en, height), on: height == q.height, set: record_with_height(o, clips, height) })
+    }
+    record_choose(mut v, "height", tr(en, "Rozlišení", "Resolution"), record_height_name(en, q.height), .Height, s.record.list == .Some(.Height), heights, compact, width)
+    if q.height >= 1440 {
+        record_hint(mut v, "upscale", tr(en, "Zvětšení obrazu zatěžuje GPU. Při hraní zvol původní nebo nižší rozlišení.", "Upscaling increases GPU load. For gaming, use native resolution or lower."), compact)
+    }
+    record_switch(mut v, "cursor", tr(en, "Zachytit kurzor", "Capture cursor"), "", o.cursor, compact, bloodtray.record.Options { cursor: !o.cursor, ..o.clone() })
+    let whole = o.source is .Monitor(_) || o.source is .PartOf { .. }
+    if whole {
+        record_switch(mut v, "hide own", tr(en, "Vynechat BloodTray z nahrávky", "Leave BloodTray out of the recording"),
+            tr(en, "Jen v souboru, který právě nahráváš. Klip ho může obsahovat.", "Only in the file you are recording. A clip can include it."), o.hide_own, compact, bloodtray.record.Options { hide_own: !o.hide_own, ..o.clone() })
+    }
+    if !clips {
+        draw_record_limits(s, mut v, compact, width)
+    }
+    action(mut v, "advanced", if s.record.advanced { tr(en, "Skrýt pokročilé", "Hide advanced") } else { tr(en, "Pokročilé nastavení", "Advanced settings") }, .Plain, true, button_height(compact), compact, .Record(.Advanced))
+    if s.record.advanced {
+        draw_record_advanced(s, mut v, clips, q, compact, width)
+    }
+}
+
+/// Another height leaves the rest as it is, eco too.
+priv fn record_with_height(o: bloodtray.record.Options, clips: bool, height: u64) -> bloodtray.record.Options {
+    let next = o.clone()
+    if clips {
+        next.clip.height = height
+    } else {
+        next.record.height = height
+    }
+    next
+}
+
+priv fn record_from(o: bloodtray.record.Options, move source: bloodtray.record.Source) -> bloodtray.record.Options {
+    bloodtray.record.Options { source: move source, ..o.clone() }
+}
+
+priv fn record_from_part(o: bloodtray.record.Options, monitor: u64, part: bloodtray.record.Part) -> bloodtray.record.Options {
+    record_from(o, .PartOf { monitor, part })
+}
+
+/// Monitors, windows, and drawing a part of a monitor.
+priv fn draw_record_source(s: State, mut v: ui.View<Msg>, compact: bool, width: f32) {
+    let en = s.prefs.en
+    let o = s.record.options
+    let all: Vec<RecordChoice> = [RecordChoice { name: tr(en, "Aktivní okno", "Active window"), on: o.source == .Focused, set: record_from(o, .Focused) }]
+    if s.record.sources is .Some(sources) {
+        for i in 0..sources.monitors.len() {
+            let m = sources.monitors[i]
+            all.push(RecordChoice { name: "Monitor ${i + 1} · ${m.width} × ${m.height}", on: o.source == .Monitor(i), set: record_from(o, .Monitor(i)) })
+        }
+        for (window, title) in sources.windows {
+            all.push(RecordChoice { name: title.clone(), on: o.source == .Window(window), set: record_from(o, .Window(window)) })
+        }
+    }
+    record_choose(mut v, "source", tr(en, "Zdroj", "Source"), record_source_name(s), .Source, s.record.list == .Some(.Source), all, compact, width)
+    if o.source == .Focused {
+        record_hint(mut v, "focused", tr(en, "Nahraje okno, které je vpředu při startu.", "Records the window that is in front when you start."), compact)
+    }
+    action(mut v, "part", tr(en, "Vybrat část obrazovky myší…", "Draw a part of the screen…"), .Plain, true, if compact { 30.0 } else { 38.0 }, compact, .Record(.PickPart))
+    if o.source is .PartOf { monitor, part } {
+        // The same without a mouse.
+        record_number(mut v, "left", tr(en, "Zleva", "From the left"), part.left.to_u64(), "px", 0, 7680, compact, width, { n => record_from_part(o, monitor, bloodtray.record.Part { left: n.to_i64(), ..part }) })
+        record_number(mut v, "top", tr(en, "Shora", "From the top"), part.top.to_u64(), "px", 0, 4320, compact, width, { n => record_from_part(o, monitor, bloodtray.record.Part { top: n.to_i64(), ..part }) })
+        record_number(mut v, "wide", tr(en, "Šířka", "Width"), part.width.to_u64(), "px", 64, 7680, compact, width, { n => record_from_part(o, monitor, bloodtray.record.Part { width: n.to_i64(), ..part }) })
+        record_number(mut v, "high", tr(en, "Výška", "Height"), part.height.to_u64(), "px", 64, 4320, compact, width, { n => record_from_part(o, monitor, bloodtray.record.Part { height: n.to_i64(), ..part }) })
+    }
+}
+
+priv fn record_limit_name(en: bool, minutes: u64) -> str {
+    if minutes == 0 { tr(en, "Bez limitu", "No limit") } else { "$minutes min" }
+}
+
+/// What only a recording has.
+priv fn draw_record_limits(s: State, mut v: ui.View<Msg>, compact: bool, width: f32) {
+    let en = s.prefs.en
+    let o = s.record.options
+    let limits: Vec<RecordChoice> = []
+    for n in [0u64, 1, 5, 10, 15, 30, 60, 90, 120, 180, 240, 360, 720] {
+        limits.push(RecordChoice { name: record_limit_name(en, n), on: n == o.limit_minutes, set: bloodtray.record.Options { limit_minutes: n, ..o.clone() } })
+    }
+    record_choose(mut v, "limit", tr(en, "Zastavit záznam po", "Stop recording after"), record_limit_name(en, o.limit_minutes), .Limit, s.record.list == .Some(.Limit), limits, compact, width)
+    if s.tray {
+        record_switch(mut v, "hide", tr(en, "Při spuštění skrýt k hodinám", "Hide to the tray on start"), "", o.hide, compact, bloodtray.record.Options { hide: !o.hide, ..o.clone() })
+    }
+    record_switch(mut v, "constant", tr(en, "Pevné FPS pro střih", "Fixed FPS for editing"),
+        tr(en, "Vypnuté šetří GPU vynecháním stejných snímků. Délka videa i zvuk zůstanou stejné.", "Leave off to skip unchanged frames and reduce GPU load. Video duration and audio stay the same."), o.constant_fps, compact, bloodtray.record.Options { constant_fps: !o.constant_fps, ..o.clone() })
+    if o.record.preset == "quality" {
+        record_switch(mut v, "colour", tr(en, "Barvy jako na monitoru (4:4:4)", "Screen-exact colour (4:4:4)"),
+            tr(en, "Vyžaduje NVIDIA GTX 16 nebo novější a přehrávač s podporou HEVC 4:4:4. Jinak se nahrává běžně.", "Requires NVIDIA GTX 16 or newer and a player with HEVC 4:4:4 support. Otherwise it records as usual."), o.full_color, compact, bloodtray.record.Options { full_color: !o.full_color, ..o.clone() })
+    }
+}
+
+priv fn draw_record_advanced(s: State, mut v: ui.View<Msg>, clips: bool, q: bloodtray.record.Quality, compact: bool, width: f32) {
+    let en = s.prefs.en
+    let o = s.record.options
+    record_number(mut v, "fps", "FPS", q.fps, "", 10, 240, compact, width, { n => record_with_quality(o, clips, bloodtray.record.Quality { fps: n, ..q.clone() }) })
+    record_number(mut v, "rate", tr(en, "Datový tok", "Bitrate"), q.bitrate, "Mb/s", 1, 150, compact, width, { n => record_with_quality(o, clips, bloodtray.record.Quality { bitrate: n, ..q.clone() }) })
+    let presets: Vec<str> = [tr(en, "Nejmenší zátěž", "Lowest load"), tr(en, "Vyvážený", "Balanced"), tr(en, "Nejlepší kvalita", "Best quality")]
+    let on = if q.preset == "fast" { 0u64 } else if q.preset == "balanced" { 1 } else { 2 }
+    v.col("presets", ui.Box {}) { mut v =>
+        choices(mut v, presets, on, compact, { i => Msg.Record(.Set(record_with_quality(o, clips, bloodtray.record.Quality { preset: bloodtray.record.PRESETS[i].clone(), ..q.clone() }))) })
+    }
+    let encoders: Vec<RecordChoice> = []
+    for one in bloodtray.record.ENCODERS {
+        encoders.push(RecordChoice { name: record_encoder_name(en, one), on: one == o.encoder, set: bloodtray.record.Options { encoder: one.clone(), ..o.clone() } })
+    }
+    record_choose(mut v, "encoder", tr(en, "Enkodér", "Encoder"), record_encoder_name(en, o.encoder), .Encoder, s.record.list == .Some(.Encoder), encoders, compact, width)
+}
+
+priv fn draw_record_audio(s: State, mut v: ui.View<Msg>, compact: bool, width: f32) {
+    let en = s.prefs.en
+    let o = s.record.options
+    record_switch(mut v, "system", tr(en, "Zvuk počítače", "System audio"), "", o.system, compact, bloodtray.record.Options { system: !o.system, ..o.clone() })
+    if o.system {
+        draw_record_device(s, mut v, false, compact, width)
+        record_number(mut v, "system volume", tr(en, "Hlasitost PC", "PC volume"), o.system_volume, "%", 0, 200, compact, width, { n => bloodtray.record.Options { system_volume: n, ..o.clone() } })
+    }
+    record_switch(mut v, "mic", tr(en, "Mikrofon", "Microphone"), "", o.mic, compact, bloodtray.record.Options { mic: !o.mic, ..o.clone() })
+    if o.mic {
+        draw_record_device(s, mut v, true, compact, width)
+        record_number(mut v, "mic volume", tr(en, "Hlasitost mikrofonu", "Mic volume"), o.mic_volume, "%", 0, 200, compact, width, { n => bloodtray.record.Options { mic_volume: n, ..o.clone() } })
+    }
+    record_switch(mut v, "sounds", tr(en, "Zvukové signály", "Sound cues"), tr(en, "Při začátku, konci a uložení klipu.", "At the start, at the end, and when a clip is saved."), o.sounds, compact, bloodtray.record.Options { sounds: !o.sounds, ..o.clone() })
+    if o.sounds {
+        record_number(mut v, "cue volume", tr(en, "Hlasitost signálů", "Cue volume"), o.cue_volume, "%", 10, 100, compact, width, { n => bloodtray.record.Options { cue_volume: n, ..o.clone() } })
+    }
+    let label = text_style(mut v, regular(body_size(compact)), ink())
+    v.text("rates", tr(en, "Kvalita zvuku (kb/s)", "Audio quality (kb/s)"), label)
+    let known: Vec<u64> = [rate for rate in bloodtray.record.AUDIO_RATES]
+    let rates: Vec<str> = ["$rate" for rate in known]
+    v.col("rate", ui.Box {}) { mut v =>
+        choices(mut v, rates, known.find_index({ rate => rate == o.audio_rate }) ?? 3, compact, { i => Msg.Record(.Set(bloodtray.record.Options { audio_rate: known[i], ..o.clone() })) })
+    }
+}
+
+priv fn record_from_device(o: bloodtray.record.Options, mic: bool, id: str) -> bloodtray.record.Options {
+    if mic { bloodtray.record.Options { input: id.clone(), ..o.clone() } } else { bloodtray.record.Options { output: id.clone(), ..o.clone() } }
+}
+
+/// Which device the computer's sound is played on, or which microphone.
+priv fn draw_record_device(s: State, mut v: ui.View<Msg>, mic: bool, compact: bool, width: f32) {
+    let en = s.prefs.en
+    let o = s.record.options
+    let usual = tr(en, "Výchozí zařízení", "Default device")
+    let now = if mic { o.input.clone() } else { o.output.clone() }
+    let shown = if now.is_empty() { usual.clone() } else { tr(en, "Vybrané zařízení není připojené", "The chosen device is not connected") }
+    let all: Vec<RecordChoice> = [RecordChoice { name: usual, on: now.is_empty(), set: record_from_device(o, mic, "") }]
+    if s.record.sources is .Some(sources) {
+        for device in sources.devices {
+            if device.mic == mic {
+                if device.id == now {
+                    shown = device.name.clone()
+                }
+                all.push(RecordChoice { name: device.name.clone(), on: device.id == now, set: record_from_device(o, mic, device.id) })
+            }
+        }
+    }
+    let list: RecordList = if mic { .Input } else { .Output }
+    if s.record.view.recording {
+        record_hint(mut v, if mic { "input" } else { "output" }, shown, compact)
+    } else {
+        record_choose(mut v, if mic { "input" } else { "output" }, if mic { tr(en, "Vstup", "Input") } else { tr(en, "Výstup", "Output") }, shown, list, s.record.list == .Some(list), all, compact, width)
+    }
+}
+
+priv fn draw_clip_buffer(s: State, mut v: ui.View<Msg>, compact: bool, width: f32) {
+    let en = s.prefs.en
+    let o = s.record.options
+    let label = text_style(mut v, regular(body_size(compact)), ink())
+    let lengths: Vec<u64> = [15, 30, 60, 120]
+    v.text("length", tr(en, "Délka klipu", "Clip length"), label)
+    v.col("lengths", ui.Box {}) { mut v =>
+        choices(mut v, ["15 s", "30 s", "1 min", "2 min"], lengths.find_index({ n => n == o.seconds }) ?? 4, compact, { i => Msg.Record(.Set(bloodtray.record.Options { seconds: lengths[i], ..o.clone() })) })
+    }
+    record_number(mut v, "seconds", tr(en, "Vlastní délka", "Custom length"), o.seconds, "s", 5, bloodtray.record.MOST_SECONDS, compact, width, { n => bloodtray.record.Options { seconds: n, ..o.clone() } })
+    record_number(mut v, "memory", tr(en, "Limit paměti", "Memory limit"), o.memory, "MB", 64, 4096, compact, width, { n => bloodtray.record.Options { memory: n, ..o.clone() } })
+    let advised = bloodtray.record.advised_memory(o)
+    if advised != o.memory {
+        action(mut v, "advised", "${tr(en, "Doporučený limit", "Recommended limit")} · $advised MB", .Plain, true, if compact { 30.0 } else { 38.0 }, compact, .Record(.Set(bloodtray.record.Options { memory: advised, ..o.clone() })))
+    }
+    if advised > o.memory {
+        record_hint(mut v, "short", tr(en, "S tímhle limitem může být klip kratší.", "With this limit a clip can be shorter."), compact)
+    }
+    record_switch(mut v, "games", tr(en, "Jen při hraní", "Only while gaming"),
+        tr(en, "Hry ze Steamu, Riotu, Epicu, Robloxu a z herního panelu Windows. Jinak se nic nenahrává.", "Games of Steam, Riot, Epic, Roblox and those known to the Windows Game Bar. Otherwise nothing is recorded."), o.games_only, compact, bloodtray.record.Options { games_only: !o.games_only, ..o.clone() })
+    record_switch(mut v, "fullscreen", tr(en, "Jen na celé obrazovce", "Fullscreen only"), tr(en, "Při přepnutí na plochu se historie smaže.", "Leaving fullscreen clears clip history."), o.fullscreen_only, compact, bloodtray.record.Options { fullscreen_only: !o.fullscreen_only, ..o.clone() })
+    if !o.games_only && !o.fullscreen_only {
+        let rates: Vec<u64> = [0, 30, 15]
+        v.text("idle label", tr(en, "FPS mimo hru", "FPS outside games"), label)
+        v.col("idle", ui.Box {}) { mut v =>
+            choices(mut v, [tr(en, "Stejné", "Same"), "30", "15"], rates.find_index({ n => n == o.idle_fps }) ?? 0, compact, { i => Msg.Record(.Set(bloodtray.record.Options { idle_fps: rates[i], ..o.clone() })) })
+        }
+    }
+    record_switch(mut v, "name", tr(en, "Název hry v názvu souboru", "Game name in file names"), "", o.name_app, compact, bloodtray.record.Options { name_app: !o.name_app, ..o.clone() })
+}
+
+priv fn record_action_name(en: bool, action: u64) -> str {
+    match action {
+        bloodtray.record.RECORD_KEY => tr(en, "Záznam", "Recording"),
+        bloodtray.record.CLIPS_KEY => tr(en, "Klipy zapnout a vypnout", "Clips on and off"),
+        bloodtray.record.CLIP_KEY => tr(en, "Uložit klip", "Save clip"),
+        _ => tr(en, "Pozastavit záznam", "Pause recording"),
+    }
+}
+
+/// The shortcuts of both tools, which work while the window is hidden too.
+priv fn draw_record_keys(s: State, mut v: ui.View<Msg>, compact: bool, width: f32) {
+    let en = s.prefs.en
+    let o = s.record.options
+    let high: f32 = if compact { 30.0 } else { 38.0 }
+    let side: f32 = if compact { 128.0 } else { 220.0 }
+    let clear: f32 = high
+    let name = text_style(mut v, regular(body_size(compact)), ink())
+    let bad = text_style(mut v, regular(12.0), alarm())
+    let strong = bold(if compact { 12.0 } else { 13.0 })
+    let cross = text_style(mut v, bold(14.0), muted())
+    for i in 0..o.keys.len() {
+        let listening = s.record.listening == .Some(i)
+        let shown = if listening { tr(en, "Stiskni klávesu…", "Press a key…") } else if o.keys[i].is_empty() { tr(en, "Nastavit", "Bind") } else { o.keys[i].clone() }
+        let words = text_style(mut v, strong, if listening { background() } else { ink() })
+        let title = record_action_name(en, i)
+        v.row("key $i", ui.Box { min_h: high + 6.0, align: .Center, gap: 8.0 }) { mut v =>
+            v.col("name", ui.Box { gap: 1.0 }) { mut v =>
+                v.text("words", title, name)
+                if s.record.refused.contains(i) {
+                    v.text("refused", tr(en, "Obsazená jiným programem", "Taken by another program"), bad)
+                }
+            }
+            v.stack("bind", ui.Box { w: .Fixed(side), h: .Fixed(high) }) { mut v =>
+                hit_area(mut v, "$title: $shown", if listening { framed(accent(), accent_lit(), accent()) } else { framed(field_fill(), hover_fill(), line()) }, .Record(.Listen(i)))
+                centred(mut v, fit(mut v, shown, strong, side - 12.0), words)
+            }
+            v.stack("clear", ui.Box { w: .Fixed(clear), h: .Fixed(high) }) { mut v =>
+                if !o.keys[i].is_empty() {
+                    hit_area(mut v, "${tr(en, "Zrušit zkratku", "Clear the shortcut")}: $title", framed(ui.Color.clear(), hover_fill(), ui.Color.clear()), .Record(.ClearKey(i)))
+                    centred(mut v, "×", cross)
+                }
+            }
+        }
+    }
+    let _ = width
+    record_hint(mut v, "about", tr(en, "Stiskni klávesu nebo tlačítko myši, třeba Ctrl+E nebo Mouse4. Esc nic nezmění. Klávesy F1 až F24 pak nedostane žádný jiný program, ostatní ano.", "Press a key or a mouse button, such as Ctrl+E or Mouse4. Esc changes nothing. Keys F1 to F24 then reach no other program, all others do."), compact)
+    action(mut v, "usual", tr(en, "Výchozí zkratky", "Reset shortcuts"), .Plain, true, button_height(compact), compact, .Record(.UsualKeys))
+}

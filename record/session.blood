@@ -1,0 +1,423 @@
+namespace bloodtray.record
+
+// Recording and clipping as they go: one source with one encoder feeds the file of a recording and the last
+// seconds for clips. A thread gives `turn` to it again and again, once for each picture.
+
+/// What the user wants.
+@derive(Eq)
+pub enum Order {
+    Options(Options),
+    /// Where the files go: into folders of their own in this one.
+    Folder(str),
+    Record(bool),
+    /// Leaves out what comes, until it is taken back.
+    Pause(bool),
+    Clips(bool),
+    /// Saves the last seconds.
+    Clip,
+}
+
+/// Why something did not go as wanted.
+@derive(Copy, Eq)
+pub enum Trouble {
+    /// The window has been closed. What was recorded is saved.
+    WindowGone,
+    /// It is minimized, so Windows makes no pictures of it.
+    WindowHidden,
+    NoWindow,
+    /// Windows does not let this be recorded.
+    Denied,
+    /// Too small or too large for an encoder.
+    BadSize,
+    /// Neither the graphics card, nor Windows, nor ffmpeg can encode here.
+    NoEncoder,
+    NoPicture,
+    SoundLost,
+    MicLost,
+    /// The disk is too slow, or full. The recording has ended, and what there was is saved.
+    DiskSlow,
+    DiskFull,
+    CannotWrite,
+    NoFolder,
+    /// Windows shows BloodTray's window in the recording.
+    HideFailed,
+    /// There is no clip to save: too little time has passed, clips are off, or they wait for a game.
+    TooEarly,
+    ClipsOff,
+    Asleep,
+    /// The clip before is still being saved.
+    StillSaving,
+    Failed(i32),
+}
+
+/// How things stand.
+@derive(Copy, Eq)
+pub struct View {
+    pub recording: bool = false,
+    pub paused: bool = false,
+    pub clips: bool = false,
+    /// Pictures come: a recording is being written, or a clip can be saved.
+    pub ready: bool = false,
+    /// The display is gone for a while.
+    pub recovering: bool = false,
+    /// Clips wait for a game or a full screen.
+    pub asleep: bool = false,
+    pub saving: u64 = 0,
+    /// Seconds that a clip would have.
+    pub buffered: u64 = 0,
+    /// MB of memory for them.
+    pub memory: u64 = 0,
+    /// Seconds of the recording.
+    pub elapsed: u64 = 0,
+    /// As `Opened.codec`, 0 while nothing is open.
+    pub codec: i64 = 0,
+}
+
+@derive(Eq)
+pub enum News {
+    View(View),
+    Saved { path: str, clip: bool },
+    Trouble(Trouble),
+}
+
+@derive(Copy, Eq)
+priv enum Phase {
+    Running,
+    Paused,
+    /// Goes on with the next picture that needs none before it.
+    Resuming,
+}
+
+/// The file of the recording.
+priv struct Recording {
+    priv file: File,
+    priv phase: Phase,
+    /// How long it is without the present stretch, and when that began.
+    priv before: i64,
+    priv since: i64,
+}
+
+priv struct File {
+    priv save: u64,
+    /// What it is called while it is written, and where it goes, without `.mp4`.
+    priv part: str,
+    priv target: str,
+    priv clip: bool,
+}
+
+pub struct Session {
+    priv o: Options,
+    priv folder: str = "",
+    priv recording: bool = false,
+    priv paused: bool = false,
+    priv clips: bool = false,
+    priv clip_wanted: bool = false,
+    /// The window being taken and the process it belongs to.
+    priv window: u64 = 0,
+    priv owner: u32 = 0,
+    priv open: Option<Opened> = .None,
+    priv take: Take = Take {},
+    priv listen: Listen = Listen {},
+    /// 0 for none.
+    priv sound: u64 = 0,
+    /// The turn of the next picture.
+    priv tick: i64 = 0,
+    /// The second whose key picture has been made.
+    priv keyed: i64 = -1,
+    priv pictures: u64 = 0,
+    priv newest: u64 = 0,
+    priv ring: Ring = Ring {},
+    priv rec: Option<Recording> = .None,
+    /// Files on their way to the disk.
+    priv files: Vec<File> = [],
+    /// After a lost display: when to try again, and how long to wait the time after.
+    priv retry: i64 = 0,
+    priv delay: i64 = FIRST_DELAY,
+    priv recovering: bool = false,
+    /// BloodTray's window is out of the picture, and whether that has been tried for this recording.
+    priv hidden: bool = false,
+    priv hiding: bool = false,
+    /// What was last seen in front, and when.
+    priv full: bool = false,
+    priv game: bool = false,
+    priv calm: bool = false,
+    priv looked: i64 = std.i64.MIN,
+    priv games: Vec<str> = [],
+    priv games_read: i64 = std.i64.MIN,
+    priv said: View = View {},
+    priv said_at: i64 = 0,
+    /// Something came to nothing, so that how things stand is to be said even if it is as before.
+    priv untold: bool = false,
+    /// Where the sound comes from, and pictures of this width; for tests.
+    priv kind: i64 = 0,
+    priv synthetic: i64 = 0,
+}
+
+priv const FIRST_DELAY: i64 = 2_000_000
+priv const LAST_DELAY: i64 = 40_000_000
+
+/// The most memory that a recording may hold while the disk is behind: seconds at the highest bitrate, minutes
+/// at the usual ones.
+pub const MOST_BACKLOG: i64 = 268_435_456
+/// How much stays free on the disk. The end of a file, which says where everything is, needs some of it.
+pub const LEAST_ROOM: i64 = 209_715_200
+
+/// How long there may be no picture at all.
+priv const NO_PICTURE: i64 = 40_000_000
+
+/// Bytes of 20 ms of sound.
+priv const BLOCK_BYTES: u64 = 3840
+
+pub fn Session.new(o: Options, folder: str) -> Session {
+    Session { o: o.clone(), folder: folder.clone() }
+}
+
+/// For tests: made-up pictures of this width, or 0 for real ones, and where the sound comes from.
+pub fn Session.make_up(mut s: Session, synthetic: i64, sound: i64) {
+    s.synthetic = synthetic
+    s.kind = sound
+}
+
+/// Whether there is something to do, so that `turn` has to be called.
+pub fn Session.busy(s: Session) -> bool {
+    s.recording || s.clips || s.open.is_some() || !s.files.is_empty() || s.said.recording || s.said.clips || s.said.saving > 0
+}
+
+/// Takes in an order. What follows from it is done by the next turns.
+pub fn Session.order(mut s: Session, move order: Order) -> Vec<News> needs { Studio } {
+    match move order {
+        .Options(o) => take_options(mut s, move o),
+        .Folder(folder) => {
+            s.folder = folder
+            []
+        }
+        .Record(on) => if on { begin(mut s, true) } else { end_recording(mut s, true) },
+        .Pause(on) => {
+            pause(mut s, on)
+            []
+        }
+        .Clips(on) => if on {
+            begin(mut s, false)
+        } else {
+            s.clips = false
+            s.clip_wanted = false
+            []
+        },
+        .Clip => want_clip(mut s),
+    }
+}
+
+priv fn trouble(t: Trouble) -> Vec<News> {
+    [.Trouble(t)]
+}
+
+/// The new settings. The source of what runs stays as it is while a recording is being made.
+priv fn take_options(mut s: Session, move o: Options) -> Vec<News> needs { Studio } {
+    let moved = o.source != s.o.source
+    if s.recording {
+        o.source = s.o.source
+    }
+    s.o = move o
+    normalize(mut s.o)
+    if moved && !s.recording && s.clips {
+        if find_window(mut s) is .Some(t) {
+            s.clips = false
+            return trouble(t)
+        }
+    }
+    s.looked = std.i64.MIN
+    []
+}
+
+/// Settles which window is meant.
+priv fn find_window(mut s: Session) -> Option<Trouble> needs { Studio } {
+    match s.o.source {
+        .Window(window) => {
+            s.window = window
+        }
+        .Focused => {
+            s.window = Studio.front_window()
+            if s.window == 0 {
+                return .Some(.NoWindow)
+            }
+        }
+        _ => {
+            s.window = 0
+            s.owner = 0
+            return .None
+        }
+    }
+    s.owner = Studio.owner(s.window)
+    if s.owner == 0 { .Some(.WindowGone) } else { .None }
+}
+
+priv fn begin(mut s: Session, recording: bool) -> Vec<News> needs { Studio } {
+    if (if recording { s.recording } else { s.clips }) {
+        return []
+    }
+    if !s.recording && !s.clips {
+        if find_window(mut s) is .Some(t) {
+            // Who asked may have taken it for done.
+            return [.Trouble(t), .View(s.said)]
+        }
+        s.retry = 0
+        s.delay = FIRST_DELAY
+        s.recovering = false
+    }
+    if recording {
+        s.recording = true
+        s.paused = false
+    } else {
+        s.clips = true
+        s.looked = std.i64.MIN
+    }
+    []
+}
+
+priv fn pause(mut s: Session, on: bool) needs { Studio } {
+    if !s.recording || on == s.paused {
+        return
+    }
+    s.paused = on
+    let now = Studio.now() - s.take.zero
+    if s.rec is .Some(_) {
+        let rec = std.mem.replace(mut s.rec, .None)
+        if move rec is .Some(one) {
+            if on && one.phase == .Running {
+                Studio.save_pause(one.file.save, now)
+                one.before += std.num.max<i64>(now - one.since, 0)
+                one.phase = .Paused
+            } else if on {
+                one.phase = .Paused
+            } else {
+                one.phase = .Resuming
+            }
+            s.rec = .Some(move one)
+        }
+    }
+}
+
+/// How long the recording is.
+priv fn length_of(s: Session) -> i64 needs { Studio } {
+    let .Some(rec) = s.rec else { return 0 }
+    rec.before + (if rec.phase == .Running { std.num.max<i64>(Studio.now() - s.take.zero - rec.since, 0) } else { 0 })
+}
+
+/// Ends the recording. What there is goes to the disk by itself.
+priv fn end_recording(mut s: Session, asked: bool) -> Vec<News> needs { Studio } {
+    let was = s.recording
+    if asked {
+        s.recording = false
+        s.paused = false
+    }
+    let rec = std.mem.replace(mut s.rec, .None)
+    if move rec is .Some(one) {
+        Studio.save_end(one.file.save, Studio.now() - s.take.zero)
+        s.files.push(one.file)
+        if s.o.sounds {
+            Studio.cue(.Stop, s.o.cue_volume)
+        }
+    }
+    if was && !s.recording {
+        show_own(mut s)
+    }
+    []
+}
+
+priv fn show_own(mut s: Session) needs { Studio } {
+    s.hiding = false
+    if s.hidden {
+        s.hidden = false
+        let _ = Studio.hide_own(false)
+    }
+}
+
+priv fn want_clip(mut s: Session) -> Vec<News> needs { Studio } {
+    if !s.clips {
+        return trouble(.ClipsOff)
+    }
+    if s.said.asleep {
+        return trouble(.Asleep)
+    }
+    if s.files.find_index({ file => file.clip }).is_some() || s.clip_wanted {
+        return trouble(.StillSaving)
+    }
+    if buffered(s) < SECOND {
+        return trouble(.TooEarly)
+    }
+    s.clip_wanted = true
+    []
+}
+
+/// How much time a clip would have.
+priv fn buffered(s: Session) -> i64 needs { Studio } {
+    if s.open.is_none() {
+        return 0
+    }
+    let .Some(first) = s.ring.first() else { return 0 }
+    std.num.max<i64>(Studio.now() - s.take.zero - first.at, 0)
+}
+
+/// Says how things stand, if that has changed, at most four times a second for what only counts.
+priv fn tell(mut s: Session, asleep: bool, mut news: Vec<News>) needs { Studio } {
+    let now = Studio.now()
+    let running = s.rec is .Some(rec) && rec.phase == .Running
+    let held = buffered(s)
+    let view = View {
+        recording: s.recording,
+        paused: s.paused,
+        clips: s.clips,
+        ready: s.open.is_some() && s.pictures > 0 && (running || !s.clips || held >= SECOND),
+        recovering: s.recovering,
+        asleep,
+        saving: s.files.len(),
+        buffered: if s.clips { std.num.min((held / SECOND).to_u64(), s.o.seconds) } else { 0 },
+        memory: if s.clips && s.open.is_some() {
+            (s.ring.bytes + (if s.sound != 0 { Studio.sound_bytes(s.sound) } else { 0 }) + 1048575) / 1048576
+        } else {
+            0
+        },
+        elapsed: (length_of(s) / SECOND).to_u64(),
+        codec: if s.open is .Some(open) { open.codec } else { 0 },
+    }
+    if view == s.said && !s.untold {
+        return
+    }
+    if s.untold {
+        s.untold = false
+        s.said_at = 0
+    }
+    let counts = View { buffered: s.said.buffered, memory: s.said.memory, elapsed: s.said.elapsed, ..view } == s.said
+    if counts && s.said_at != 0 && now - s.said_at < SECOND / 4 {
+        return
+    }
+    s.said = view
+    s.said_at = now
+    news.push(.View(move view))
+}
+
+/// The end of the app: finishes the files, for as long as `most`, and closes everything. A file that takes
+/// longer keeps its name of an unfinished one.
+pub fn Session.finish(mut s: Session, most: i64) -> Vec<News> needs { Studio, std.sys.Fs } {
+    let news: Vec<News> = []
+    if s.clip_wanted {
+        save_clip(mut s, mut news)
+    }
+    let _ = end_recording(mut s, true)
+    s.clips = false
+    close_source(mut s)
+    show_own(mut s)
+    let end = Studio.now() + most
+    loop {
+        look_after_files(mut s, mut news)
+        if s.files.is_empty() || Studio.now() >= end {
+            break
+        }
+        Studio.wait(Studio.now() + SECOND / 100)
+    }
+    for file in s.files {
+        Studio.save_close(file.save)
+    }
+    s.files = []
+    news
+}

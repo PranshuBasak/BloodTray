@@ -1,0 +1,93 @@
+namespace bloodtray.app
+
+// The threads of the area "record". One records, picture after picture, and hears orders in between. The other
+// looks what there is to record, which can take longer than a picture may be late.
+
+/// How long the end of the app waits for a file to be finished, in 100 ns. It takes a quarter of a second
+/// unless the disk is slow, and an ending Windows session waits less than five.
+priv const RECORD_LAST: i64 = 40_000_000
+
+/// The worker of this area: does one order after another until `orders` is closed. It gives up what
+/// it is doing once `quit` is set. `news` go to `update_record`.
+priv fn record_work(orders: std.sync.Channel<RecordOrder>, news: std.sync.Channel<RecordMsg>, programs: bloodtray.engine.Programs, quit: std.sync.Shared<std.sync.Atomic<u64>>) needs { bloodtray.record.RecordSys, std.sys.Fs, std.tasks.Tasks } {
+    let ffmpeg = record_ffmpeg(programs)
+    let looks = std.sync.Channel.new<bool>(0)
+    scope {
+        let looker = fork {
+            loop {
+                let next = try looks.recv()
+                if next is .Err(_) {
+                    break
+                }
+                let _ = news.try_send(.Sources(bloodtray.record.sources()))
+            }
+        }
+        provide { bloodtray.record.Studio.Windows(ffmpeg.clone()) } {
+            record_orders(orders, news, looks, quit)
+        }
+        std.sync.Channel.close(looks)
+        looker.join_ok()
+    }
+    std.sync.Channel.release(move looks)
+}
+
+/// Where ffmpeg is: beside BloodTray or in one of the folders of `PATH`. Only a Windows that cannot encode by
+/// itself needs it.
+priv fn record_ffmpeg(programs: bloodtray.engine.Programs) -> str needs { std.sys.Fs } {
+    let folders: Vec<str> = [programs.tools_dir.clone()]
+    folders.append_cloned(programs.path)
+    for folder in folders {
+        let path = inside(folder, "ffmpeg.exe")
+        if !path.is_empty() && (try std.sys.Fs.exists(path)).ok() == .Some(true) {
+            return path
+        }
+    }
+    ""
+}
+
+priv fn record_orders(orders: std.sync.Channel<RecordOrder>, news: std.sync.Channel<RecordMsg>, looks: std.sync.Channel<bool>, quit: std.sync.Shared<std.sync.Atomic<u64>>) needs { bloodtray.record.Studio, std.sys.Fs } {
+    let session = bloodtray.record.Session.new(bloodtray.record.Options {}, "")
+    loop {
+        if bloodtray.record.Session.busy(session) {
+            // Everything that has come, and then the next picture.
+            let open = true
+            loop {
+                match orders.try_recv() {
+                    .Ok(order) => record_do(mut session, order.clone(), news, looks),
+                    .Err(why) => {
+                        open = !(why is .Closed)
+                        break
+                    }
+                }
+            }
+            if !open || asked_to_stop(quit) {
+                break
+            }
+            record_tell(news, session.turn())
+        } else {
+            let next = try orders.recv()
+            let .Ok(order) = next else { break }
+            if asked_to_stop(quit) {
+                break
+            }
+            record_do(mut session, order.clone(), news, looks)
+        }
+    }
+    record_tell(news, session.finish(RECORD_LAST))
+}
+
+priv fn record_do(mut session: bloodtray.record.Session, move order: RecordOrder, news: std.sync.Channel<RecordMsg>, looks: std.sync.Channel<bool>) needs { bloodtray.record.Studio } {
+    match move order {
+        .Do(one) => record_tell(news, session.order(move one)),
+        .Sources => {
+            let _ = looks.try_send(true)
+        }
+    }
+}
+
+priv fn record_tell(news: std.sync.Channel<RecordMsg>, move all: Vec<bloodtray.record.News>) {
+    for one in all {
+        // Refused only once the window is gone.
+        let _ = news.try_send(.News(one.clone()))
+    }
+}

@@ -66,7 +66,11 @@ test "every ported tool is in the catalogue" {
         assert ids.contains(PORTED[i])
         assert is_ported(PORTED[i])
     }
-    assert !is_ported("capture")
+    for id in RECORD_PORTED {
+        assert ids.contains(id) && is_ported(id) && in_record(id)
+    }
+    // No tool of the catalogue: all of them are to be there one day.
+    assert !is_ported("no-such-tool")
     assert !is_ported("Count")
     assert !is_ported("")
 }

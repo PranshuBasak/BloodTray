@@ -45,6 +45,7 @@ constexpr UINT kHotkeyMessage = WM_APP + 2;
 constexpr UINT kStopMessage = WM_APP + 3;
 constexpr UINT kLeaveMessage = WM_APP + 4;
 constexpr UINT kNotifyMessage = WM_APP + 5;
+constexpr UINT kTipMessage = WM_APP + 6;
 constexpr UINT kTrayId = 1;
 // Events not yet taken; beyond it the oldest is dropped, but never the answer of a dialog.
 constexpr size_t kQueueCap = 256;
@@ -278,6 +279,14 @@ LRESULT CALLBACK host_proc(HWND window, UINT message, WPARAM w, LPARAM l) {
                 return set_hotkey(window, *reinterpret_cast<const HotkeyRequest*>(l));
             case kNotifyMessage:
                 return show_notification(window, *reinterpret_cast<const Notification*>(l));
+            case kTipMessage: {
+                // Also what a new icon gets, as after a restart of Explorer.
+                g_tip = *reinterpret_cast<const std::wstring*>(l);
+                NOTIFYICONDATAW data = tray_data(window);
+                data.uFlags = NIF_TIP | NIF_SHOWTIP;
+                fill(data.szTip, g_tip);
+                return g_has_tray && Shell_NotifyIconW(NIM_MODIFY, &data);
+            }
             case kLeaveMessage:
                 SetWindowTextW(window, L"");
                 return 0;
@@ -680,6 +689,17 @@ extern "C" uint32_t bloodtray_host_notify(const uint8_t* title, size_t title_len
     try {
         Notification notification{to_utf16(title, title_len), to_utf16(text, text_len)};
         return SendMessageW(g_host, kNotifyMessage, 0, reinterpret_cast<LPARAM>(&notification)) != 0;
+    } catch (...) {
+        return 0;
+    }
+}
+
+// Another tooltip for the tray icon. 1 if Windows took it.
+extern "C" uint32_t bloodtray_host_tip(const uint8_t* text, size_t text_len) {
+    if (!g_host) return 0;
+    try {
+        const std::wstring tip = to_utf16(text, text_len);
+        return SendMessageW(g_host, kTipMessage, 0, reinterpret_cast<LPARAM>(&tip)) != 0;
     } catch (...) {
         return 0;
     }

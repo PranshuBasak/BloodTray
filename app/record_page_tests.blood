@@ -1,0 +1,392 @@
+namespace bloodtray.app
+
+// The pages of recording and clipping: what the user does on them, what is asked of the thread that records, and
+// that everything has a name and a place, in both sizes and both languages.
+
+const RECORD_IDS: [str; 2] = ["capture", "clipping"]
+
+priv fn record_rig(id: str, en: bool, width: f32, height: f32) -> Rig needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed, std.json.Bad } {
+    let state = state_in(en, true)?
+    state.default_folder = "C:\\Out"
+    let rig = open_rig(move state, width, height)
+    deliver(mut rig, .Record(.Began))
+    let place = index_of(rig, id)
+    deliver(mut rig, .Open(place))
+    let _ = taken(mut rig)
+    rig
+}
+
+/// The orders for the thread that records since the last call.
+priv fn record_orders_of(mut rig: Rig) -> Vec<bloodtray.record.Order> {
+    let found: Vec<bloodtray.record.Order> = []
+    for ask in taken(mut rig) {
+        if ask is .Record(.Do(order)) {
+            found.push(order.clone())
+        }
+    }
+    found
+}
+
+priv fn record_view(mut rig: Rig, move view: bloodtray.record.View) {
+    deliver(mut rig, .Record(.News(.View(move view))))
+}
+
+/// Shows the page of `id` in each of its states.
+priv fn each_record_state(id: str, en: bool, width: f32, height: f32, check: (Rig) -> ()) needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed, std.json.Bad } {
+    for view in 0..RECORD_VIEWS {
+        let rig = record_rig(id, en, width, height)?
+        demo_record(mut rig.app.state, view)
+        frame(mut rig)
+        check(rig)
+    }
+}
+
+test "the layout check finds nothing on the pages of recording and clipping" {
+    provide { std.sys.SystemFs } {
+        for (width, height) in [(476.0f32, 300.0f32), (980.0, 660.0)] {
+            for en in [true, false] {
+                for id in RECORD_IDS {
+                    each_record_state(id, en, width, height, { r => expect_clean(r) })?
+                }
+            }
+        }
+    }
+}
+
+test "nothing on the pages of recording and clipping sticks out, and every control has a name" {
+    provide { std.sys.SystemFs } {
+        for width in [476.0f32, 580.0, 980.0, 1600.0] {
+            for id in RECORD_IDS {
+                each_record_state(id, false, width, 660.0, { r =>
+                    expect_names(r)
+                    assert sideways(r, width) == 0
+                })?
+            }
+        }
+    }
+}
+
+test "the pages of recording and clipping are in the language of the app, and reached with the keyboard" {
+    provide { std.sys.SystemFs } {
+        for (id, view, czech, english) in [
+            ("capture", 0u64, "Spustit záznam  ·  Ctrl+Alt+F9", "Start recording  ·  Ctrl+Alt+F9"), ("capture", 1, "Nahrává se · 01:23", "Recording · 01:23"),
+            ("capture", 4, "Pevné FPS pro střih", "Fixed FPS for editing"), ("capture", 7, "Hlasitost PC", "PC volume"),
+            ("clipping", 0, "Vypnuto. Nic se nenahrává.", "Off. Nothing is recorded."), ("clipping", 9, "Jen při hraní", "Only while gaming"),
+            ("clipping", 8, "Uložit klip", "Save clip"),
+        ] {
+            for (en, own, other) in [(true, english.clone(), czech.clone()), (false, czech.clone(), english.clone())] {
+                let rig = record_rig(id, en, 980.0, 660.0)?
+                demo_record(mut rig.app.state, view)
+                frame(mut rig)
+                assert shows(rig, own) && !shows(rig, other)
+            }
+        }
+        for (id, view, wanted) in [
+            ("capture", 0u64, "Start|Video|Audio|Keys|Start recording  ·  Ctrl+Alt+F9"), ("capture", 1, "Pause|Stop recording  ·  Ctrl+Alt+F9"),
+            ("capture", 5, "Source: Holiday film|Active window|Monitor 1 · 2560 × 1440|Kart Racer|Draw a part of the screen…"),
+            ("clipping", 1, "Clips|Save the last 30 s  ·  Ctrl+Alt+F10|Show file|Turn clips on at every start"),
+            ("clipping", 8, "Recording: Ctrl+Alt+F9|Clear the shortcut: Recording|Save clip: Press a key…|Reset shortcuts"),
+        ] {
+            let rig = record_rig(id, true, 980.0, 1600.0)?
+            demo_record(mut rig.app.state, view)
+            frame(mut rig)
+            let names: Vec<str> = []
+            for name in wanted.split("|") {
+                // The long title of a window.
+                names.push(if name == "Source: Holiday film" { "Source: ${record_source_name(rig.app.state)}" } else { name.clone() })
+            }
+            expect_reached(mut rig, move names)
+        }
+    }
+}
+
+test "nothing records before the user says so, and at the start only what the switch says" {
+    provide { std.sys.SystemFs } {
+        let rig = open_rig(state_in(true, true)?, 980.0, 660.0)
+        deliver(mut rig, .Record(.Began))
+        assert record_orders_of(mut rig) == [.Folder(""), .Options(bloodtray.record.Options {})]
+        assert rig.app.state.record.keys_due && !rig.app.state.record.view.clips
+        // The switch of its own.
+        let state = state_in(true, true)?
+        let options = bloodtray.record.Options { at_start: true, seconds: 60 }
+        bloodtray.record.write_options(mut state.prefs.options, options)
+        let other = open_rig(move state, 980.0, 660.0)
+        deliver(mut other, .Record(.Began))
+        assert record_orders_of(mut other) == [.Folder(""), .Options(options), .Clips(true)]
+    }
+}
+
+test "a recording begins, pauses and ends from its page" {
+    provide { std.sys.SystemFs } {
+        let rig = record_rig("capture", true, 980.0, 660.0)?
+        activate(mut rig, "Start recording  ·  Ctrl+Alt+F9")
+        assert record_orders_of(mut rig) == [.Folder("C:\\Out"), .Record(true)]
+        // At once, though the worker has said nothing yet.
+        assert shows(rig, "Getting ready…") && shows(rig, "Stop recording  ·  Ctrl+Alt+F9")
+        record_view(mut rig, bloodtray.record.View { recording: true, ready: true, elapsed: 65, codec: 3 })
+        assert shows(rig, "Recording · 01:05") && shows(rig, "Encoded by: graphics card")
+        activate(mut rig, "Pause")
+        assert record_orders_of(mut rig) == [.Pause(true)] && shows(rig, "Paused · 01:05")
+        activate(mut rig, "Go on")
+        assert record_orders_of(mut rig) == [.Pause(false)]
+        activate(mut rig, "Stop recording  ·  Ctrl+Alt+F9")
+        assert record_orders_of(mut rig) == [.Record(false)]
+        record_view(mut rig, bloodtray.record.View {})
+        deliver(mut rig, .Record(.News(.Saved { path: "C:\\Out\\Recordings\\a.mp4", clip: false })))
+        assert shows(rig, "Saved: a.mp4") && taken(mut rig).is_empty()
+        activate(mut rig, "Show file")
+        assert taken(mut rig) == [.Reveal("C:\\Out\\Recordings\\a.mp4")]
+        // With the setting for it, a finished recording is shown by itself, a clip never.
+        rig.app.state.prefs.reveal_result = true
+        deliver(mut rig, .Record(.News(.Saved { path: "C:\\Out\\Clips\\b.mp4", clip: true })))
+        assert taken(mut rig).is_empty()
+        deliver(mut rig, .Record(.News(.Saved { path: "C:\\Out\\Recordings\\c.mp4", clip: false })))
+        assert taken(mut rig) == [.Reveal("C:\\Out\\Recordings\\c.mp4")]
+        // Nothing to pause.
+        deliver(mut rig, .Record(.Pause))
+        assert taken(mut rig).is_empty()
+    }
+}
+
+test "clips are switched on and saved, and say what they do" {
+    provide { std.sys.SystemFs } {
+        let rig = record_rig("clipping", true, 980.0, 660.0)?
+        assert shows(rig, "Off. Nothing is recorded.")
+        activate(mut rig, "Clips")
+        assert record_orders_of(mut rig) == [.Folder("C:\\Out"), .Clips(true)] && shows(rig, "Getting ready…")
+        record_view(mut rig, bloodtray.record.View { clips: true, ready: true, buffered: 12, memory: 9 })
+        assert shows(rig, "Recording to memory: 12 / 30 s · 9 MB")
+        activate(mut rig, "Save the last 30 s  ·  Ctrl+Alt+F10")
+        assert record_orders_of(mut rig) == [.Folder("C:\\Out"), .Clip]
+        record_view(mut rig, bloodtray.record.View { clips: true, asleep: true })
+        assert shows(rig, "Waiting for fullscreen")
+        activate(mut rig, "Clips")
+        assert record_orders_of(mut rig) == [.Clips(false)] && shows(rig, "Off. Nothing is recorded.")
+    }
+}
+
+test "settings are kept at once, and the worker gets them when they have settled" {
+    provide { std.sys.SystemFs } {
+        let rig = record_rig("clipping", true, 980.0, 1600.0)?
+        activate(mut rig, "Buffer")
+        activate(mut rig, "1 min")
+        assert taken(mut rig) == [.SavePrefs] && rig.app.state.record.unsent
+        assert rig.app.state.prefs.options.lookup("clipping.seconds") == .Some("60")
+        deliver(mut rig, .Record(.Send))
+        assert record_orders_of(mut rig) == [.Options(bloodtray.record.Options { seconds: 60 })] && !rig.app.state.record.unsent
+        // An order does not wait for that, and takes them along.
+        activate(mut rig, "15 s")
+        let _ = taken(mut rig)
+        deliver(mut rig, .Record(.Clips))
+        assert record_orders_of(mut rig) == [.Folder("C:\\Out"), .Options(bloodtray.record.Options { seconds: 15 }), .Clips(true)]
+        // The choice of a quality ends eco, as it would do nothing.
+        activate(mut rig, "Video")
+        activate(mut rig, "Detailed")
+        let o = rig.app.state.record.options
+        assert o.clip == bloodtray.record.Quality { height: 0, bitrate: 24, preset: "quality" } && !o.eco && o.record == bloodtray.record.Quality {}
+        // A list opens, and one choice closes nothing but sets it.
+        activate(mut rig, "Source: Monitor 1")
+        assert taken(mut rig).contains(.Record(.Sources))
+        deliver(mut rig, .Record(.Sources(bloodtray.record.Sources { windows: [(77, "Kart")] })))
+        activate(mut rig, "Kart")
+        assert rig.app.state.record.options.source == .Window(77) && shows(rig, "Source: Kart")
+    }
+}
+
+test "what a file is made of cannot change while it is written" {
+    provide { std.sys.SystemFs } {
+        let rig = record_rig("capture", true, 980.0, 1600.0)?
+        record_view(mut rig, bloodtray.record.View { recording: true, ready: true })
+        activate(mut rig, "Video")
+        assert shows(rig, "Stop recording to change video.") && !shows(rig, "Draw a part of the screen…")
+        let next = bloodtray.record.Options { source: .Monitor(1), record: bloodtray.record.Quality { fps: 30 }, encoder: "cpu", system_volume: 40 }
+        deliver(mut rig, .Record(.Set(move next)))
+        assert rig.app.state.record.options == bloodtray.record.Options { system_volume: 40 }
+        // Nor is a part of the screen drawn.
+        let _ = taken(mut rig)
+        deliver(mut rig, .Record(.PickPart))
+        assert taken(mut rig).is_empty() && rig.app.state.visible
+    }
+}
+
+test "a part of the screen is drawn with the window out of the way" {
+    provide { std.sys.SystemFs } {
+        let rig = record_rig("capture", true, 980.0, 1600.0)?
+        deliver(mut rig, .Record(.Set(bloodtray.record.Options { source: .Monitor(1) })))
+        let _ = taken(mut rig)
+        activate(mut rig, "Video")
+        activate(mut rig, "Draw a part of the screen…")
+        assert taken(mut rig) == [.ShowWindow(false)] && rig.app.state.record.pick == .Some(1) && !rig.app.state.visible
+        let part = bloodtray.record.Part { left: 5, top: 6, width: 700, height: 400 }
+        deliver(mut rig, .Record(.Picked(.Some(part))))
+        assert taken(mut rig) == [.ShowWindow(true), .SavePrefs]
+        assert rig.app.state.record.options.source == .PartOf { monitor: 1, part } && shows(rig, "Source: Monitor 2 · 700 × 400")
+        // Given up, it stays as it was.
+        deliver(mut rig, .Record(.PickPart))
+        let _ = taken(mut rig)
+        deliver(mut rig, .Record(.Picked(.None)))
+        assert taken(mut rig) == [.ShowWindow(true)] && rig.app.state.record.options.source == .PartOf { monitor: 1, part }
+    }
+}
+
+test "shortcuts do what the buttons do, and are set by pressing them" {
+    provide { std.sys.SystemFs } {
+        let rig = record_rig("capture", true, 980.0, 660.0)?
+        deliver(mut rig, .Record(.Key(bloodtray.record.RECORD_KEY)))
+        assert record_orders_of(mut rig) == [.Folder("C:\\Out"), .Record(true)]
+        deliver(mut rig, .Record(.Key(bloodtray.record.PAUSE_KEY)))
+        deliver(mut rig, .Record(.Key(bloodtray.record.RECORD_KEY)))
+        deliver(mut rig, .Record(.Key(bloodtray.record.CLIPS_KEY)))
+        deliver(mut rig, .Record(.Key(bloodtray.record.CLIP_KEY)))
+        deliver(mut rig, .Record(.Key(9)))
+        assert record_orders_of(mut rig) == [.Pause(true), .Record(false), .Folder("C:\\Out"), .Clips(true), .Folder("C:\\Out"), .Clip]
+        activate(mut rig, "Keys")
+        rig.app.state.record.keys_due = false
+        activate(mut rig, "Pause recording: Bind")
+        assert rig.app.state.record.listening == .Some(3) && shows(rig, "Pause recording: Press a key…")
+        deliver(mut rig, .Record(.Heard("Ctrl+Alt+F10")))
+        // It was that of the clip, which has none now.
+        assert rig.app.state.record.options.keys == ["Ctrl+Alt+F9", "Ctrl+Alt+F8", "", "Ctrl+Alt+F10"] && rig.app.state.record.keys_due
+        deliver(mut rig, .Record(.Listen(0)))
+        deliver(mut rig, .Record(.Heard("")))
+        assert rig.app.state.record.options.keys[0] == "Ctrl+Alt+F9" && rig.app.state.record.listening.is_none()
+        activate(mut rig, "Clear the shortcut: Recording")
+        assert rig.app.state.record.options.keys[0].is_empty()
+        activate(mut rig, "Reset shortcuts")
+        assert rig.app.state.record.options.keys == bloodtray.record.Options {}.keys
+        deliver(mut rig, .Record(.Refused([1])))
+        assert shows(rig, "Taken by another program")
+    }
+}
+
+test "what goes wrong is said on the page, on other pages, and beside the clock" {
+    provide { std.sys.SystemFs } {
+        for en in [true, false] {
+            for trouble in [
+                bloodtray.record.Trouble.WindowGone, .WindowHidden, .NoWindow, .Denied, .BadSize, .NoEncoder, .NoPicture, .SoundLost, .MicLost, .DiskSlow,
+                .DiskFull, .CannotWrite, .NoFolder, .HideFailed, .TooEarly, .ClipsOff, .Asleep, .StillSaving, .Failed(-5),
+            ] {
+                assert record_trouble(en, trouble).len() > 20
+            }
+        }
+        let rig = record_rig("capture", true, 980.0, 660.0)?
+        let words = record_trouble(true, .DiskFull)
+        deliver(mut rig, .Record(.News(.Trouble(.DiskFull))))
+        assert taken(mut rig).is_empty() && all_named(rig, words).len() == 1 && rig.app.state.notice.is_none()
+        // The next recording is another matter.
+        deliver(mut rig, .Record(.Record))
+        assert !shows(rig, words)
+        deliver(mut rig, .Go(.Tools))
+        let _ = taken(mut rig)
+        deliver(mut rig, .Record(.News(.Trouble(.DiskFull))))
+        assert taken(mut rig).is_empty() && shows(rig, words)
+        rig.app.state.visible = false
+        deliver(mut rig, .Record(.News(.Trouble(.DiskFull))))
+        assert taken(mut rig) == [.Notify("BloodTray", words)]
+    }
+}
+
+test "the tray says while anything records, and can stop it" {
+    provide { std.sys.SystemFs } {
+        let s = state_in(true, true)?
+        assert record_tray(mut s).is_none()
+        let _ = update(mut s, .Record(.Began))
+        for (view, tip, items) in [
+            (bloodtray.record.View {}, "BloodTray", "show record"),
+            (bloodtray.record.View { recording: true }, "BloodTray: recording", "show record record-pause"),
+            (bloodtray.record.View { recording: true, paused: true, clips: true }, "BloodTray: recording paused, keeping the last 30 s", "show record record-pause record-clip record-clips"),
+            (bloodtray.record.View { clips: true }, "BloodTray: keeping the last 30 s", "show record record-clip record-clips"),
+            (bloodtray.record.View { clips: true, asleep: true }, "BloodTray: clips are waiting for a game", "show record record-clip record-clips"),
+        ] {
+            let _ = update(mut s, .Record(.News(.View(view))))
+            let .Some((said, menu)) = record_tray(mut s) else {
+                assert false
+                continue
+            }
+            let wanted = items.split(" ")
+            assert said == tip && menu.len() == wanted.len() + tray_items(true).len() - 1
+            for i in 0..wanted.len() {
+                assert menu[i].0 == wanted[i] && !menu[i].1.is_empty()
+            }
+            // Only when something has changed, and time is none.
+            let _ = update(mut s, .Record(.News(.View(bloodtray.record.View { elapsed: 5, buffered: 3, ..view }))))
+            assert record_tray(mut s).is_none()
+        }
+        s.prefs.en = false
+        assert record_tray(mut s) is .Some(_)
+        let asks = update(mut s, .Host(.Tray { action: "record-clips" }))
+        assert asks == [.Record(.Do(.Clips(false)))]
+        let more = update(mut s, .Host(.Tray { action: "record" }))
+        assert more.contains(.Record(.Do(.Record(true)))) && update(mut s, .Host(.Tray { action: "nothing" })).is_empty()
+    }
+}
+
+test "the window can hide when a recording starts, if there is a way back" {
+    provide { std.sys.SystemFs } {
+        for tray in [true, false] {
+            let s = state_in(true, tray)?
+            let _ = update(mut s, .Record(.Began))
+            let _ = update(mut s, .Record(.Set(bloodtray.record.Options { hide: true })))
+            let asks = update(mut s, .Record(.Record))
+            assert asks.contains(.ShowWindow(false)) == tray && s.visible == !tray
+        }
+    }
+}
+
+test "the turn of the window asks for nothing in a run that only makes a picture" {
+    provide { std.sys.SystemFs, bloodtray.record.RecordSys } {
+        let s = state_in(true, true)?
+        assert record_turn(mut s).is_empty()
+        s.program = "C:\\BloodTray\\BloodTray.exe"
+        let first = record_turn(mut s)
+        assert first.len() == 1 && first[0] is .Record(.Began)
+        // No shortcuts of the PC are taken in a test.
+        let none = bloodtray.record.Options { keys: ["", "", "", ""] }
+        bloodtray.record.write_options(mut s.prefs.options, none)
+        let _ = update(mut s, .Record(.Began))
+        let _ = update(mut s, .Record(.Send))
+        let news = record_turn(mut s)
+        assert news.len() == 1 && news[0] is .Record(.Refused(refused)) && refused.is_empty()
+        assert record_turn(mut s).is_empty()
+        record_closed(mut s)
+    }
+}
+
+/// The first news that `wanted` takes, within some seconds.
+priv fn record_wait<T>(news: std.sync.Channel<RecordMsg>, wanted: (RecordMsg) -> Option<T>) -> Option<T> needs { std.sys.Clock, std.tasks.Tasks } {
+    let limit = std.sys.Clock.now() + 10_000_000_000
+    while std.sys.Clock.now() < limit {
+        while news.try_recv() is .Ok(msg) {
+            let found = wanted(msg)
+            if found.is_some() {
+                return found
+            }
+        }
+        let _ = try std.tasks.sleep(std.time.millis(5))
+    }
+    .None
+}
+
+test "the thread that records hears orders, says what it cannot do, and ends with the app" {
+    provide { std.sys.Host, std.tasks.PoolTasks, bloodtray.record.RecordSys } {
+        let orders = std.sync.Channel.new<RecordOrder>(0)
+        defer std.sync.Channel.release(move orders)
+        let news = std.sync.Channel.new<RecordMsg>(0)
+        defer std.sync.Channel.release(move news)
+        let quit = std.sync.Shared.new_atomic<u64>(0)
+        defer std.sync.Shared.release_atomic(move quit)
+        let programs = bloodtray.engine.Programs {}
+        scope {
+            let work = fork { record_work(orders, news, programs, quit) }
+            // A window that there is not: nothing is ever opened.
+            let _ = orders.try_send(.Do(.Options(bloodtray.record.Options { source: .Window(1) })))
+            let _ = orders.try_send(.Do(.Clip))
+            assert record_wait(news, { msg => if msg is .News(.Trouble(t)) { .Some(t) } else { .None } }) == .Some(.ClipsOff)
+            let _ = orders.try_send(.Do(.Record(true)))
+            assert record_wait(news, { msg => if msg is .News(.Trouble(t)) { .Some(t) } else { .None } }) == .Some(.WindowGone)
+            assert record_wait(news, { msg => if msg is .News(.View(view)) { .Some(view.recording) } else { .None } }) == .Some(false)
+            std.sync.Channel.close(orders)
+            work.join_ok()
+        }
+    }
+}

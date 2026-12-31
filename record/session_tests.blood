@@ -1,0 +1,404 @@
+namespace bloodtray.record
+
+// Recording and clipping against the made-up Windows of `fake_tests.blood`.
+
+test "a recording has a file of its own, a pause, and an end" {
+    let made: std.sync.Shared<std.sync.Mutex<Made>> = std.sync.Shared.new_mutex(Made {})
+    let m = made.share()
+    provide { MadeStudio(move made), std.sys.MemFs } {
+        let s = Session.new(Options {}, "C:\\Out")
+        let h = Heard {}
+        assert !Session.busy(s)
+        give(mut s, mut h, .Record(true))
+        run_for(mut s, mut h, 3 * SECOND)
+        assert h.view.recording && h.view.ready && (h.view.elapsed == 2 || h.view.elapsed == 3) && h.view.codec == 3
+        give(mut s, mut h, .Pause(true))
+        run_for(mut s, mut h, 5 * SECOND)
+        assert h.view.paused && (h.view.elapsed == 2 || h.view.elapsed == 3)
+        let before = m.with_mutex { mut d => d.given }
+        run_for(mut s, mut h, SECOND)
+        assert m.with_mutex { mut d => d.given } == before
+        give(mut s, mut h, .Pause(false))
+        run_for(mut s, mut h, 2 * SECOND)
+        assert !h.view.paused && (h.view.elapsed == 4 || h.view.elapsed == 5)
+        give(mut s, mut h, .Record(false))
+        run_for(mut s, mut h, SECOND)
+        assert !Session.busy(s) && !h.view.recording && h.view.saving == 0
+        assert h.saved == [("C:\\Out\\Recordings\\BloodTray Recording 2026-12-31 01-02-03.mp4", false)]
+        assert h.troubles.is_empty()
+        let log = logged(m)
+        assert log == [
+            "hide", "open", "sound", "file C:\\Out\\Recordings\\BloodTray Recording 2026-12-31 01-02-03.mp4.part", "cue start", "pause",
+            "end", "cue stop", "show", "shut", "silence", "close",
+        ]
+        // The recording's own quality, not that of clips.
+        assert m.with_mutex { mut d => d.takes[0].fps == 60 && d.takes[0].bitrate == 16 && d.takes[0].height == 0 }
+    }
+    std.sync.Shared.release_mutex(move m)
+}
+
+test "clips keep the last seconds, and a clip is saved beside a recording" {
+    let made: std.sync.Shared<std.sync.Mutex<Made>> = std.sync.Shared.new_mutex(Made {})
+    let m = made.share()
+    provide { MadeStudio(move made), std.sys.MemFs } {
+        let s = Session.new(Options { seconds: 10, ..quiet() }, "C:\\Out")
+        let h = Heard {}
+        give(mut s, mut h, .Clip)
+        assert h.troubles == [.ClipsOff]
+        give(mut s, mut h, .Clips(true))
+        run_for(mut s, mut h, SECOND / 2)
+        give(mut s, mut h, .Clip)
+        assert h.troubles == [.ClipsOff, .TooEarly]
+        run_for(mut s, mut h, 30 * SECOND)
+        assert h.view.clips && h.view.ready && h.view.buffered == 10 && h.view.memory == 1
+        // Eco: up to 15 pictures a second and 5 Mb/s.
+        assert m.with_mutex { mut d => d.takes.len() == 1 && d.takes[0].fps == 15 && d.takes[0].bitrate == 5 }
+        let first = s.ring.first().unwrap_or(Picture { id: 0, at: 0, key: false, bytes: 0 })
+        assert first.key && s.ring.len() >= 150 && s.ring.len() <= 166
+        give(mut s, mut h, .Clip)
+        give(mut s, mut h, .Clip)
+        assert h.troubles == [.ClipsOff, .TooEarly, .StillSaving]
+        run_for(mut s, mut h, SECOND)
+        assert h.saved == [("C:\\Out\\Clips\\BloodTray Clip 2026-12-31 01-02-03.mp4", true)]
+        // A recording wants another quality: the encoder begins anew, and the last seconds with it.
+        give(mut s, mut h, .Record(true))
+        run_for(mut s, mut h, 2 * SECOND)
+        assert h.view.recording && h.view.clips && h.view.buffered <= 2
+        assert m.with_mutex { mut d => d.takes.len() == 2 && d.takes[1].fps == 60 }
+        give(mut s, mut h, .Clip)
+        run_for(mut s, mut h, SECOND)
+        assert h.saved.len() == 2 && h.view.recording
+        // Without clips the recording goes on.
+        give(mut s, mut h, .Clips(false))
+        run_for(mut s, mut h, SECOND)
+        assert h.view.recording && !h.view.clips && s.ring.len() == 0 && m.with_mutex { mut d => d.takes.len() } == 2
+        let rest = s.finish(SECOND)
+        hear(mut h, move rest)
+        assert h.saved.len() == 3 && s.files.is_empty()
+    }
+    std.sync.Shared.release_mutex(move m)
+}
+
+test "equal settings keep the encoder and the last seconds" {
+    let made: std.sync.Shared<std.sync.Mutex<Made>> = std.sync.Shared.new_mutex(Made {})
+    let m = made.share()
+    provide { MadeStudio(move made), std.sys.MemFs } {
+        let same = Quality { fps: 30, height: 720, bitrate: 6, preset: "fast" }
+        let o = Options { record: same.clone(), clip: same.clone(), eco: false, sounds: false, system: false }
+        let s = Session.new(o, "C:\\Out")
+        let h = Heard {}
+        give(mut s, mut h, .Clips(true))
+        run_for(mut s, mut h, 5 * SECOND)
+        give(mut s, mut h, .Record(true))
+        run_for(mut s, mut h, 2 * SECOND)
+        assert m.with_mutex { mut d => d.takes.len() } == 1 && h.view.buffered >= 6
+        // BloodTray's window is hidden for the recording though the source was open.
+        let log = logged(m)
+        assert log.len() == 3 && log[0] == "open" && log[1] == "hide"
+        // While it records, the source stays; loudness and length change at once.
+        o.source = .Monitor(1)
+        o.seconds = 60
+        give(mut s, mut h, .Options(o.clone()))
+        run_for(mut s, mut h, SECOND)
+        assert m.with_mutex { mut d => d.takes.len() } == 1
+        give(mut s, mut h, .Record(false))
+        give(mut s, mut h, .Options(o.clone()))
+        run_for(mut s, mut h, SECOND)
+        assert m.with_mutex { mut d => d.takes.len() == 2 && d.takes[1].monitor == 1 }
+    }
+    std.sync.Shared.release_mutex(move m)
+}
+
+test "a window that closes ends the recording, which is saved" {
+    let made: std.sync.Shared<std.sync.Mutex<Made>> = std.sync.Shared.new_mutex(Made { window: 77 })
+    let m = made.share()
+    provide { MadeStudio(move made), std.sys.MemFs } {
+        let s = Session.new(Options { source: .Focused, ..quiet() }, "C:\\Out")
+        let h = Heard {}
+        give(mut s, mut h, .Clips(true))
+        give(mut s, mut h, .Record(true))
+        run_for(mut s, mut h, 2 * SECOND)
+        assert m.with_mutex { mut d => d.takes[0].window } == 77
+        m.with_mutex { mut d => d.frames.push(-8) }
+        run_for(mut s, mut h, SECOND)
+        assert h.troubles == [.WindowGone] && h.saved.len() == 1 && !h.view.recording && !h.view.clips
+        // Its number may belong to another program by now.
+        let other = Session.new(Options { source: .Window(77), ..quiet() }, "C:\\Out")
+        give(mut other, mut h, .Record(true))
+        m.with_mutex { mut d => d.owner = 43 }
+        run_for(mut other, mut h, SECOND)
+        assert h.troubles == [.WindowGone, .WindowGone] && !h.view.recording
+        // And there may be none.
+        m.with_mutex { mut d =>
+            d.window = 0
+            d.owner = 0
+        }
+        give(mut s, mut h, .Record(true))
+        give(mut other, mut h, .Record(true))
+        assert h.troubles == [.WindowGone, .WindowGone, .NoWindow, .WindowGone] && !Session.busy(other)
+    }
+    std.sync.Shared.release_mutex(move m)
+}
+
+test "a display or a graphics card that goes away is waited for" {
+    let made: std.sync.Shared<std.sync.Mutex<Made>> = std.sync.Shared.new_mutex(Made {})
+    let m = made.share()
+    provide { MadeStudio(move made), std.sys.MemFs } {
+        let s = Session.new(quiet(), "C:\\Out")
+        let h = Heard {}
+        give(mut s, mut h, .Clips(true))
+        give(mut s, mut h, .Record(true))
+        run_for(mut s, mut h, 3 * SECOND)
+        // The card is lost just as a clip is asked for, and then neither the monitor nor the screen is there.
+        give(mut s, mut h, .Clip)
+        m.with_mutex { mut d =>
+            d.frames.push(-2005270523)
+            d.opens = [-2005270526, -10001]
+        }
+        run_for(mut s, mut h, SECOND / 10)
+        assert h.view.recovering && h.view.recording && h.view.clips && h.view.elapsed == 0
+        run_for(mut s, mut h, 3 * SECOND)
+        assert !h.view.recovering && h.view.recording && h.view.elapsed >= 1 && h.troubles.is_empty()
+        // The part before it and the clip are whole, and a second part goes on.
+        assert h.saved.len() == 2 && m.with_mutex { mut d => d.takes.len() } == 4
+        // The same failure at the very start is none that passes.
+        let other = Session.new(quiet(), "C:\\Out")
+        m.with_mutex { mut d => d.opens = [-2005270526] }
+        let heard = Heard {}
+        give(mut other, mut heard, .Record(true))
+        run_for(mut other, mut heard, SECOND)
+        assert heard.troubles == [.Failed(-2005270526)] && !Session.busy(other)
+        // Stopping ends the waiting.
+        m.with_mutex { mut d =>
+            d.frames.push(-2005270490)
+            for _ in 0..50 {
+                d.opens.push(-10001)
+            }
+        }
+        run_for(mut s, mut h, SECOND)
+        assert h.view.recovering
+        give(mut s, mut h, .Record(false))
+        give(mut s, mut h, .Clips(false))
+        run_for(mut s, mut h, SECOND)
+        assert !Session.busy(s)
+    }
+    std.sync.Shared.release_mutex(move m)
+}
+
+test "failures of the source have a name" {
+    for (code, why) in [
+        (-24i32, Trouble.WindowHidden), (-3, .BadSize), (-20, .NoEncoder), (-21, .NoEncoder), (-1002, .NoEncoder), (-4, .NoEncoder),
+        (-2147024891, .Denied), (-100, .NoPicture), (-77, .Failed(-77)),
+    ] {
+        assert name_failure(code) == why
+    }
+    let made: std.sync.Shared<std.sync.Mutex<Made>> = std.sync.Shared.new_mutex(Made {})
+    let m = made.share()
+    provide { MadeStudio(move made), std.sys.MemFs } {
+        let s = Session.new(quiet(), "C:\\Out")
+        let h = Heard {}
+        m.with_mutex { mut d => d.frames = Vec.filled<i32>(1000, 0) }
+        give(mut s, mut h, .Record(true))
+        run_for(mut s, mut h, 6 * SECOND)
+        assert h.troubles == [.NoPicture] && h.saved.is_empty() && !Session.busy(s)
+    }
+    std.sync.Shared.release_mutex(move m)
+}
+
+test "a full or slow disk ends the recording and keeps what there is" {
+    for (shape, why) in [
+        (Written { room: LEAST_ROOM - 1 }, Trouble.DiskFull),
+        (Written { room: -1, backlog: MOST_BACKLOG + 1 }, .DiskSlow),
+    ] {
+        let made: std.sync.Shared<std.sync.Mutex<Made>> = std.sync.Shared.new_mutex(Made {})
+        let m = made.share()
+        provide { MadeStudio(move made), std.sys.MemFs } {
+            let s = Session.new(quiet(), "C:\\Out")
+            let h = Heard {}
+            give(mut s, mut h, .Record(true))
+            run_for(mut s, mut h, SECOND)
+            m.with_mutex { mut d => d.shape = shape }
+            run_for(mut s, mut h, SECOND)
+            assert h.troubles == [why] && h.saved.len() == 1 && !Session.busy(s)
+            // With no room from the start, there is no file at all.
+            give(mut s, mut h, .Record(true))
+            run_for(mut s, mut h, SECOND)
+            if why == .DiskFull {
+                assert h.troubles == [.DiskFull, .DiskFull] && h.saved.len() == 1
+            }
+        }
+        std.sync.Shared.release_mutex(move m)
+    }
+}
+
+test "a file that fails is said to have failed, and does not stay" {
+    for (code, why) in [(-2147024784i32, Trouble.DiskFull), (-23, .TooEarly), (-2147467259, .CannotWrite)] {
+        let made: std.sync.Shared<std.sync.Mutex<Made>> = std.sync.Shared.new_mutex(Made { fails: code })
+        let m = made.share()
+        provide { MadeStudio(move made), std.sys.MemFs } {
+            let s = Session.new(quiet(), "C:\\Out")
+            let h = Heard {}
+            give(mut s, mut h, .Record(true))
+            run_for(mut s, mut h, SECOND)
+            let part = "C:\\Out\\Recordings\\BloodTray Recording 2026-12-31 01-02-03.mp4.part"
+            assert (try std.sys.write_text(part, "half")).is_ok()
+            give(mut s, mut h, .Record(false))
+            run_for(mut s, mut h, SECOND)
+            assert h.troubles == [why] && h.saved.is_empty() && (try std.sys.Fs.exists(part)).ok() == .Some(false)
+        }
+        std.sync.Shared.release_mutex(move m)
+    }
+}
+
+test "no file is replaced" {
+    let made: std.sync.Shared<std.sync.Mutex<Made>> = std.sync.Shared.new_mutex(Made {})
+    let m = made.share()
+    provide { MadeStudio(move made), std.sys.MemFs } {
+        let s = Session.new(quiet(), "C:\\Out")
+        let h = Heard {}
+        assert (try std.sys.Fs.make_dir_all("C:\\Out\\Recordings")).is_ok()
+        let base = "C:\\Out\\Recordings\\BloodTray Recording 2026-12-31 01-02-03"
+        assert (try std.sys.write_text("$base.mp4", "mine")).is_ok()
+        assert (try std.sys.write_text("$base (2).mp4.part", "unfinished")).is_ok()
+        // Comes while the recording is being written.
+        m.with_mutex { mut d => d.taken = ["$base (3).mp4"] }
+        give(mut s, mut h, .Record(true))
+        run_for(mut s, mut h, SECOND)
+        give(mut s, mut h, .Record(false))
+        run_for(mut s, mut h, SECOND)
+        assert h.saved == [("$base (3) (2).mp4", false)]
+        let nowhere = Session.new(quiet(), "")
+        give(mut nowhere, mut h, .Record(true))
+        run_for(mut nowhere, mut h, SECOND)
+        assert h.troubles == [.NoFolder] && !Session.busy(nowhere)
+    }
+    std.sync.Shared.release_mutex(move m)
+}
+
+test "sound that goes away is reported, and louder needs no new encoder" {
+    let made: std.sync.Shared<std.sync.Mutex<Made>> = std.sync.Shared.new_mutex(Made {})
+    let m = made.share()
+    provide { MadeStudio(move made), std.sys.MemFs } {
+        let o = Options { system: true, mic: true, sounds: false, hide_own: false }
+        let s = Session.new(o, "C:\\Out")
+        let h = Heard {}
+        give(mut s, mut h, .Record(true))
+        run_for(mut s, mut h, SECOND)
+        m.with_mutex { mut d => d.lost = 3 }
+        run_for(mut s, mut h, SECOND)
+        assert h.troubles == [.SoundLost, .MicLost] && h.view.recording
+        o.system_volume = 150
+        give(mut s, mut h, .Options(o.clone()))
+        run_for(mut s, mut h, SECOND)
+        let log = logged(m)
+        assert log[log.len() - 1] == "volume 150" && [true for one in log if one == "open"].len() == 1
+    }
+    std.sync.Shared.release_mutex(move m)
+}
+
+test "clips wait for a game, and cost nothing meanwhile" {
+    let made: std.sync.Shared<std.sync.Mutex<Made>> = std.sync.Shared.new_mutex(Made { shown: ["C:\\Windows\\notepad.exe"] })
+    let m = made.share()
+    provide { MadeStudio(move made), std.sys.MemFs } {
+        let s = Session.new(Options { games_only: true, ..quiet() }, "C:\\Out")
+        let h = Heard {}
+        give(mut s, mut h, .Clips(true))
+        run_for(mut s, mut h, 2 * SECOND)
+        assert h.view.asleep && h.view.clips && m.with_mutex { mut d => d.takes.is_empty() }
+        give(mut s, mut h, .Clip)
+        assert h.troubles == [.Asleep]
+        m.with_mutex { mut d => d.shown.push("D:\\Other\\quake.exe") }
+        run_for(mut s, mut h, 3 * SECOND)
+        assert !h.view.asleep && h.view.ready
+        m.with_mutex { mut d => d.shown = [] }
+        run_for(mut s, mut h, 2 * SECOND)
+        assert h.view.asleep && h.view.buffered == 0
+        // A recording does not wait.
+        give(mut s, mut h, .Record(true))
+        run_for(mut s, mut h, 2 * SECOND)
+        assert !h.view.asleep && h.view.recording && h.view.ready
+        give(mut s, mut h, .Record(false))
+        run_for(mut s, mut h, 2 * SECOND)
+        assert h.view.asleep
+    }
+    std.sync.Shared.release_mutex(move m)
+}
+
+test "a calm desktop makes fewer pictures" {
+    assert stride(60, 30, true) == 2 && stride(144, 30, true) == 4
+    assert stride(60, 0, true) == 1 && stride(60, 30, false) == 1 && stride(15, 30, true) == 1
+    let made: std.sync.Shared<std.sync.Mutex<Made>> = std.sync.Shared.new_mutex(Made { front: Front { window: 5, path: "C:\\Windows\\notepad.exe" } })
+    let m = made.share()
+    provide { MadeStudio(move made), std.sys.MemFs } {
+        let s = Session.new(Options { eco: false, idle_fps: 15, ..quiet() }, "C:\\Out")
+        let h = Heard {}
+        give(mut s, mut h, .Clips(true))
+        run_for(mut s, mut h, 4 * SECOND)
+        assert m.with_mutex { mut d => d.next >= 58 && d.next <= 62 }
+        m.with_mutex { mut d => d.front.path = "C:\\Play\\Quake.exe" }
+        run_for(mut s, mut h, 4 * SECOND)
+        assert m.with_mutex { mut d => d.next > 220 }
+    }
+    std.sync.Shared.release_mutex(move m)
+}
+
+test "a recording ends at its limit, pauses not counted" {
+    let made: std.sync.Shared<std.sync.Mutex<Made>> = std.sync.Shared.new_mutex(Made {})
+    let m = made.share()
+    provide { MadeStudio(move made), std.sys.MemFs } {
+        let s = Session.new(Options { limit_minutes: 1, record: Quality { fps: 10 }, ..quiet() }, "C:\\Out")
+        let h = Heard {}
+        give(mut s, mut h, .Record(true))
+        run_for(mut s, mut h, 30 * SECOND)
+        give(mut s, mut h, .Pause(true))
+        run_for(mut s, mut h, 100 * SECOND)
+        give(mut s, mut h, .Pause(false))
+        run_for(mut s, mut h, 25 * SECOND)
+        assert h.view.recording && h.saved.is_empty()
+        run_for(mut s, mut h, 10 * SECOND)
+        assert !h.view.recording && h.saved.len() == 1
+        // Paused before the first picture: nothing is written until it goes on.
+        give(mut s, mut h, .Record(true))
+        give(mut s, mut h, .Pause(true))
+        run_for(mut s, mut h, SECOND)
+        assert s.rec.is_none()
+        give(mut s, mut h, .Pause(false))
+        run_for(mut s, mut h, SECOND)
+        assert s.rec.is_some()
+    }
+    std.sync.Shared.release_mutex(move m)
+}
+
+test "the end of the app waits for the files, but not for ever" {
+    for finishes in [true, false] {
+        let made: std.sync.Shared<std.sync.Mutex<Made>> = std.sync.Shared.new_mutex(Made { finishes })
+        let m = made.share()
+        provide { MadeStudio(move made), std.sys.MemFs } {
+            let s = Session.new(Options { sounds: false, system: false }, "C:\\Out")
+            let h = Heard {}
+            give(mut s, mut h, .Clips(true))
+            give(mut s, mut h, .Record(true))
+            run_for(mut s, mut h, 3 * SECOND)
+            give(mut s, mut h, .Clip)
+            let before = Studio.now()
+            let rest = s.finish(4 * SECOND)
+            hear(mut h, move rest)
+            assert h.saved.len() == (if finishes { 2 } else { 0 })
+            assert Studio.now() - before <= 5 * SECOND
+            let log = logged(m)
+            assert log.contains("show") && log.contains("close") && [true for one in log if one == "shut"].len() == 2
+        }
+        std.sync.Shared.release_mutex(move m)
+    }
+}
+
+test "BloodTray's window that cannot be hidden is said" {
+    let made: std.sync.Shared<std.sync.Mutex<Made>> = std.sync.Shared.new_mutex(Made { hides: false })
+    provide { MadeStudio(move made), std.sys.MemFs } {
+        let s = Session.new(Options { sounds: false }, "C:\\Out")
+        let h = Heard {}
+        give(mut s, mut h, .Record(true))
+        run_for(mut s, mut h, SECOND)
+        assert h.troubles == [.HideFailed] && h.view.recording
+    }
+}

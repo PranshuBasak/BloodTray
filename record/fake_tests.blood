@@ -1,0 +1,226 @@
+namespace bloodtray.record
+
+// A made-up Windows for the tests of the session, whose clock only runs while it is waited for.
+
+priv struct Made {
+    priv now: i64 = 10_000_000_000,
+    priv log: Vec<str> = [],
+    priv takes: Vec<Take> = [],
+    /// What the next calls of `open` and `frame` say; 0 once there are no more.
+    priv opens: Vec<i32> = [],
+    priv frames: Vec<i32> = [],
+    priv ready: Vec<Picture> = [],
+    priv next: u64 = 0,
+    priv shape: Written = Written { status: 0, room: 1_000_000_000_000 },
+    /// Files that have been told of their end, and whether they then become whole.
+    priv ended: Vec<u64> = [],
+    priv finishes: bool = true,
+    priv fails: i32 = 0,
+    priv saves: u64 = 0,
+    priv given: u64 = 0,
+    priv taken: Vec<str> = [],
+    priv published: Vec<str> = [],
+    priv front: Front = Front {},
+    priv shown: Vec<str> = [],
+    priv window: u64 = 0,
+    priv owner: u32 = 42,
+    priv lost: u32 = 0,
+    priv hides: bool = true,
+}
+
+priv layer MadeStudio(move m: std.sync.Shared<std.sync.Mutex<Made>>): Studio {
+    fn now() -> i64 {
+        m.with_mutex { mut d => d.now }
+    }
+    fn wait(until: i64) {
+        m.with_mutex { mut d =>
+            d.now = std.num.max(d.now, until)
+        }
+    }
+    fn open(take: Take) -> Result<Opened, i32> {
+        m.with_mutex { mut d =>
+            d.takes.push(take.clone())
+            d.log.push("open")
+            d.next = 0
+            let code = d.opens.remove(0) ?? 0
+            if code == 0 { .Ok(Opened { handle: 7, width: 640, height: 360, codec: 3 }) } else { .Err(code) }
+        }
+    }
+    fn frame(capture: u64, key: bool, repeat: bool, slot: i64) -> i32 {
+        let _ = (capture, repeat)
+        m.with_mutex { mut d =>
+            let code = d.frames.remove(0) ?? 1
+            if code == 1 {
+                let id = d.next
+                d.ready.push(Picture { id, at: slot, key, bytes: 1000 })
+                d.next += 1
+            }
+            code
+        }
+    }
+    fn packet(capture: u64) -> Option<Picture> {
+        let _ = capture
+        m.with_mutex { mut d => (try d.ready.remove(0)).ok() }
+    }
+    fn forget(capture: u64, before: u64) {
+        let _ = (capture, before)
+    }
+    fn close(capture: u64) {
+        let _ = capture
+        m.with_mutex { mut d => d.log.push("close") }
+    }
+    fn sound_open(listen: Listen) -> u64 {
+        let _ = listen
+        m.with_mutex { mut d => d.log.push("sound") }
+        9
+    }
+    fn sound_set(sound: u64, listen: Listen) {
+        let _ = sound
+        m.with_mutex { mut d => d.log.push("volume ${listen.system_volume}") }
+    }
+    fn sound_keep(sound: u64, blocks: u64) {
+        let _ = (sound, blocks)
+    }
+    fn sound_news(sound: u64) -> u32 {
+        let _ = sound
+        m.with_mutex { mut d => std.mem.replace(mut d.lost, 0) }
+    }
+    fn sound_bytes(sound: u64) -> u64 {
+        let _ = sound
+        0
+    }
+    fn sound_close(sound: u64) {
+        let _ = sound
+        m.with_mutex { mut d => d.log.push("silence") }
+    }
+    fn save_open(target: Target) -> u64 {
+        m.with_mutex { mut d =>
+            d.saves += 1
+            d.log.push("file ${target.path}")
+            d.saves
+        }
+    }
+    fn save_sound(save: u64, sound: u64, from_time: i64) {
+        let _ = (save, sound, from_time)
+    }
+    fn save_video(save: u64, capture: u64, first: u64, until: u64) {
+        let _ = (save, capture)
+        m.with_mutex { mut d =>
+            d.given += until - first
+        }
+    }
+    fn save_pause(save: u64, at: i64) {
+        let _ = (save, at)
+        m.with_mutex { mut d => d.log.push("pause") }
+    }
+    fn save_end(save: u64, at: i64) {
+        let _ = at
+        m.with_mutex { mut d =>
+            d.log.push("end")
+            d.ended.push(save)
+        }
+    }
+    fn save_state(save: u64) -> Written {
+        m.with_mutex { mut d =>
+            let state = d.shape
+            if d.ended.contains(save) && d.finishes {
+                state.status = if d.fails == 0 { 1 } else { d.fails }
+            }
+            state
+        }
+    }
+    fn save_close(save: u64) {
+        let _ = save
+        m.with_mutex { mut d => d.log.push("shut") }
+    }
+    fn publish(old: str, new: str) -> i32 {
+        let _ = old
+        m.with_mutex { mut d =>
+            if d.taken.contains(new) {
+                0
+            } else {
+                d.published.push(new.clone())
+                1
+            }
+        }
+    }
+    fn front(window: u64, monitor: u64) -> Front {
+        let _ = (window, monitor)
+        m.with_mutex { mut d => d.front.clone() }
+    }
+    fn front_window() -> u64 {
+        m.with_mutex { mut d => d.window }
+    }
+    fn programs() -> Vec<str> {
+        m.with_mutex { mut d => d.shown.clone() }
+    }
+    fn games() -> Vec<str> {
+        ["C:\\Play\\Quake.exe"]
+    }
+    fn owner(window: u64) -> u32 {
+        m.with_mutex { mut d => if window == 0 { 0 } else { d.owner } }
+    }
+    fn hide_own(on: bool) -> bool {
+        m.with_mutex { mut d =>
+            d.log.push(if on { "hide" } else { "show" })
+            d.hides
+        }
+    }
+    fn stamp() -> str {
+        "2026-12-31 01-02-03"
+    }
+    fn cue(cue: Cue, volume: u64) {
+        let _ = volume
+        m.with_mutex { mut d =>
+            d.log.push(match cue {
+                .Start => "cue start",
+                .Stop => "cue stop",
+                .Saved => "cue saved",
+            })
+        }
+    }
+}
+
+/// What came of some turns.
+priv struct Heard {
+    priv saved: Vec<(str, bool)> = [],
+    priv troubles: Vec<Trouble> = [],
+    priv view: View = View {},
+}
+
+priv fn hear(mut h: Heard, move news: Vec<News>) {
+    for one in news {
+        match one {
+            .View(view) => {
+                h.view = view
+            }
+            .Saved { path, clip } => h.saved.push((path.clone(), clip)),
+            .Trouble(t) => h.troubles.push(t),
+        }
+    }
+}
+
+/// Turns until this much time of the made-up clock has gone by, or nothing is left to do.
+priv fn run_for(mut s: Session, mut h: Heard, span: i64) needs { Studio, std.sys.Fs } {
+    let end = Studio.now() + span
+    while Session.busy(s) && Studio.now() < end {
+        let before = Studio.now()
+        hear(mut h, s.turn())
+        if Studio.now() == before {
+            Studio.wait(before + 1000)
+        }
+    }
+}
+
+priv fn give(mut s: Session, mut h: Heard, move order: Order) needs { Studio } {
+    hear(mut h, s.order(move order))
+}
+
+priv fn logged(m: std.sync.Shared<std.sync.Mutex<Made>>) -> Vec<str> {
+    m.with_mutex { mut d => std.mem.replace(mut d.log, []) }
+}
+
+/// What a plain run leaves in the log besides what a test is about.
+priv fn quiet() -> Options {
+    Options { sounds: false, system: false, hide_own: false }
+}
