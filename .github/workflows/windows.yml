@@ -104,5 +104,11 @@ jobs:
           notes="docs/releases/$VERSION.md"
           args=(--title "Traylit $VERSION" --verify-tag)
           if [[ "$VERSION" == *-* ]]; then args+=(--prerelease); fi
-          if [[ -f "$notes" ]]; then args+=(--notes-file "$notes"); else args+=(--generate-notes); fi
-          gh release create "$GITHUB_REF_NAME" out/release/*.zip out/release/*-setup.exe "${args[@]}"
+          if [[ -f "$notes" ]]; then args+=(--notes-file "$notes"); elif ! gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1; then args+=(--generate-notes); fi
+          # A tag that was made on the website has its release already, still without the files.
+          if gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1; then
+            gh release edit "$GITHUB_REF_NAME" "${args[@]}"
+            gh release upload "$GITHUB_REF_NAME" out/release/*.zip out/release/*-setup.exe --clobber
+          else
+            gh release create "$GITHUB_REF_NAME" out/release/*.zip out/release/*-setup.exe "${args[@]}"
+          fi
