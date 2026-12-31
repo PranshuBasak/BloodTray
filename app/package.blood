@@ -4,7 +4,7 @@ Package {
     entry: "traylit.app.main"
     // Files and ffmpeg, the clock and random numbers for the tools, the environment for the
     // profile folder, a task for the worker, and stderr for a start that cannot open a window.
-    caps: [.Clock, .Env, .Fs, .Process, .Random, .Scheduler, .Stdio]
+    caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Scheduler, .Stdio]
     deps: [
         Dep { name: "ui", source: .Blood, allow_ffi: true, allow_callbacks: ["blood_ui_live_relayout_cb"] }
         Dep { name: "ui.app", source: .Blood, allow_ffi: true }
@@ -13,6 +13,7 @@ Package {
         Dep { name: "traylit.core" }
         Dep { name: "traylit.pictures" }
         Dep { name: "traylit.engine", allow_ffi: true }
+        Dep { name: "traylit.kit", allow_ffi: true }
         Dep { name: "traylit.vision", allow_ffi: true }
         Dep { name: "traylit.host", allow_ffi: true }
     ]

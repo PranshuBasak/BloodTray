@@ -151,6 +151,8 @@ pub enum Dialog {
     Folder,
     /// Where to copy these files of the library.
     Export(Vec<str>),
+    /// A folder for the tool with this id, and what it calls it.
+    KitFolder(str, str),
 }
 
 /// What is known about a newer version.
@@ -198,6 +200,12 @@ pub struct State {
     /// of which only the banner tells.
     pub told: Option<Finished>,
     pub dialog: Option<Dialog>,
+    /// What the pages of the tools of `traylit.kit` show, by the tools' ids.
+    pub panels: Map<str, traylit.kit.Panel>,
+    /// What was typed into their fields, by the tool and the field, with the field's `turn`.
+    pub kit_typed: Map<str, (u64, str)>,
+    /// The language and the id of the one of them that was last told it is on screen, or `""`.
+    pub kit_open: str,
     /// Where results go while `prefs.folder` is empty. `main` sets it; the settings page shows it.
     pub default_folder: str,
     /// What this copy is. `main` sets it.
@@ -276,6 +284,9 @@ pub fn State.new(move prefs: traylit.core.Prefs, move english: Vec<traylit.core.
         finished: Map.new(),
         told: .None,
         dialog: .None,
+        panels: Map.new(),
+        kit_typed: Map.new(),
+        kit_open: "",
         default_folder: "",
         origin: traylit.core.Origin { version: "0.0.0", repo: "" },
         update: .Unknown,

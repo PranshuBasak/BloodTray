@@ -25,7 +25,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [core, pictures, vision, engine, host, app]
+        part: [core, pictures, vision, engine, host, kit, app]
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/toolchain
@@ -58,6 +58,9 @@ jobs:
         shell: pwsh
         env:
           VERSION: ${{ steps.version.outputs.version }}
+          # Without a short name in it, which the setup would write out.
+          TEMP: ${{ runner.temp }}
+          TMP: ${{ runner.temp }}
         run: |
           foreach ($step in 'package', 'installer', 'installer_test') {
             if ($step -eq 'package') { & powershell -ExecutionPolicy Bypass -File tools\package.ps1 $env:VERSION -Repository $env:GITHUB_REPOSITORY }

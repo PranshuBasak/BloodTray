@@ -1,0 +1,281 @@
+namespace traylit.app
+
+// The page of a tool of `traylit.kit`: its rows, one under the other.
+
+/// The most things of a list that a page shows. A tool with more has a way to find them.
+priv const KIT_ROWS: u64 = 120
+
+priv fn tone_color(tone: traylit.kit.Tone) -> ui.Color {
+    match tone {
+        .Plain | .Strong => ink(),
+        .Muted => muted(),
+        .Good => accent(),
+        .Bad => red(),
+    }
+}
+
+/// The colours of the lines of a graph, and of the pieces of a map.
+priv fn shade_color(shade: u64) -> ui.Color {
+    match shade % 6 {
+        0 => rgb(84, 214, 146),
+        1 => rgb(133, 188, 255),
+        2 => rgb(240, 185, 119),
+        3 => rgb(200, 160, 250),
+        4 => rgb(255, 140, 150),
+        _ => rgb(150, 150, 162),
+    }
+}
+
+priv fn draw_kit(s: State, mut v: ui.View<Msg>, compact: bool, width: f32) {
+    let rows = kit_rows(s)
+    if rows.is_empty() {
+        let st = text_style(mut v, regular(body_size(compact)), muted())
+        v.text("wait", tr(s.prefs.en, "Načítám…", "Loading…"), st)
+    }
+    for i in 0..std.num.min(rows.len(), KIT_ROWS) {
+        draw_kit_row(s, mut v, "row $i", rows[i], compact, width)
+    }
+}
+
+priv fn draw_kit_row(s: State, mut v: ui.View<Msg>, at: str, row: traylit.kit.Row, compact: bool, width: f32) {
+    match row {
+        .Say { words, tone } => {
+            let size = body_size(compact)
+            let st = text_style(mut v, if tone == .Strong { bold(size) } else { regular(size) }, tone_color(tone))
+            v.text(at, words, st)
+        }
+        .Facts(facts) => draw_facts(mut v, at, facts, compact),
+        .Field { key, label, value, turn } => {
+            let st = text_style(mut v, bold(13.0), ink())
+            let shown = kit_text(s, key, value, turn)
+            v.col(at, ui.Box { gap: 5.0 }) { mut v =>
+                v.text("label", label, st)
+                line_field(mut v, key, label, shown, compact, false, .Left, { move text => Msg.KitText(key.clone(), turn, move text) })
+                v.on_key(.Enter, ui.Mods {}, .Kit("enter", key.clone()))
+            }
+        }
+        .Choice { key, label, options, value } => {
+            let st = text_style(mut v, bold(13.0), ink())
+            let names: Vec<str> = [option.1.clone() for option in options]
+            let chosen = options.find_index({ option => option.0 == value }) ?? options.len()
+            v.col(at, ui.Box { gap: 5.0 }) { mut v =>
+                if !label.is_empty() {
+                    v.text("label", label, st)
+                }
+                if options.len() <= 4 {
+                    choices(mut v, names, chosen, compact, { i => Msg.Kit(key.clone(), options[i].0.clone()) })
+                } else {
+                    chips(mut v, "chips", names, chosen, width, { i => Msg.Kit(key.clone(), options[i].0.clone()) })
+                }
+            }
+        }
+        .Number { key, label, value, least, most } => draw_kit_number(mut v, at, key, label, value, (least.to_f32(), most.to_f32()), compact, width),
+        .Switch { key, label, on } => draw_switch(mut v, at, label, "", on, compact, .Kit(key.clone(), if on { "off" } else { "on" })),
+        .Presses(list) => draw_presses(mut v, at, list, compact, button_height(compact)),
+        .Item { title, detail, share, presses } => draw_item(mut v, at, title, detail, share, presses, compact, width),
+        .Graph(lines) => draw_graph(mut v, at, lines, width, if compact { 90.0 } else { 150.0 }),
+        .Tiles(tiles) => draw_tiles(mut v, at, tiles, width, if compact { 240.0 } else { 380.0 }),
+        .Code(text) => draw_code(mut v, at, text, compact),
+        .Drop { label, many: _ } => {
+            v.col(at, ui.Box {}) { mut v =>
+                action(mut v, "pick", label, .Plain, true, if compact { 58.0 } else { 84.0 }, compact, .Pick)
+            }
+        }
+        .Folder { key, label, value } => draw_kit_folder(s, mut v, at, key, label, value, compact, width),
+    }
+}
+
+/// A folder and the button that changes it.
+priv fn draw_kit_folder(s: State, mut v: ui.View<Msg>, at: str, key: str, label: str, value: str, compact: bool, width: f32) {
+    let button: f32 = if compact { 87.0 } else { 112.0 }
+    let st = text_style(mut v, bold(13.0), ink())
+    let path = Line { key: "path", text: value.clone(), full: value.clone(), size: 13.0, strong: false, color: muted(), room: width - button - CHOICE_GAP, middle: true }
+    v.row(at, ui.Box { h: .Fixed(42.0), align: .Center, gap: CHOICE_GAP }) { mut v =>
+        v.col("words", ui.Box { w: .Fixed(width - button - CHOICE_GAP), gap: 2.0 }) { mut v =>
+            v.text("label", label, st)
+            if !value.is_empty() {
+                cut_line(mut v, path)
+            }
+        }
+        v.col("go", ui.Box { w: .Fixed(button) }) { mut v =>
+            action(mut v, "change", tr(s.prefs.en, "Vybrat", "Choose"), .Plain, true, 32.0, compact, .KitFolder(key.clone()))
+        }
+    }
+}
+
+priv fn draw_facts(mut v: ui.View<Msg>, at: str, facts: Vec<(str, str, str)>, compact: bool) {
+    let name = text_style(mut v, regular(12.0), muted())
+    let strong = text_style(mut v, bold(if compact { 18.0 } else { 26.0 }), ink())
+    v.row(at, ui.Box { gap: CHOICE_GAP }) { mut v =>
+        for i in 0..facts.len() {
+            let (label, value, unit) = facts[i]
+            v.col("$i", ui.Box { gap: 2.0 }) { mut v =>
+                v.text("label", if unit.is_empty() { label.clone() } else { "$label · $unit" }, name)
+                v.text("value", value, strong)
+            }
+        }
+    }
+}
+
+priv fn draw_kit_number(mut v: ui.View<Msg>, at: str, key: str, label: str, value: f64, ends: (f32, f32), compact: bool, width: f32) {
+    let st = text_style(mut v, regular(if compact { 13.0 } else { 14.0 }), ink())
+    let number = text_style(mut v, bold(13.0), ink())
+    let (names, shown) = (width * 0.38, 58.0f32)
+    v.row(at, ui.Box { min_h: 36.0, align: .Center }) { mut v =>
+        v.col("label", ui.Box { w: .Fixed(names) }) { mut v =>
+            v.text("words", label, st)
+        }
+        slider(mut v, "slider", label, value.to_f32(), ends.0, ends.1, width - names - shown, .Filled, { x => Msg.Kit(key.clone(), "${x.to_i64()}") })
+        v.col("value", ui.Box { w: .Fixed(shown), align: .End }) { mut v =>
+            v.text("words", "${std.f64.round(value).to_i64()}", number)
+        }
+    }
+}
+
+priv fn draw_presses(mut v: ui.View<Msg>, at: str, list: Vec<traylit.kit.Press>, compact: bool, height: f32) {
+    v.row(at, ui.Box { gap: BUTTON_GAP }) { mut v =>
+        for i in 0..list.len() {
+            let one = list[i].clone()
+            v.col("$i ${one.key}", ui.Box {}) { mut v =>
+                action(mut v, "button", one.label, if one.main { .Primary } else { .Plain }, one.ready, height, compact, .Kit(one.key.clone(), one.value.clone()))
+            }
+        }
+    }
+}
+
+/// A thing of a list: its name, what there is to say of it, and its buttons beside that.
+priv fn draw_item(mut v: ui.View<Msg>, at: str, title: str, detail: str, share: f32, presses: Vec<traylit.kit.Press>, compact: bool, width: f32) {
+    let each: f32 = if compact { 74.0 } else { 98.0 }
+    let taken = presses.len().to_f32() * (each + CHOICE_GAP)
+    let room = std.f32.max(width - taken - 22.0, 60.0)
+    let box = v.style(ui.Style { bg: .Some(field_fill()), border_w: 1.0, border: .Some(line()), radius: WIDGET_RADIUS })
+    let name = Line { key: "title", text: title.clone(), full: title.clone(), size: if compact { 13.0 } else { 14.0 }, strong: true, color: ink(), room, middle: true }
+    let about = Line { key: "detail", text: detail.clone(), full: detail.clone(), size: 12.0, strong: false, color: muted(), room, middle: true }
+    let full = v.style(ui.Style { bg: .Some(accent()), radius: 1.5 })
+    v.row(at, ui.Box { h: .Fixed(if share >= 0.0 { 56.0 } else { 50.0 }), align: .Center, gap: CHOICE_GAP, pad: ui.Insets.xy(10.0, 0.0), style: box }) { mut v =>
+        v.col("words", ui.Box { w: .Fixed(room), gap: 3.0 }) { mut v =>
+            cut_line(mut v, name)
+            if !detail.is_empty() {
+                cut_line(mut v, about)
+            }
+            if share >= 0.0 {
+                v.rect("share", ui.Box { w: .Fixed(std.f32.max(room * std.f32.min(share, 1.0), 1.0)), h: .Fixed(3.0), style: full })
+            }
+        }
+        for i in 0..presses.len() {
+            let one = presses[i].clone()
+            v.col("$i ${one.key}", ui.Box { w: .Fixed(each) }) { mut v =>
+                action(mut v, "button", one.label, if one.main { .Primary } else { .Plain }, one.ready, 32.0, true, .Kit(one.key.clone(), one.value.clone()))
+            }
+        }
+    }
+}
+
+priv fn draw_graph(mut v: ui.View<Msg>, at: str, lines: Vec<Vec<f32>>, width: f32, height: f32) {
+    let box = v.style(ui.Style { bg: .Some(field_fill()), radius: WIDGET_RADIUS })
+    let top: f32 = 1.0
+    for list in lines {
+        for x in list {
+            top = std.f32.max(top, x)
+        }
+    }
+    v.col(at, ui.Box { h: .Fixed(height), style: box }) { mut v =>
+        v.canvas("lines", ui.Size { w: width, h: height }) { mut c, _ =>
+            for n in 0..lines.len() {
+                let list = lines[n].view_of()
+                // A canvas holds only so many strokes.
+                let steps = std.num.min(list.len(), 90)
+                let style = ui.canvas.StrokeStyle { width: 2.0, ink: shade_color(n), caps: 1 }
+                for i in 1..std.num.max(steps, 1) {
+                    let (a, b) = ((i - 1) * list.len() / steps, i * list.len() / steps)
+                    let most = std.num.max(list.len() - 1, 70).to_f32()
+                    let (x0, x1) = (8.0 + (width - 16.0) * a.to_f32() / most, 8.0 + (width - 16.0) * b.to_f32() / most)
+                    let (y0, y1) = (height - 8.0 - (height - 16.0) * list[a] / top, height - 8.0 - (height - 16.0) * list[b] / top)
+                    c.line(ui.canvas.Pt { x: x0, y: y0 }, ui.canvas.Pt { x: x1, y: y1 }, style)
+                }
+            }
+        }
+    }
+}
+
+priv fn draw_tiles(mut v: ui.View<Msg>, at: str, tiles: Vec<traylit.kit.Tile>, width: f32, height: f32) {
+    v.stack(at, ui.Box { h: .Fixed(height) }) { mut v =>
+        for i in 0..tiles.len() {
+            let t = tiles[i].clone()
+            let (w, h) = (t.w * width - 2.0, t.h * height - 2.0)
+            if w < 3.0 || h < 3.0 {
+                continue
+            }
+            v.col("$i", ui.Box { h: .Fill }) { mut v =>
+                v.spacer("above", .Fixed(1.0), .Fixed(t.y * height))
+                v.row("line", ui.Box { h: .Fixed(h) }) { mut v =>
+                    v.spacer("before", .Fixed(t.x * width), .Fixed(1.0))
+                    draw_piece(mut v, t, w, h)
+                }
+            }
+        }
+    }
+}
+
+priv fn draw_piece(mut v: ui.View<Msg>, t: traylit.kit.Tile, w: f32, h: f32) {
+    let color = shade_color(t.shade.to_u64())
+    let look = ui.Style { bg: .Some(color), hover_bg: .Some(ink()), pressed_bg: .Some(ink()), radius: 4.0 }
+    let font = bold(12.0)
+    let st = text_style(mut v, font, background())
+    let about = text_style(mut v, regular(11.0), background())
+    let words = if w > 44.0 && h > 18.0 { fit(mut v, t.name, font, w - 10.0) } else { "" }
+    v.stack("tile", ui.Box { w: .Fixed(w), h: .Fixed(h) }) { mut v =>
+        if t.value.is_empty() {
+            let flat = v.style(look)
+            v.rect("flat", ui.Box { h: .Fill, style: flat })
+        } else {
+            hit_area(mut v, "${t.name}, ${t.detail}", look, .Kit("tile", t.value.clone()))
+        }
+        if !words.is_empty() {
+            v.col("face", ui.Box { h: .Fill, pad: ui.Insets.xy(5.0, 3.0) }) { mut v =>
+                v.decorative()
+                v.text("name", words, st)
+                if h > 36.0 && w > 70.0 {
+                    v.text("detail", t.detail, about)
+                }
+            }
+        }
+    }
+}
+
+priv fn draw_code(mut v: ui.View<Msg>, at: str, text: str, compact: bool) {
+    let modules = (try traylit.pictures.qr_modules(text)).ok() ?? []
+    let st = text_style(mut v, regular(13.0), muted())
+    if modules.is_empty() {
+        v.text(at, text, st)
+        return
+    }
+    let side: f32 = if compact { 150.0 } else { 210.0 }
+    let each = side / (modules.len() + 4).to_f32()
+    let paper = v.style(ui.Style { bg: .Some(rgb(255, 255, 255)), radius: 8.0 })
+    let dark = v.style(ui.Style { bg: .Some(rgb(0, 0, 0)) })
+    v.col(at, ui.Box { align: .Center, gap: 8.0 }) { mut v =>
+        v.col("code", ui.Box { w: .Fixed(side), h: .Fixed(side), pad: ui.Insets.all(2.0 * each), style: paper }) { mut v =>
+            v.decorative()
+            for y in 0..modules.len() {
+                v.row("$y", ui.Box { h: .Fixed(each) }) { mut v =>
+                    // Runs of the same colour, so that there are not thousands of boxes.
+                    let x: u64 = 0
+                    while x < modules.len() {
+                        let from = x
+                        while x < modules.len() && modules[y][x] == modules[y][from] {
+                            x += 1
+                        }
+                        let w = (x - from).to_f32() * each
+                        if modules[y][from] {
+                            v.rect("$from", ui.Box { w: .Fixed(w), h: .Fixed(each), style: dark })
+                        } else {
+                            v.spacer("$from", .Fixed(w), .Fixed(each))
+                        }
+                    }
+                }
+            }
+        }
+        v.text("text", text, st)
+    }
+}

@@ -174,6 +174,10 @@ priv fn keep_choice(mut s: State) {
 /// changes nothing.
 priv fn take_files(mut s: State, move paths: Vec<str>) -> Vec<Ask> {
     let .Some(first) = paths.get_cloned(0) else { return [] }
+    if kit_drop(s) is .Some(many) {
+        let list = if many { std.text.join(paths, "\n") } else { first }
+        return order_kit(s, "files", list)
+    }
     let too_many = paths.len() > 1 && !takes_many(open_id(s))
     let asks = if open_photo_tool(s) { open_photo(mut s, first) } else { [] }
     s.form.files = if too_many { [move first] } else { move paths }

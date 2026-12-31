@@ -40,6 +40,8 @@ function Test-Same([string]$Folder) {
 $base = Join-Path $env:TEMP "traylit setup test $PID"
 $folder = Join-Path $base 'Traylit'
 $had = Test-Path $settings
+# An app that has never been used has no settings to keep.
+if (-not $had) { [void](New-Item -ItemType Directory $settings) }
 try {
     Confirm-That 'it installs without a question' ((Invoke-Setup $setup "/S /D=$folder") -eq 0)
     Confirm-That 'every file is there and whole' (Test-Same $folder)

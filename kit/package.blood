@@ -1,0 +1,12 @@
+Package {
+    name: "traylit.kit"
+    version: "0.1.0"
+    caps: []
+    test_caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Scheduler, .Stdio]
+    deps: [
+        Dep { name: "traylit.core" }
+        Dep { name: "traylit.pictures" }
+        Dep { name: "traylit.vision", allow_ffi: true }
+        Dep { name: "traylit.engine", allow_ffi: true }
+    ]
+}

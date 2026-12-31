@@ -132,6 +132,14 @@ pub enum Msg {
     InstallUpdate,
     /// The setup could not be started.
     InstallFailed,
+    /// An order for the open tool of `traylit.kit`: its key and its value.
+    Kit(str, str),
+    /// The text of the field with this key and turn on its page.
+    KitText(str, u64, str),
+    /// Ask for the folder that its page calls this.
+    KitFolder(str),
+    /// What the tool with this id wants.
+    KitNews(str, traylit.kit.News),
 }
 
 /// What `update` wants done outside itself.
@@ -141,6 +149,8 @@ pub enum Ask {
     StartJob(traylit.engine.Job),
     /// Set the running job's flag. It still ends with one of those two.
     CancelJob,
+    /// Pass the order on to the tool of `traylit.kit` with this id.
+    Kit(str, traylit.kit.Order),
     Copy(str),
     /// As `Copy`, for a selection already cut from this area. If the clipboard refuses either, send
     /// `Msg.CopyFailed`.

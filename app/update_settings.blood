@@ -57,6 +57,12 @@ priv fn folder_picked(mut s: State, move path: str) -> Vec<Ask> {
         s.dialog = .None
         return export_to(mut s, files, path)
     }
+    if s.dialog is .Some(.KitFolder(tool, key)) {
+        let order = traylit.kit.Order { key: key.clone(), value: path.clone() }
+        let id = tool.clone()
+        s.dialog = .None
+        return if path.is_empty() { [] } else { [.Kit(id, order)] }
+    }
     if s.dialog != .Some(Dialog.Folder) {
         return []
     }

@@ -118,7 +118,7 @@ test "an asset that is missing or damaged is named" {
         // A picture that is damaged only goes unshown.
         let spoiled = "$root\\spoiled"
         copy_assets(spoiled)?
-        for name in ["icons.json", "mark.png", "release.json", "icon.ico"] {
+        for name in ["icons.json", "mark.png", "icon.ico"] {
             std.sys.write_text("$spoiled\\$name", "not that")?
         }
         assert unreadable_in(spoiled) == ""

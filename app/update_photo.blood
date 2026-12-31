@@ -57,7 +57,7 @@ priv fn open_photo_tool(s: State) -> bool {
 
 /// Whether the open page takes a file.
 priv fn takes_file(s: State) -> bool {
-    s.page == .Tool && (open_file_tool(s) || open_photo_tool(s))
+    s.page == .Tool && (open_file_tool(s) || open_photo_tool(s) || kit_drop(s).is_some())
 }
 
 /// Opens the picture `path` on the page of a photo tool.

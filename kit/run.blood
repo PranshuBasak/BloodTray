@@ -1,0 +1,13 @@
+namespace traylit.kit
+
+/// Runs the tool `id` until the app ends.
+pub fn run_tool(id: str, places: Places, orders: std.sync.Channel<Order>, news: std.sync.Channel<(str, News)>) needs { std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Process, std.sys.Random, traylit.vision.VisionSys } {
+    let kept = new_kept()
+    defer std.sync.Shared.release_mutex(move kept)
+    provide { LiveDesk(id, orders, news, kept) } {
+        match id {
+            "netcheck" => run_netcheck(places),
+            _ => {}
+        }
+    }
+}

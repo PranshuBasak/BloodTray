@@ -5,6 +5,7 @@ pub fn update(mut s: State, move msg: Msg) -> Vec<Ask> {
     let asks = apply(mut s, move msg)
     follow_list(mut s)
     asks.append_move(follow_frame(mut s))
+    asks.append_move(follow_kit(mut s))
     asks
 }
 
@@ -45,6 +46,10 @@ priv fn apply(mut s: State, move msg: Msg) -> Vec<Ask> {
             s.hover = tool
             []
         }
+        .Kit(key, value) => order_kit(s, key, value),
+        .KitText(key, turn, text) => type_in_kit(mut s, key, turn, text),
+        .KitFolder(key) => pick_kit_folder(mut s, key),
+        .KitNews(id, news) => hear_kit(mut s, id, news),
         .SaveFailed => {
             save_failed(mut s)
             []
