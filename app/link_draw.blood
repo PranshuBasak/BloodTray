@@ -208,7 +208,7 @@ priv fn draw_link_steps(mut v: ui.View<Msg>, id: str, en: bool, compact: bool) {
         (tr(en, "Použití", "Use"), use_words),
     ]
     rule(mut v)
-    let number = text_style(mut v, bold(13.0), accent())
+    let number = text_style(mut v, bold(13.0), accent_ink())
     let head = text_style(mut v, bold(14.0), ink())
     for i in 0u64..3 {
         v.row("step $i", ui.Box { gap: 12.0 }) { mut v =>
