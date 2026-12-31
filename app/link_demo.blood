@@ -2,7 +2,7 @@ namespace traylit.app
 
 // Made-up phones, networks and files for pictures of these pages, and for the tests that look at each state
 // of them. Nothing of the PC is shown, and no server is started. `--compact` and `--czech` picture the other
-// layout and language, and `--view` another state of the page.
+// layout and language, `--view` another state of the page, and `--tall` more of it than fits the window.
 
 /// How many states each page has.
 priv const LINK_VIEWS: u64 = 7
@@ -14,6 +14,12 @@ priv fn link_pictured(mut s: State, args: Vec<str>) {
     }
     if args.contains("--compact") {
         s.prefs.compact = true
+    }
+    // High enough for the whole page.
+    if args.contains("--tall") {
+        s.prefs.free_size = true
+        s.prefs.compact = false
+        s.prefs.size = (if args.contains("--compact") { 476.0 } else { 980.0 }, 1000.0)
     }
     if args.contains("--czech") {
         let _ = set_language(mut s, false)

@@ -143,9 +143,19 @@ priv fn draw_link_places(s: State, mut v: ui.View<Msg>, compact: bool, width: f3
     }
     let chosen: Option<u64> = if link_place(s) is .Some(place) { l.places.find_index({ one => one == place }) } else { .None }
     let names: Vec<str> = ["${one.ip} · ${one.name}" for one in l.places]
-    draw_link_list(mut v, "places", names, chosen, compact, width, { i => link_edit(.Place(l.places[i].ip.clone())) })
     let height: f32 = if compact { 31.0 } else { 40.0 }
-    action(mut v, "refresh", tr(en, "Obnovit seznam", "Refresh list"), .Plain, true, height, compact, link_edit(.Refresh))
+    let side: f32 = if compact { 108.0 } else { 140.0 }
+    let list = width - side - CHOICE_GAP
+    v.row("network", ui.Box { gap: CHOICE_GAP }) { mut v =>
+        if !names.is_empty() {
+            v.col("list", ui.Box { w: .Fixed(list) }) { mut v =>
+                draw_link_list(mut v, "places", names, chosen, compact, list, { i => link_edit(.Place(l.places[i].ip.clone())) })
+            }
+        }
+        v.col("side", ui.Box { w: .Fixed(side) }) { mut v =>
+            action(mut v, "refresh", tr(en, "Obnovit seznam", "Refresh list"), .Plain, true, height, compact, link_edit(.Refresh))
+        }
+    }
 }
 
 /// Where the microphone plays, and how loud.
