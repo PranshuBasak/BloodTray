@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8" />
+<title>BloodTray 1.0 thumbnail</title>
+<link rel="stylesheet" href="fonts.css" />
+<style>
+  * { box-sizing: border-box; margin: 0; }
+  body { width: 1920px; height: 1080px; overflow: hidden; position: relative; background: #d20a22; color: #fff; font-family: "Schibsted Grotesk"; font-weight: 600; }
+  div, img, svg { position: absolute; }
+</style>
+<img src="../site/public/shots/window.webp" style="width: 1240px; left: 1010px; top: 150px; border-radius: 22px; border: 2px solid #0b0b0e; box-shadow: 0 60px 140px #0009; transform: perspective(2400px) rotateY(-16deg) rotate(-3deg)" />
+<svg viewBox="0 0 100 100" width="150" height="150" style="left: 104px; top: 92px"><g fill="#fff" stroke="#fff" stroke-linejoin="round"></g></svg>
+<div style="left: 98px; top: 268px; font-size: 440px; line-height: 0.9; letter-spacing: -0.07em">103</div>
+<div style="left: 104px; top: 668px; font-size: 168px; line-height: 0.96; letter-spacing: -0.045em">tools.<br />One icon.</div>
+<div style="left: 284px; top: 118px; font-size: 92px; letter-spacing: -0.035em">BloodTray 1.0</div>
+<script>
+  document.querySelector("g").innerHTML = [0, 90, 180, 270].map((a) => `<path transform="rotate(${a} 50 50)" d="M50 3.8L68.9 22.6L62.4 29.4L55.1 22.4V44.9L50 50L44.9 44.9V22.4L37.6 29.4L31.1 22.6Z"/>`).join("");
+  window.ready = Promise.all([document.fonts.load('600 20px "Schibsted Grotesk"'), ...[...document.images].map((i) => i.decode())]).then(() => {});
+</script>
+</html>

@@ -4,7 +4,7 @@ import { createRequire } from "node:module";
 import { join } from "node:path";
 const require = createRequire(new URL("../site/package.json", import.meta.url));
 const { chromium } = require("@playwright/test");
-const [folder, rate, workers = "5", from = "0", to = "48"] = process.argv.slice(2);
+const [folder, rate, workers = "5", from = "0", to = "60"] = process.argv.slice(2);
 mkdirSync(folder, { recursive: true });
 const fps = Number(rate);
 const total = Math.round(Number(to) * fps);

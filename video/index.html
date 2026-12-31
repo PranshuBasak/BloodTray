@@ -1,141 +1,202 @@
 <!doctype html>
 <html lang="en">
 <meta charset="utf-8" />
-<title>Traylit launch film</title>
+<title>BloodTray 1.0 launch film</title>
 <link rel="stylesheet" href="fonts.css" />
 <script src="../site/node_modules/gsap/dist/gsap.min.js"></script>
 <style>
-  :root { --bg: #0b0b0e; --card: #131316; --fg: #f7f7fa; --dim: #b6b6bf; --green: #60e5a0; --line: #28282e; }
+  :root { --bg: #0b0b0e; --card: #131316; --fg: #f7f7fa; --dim: #b6b6bf; --fill: #d20a22; --ink: #f5263a; --line: #28282e; --edge: #34343c; }
   * { box-sizing: border-box; margin: 0; }
   body { background: var(--bg); color: var(--fg); font-family: "Schibsted Grotesk"; overflow: hidden; }
   #film { position: relative; width: 1920px; height: 1080px; overflow: hidden; background: var(--bg); }
-  .scene { position: absolute; inset: 0; visibility: hidden; }
-  .big { font-weight: 600; letter-spacing: -0.04em; line-height: 0.96; font-size: 176px; }
-  .mid { font-weight: 600; letter-spacing: -0.035em; line-height: 1; font-size: 104px; }
-  .small { font-size: 40px; line-height: 1.35; color: var(--dim); }
+  .scene { position: absolute; inset: 0; visibility: hidden; overflow: hidden; background: var(--bg); }
+  /* These begin while the scene before them is still to be seen. */
+  #open, #flood { background: none; }
+  #flood { z-index: 1; }
   .abs { position: absolute; }
-  .glow { position: absolute; border-radius: 50%; background: radial-gradient(closest-side, #60e5a066, #60e5a01f 55%, transparent); }
-  .shot { position: absolute; border-radius: 18px; border: 1px solid #34343c; box-shadow: 0 50px 120px #000a; }
-  .line { overflow: hidden; padding-bottom: 0.14em; margin-bottom: -0.14em; }
+  .full { position: absolute; inset: 0; }
+  .h { font-weight: 600; letter-spacing: -0.04em; line-height: 0.98; font-size: 150px; }
+  .small { font-size: 40px; line-height: 1.35; color: var(--dim); }
+  .fine { position: absolute; font-size: 28px; color: #c9c9d1; }
+  .ink { color: var(--ink); }
+  .glow { position: absolute; border-radius: 50%; background: radial-gradient(closest-side, #f5263a5c, #f5263a1c 55%, transparent); }
+  .shot { position: absolute; border-radius: 18px; border: 1px solid var(--edge); box-shadow: 0 50px 120px #000a; }
+  .line { overflow: hidden; padding-bottom: 0.16em; margin-bottom: -0.16em; }
   .line > span { display: inline-block; }
   svg.mark { display: block; fill: currentColor; stroke: currentColor; stroke-linejoin: round; }
-  #bar { position: absolute; left: 0; right: 0; bottom: 0; height: 96px; background: #131316; border-top: 1px solid var(--line); }
+  #bar { position: absolute; left: 0; right: 0; bottom: 0; height: 96px; background: #131316; }
   #bar .clock { position: absolute; right: 36px; top: 17px; text-align: right; font-size: 25px; line-height: 31px; font-weight: 500; }
   #bar .tray { position: absolute; right: 210px; top: 24px; width: 48px; height: 48px; color: #4b4b55; }
-  #wall { position: absolute; left: 50%; top: 50%; width: 3200px; margin-left: -1600px; display: grid; grid-template-columns: repeat(10, 1fr); gap: 26px; }
-  #wall img { width: 100%; border-radius: 10px; border: 1px solid #34343c; display: block; }
-  .num { font-weight: 600; letter-spacing: -0.05em; font-size: 190px; line-height: 1; }
-  .kind-count { color: var(--green); }
-  #code { position: absolute; left: 1130px; top: 0; font: 400 23px/40px "Martian Mono"; white-space: pre; color: #d9d9e0; letter-spacing: -0.02em; -webkit-mask: linear-gradient(#0000, #000 22%, #000 70%, #0000), linear-gradient(90deg, #000 72%, #0000); -webkit-mask-composite: source-in; mask-composite: intersect; height: 1080px; width: 790px; overflow: hidden; }
-  #code b { font-weight: 400; color: var(--green); } #code i { font-style: normal; color: #7d7d88; } #code u { text-decoration: none; color: #ffd08a; }
+  .key { display: inline-block; min-width: 150px; padding: 0 40px; height: 132px; line-height: 124px; text-align: center; border-radius: 22px; font-size: 54px; font-weight: 600; background: #f7f7fa; color: #0b0b0e; box-shadow: 0 10px 0 #a9a9b3, 0 30px 60px #0009; margin-right: 22px; }
+  .thumb { flex: none; width: 206px; height: 124px; border-radius: 8px; background-image: url(../site/public/photos/marina.webp); background-size: 520px auto; }
+  #sites div { height: 122px; line-height: 122px; font-size: 104px; font-weight: 600; letter-spacing: -0.04em; }
+  .chip { position: absolute; padding: 0 44px; height: 120px; line-height: 116px; border-radius: 60px; background: #fff; color: var(--fill); font-size: 60px; font-weight: 700; letter-spacing: -0.02em; box-shadow: 0 24px 60px #0006; }
+  #phone { position: absolute; left: 1330px; top: 78px; width: 436px; height: 924px; border-radius: 70px; border: 12px solid #2c2c33; background: #131316; overflow: hidden; box-shadow: 0 60px 140px #000c, 0 0 0 2px #45454e; }
+  .mode { position: absolute; inset: 0; opacity: 0; }
+  .as { position: absolute; left: 0; top: 0; }
+  .piece { position: absolute; background-image: url(../out/video/pictures/map.png); border-radius: 8px; }
+  #wall { position: absolute; left: 50%; top: 50%; width: 3300px; margin-left: -1650px; display: grid; grid-template-columns: repeat(13, 1fr); gap: 22px; }
+  #wall img { width: 100%; border-radius: 9px; border: 1px solid var(--edge); display: block; }
+  .num { font-weight: 600; letter-spacing: -0.05em; font-size: 176px; line-height: 1; }
+  #code { position: absolute; left: 1010px; top: 0; font: 400 25px/44px "Martian Mono"; white-space: pre; color: #d9d9e0; letter-spacing: -0.02em; -webkit-mask: linear-gradient(#0000, #000 20%, #000 74%, #0000), linear-gradient(90deg, #000 78%, #0000); -webkit-mask-composite: source-in; mask-composite: intersect; height: 1080px; width: 910px; overflow: hidden; }
+  #code b { font-weight: 400; color: #ff6b79; } #code i { font-style: normal; color: #85858f; }
 </style>
 <div id="film">
-  <section class="scene" id="ask">
-    <div class="glow" id="askglow" style="width: 1700px; height: 1700px; left: -500px; top: 330px"></div>
-    <div class="abs big job" style="left: 140px; top: 440px">Crop a photo.</div>
-    <div class="abs big job" style="left: 140px; top: 440px">Shrink a video.</div>
-    <div class="abs big job" style="left: 140px; top: 440px">Tidy a text.</div>
-    <div class="abs big" id="each" style="left: 140px; top: 440px"><div class="line"><span>A website for each?</span></div></div>
+  <section class="scene" id="beat">
+    <div class="glow" id="beatglow" style="width: 1700px; height: 1100px; left: 700px; top: 210px"></div>
+    <div class="abs h verb" style="left: 140px; top: 210px; font-size: 212px">Record it.</div>
+    <div class="abs h verb" style="left: 140px; top: 210px; font-size: 212px">Clip it.</div>
+    <div class="abs h verb" style="left: 140px; top: 210px; font-size: 212px">Download it.</div>
+    <div class="abs h verb" style="left: 140px; top: 210px; font-size: 212px">Translate it.</div>
   </section>
 
   <section class="scene" id="light">
     <div class="glow" id="trayglow" style="width: 1500px; height: 1500px; right: -516px; bottom: -702px"></div>
-    <div class="abs big" style="left: 140px; top: 300px">
-      <div class="line"><span>Or one light</span></div>
-      <div class="line"><span>beside the clock.</span></div>
+    <div class="abs h" style="left: 140px; top: 250px; font-size: 196px">
+      <div class="line"><span>All in one icon</span></div>
+      <div class="line"><span>by the clock.</span></div>
     </div>
   </section>
 
   <section class="scene" id="open">
-    <div class="glow" style="width: 2200px; height: 1300px; left: 300px; top: 100px; opacity: 0.55"></div>
-    <img class="shot" id="window" src="../site/public/shots/window.webp" style="width: 1300px; left: 560px; top: 74px" />
-    <div class="abs" style="left: 110px; top: 330px">
-      <div class="num"><div class="line"><span>0.3 s</span></div></div>
-      <div class="small" style="margin-top: 22px"><div class="line"><span>from the click</span></div><div class="line"><span>to the window</span></div></div>
+    <div class="glow" style="width: 2200px; height: 1400px; left: 360px; top: 60px; opacity: 0.6"></div>
+    <div class="full" style="perspective: 2200px"><img class="shot" id="window" src="../site/public/shots/window.webp" style="width: 1220px; left: 640px; top: 90px" /></div>
+    <div class="abs" style="left: 110px; top: 236px">
+      <div class="h" style="font-size: 104px"><div class="line"><span>BloodTray</span></div></div>
+      <div class="h ink" style="font-size: 330px; letter-spacing: -0.06em; line-height: 0.95"><div class="line"><span>1.0</span></div></div>
+      <div class="small" style="margin-top: 10px"><div class="line"><span>The first full version.</span></div></div>
     </div>
   </section>
 
-  <section class="scene" id="bird">
-    <div class="abs" id="birdgreen" style="inset: 0; background: var(--green)"></div>
-    <img class="abs" id="birdcut" src="../site/public/photos/kingfisher-cut.webp" style="width: 1920px; left: 0; top: -96px" />
-    <div class="abs" id="birdwipe" style="inset: 0; overflow: hidden"><img class="abs" src="../site/public/photos/kingfisher.webp" style="width: 1920px; left: 0; top: -96px" /></div>
-    <div class="abs" id="birdedge" style="top: 0; bottom: 0; width: 6px; background: #fff; left: 0"></div>
-    <div class="abs mid" id="birdtext" style="left: 1070px; top: 210px; color: #0b0b0e; font-size: 128px"><div class="line"><span>Background?</span></div><div class="line"><span>Gone.</span></div><div class="line" style="font-size: 50px; letter-spacing: -0.01em; font-weight: 500; margin-top: 30px"><span>One of 18 tools for images</span></div></div>
+  <section class="scene" id="clip">
+    <img class="abs" id="coast" src="../site/public/photos/marina.webp" style="width: 1920px; left: 0; top: 0" />
+    <div class="full" style="background: linear-gradient(#0b0b0ecc, #0b0b0e33 45%, #0b0b0eee 82%)"></div>
+    <div class="abs h" id="happened" style="left: 140px; top: 120px"><div class="line"><span>That just happened.</span></div></div>
+    <div class="abs h" id="keep" style="left: 140px; top: 120px"><div class="line"><span>Keep it.</span></div></div>
+    <div class="abs" id="keys" style="left: 140px; top: 420px"><span class="key">Ctrl</span><span class="key">Alt</span><span class="key">F10</span></div>
+    <div class="abs" id="reel" style="left: 0; top: 770px; display: flex; gap: 8px"></div>
+    <div class="abs" id="last" style="left: 1056px; top: 762px; width: 872px; height: 140px; border: 8px solid var(--ink); border-radius: 16px"></div>
+    <div class="abs" id="lastlabel" style="left: 1056px; top: 682px; font-size: 46px; font-weight: 600"><div class="line"><span>The last 30 seconds</span></div></div>
+    <div class="fine" style="left: 146px; bottom: 58px">Clipping, once you turn it on. Until you save, the seconds are only in memory.</div>
+    <div class="full" id="flash" style="background: #fff"></div>
   </section>
 
-  <section class="scene" id="kinds"></section>
+  <section class="scene" id="load" style="background: var(--fill)">
+    <div class="abs h" style="left: 140px; top: 120px; font-size: 176px"><div class="line"><span>Paste a link.</span></div></div>
+    <div class="abs" style="left: 140px; top: 372px; width: 760px; height: 488px; overflow: hidden; -webkit-mask: linear-gradient(#0000, #000 26%, #000 70%, #0000)"><div id="sites"></div></div>
+    <img class="shot" id="yt" src="../out/video/pictures/ytvideo.webp" style="width: 960px; left: 880px; top: 330px; border-color: #0b0b0e" />
+    <div class="chip" id="mp4" style="left: 1060px; top: 786px">MP4</div><div class="chip" id="mp3" style="left: 1310px; top: 786px">MP3</div>
+    <div class="fine" style="left: 146px; bottom: 58px; color: #fff">For public videos that you may save.</div>
+  </section>
+
+  <section class="scene" id="mobile">
+    <div class="glow" id="mobileglow" style="width: 1500px; height: 1500px; left: 758px; top: -210px"></div>
+    <div class="abs h" style="left: 140px; top: 250px; font-size: 110px"><div class="line"><span>Your phone</span></div><div class="line"><span>is now a</span></div></div>
+    <div class="abs h ink" id="as" style="left: 134px; top: 494px; font-size: 186px; height: 240px; width: 1150px; overflow: hidden"></div>
+    <div class="abs small" style="left: 146px; top: 780px"><div class="line"><span>Over your own Wi-Fi. No app on the phone.</span></div></div>
+    <div class="fine" id="helpers" style="left: 146px; bottom: 58px">As a microphone it needs VB-CABLE on the PC, as a webcam OBS. Both are free.</div>
+    <div id="phone">
+      <div class="mode"><div class="full" style="background: #17171b"></div><div class="abs" id="finger" style="left: 146px; top: 390px; width: 120px; height: 120px; border-radius: 50%; background: #f5263a; box-shadow: 0 0 0 26px #f5263a33"></div></div>
+      <div class="mode" id="speaker"><div class="abs" id="spmark" style="left: 126px; top: 370px; width: 160px; height: 160px; color: var(--ink)"></div></div>
+      <div class="mode" id="mic"></div>
+      <div class="mode"><img class="abs" id="cam" src="../site/public/photos/kingfisher.webp" style="height: 940px; left: -330px; top: -20px" /><div class="abs" style="left: 28px; top: 60px; right: 28px; bottom: 60px; border: 4px solid #fffc; border-radius: 40px; clip-path: polygon(0 0, 22% 0, 22% 100%, 78% 100%, 78% 0, 100% 0, 100% 10%, 0 10%, 0 90%, 100% 90%, 100% 100%, 0 100%)"></div></div>
+      <div class="mode"><div class="full" style="background: #17171b"></div><img class="abs" src="../site/public/shots/window.webp" style="width: 612px; left: 412px; top: 144px; transform: rotate(90deg); transform-origin: 0 0" /></div>
+    </div>
+  </section>
+
+  <section class="scene" id="read">
+    <img class="abs" id="night" src="../site/public/photos/lighthouse-night.webp" style="width: 2300px; left: 170px; top: -40px" />
+    <div class="full" style="background: linear-gradient(90deg, #0b0b0e 8%, #0b0b0e00 62%)"></div>
+    <div class="abs" id="french" style="left: 1010px; top: 108px; width: 860px; font-size: 74px; font-weight: 500; line-height: 1.12; letter-spacing: -0.02em; color: #ffe3b0">Le phare veille<br />sur la mer.</div>
+    <div class="abs" id="pick" style="left: 976px; top: 80px; width: 590px; height: 226px; border: 5px solid var(--ink); background: #f5263a22"></div>
+    <div class="abs h" id="drag" style="left: 140px; top: 330px"><div class="line"><span>Drag over it.</span></div></div>
+    <div class="abs h" id="text" style="left: 140px; top: 330px"><div class="line"><span>Now it is text.</span></div></div>
+    <div class="abs h" id="yours" style="left: 140px; top: 330px"><div class="line"><span>In your language.</span></div></div>
+    <div class="abs" id="slip" style="left: 140px; top: 590px; width: 1040px; height: 190px; border-radius: 22px; background: var(--card); border: 1px solid var(--edge); box-shadow: 0 50px 120px #000a; padding: 0 48px; font: 400 40px/186px 'Martian Mono'; letter-spacing: -0.03em; overflow: hidden"><div id="fr" class="abs" style="top: 0">Le phare veille sur la mer.</div><div id="en" class="abs" style="top: 0">The lighthouse watches over the sea.</div></div>
+    <div class="fine" id="google" style="left: 146px; bottom: 58px">Google translates the text, and only after you allow it.</div>
+  </section>
+
+  <section class="scene" id="drive">
+    <div class="abs h" style="left: 110px; top: 300px; font-size: 130px"><div class="line"><span>Where did</span></div><div class="line"><span>the space</span></div><div class="line"><span>go?</span></div></div>
+    <div class="abs h ink" id="there" style="left: 110px; top: 730px; font-size: 130px"><div class="line"><span>There.</span></div></div>
+    <div class="abs" id="map" style="left: 762px; top: 270px; width: 1369px; height: 560px; transform-origin: 0 50%"></div>
+  </section>
+
+  <section class="scene" id="mix">
+    <div class="abs" id="bars" style="left: 0; right: 0; bottom: 0; height: 560px"></div>
+    <div class="abs h" style="left: 140px; top: 170px; font-size: 140px"><div class="line"><span>Every app,</span></div><div class="line"><span>its own</span></div><div class="line"><span>volume.</span></div></div>
+    <img class="shot" id="mixer" src="../out/video/pictures/mixer.webp" style="width: 990px; left: 850px; top: 130px" />
+  </section>
 
   <section class="scene" id="all">
-    <div class="abs" style="inset: 0; perspective: 1500px"><div id="wall"></div></div>
-    <div class="abs" style="inset: 0; background: radial-gradient(60% 60% at 50% 50%, #0b0b0ef2 30%, #0b0b0e73 75%, #0b0b0ed9)" id="veil"></div>
-    <div class="abs big" style="left: 0; right: 0; top: 372px; text-align: center; font-size: 190px">
-      <div class="line"><span>Sixty tools.</span></div>
-      <div class="line"><span style="color: var(--green)">One icon.</span></div>
-    </div>
+    <div class="full" style="perspective: 1500px"><div id="wall"></div></div>
+    <div class="full" style="background: radial-gradient(56% 62% at 50% 50%, #0b0b0ee8 34%, #0b0b0e4d 78%, #0b0b0ea6)" id="veil"></div>
+    <div class="abs h" id="count" style="left: 0; right: 0; top: 232px; text-align: center; font-size: 400px; letter-spacing: -0.06em; line-height: 0.95; font-variant-numeric: tabular-nums">60</div>
+    <div class="abs h" id="tools" style="left: 0; right: 0; top: 640px; text-align: center; font-size: 150px"><div class="line"><span>tools.</span></div></div>
+    <div class="abs h ink" id="icon" style="left: 0; right: 0; top: 640px; text-align: center; font-size: 150px"><div class="line"><span>One icon.</span></div></div>
   </section>
 
   <section class="scene" id="stay">
-    <img class="abs" id="night" src="../site/public/photos/lighthouse-night.webp" style="width: 1920px; top: -110px; left: 560px" />
-    <div class="abs" style="inset: 0; background: linear-gradient(90deg, #0b0b0e 30%, #0b0b0e00 70%)"></div>
-    <div class="abs big" style="left: 140px; top: 300px">
+    <img class="abs" id="milky" src="../site/scripts/demo/milkyway.jpg" style="width: 1920px; left: 0; top: -150px" />
+    <div class="full" style="background: linear-gradient(90deg, #0b0b0ee6 20%, #0b0b0e26 85%)"></div>
+    <div class="abs h" style="left: 140px; top: 250px; font-size: 176px">
       <div class="line"><span>Your files stay</span></div>
       <div class="line"><span>on your PC.</span></div>
     </div>
-    <div class="abs mid" style="left: 146px; top: 700px; color: var(--fg); font-size: 64px; display: flex; gap: 56px">
-      <div class="line"><span>No upload.</span></div><div class="line"><span>No account.</span></div><div class="line"><span>No ads.</span></div>
+    <div class="abs" style="left: 146px; top: 670px; font-size: 66px; font-weight: 600; letter-spacing: -0.03em; display: flex; gap: 56px">
+      <div class="line"><span>No account.</span></div><div class="line"><span>No ads.</span></div><div class="line"><span>No cost.</span></div>
     </div>
+    <div class="fine" style="left: 146px; bottom: 58px">Only what you choose to send leaves it.</div>
   </section>
 
   <section class="scene" id="flood">
-    <div class="abs" id="floodfill" style="width: 2600px; height: 2600px; border-radius: 50%; background: var(--green); right: -1066px; bottom: -1252px"></div>
-    <div class="abs mid" style="left: 140px; top: 116px; color: #0b0b0e"><div class="line"><span>Small on purpose.</span></div></div>
-    <div class="abs" id="nums" style="left: 140px; right: 140px; top: 320px; display: grid; grid-template-columns: 1fr 1fr; gap: 56px 90px; color: #0b0b0e"></div>
-    <div class="abs" style="left: 142px; bottom: 58px; color: #0b0b0ecc; font-size: 28px" id="measured">Measured on one Windows 11 PC, December 2026.</div>
+    <div class="abs" id="floodfill" style="width: 2600px; height: 2600px; border-radius: 50%; background: var(--fill); right: -1066px; bottom: -1252px"></div>
+    <div class="abs h" style="left: 140px; top: 110px; font-size: 104px"><div class="line"><span>Bigger inside. Still small.</span></div></div>
+    <div class="abs" id="nums" style="left: 140px; right: 140px; top: 316px; display: grid; grid-template-columns: 1fr 1fr; gap: 56px 90px"></div>
+    <div class="fine" style="left: 142px; bottom: 58px; color: #fff" id="measured"></div>
   </section>
 
   <section class="scene" id="story">
-    <div id="code"><div id="codetext"><i>/// Takes the time in: what has run out goes, and a countdown ends. One that ends out of sight is</i>
-<i>/// also told from the tray.</i>
-<b>priv</b> <b>fn</b> take_time(<b>mut</b> s: State, now_ns: u64, unix_s: i64) -&gt; Vec&lt;Ask&gt; {
-    s.now_ns = now_ns
-    s.unix_s = unix_s
-    <b>let</b> over = s.copied <b>is</b> .Some(copied) &amp;&amp; now_ns &gt;= copied.until_ns
-    <b>if</b> over {
-        s.copied = .None
-    }
-    <b>let</b> gone = s.notice <b>is</b> .Some(notice) &amp;&amp; notice.until_ns <b>is</b> .Some(until) &amp;&amp; now_ns &gt;= until
-    <b>if</b> gone {
-        s.notice = .None
-        forget_cards(<b>mut</b> s)
-    }
-    <b>if</b> s.countdown.since_ns.is_some() &amp;&amp; s.countdown.left(now_ns) == 0 {
-        s.countdown.since_ns = .None
-        s.countdown.elapsed_ns = std.u64.saturating_mul(s.countdown.minutes, MINUTE_NS)
-        s.notice = .Some(countdown_notice(s))
-<i>        // The banner pushes the cards down.</i>
-        forget_cards(<b>mut</b> s)
-        <b>if</b> !in_sight(s) {
-            <b>return</b> [.Notify(title_of(s, <u>"countdown"</u>), time_up(s.prefs.en))]
+    <div id="code"><div id="codetext"><i>/// Takes in `new`, and lets go of what lies more than
+/// `span` before it or is above `limit` bytes. The key
+/// picture at or before that time stays, so that a clip
+/// is never shorter than was asked for.</i>
+<b>pub</b> <b>fn</b> Ring.push(<b>mut</b> r: Ring, new: Picture, span: i64, limit: u64) {
+    r.items.push(new)
+    r.bytes += new.bytes
+    <b>let</b> cut = new.at - span
+    <b>while</b> Ring.first(r) <b>is</b> .Some(front) {
+        <b>let</b> late = front.at &lt; cut &amp;&amp; next_key(r) <b>is</b> .Some(key) &amp;&amp; key &lt;= cut
+        <b>if</b> front.key &amp;&amp; r.bytes &lt;= limit &amp;&amp; !late {
+            <b>break</b>
         }
-    }</div></div>
-    <div class="abs big" style="left: 140px; top: 170px; font-size: 152px">
+        r.bytes -= front.bytes
+        r.gone += 1
+    }
+    <b>if</b> r.gone &gt; 4096 &amp;&amp; r.gone * 2 &gt; r.items.len() {
+        r.items = r.items.view_of()[r.gone..].to_vec()
+        r.gone = 0
+    }
+}</div></div>
+    <div class="abs h" style="left: 140px; top: 190px; font-size: 158px">
       <div class="line"><span>Written</span></div>
-      <div class="line"><span>in Blood,</span></div>
-      <div class="line"><span>a brand-new</span></div>
-      <div class="line"><span>language.</span></div>
+      <div class="line"><span>in <span class="ink">Blood</span>,</span></div>
+      <div class="line"><span>top to tray.</span></div>
     </div>
-    <div class="abs small" style="left: 146px; top: 830px"><div class="line"><span>Inspired by and rewritten from <b style="color: var(--fg)">QUANT</b> by <b style="color: var(--fg)">noqter</b>.</span></div></div>
+    <div class="abs small" style="left: 146px; top: 740px"><div class="line"><span>A brand-new programming language.</span></div><div class="line"><span>Inspired by and rewritten from</span></div><div class="line"><span><b style="color: var(--fg)">QUANT</b> by <b style="color: var(--fg)">noqter</b>.</span></div></div>
   </section>
 
   <section class="scene" id="end">
     <div class="glow" id="endglow" style="width: 1900px; height: 1900px; left: 10px; top: -560px"></div>
-    <div class="abs" id="endmark" style="left: 840px; top: 170px; width: 240px; height: 240px; color: var(--green)"></div>
-    <div class="abs big" style="left: 0; right: 0; top: 452px; text-align: center; font-size: 230px"><div class="line"><span>Traylit</span></div></div>
-    <div class="abs small" style="left: 0; right: 0; top: 716px; text-align: center; color: var(--fg); font-size: 46px"><div class="line"><span>Free and open source. For Windows 10 and 11.</span></div></div>
-    <div class="abs mid" style="left: 0; right: 0; top: 842px; text-align: center; font-size: 66px; letter-spacing: -0.02em; color: var(--green)"><div class="line"><span>traylit.pranshubasak.site</span></div></div>
+    <div class="abs" id="endmark" style="left: 850px; top: 120px; width: 220px; height: 220px; color: var(--ink)"></div>
+    <div class="abs h" style="left: 0; right: 0; top: 374px; text-align: center; font-size: 236px"><div class="line"><span>BloodTray <span class="ink">1.0</span></span></div></div>
+    <div class="abs" style="left: 0; right: 0; top: 652px; text-align: center; font-size: 46px"><div class="line"><span>Free and open source. For Windows 10 and 11.</span></div></div>
+    <div class="abs h" style="left: 0; right: 0; top: 776px; text-align: center; font-size: 78px; letter-spacing: -0.025em"><div class="line"><span>bloodtray.pranshubasak.site</span></div></div>
+    <div class="abs" style="left: 0; right: 0; top: 944px; text-align: center; font-size: 32px; color: var(--dim)"><div class="line"><span>Known until now as Traylit.</span></div></div>
   </section>
 
-  <div id="bar"><div class="tray" id="tray"></div><div class="clock">7:00 PM<br />12/26/2026</div></div>
+  <div id="bar"><div class="tray" id="tray"></div><div class="clock">7:00 PM<br />12/31/2026</div></div>
+  <svg class="full" id="trace" viewBox="0 0 1920 1080" width="1920" height="1080" fill="none"><path id="pulse" stroke="#f5263a" stroke-width="9" stroke-linejoin="round" stroke-linecap="round" /></svg>
   <svg class="abs" id="cursor" width="64" height="64" viewBox="0 0 24 24" style="left: 0; top: 0"><path d="M4 2l15 11.2-6.6.9 3.8 7-2.7 1.4-3.8-7.1L4 20z" fill="#fff" stroke="#0b0b0e" stroke-width="1.2" stroke-linejoin="round" /></svg>
 </div>
 <script src="film.js"></script>
