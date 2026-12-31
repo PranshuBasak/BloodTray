@@ -1,0 +1,254 @@
+namespace bloodtray.app
+
+// What the user does on the pages of recording and clipping, and what comes back from the thread that records.
+
+/// The monitor that a source is on, 0 for a window.
+priv fn record_monitor(source: bloodtray.record.Source) -> u64 {
+    match source {
+        .Monitor(n) => n,
+        .PartOf { monitor, .. } => monitor,
+        _ => 0,
+    }
+}
+
+/// Everything before an order: the newest settings, and where the files go.
+priv fn record_brief(mut s: State) -> Vec<Ask> {
+    let asks: Vec<Ask> = [.Record(.Do(.Folder(results_folder(s))))]
+    asks.append_move(record_send(mut s))
+    asks
+}
+
+priv fn record_send(mut s: State) -> Vec<Ask> {
+    if !s.record.unsent {
+        return []
+    }
+    s.record.unsent = false
+    s.record.send_at = 0
+    [.Record(.Do(.Options(s.record.options.clone())))]
+}
+
+priv fn update_record(mut s: State, move msg: RecordMsg) -> Vec<Ask> {
+    match move msg {
+        .Began => record_begin(mut s),
+        .News(news) => record_news(mut s, move news),
+        .Sources(sources) => {
+            s.record.sources = .Some(move sources)
+            []
+        }
+        .Record => record_toggle(mut s),
+        .Pause => {
+            if !s.record.view.recording {
+                return []
+            }
+            let on = !s.record.view.paused
+            s.record.view.paused = on
+            [.Record(.Do(.Pause(on)))]
+        }
+        .Clips => {
+            let on = !s.record.view.clips
+            s.record.view.clips = on
+            s.record.trouble = .None
+            if on {
+                let asks = record_brief(mut s)
+                asks.push(.Record(.Do(.Clips(true))))
+                asks
+            } else {
+                [.Record(.Do(.Clips(false)))]
+            }
+        }
+        .Clip => {
+            s.record.trouble = .None
+            let asks = record_brief(mut s)
+            asks.push(.Record(.Do(.Clip)))
+            asks
+        }
+        .Set(options) => record_set(mut s, move options),
+        .Send => record_send(mut s),
+        .Tab(tab) => {
+            if open_id(s) == "clipping" {
+                s.record.clip_tab = tab
+            } else {
+                s.record.tab = tab
+            }
+            s.record.list = .None
+            s.record.listening = .None
+            []
+        }
+        .List(list) => {
+            s.record.list = if s.record.list == .Some(list) { .None } else { .Some(list) }
+            // What is open changes all the time.
+            if s.record.list.is_some() && (list == .Source || list == .Output || list == .Input) { [.Record(.Sources)] } else { [] }
+        }
+        .Advanced => {
+            s.record.advanced = !s.record.advanced
+            s.record.list = .None
+            []
+        }
+        .Refresh => [.Record(.Sources)],
+        .Key(action) => match action {
+            bloodtray.record.RECORD_KEY => update_record(mut s, .Record),
+            bloodtray.record.CLIPS_KEY => update_record(mut s, .Clips),
+            bloodtray.record.CLIP_KEY => update_record(mut s, .Clip),
+            bloodtray.record.PAUSE_KEY => update_record(mut s, .Pause),
+            _ => [],
+        },
+        .Listen(action) => {
+            s.record.listening = if s.record.listening == .Some(action) { .None } else { .Some(action) }
+            []
+        }
+        .Heard(text) => record_heard(mut s, text),
+        .ClearKey(action) => {
+            let options = s.record.options.clone()
+            if action < options.keys.len() {
+                options.keys[action] = ""
+            }
+            record_set(mut s, move options)
+        }
+        .UsualKeys => {
+            let options = s.record.options.clone()
+            let usual = bloodtray.record.Options {}
+            options.keys = usual.keys.clone()
+            record_set(mut s, move options)
+        }
+        .Refused(actions) => {
+            s.record.refused = move actions
+            []
+        }
+        .PickPart => {
+            if s.record.view.recording {
+                return []
+            }
+            s.record.pick = .Some(record_monitor(s.record.options.source))
+            s.record.list = .None
+            // The window would be in the way of what is to be recorded.
+            s.visible = false
+            [.ShowWindow(false)]
+        }
+        .Picked(part) => {
+            let asks = show_window(mut s)
+            if part is .Some(one) {
+                let options = s.record.options.clone()
+                options.source = .PartOf { monitor: record_monitor(options.source), part: one }
+                asks.append_move(record_set(mut s, move options))
+            }
+            asks
+        }
+        .Show => if s.record.saved is .Some((path, _)) { [.Reveal(path.clone())] } else { [] },
+    }
+}
+
+/// Reads the settings, takes the shortcuts, and switches clips on if the user has asked for that at each start.
+priv fn record_begin(mut s: State) -> Vec<Ask> {
+    s.record.begun = true
+    s.record.options = bloodtray.record.read_options(s.prefs.options)
+    s.record.keys_due = true
+    s.record.unsent = true
+    let asks = record_brief(mut s)
+    if s.record.options.at_start {
+        asks.push(.Record(.Do(.Clips(true))))
+    }
+    asks
+}
+
+priv fn record_toggle(mut s: State) -> Vec<Ask> {
+    s.record.trouble = .None
+    if s.record.view.recording {
+        // At once, so that a second press does not begin one again.
+        s.record.view.recording = false
+        s.record.view.paused = false
+        return [.Record(.Do(.Record(false)))]
+    }
+    let asks = record_brief(mut s)
+    asks.push(.Record(.Do(.Record(true))))
+    s.record.view.recording = true
+    s.record.view.paused = false
+    s.record.view.elapsed = 0
+    s.record.saved = .None
+    // Without a tray icon there would be no way back.
+    if s.record.options.hide && s.tray && s.visible {
+        asks.append_move(hide_window(mut s))
+    }
+    asks
+}
+
+/// Takes over new settings, keeps them, and has the worker get them once they have settled.
+priv fn record_set(mut s: State, move options: bloodtray.record.Options) -> Vec<Ask> {
+    bloodtray.record.normalize(mut options)
+    if options.keys != s.record.options.keys {
+        s.record.keys_due = true
+    }
+    // The source and the picture of a file stay as they are to its end.
+    if s.record.view.recording {
+        options.source = s.record.options.source
+        options.record = s.record.options.record.clone()
+        options.encoder = s.record.options.encoder.clone()
+    }
+    s.record.options = move options
+    s.record.unsent = true
+    s.record.send_at = 0
+    bloodtray.record.write_options(mut s.prefs.options, s.record.options)
+    [.SavePrefs]
+}
+
+/// The key that was pressed for a shortcut. One that another action has already goes from there.
+priv fn record_heard(mut s: State, text: str) -> Vec<Ask> {
+    let .Some(action) = s.record.listening else { return [] }
+    s.record.listening = .None
+    let options = s.record.options.clone()
+    if text.is_empty() || action >= options.keys.len() || bloodtray.record.binding(action, text).is_none() {
+        return []
+    }
+    for i in 0..options.keys.len() {
+        if options.keys[i] == text {
+            options.keys[i] = ""
+        }
+    }
+    options.keys[action] = text.clone()
+    record_set(mut s, move options)
+}
+
+/// How long the word that a file is saved shows.
+priv const RECORD_SAVED_NS: u64 = 4_000_000_000
+
+/// Whether a page of this area is on screen, which says itself what is the matter.
+priv fn record_in_sight(s: State) -> bool {
+    in_sight(s) && s.page == .Tool && bloodtray.core.in_record(open_id(s))
+}
+
+priv fn record_news(mut s: State, move news: bloodtray.record.News) -> Vec<Ask> {
+    match move news {
+        .View(view) => {
+            s.record.view = move view
+            []
+        }
+        .Saved { path, clip } => {
+            let asks: Vec<Ask> = []
+            if !record_in_sight(s) && in_sight(s) && s.notice.is_none() {
+                s.notice = .Some(Notice {
+                    text: tr(s.prefs.en, "Uloženo do knihovny", "Saved to library"),
+                    tone: .Good,
+                    until_ns: .Some(s.now_ns + RECORD_SAVED_NS),
+                })
+                forget_cards(mut s)
+            }
+            if s.prefs.reveal_result && !clip {
+                asks.push(.Reveal(path.clone()))
+            }
+            s.record.saved = .Some((move path, clip))
+            if s.page == .Library {
+                asks.append_move(open_library(mut s))
+            }
+            asks
+        }
+        .Trouble(trouble) => {
+            s.record.trouble = .Some(trouble)
+            if record_in_sight(s) {
+                return []
+            }
+            let words = record_trouble(s.prefs.en, trouble)
+            s.notice = .Some(Notice { text: words.clone(), tone: .Bad })
+            forget_cards(mut s)
+            if in_sight(s) { [] } else { [.Notify("BloodTray", words)] }
+        }
+    }
+}

@@ -33,6 +33,7 @@ pub extern service HostSys {
     fn limit(width: u32, height: u32, maximizable: u32) = "bloodtray_host_limit"
     fn language() -> u32 = "bloodtray_host_language"
     fn notify(title: [u8], text: [u8]) -> u32 = "bloodtray_host_notify"
+    fn tip(text: [u8]) -> u32 = "bloodtray_host_tip"
     fn held_keys() -> u32 = "bloodtray_host_held_keys"
     fn prepare(x: i32, y: i32, flags: u32) = "bloodtray_host_prepare"
     fn corner() -> u64 = "bloodtray_host_corner"
@@ -274,6 +275,12 @@ pub fn display_language() -> u32 needs { HostSys } {
 /// notifications off.
 pub fn notify(title: str, text: str) -> bool needs { HostSys } {
     HostSys.notify(std.bytes.of_str(title), std.bytes.of_str(text)) != 0
+}
+
+/// Gives the tray icon another tooltip, of at most 127 UTF-16 units. False if Windows refused it, as it does
+/// without an icon; one that comes later has it.
+pub fn set_tip(text: str) -> bool needs { HostSys } {
+    HostSys.tip(std.bytes.of_str(text)) != 0
 }
 
 /// Shows `text` in a message box titled BloodTray and waits until it is closed.

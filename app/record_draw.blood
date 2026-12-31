@@ -1,0 +1,131 @@
+namespace bloodtray.app
+
+// How recording and clipping look: the tab where they begin and end.
+
+priv fn draw_record(s: State, mut v: ui.View<Msg>, clips: bool, compact: bool, width: f32) {
+    let en = s.prefs.en
+    let names: Vec<str> = ["Start", "Video", tr(en, "Zvuk", "Audio")]
+    if clips {
+        names.push(tr(en, "Paměť", "Buffer"))
+    }
+    names.push(tr(en, "Zkratky", "Keys"))
+    let tab = std.num.min(if clips { s.record.clip_tab } else { s.record.tab }, names.len() - 1)
+    // Each row of choices in a column of its own, as they are all called the same.
+    v.col("tabs", ui.Box {}) { mut v =>
+        choices(mut v, names, tab, compact, { i => Msg.Record(.Tab(i)) })
+    }
+    if tab == names.len() - 1 {
+        draw_record_keys(s, mut v, compact, width)
+    } else {
+        match tab {
+            1 => draw_record_video(s, mut v, clips, compact, width),
+            2 => draw_record_audio(s, mut v, compact, width),
+            3 => draw_clip_buffer(s, mut v, compact, width),
+            _ => if clips { draw_clip_start(s, mut v, compact, width) } else { draw_record_start(s, mut v, compact, width) },
+        }
+    }
+}
+
+/// What records now, with a red dot, on both pages. So nobody records without knowing.
+priv fn draw_record_light(s: State, mut v: ui.View<Msg>, words: str, on: bool, compact: bool, width: f32) {
+    let font = bold(if compact { 14.0 } else { 17.0 })
+    let st = text_style(mut v, font, if on { ink() } else { muted() })
+    let dot = v.style(ui.Style { bg: .Some(if on { accent_ink() } else { rgb(80, 80, 90) }), radius: 5.0 })
+    v.row("light", ui.Box { min_h: if compact { 24.0 } else { 32.0 }, align: .Center, gap: 9.0 }) { mut v =>
+        v.rect("dot", ui.Box { w: .Fixed(10.0), h: .Fixed(10.0), style: dot })
+        v.col("words", ui.Box {}) { mut v =>
+            v.text("state", fit(mut v, words, font, width - 24.0), st)
+        }
+    }
+}
+
+/// The label of a button and the shortcut that does the same.
+priv fn record_with_key(s: State, words: str, action: u64) -> str {
+    let key = s.record.options.keys[action].clone()
+    if key.is_empty() || s.record.refused.contains(action) { words.clone() } else { "$words  ·  $key" }
+}
+
+priv fn draw_record_start(s: State, mut v: ui.View<Msg>, compact: bool, width: f32) {
+    let en = s.prefs.en
+    let r = s.record.view
+    let o = s.record.options
+    let height = button_height(compact) + 4.0
+    let state = if r.recording && r.recovering {
+        tr(en, "Obraz zmizel, čekám na něj…", "The picture is gone, waiting for it…")
+    } else if r.recording && !r.ready && !r.paused {
+        tr(en, "Připravuji…", "Getting ready…")
+    } else if r.recording {
+        "${if r.paused { tr(en, "Pozastaveno", "Paused") } else { tr(en, "Nahrává se", "Recording") }} · ${record_time(r.elapsed)}"
+    } else {
+        "${record_source_name(s)} · ${record_sound_name(en, o)}"
+    }
+    draw_record_light(s, mut v, state, r.recording, compact, width)
+    if r.recording {
+        v.row("buttons", ui.Box { gap: BUTTON_GAP }) { mut v =>
+            let pause = if r.paused { tr(en, "Pokračovat", "Go on") } else { tr(en, "Pozastavit", "Pause") }
+            action(mut v, "pause", if compact { pause.clone() } else { record_with_key(s, pause, bloodtray.record.PAUSE_KEY) }, .Plain, true, height, compact, .Record(.Pause))
+            let stop = tr(en, "Zastavit záznam", "Stop recording")
+            action(mut v, "stop", if compact { stop.clone() } else { record_with_key(s, stop, bloodtray.record.RECORD_KEY) }, .Primary, true, height, compact, .Record(.Record))
+        }
+    } else {
+        action(mut v, "start", record_with_key(s, tr(en, "Spustit záznam", "Start recording"), bloodtray.record.RECORD_KEY), .Primary, true, height, compact, .Record(.Record))
+    }
+    if r.clips {
+        record_hint(mut v, "clips too", "${tr(en, "Běží i klipy", "Clips are on too")}: ${record_clips_state(s)}", compact)
+    }
+    draw_record_end(s, mut v, compact, width)
+    let q = o.record
+    record_hint(mut v, "quality", "${record_quality_name(en, q)} · ${tr(en, "asi", "about")} ${bloodtray.record.minute_megabytes(q.bitrate)} MB/min", compact)
+    draw_record_folder(s, mut v, "Recordings", compact, width)
+    if r.recording && r.codec != 0 {
+        record_hint(mut v, "encoder", "${tr(en, "Kóduje", "Encoded by")}: ${record_codec_name(en, r.codec)}", compact)
+    }
+}
+
+priv fn draw_clip_start(s: State, mut v: ui.View<Msg>, compact: bool, width: f32) {
+    let en = s.prefs.en
+    let r = s.record.view
+    let o = s.record.options
+    draw_record_light(s, mut v, record_clips_state(s), r.clips && !r.asleep, compact, width)
+    draw_switch(mut v, "clips", tr(en, "Klipy", "Clips"),
+        "${tr(en, "Posledních", "The last")} ${o.seconds} s · ${record_source_name(s)} · ${record_sound_name(en, o)}", r.clips, compact, .Record(.Clips))
+    let height = button_height(compact) + 4.0
+    let words = if r.saving > 0 { tr(en, "Ukládám…", "Saving…") } else { "${tr(en, "Uložit posledních", "Save the last")} ${o.seconds} s" }
+    action(mut v, "save", record_with_key(s, words, bloodtray.record.CLIP_KEY), .Primary, r.clips && r.ready && !r.asleep && r.saving == 0, height, compact, .Record(.Clip))
+    if r.recording {
+        record_hint(mut v, "recording too", "${tr(en, "Běží i záznam", "A recording is running too")} · ${record_time(r.elapsed)}", compact)
+    }
+    draw_record_end(s, mut v, compact, width)
+    record_switch(mut v, "at start", tr(en, "Zapnout klipy při každém spuštění", "Turn clips on at every start"),
+        tr(en, "Jinak zůstanou vypnuté, dokud je nezapneš.", "Otherwise they stay off until you turn them on."), o.at_start, compact, bloodtray.record.Options { at_start: !o.at_start, ..o.clone() })
+    let q = bloodtray.record.quality_for(o, .Clips)
+    record_hint(mut v, "quality", record_quality_name(en, q), compact)
+    draw_record_folder(s, mut v, "Clips", compact, width)
+    record_hint(mut v, "about", tr(en, "Posledních pár vteřin je jen v paměti. Na disk se zapíše, až když uložíš klip.", "The last seconds are only in memory. Nothing goes to the disk until you save a clip."), compact)
+}
+
+/// How the last thing ended.
+priv fn draw_record_end(s: State, mut v: ui.View<Msg>, compact: bool, width: f32) {
+    let en = s.prefs.en
+    if s.record.trouble is .Some(trouble) {
+        record_say(mut v, "trouble", record_trouble(en, trouble), alarm(), compact)
+    }
+    let .Some((path, _)) = s.record.saved else { return }
+    let side: f32 = if compact { 104.0 } else { 140.0 }
+    let font = regular(body_size(compact))
+    let st = text_style(mut v, font, good())
+    v.row("saved", ui.Box { align: .Center, gap: 8.0 }) { mut v =>
+        v.col("name", ui.Box {}) { mut v =>
+            v.text("words", fit(mut v, "${tr(en, "Uloženo", "Saved")}: ${record_file_name(path)}", font, width - side - 12.0), st)
+        }
+        v.col("show", ui.Box { w: .Fixed(side) }) { mut v =>
+            action(mut v, "button", tr(en, "Ukázat soubor", "Show file"), .Plain, true, if compact { 28.0 } else { 34.0 }, compact, .Record(.Show))
+        }
+    }
+}
+
+/// Where the files go.
+priv fn draw_record_folder(s: State, mut v: ui.View<Msg>, name: str, compact: bool, width: f32) {
+    let folder = inside(results_folder(s), name)
+    cut_line(mut v, Line { key: "folder", text: folder.clone(), full: folder, size: if compact { 12.0 } else { 13.0 }, color: muted(), room: width - 2.0, middle: true })
+}

@@ -895,9 +895,10 @@ test "the limits of a number and the kind of a tool come from the catalogue" {
         assert rig.app.state.form.mode == "12"
 
         // A file tool that is not ported gets no page of one, and a ported one of another kind none.
-        let capture = index_of(rig, "capture")
+        put_record_later(mut rig.app.state)
+        let capture = index_of(rig, "capture later")
         rig.app.state.tools[capture].kind = "file"
-        open_page(mut rig, "capture")
+        open_page(mut rig, "capture later")
         assert shows(rig, "Coming in a later version") && !has_button(rig, "Select or drop a file")
         rig.app.state.tools[volume].kind = "studio"
         open_page(mut rig, "volume")

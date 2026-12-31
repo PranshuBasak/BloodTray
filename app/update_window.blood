@@ -108,7 +108,7 @@ priv fn handle_host(mut s: State, event: bloodtray.host.Event) -> Vec<Ask> {
             "shot" => update_desk(mut s, .Shot(.Hotkey)),
             "cover" => update_desk(mut s, .CoverSwitch),
             "quit" => [.Quit],
-            _ => [],
+            _ => record_tray_chosen(mut s, action),
         },
         .Hotkey { id } => if id == SHOW_HOTKEY { show_window(mut s) } else { [] },
         .ShowRequested => show_window(mut s),

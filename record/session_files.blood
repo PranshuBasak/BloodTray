@@ -1,0 +1,175 @@
+namespace bloodtray.record
+
+// The files of the session: a recording and clips begin, go on, end, and get their names.
+
+/// The recording begins, or goes on after a pause, with this picture.
+priv fn start_or_resume(mut s: Session, open: Opened, picture: Picture, mut news: Vec<News>) needs { Studio, std.sys.Fs } {
+    let rec = std.mem.replace(mut s.rec, .None)
+    if move rec is .Some(one) {
+        if one.phase == .Resuming {
+            one.phase = .Running
+            one.since = picture.at
+        }
+        s.rec = .Some(move one)
+        return
+    }
+    let made = new_file(s, open, false, s.o.record.bitrate, mut news)
+    if move made is .Some(file) {
+        if s.sound != 0 {
+            Studio.save_sound(file.save, s.sound, picture.at)
+        }
+        s.rec = .Some(Recording { file: move file, phase: .Running, before: 0, since: picture.at })
+        if s.o.sounds {
+            Studio.cue(.Start, s.o.cue_volume)
+        }
+    } else {
+        s.recording = false
+        s.untold = true
+        show_own(mut s)
+    }
+}
+
+/// Begins a file, under a name that is free.
+priv fn new_file(s: Session, open: Opened, clip: bool, bitrate: u64, mut news: Vec<News>) -> Option<File> needs { Studio, std.sys.Fs } {
+    let folder = std.path.join_in(.Windows, s.folder, if clip { "Clips" } else { "Recordings" })
+    if s.folder.is_empty() || (try std.sys.Fs.make_dir_all(folder)).is_err() {
+        news.push(.Trouble(.NoFolder))
+        return .None
+    }
+    let app = if s.o.name_app { app_label(Studio.front(0, 0).path) } else { "" }
+    let name = "BloodTray ${if clip { "Clip" } else { "Recording" }} $app${Studio.stamp()}"
+    let base = std.path.join_in(.Windows, folder, name)
+    let target = ""
+    for i in 1u64..1000 {
+        target = if i == 1 { base.clone() } else { "$base ($i)" }
+        if !there("$target.mp4") && !there("$target.mp4.part") {
+            break
+        }
+    }
+    let part = "$target.mp4.part"
+    let save = Studio.save_open(Target {
+        path: part.clone(),
+        width: open.width,
+        height: open.height,
+        codec: open.codec,
+        fps: s.take.fps,
+        bitrate,
+        audio_rate: s.o.audio_rate,
+        sound: s.sound != 0,
+    })
+    if save == 0 {
+        news.push(.Trouble(.CannotWrite))
+        return .None
+    }
+    let state = Studio.save_state(save)
+    if state.room >= 0 && state.room < LEAST_ROOM {
+        Studio.save_close(save)
+        news.push(.Trouble(.DiskFull))
+        return .None
+    }
+    .Some(File { save, part, target, clip })
+}
+
+priv fn there(path: str) -> bool needs { std.sys.Fs } {
+    (try std.sys.Fs.exists(path)).ok() ?? true
+}
+
+priv fn save_clip(mut s: Session, mut news: Vec<News>) needs { Studio, std.sys.Fs } {
+    s.clip_wanted = false
+    let .Some(open) = s.open else { return }
+    let .Some(first) = s.ring.first() else { return }
+    let .Some(last) = s.ring.last() else { return }
+    let end = Studio.now() - s.take.zero
+    if new_file(s, open, true, s.take.bitrate, mut news) is .Some(file) {
+        Studio.save_video(file.save, open.handle, first.id, last.id + 1)
+        if s.sound != 0 {
+            Studio.save_sound(file.save, s.sound, first.at)
+        }
+        Studio.save_end(file.save, end)
+        s.files.push(File { save: file.save, part: file.part.clone(), target: file.target.clone(), clip: true })
+    }
+}
+
+/// Ends the recording at its limit, and before a disk that is full or too slow loses it.
+priv fn look_after_recording(mut s: Session, mut news: Vec<News>) needs { Studio } {
+    let .Some(rec) = s.rec else { return }
+    let state = Studio.save_state(rec.file.save)
+    let why: Option<Trouble> = if state.status != 0 {
+        // Why comes with the file.
+        let _ = end_recording(mut s, true)
+        return
+    } else if state.backlog > MOST_BACKLOG {
+        .Some(.DiskSlow)
+    } else if state.room >= 0 && state.room < LEAST_ROOM {
+        .Some(.DiskFull)
+    } else {
+        .None
+    }
+    if why is .Some(reason) {
+        let _ = end_recording(mut s, true)
+        news.push(.Trouble(reason))
+    } else if s.o.limit_minutes > 0 && length_of(s) >= s.o.limit_minutes.to_i64() * 60 * SECOND {
+        let _ = end_recording(mut s, true)
+    }
+}
+
+priv fn look_after_sound(s: Session, mut news: Vec<News>) needs { Studio } {
+    if s.sound == 0 {
+        return
+    }
+    let lost = Studio.sound_news(s.sound)
+    if lost & 1 != 0 {
+        news.push(.Trouble(.SoundLost))
+    }
+    if lost & 2 != 0 {
+        news.push(.Trouble(.MicLost))
+    }
+    let most = s.o.memory * 1024 * 1024 / BLOCK_BYTES / 2
+    Studio.sound_keep(s.sound, if s.clips { std.num.min((s.o.seconds + 1) * 50, most) } else { 100 })
+}
+
+/// Names the files that are whole, and says which failed.
+priv fn look_after_files(mut s: Session, mut news: Vec<News>) needs { Studio, std.sys.Fs } {
+    let open: Vec<File> = []
+    for file in std.mem.replace(mut s.files, []) {
+        let state = Studio.save_state(file.save)
+        if state.status == 0 {
+            open.push(File { save: file.save, part: file.part.clone(), target: file.target.clone(), clip: file.clip })
+            continue
+        }
+        Studio.save_close(file.save)
+        if state.status == 1 {
+            news.push(name_file(s, file))
+        } else {
+            // It never got its end, without which nothing can play it.
+            // If it cannot go, its name still says that it is unfinished.
+            let _ = (try std.sys.Fs.remove(file.part)).is_ok()
+            news.push(.Trouble(match state.status {
+                // ERROR_DISK_FULL and ERROR_HANDLE_DISK_FULL
+                -2147024784 | -2147024857 => .DiskFull,
+                -23 => .TooEarly,
+                _ => .CannotWrite,
+            }))
+        }
+    }
+    s.files = move open
+}
+
+/// Gives a whole file its name. Another one may have come to have it since.
+priv fn name_file(s: Session, file: File) -> News needs { Studio } {
+    for i in 1u64..1000 {
+        let path = if i == 1 { "${file.target}.mp4" } else { "${file.target} ($i).mp4" }
+        let code = Studio.publish(file.part, path)
+        if code == 1 {
+            if file.clip && s.o.sounds {
+                Studio.cue(.Saved, s.o.cue_volume)
+            }
+            return .Saved { path, clip: file.clip }
+        }
+        if code < 0 {
+            break
+        }
+    }
+    // It stays under the name that it has, and is whole.
+    .Saved { path: file.part.clone(), clip: file.clip }
+}

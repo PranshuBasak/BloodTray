@@ -184,6 +184,7 @@ priv fn launch(render: bool, args: Vec<str>) -> u8 needs { ui.WindowHost, bloodt
             desk_pictured(mut state, args)
             sound_pictured(mut state)
             link_pictured(mut state, args)
+            record_pictured(mut state, args)
         }
         .Some(.Images) => { state.category = IMAGES }
         .None => {}
@@ -428,6 +429,10 @@ priv fn show(mut p: Program, render: bool, data: str, bitmaps: Vec<IconBitmap>, 
             }
             // The icon can come after the start.
             p.state.tray = bloodtray.host.has_tray()
+            if record_tray(mut p.state) is .Some((tip, items)) {
+                let _ = bloodtray.host.set_tip(tip)
+                bloodtray.host.tray_menu(items)
+            }
             if write_prefs(mut p.driver, p.state.prefs, data, std.sys.Clock.now()) is .Some(failure) {
                 news.push(failure.clone())
             }
