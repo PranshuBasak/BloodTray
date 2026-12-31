@@ -277,11 +277,15 @@ priv fn roll(mut s: Camera, places: Places, area: traylit.win.Area, quick: bool,
         child.abort()
         end_feed(move feed)
         if ended != .Stopped {
+            // The last line alone only says that it failed, the ones before it say why.
+            let last: Vec<str> = []
             for line in std.text.lines(log) {
                 if !line.trim().is_empty() {
-                    s.said = "${line.trim()}"
+                    last.push("${line.trim()}")
                 }
             }
+            let from = if last.len() > 3 { last.len() - 3 } else { 0 }
+            s.said = std.text.join(last[from..].to_vec(), " / ")
         }
         if move frame is .Some(o) {
             o.close()
