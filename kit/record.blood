@@ -61,7 +61,7 @@ priv fn reel_area(r: Reel) -> traylit.win.Area needs { traylit.win.ScreenSys } {
 /// monitor and needs its corner in `area` to be that of the monitor.
 priv fn reel_args(r: Reel, area: traylit.win.Area, encoder: str, quick: bool, folder: str, path: str) -> Vec<str> {
     let size = "${area.w}x${area.h}"
-    let args: Vec<str> = ["-hide_banner", "-loglevel", "info", "-nostats", "-y", "-thread_queue_size", "64"]
+    let args: Vec<str> = ["-hide_banner", "-loglevel", "info", "-nostats", "-y"]
     if quick {
         args.append_move(["-f", "lavfi", "-i", "ddagrab=framerate=${r.fps}:draw_mouse=${if r.cursor { "1" } else { "0" }}:offset_x=${area.x}:offset_y=${area.y}:video_size=$size,hwdownload,format=bgra"])
     } else {
@@ -69,7 +69,7 @@ priv fn reel_args(r: Reel, area: traylit.win.Area, encoder: str, quick: bool, fo
     }
     let sound = r.system || r.mic
     if sound {
-        args.append_move(["-thread_queue_size", "1024", "-f", "f32le", "-ar", "48000", "-ac", "2", "-i", "pipe:0", "-map", "0:v", "-map", "1:a", "-c:a", "aac", "-b:a", "192k"])
+        args.append_move(["-f", "f32le", "-ar", "48000", "-ac", "2", "-i", "pipe:0", "-map", "0:v", "-map", "1:a", "-c:a", "aac", "-b:a", "192k"])
     }
     let scale = if r.height > 0 && r.height < area.h.to_i64() { "scale=-2:${r.height / 2 * 2}," } else { "" }
     args.append_move(["-vf", "${scale}format=${if encoder == "libx264" { "yuv420p" } else { "nv12" }}", "-c:v", encoder.clone()])
