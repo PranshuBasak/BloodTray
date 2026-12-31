@@ -432,7 +432,7 @@ priv fn draw_microphone_listening(s: State, mut v: ui.View<Msg>, view: traylit.s
     }
     draw_sound_device(s, mut v, "listen", tr(en, "Přehrát do", "Listen on"), m.output, view.outputs, "", compact, width)
     draw_sound_number(s, mut v, .ListenLevel, tr(en, "Hlasitost", "Volume"), compact, width)
-    sound_switch(mut v, "hush", tr(en, "Potlačit šum", "Noise filter"), m.hush, compact, .Sound(.Microphone(.Hush(!m.hush))))
+    sound_switch(s, mut v, "hush", tr(en, "Potlačit šum", "Noise filter"), m.hush, compact, .Sound(.Microphone(.Hush(!m.hush))))
     draw_microphone_button(s, mut v, view, compact, width)
     if view.muted {
         sound_note(mut v, "muted", tr(en, "Nejdřív zapni mikrofon na kartě Hlasitost.", "Unmute the microphone in Levels first."), sound_gold(), compact)

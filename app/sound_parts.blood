@@ -124,9 +124,8 @@ priv fn sound_toggle(mut v: ui.View<Msg>, key: str, words: str, name: str, on: b
 }
 
 /// A line with a box that is ticked or not.
-priv fn sound_switch(mut v: ui.View<Msg>, key: str, name: str, on: bool, compact: bool, move msg: Msg) {
+priv fn sound_switch(s: State, mut v: ui.View<Msg>, key: str, name: str, on: bool, compact: bool, move msg: Msg) {
     let st = text_style(mut v, regular(body_size(compact)), ink())
-    let mark = text_style(mut v, bold(12.0), background())
     let look = v.style(ui.Style { bg: .Some(if on { accent() } else { rgb(14, 14, 17) }), border_w: 1.0, border: .Some(if on { accent() } else { rgb(110, 110, 122) }), radius: 5.0 })
     v.stack(key, ui.Box { h: .Fixed(if compact { 26.0 } else { 30.0 }) }) { mut v =>
         hit_area(mut v, name, ui.Style { pressed_border: .Some(ink()), border_w: 1.0, border: .Some(ui.Color.clear()), radius: 7.0 }, move msg)
@@ -135,7 +134,7 @@ priv fn sound_switch(mut v: ui.View<Msg>, key: str, name: str, on: bool, compact
             v.decorative()
             v.row("box", ui.Box { w: .Fixed(18.0), h: .Fixed(18.0), align: .Center, justify: .Center, style: look }) { mut v =>
                 if on {
-                    v.text("mark", "✓", mark)
+                    draw_icon(mut v, s.icons, "picked", 13.0)
                 }
             }
             v.col("words", ui.Box {}) { mut v => v.text("name", name, st) }

@@ -140,7 +140,7 @@ priv fn draw_mixer(s: State, mut v: ui.View<Msg>, compact: bool, width: f32) {
         v.col("windows", ui.Box { w: .Hug }) { mut v => v.text("words", "Windows  0–100 %", plain) }
         v.col("boost", ui.Box { w: .Hug }) { mut v => v.text("words", tr(en, "Zesílení  101–200 %", "Boost  101–200 %"), boost) }
     }
-    sound_switch(mut v, "active", tr(en, "Jen aktivní aplikace", "Only active apps"), m.only_active, compact, .Sound(.Mixer(.OnlyActive(!m.only_active))))
+    sound_switch(s, mut v, "active", tr(en, "Jen aktivní aplikace", "Only active apps"), m.only_active, compact, .Sound(.Mixer(.OnlyActive(!m.only_active))))
     let shown: u64 = 0
     for row in view.rows {
         if m.only_active && !row.active {

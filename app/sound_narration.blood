@@ -282,9 +282,9 @@ priv fn draw_narration(s: State, mut v: ui.View<Msg>, compact: bool, width: f32)
     draw_sound_meter(s, mut v, n.level, s.sound.turns < n.clipped, compact, width)
     draw_sound_number(s, mut v, .NarrationGain, tr(en, "Zesílení", "Gain"), compact, width)
     v.row("care", ui.Box { gap: 6.0 }) { mut v =>
-        sound_switch(mut v, "hush", tr(en, "Bez šumu", "Noise removal"), n.hush, compact, .Sound(.Narration(.Hush(!n.hush))))
-        sound_switch(mut v, "low cut", tr(en, "Bez hučení", "Low cut"), n.low_cut, compact, .Sound(.Narration(.LowCut(!n.low_cut))))
-        sound_switch(mut v, "leveler", tr(en, "Vyrovnat", "Leveler"), n.leveler, compact, .Sound(.Narration(.Leveler(!n.leveler))))
+        sound_switch(s, mut v, "hush", tr(en, "Bez šumu", "Noise removal"), n.hush, compact, .Sound(.Narration(.Hush(!n.hush))))
+        sound_switch(s, mut v, "low cut", tr(en, "Bez hučení", "Low cut"), n.low_cut, compact, .Sound(.Narration(.LowCut(!n.low_cut))))
+        sound_switch(s, mut v, "leveler", tr(en, "Vyrovnat", "Leveler"), n.leveler, compact, .Sound(.Narration(.Leveler(!n.leveler))))
     }
     let height = button_height(compact)
     v.row("buttons", ui.Box { gap: BUTTON_GAP }) { mut v =>
