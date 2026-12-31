@@ -6,7 +6,7 @@
 [![BloodTray on Product Hunt](https://api.producthunt.com/widgets/embed-image/v1/featured.svg?post_id=1384097&theme=light)](https://www.producthunt.com/products/traylit)
 [![BloodTray on BloodBank](https://bank.bloodpkgs.org/badge/apps/traylit.svg)](https://bank.bloodpkgs.org/)
 
-A Windows tray app with many small tools, 60 of 103 so far.
+A Windows tray app with 103 small tools. Until version 1.0 it was called Traylit.
 [traylit.pranshubasak.site](https://traylit.pranshubasak.site)
 
 **Inspired by and rewritten from [QUANT](https://github.com/noqter/QUANT) by
@@ -17,7 +17,7 @@ A Windows tray app with many small tools, 60 of 103 so far.
 [Blood](https://github.com/anomalyco/blood) is a brand-new language, and it was making waves. I wanted
 to know how it holds up in a real app, so I rebuilt one I like in it and measured the result:
 
-| | BloodTray 0.1.0 preview |
+| | BloodTray 1.0.0 |
 |---|---|
 | From the click to the window | 0.3 s |
 | Processor while it waits | under 0.2 % of one core |
@@ -36,9 +36,14 @@ Blood is pre-alpha and changes often, so the version is pinned in `workspace.blo
 | Utilities | Password maker, UUID generator, Color picker, Unix time, Data size, Percentages, Symbol library |
 | Time | Random picker, Stopwatch, Countdown |
 | Color | Color contrast, Color shades, Gradient maker, Color Finder, Photo palette, Image info |
+| Capture | Screen recording, Clipping, Screenshot, Live OCR, Live Translator |
 | Images | Crop, effects, blur, JPEG size, pixelate, sharpen, avatar, border, rotate, convert and resize an image, Remove background, QR code |
 | Video | Video speed, Frame rate, Video size, Rotate video, Video crop, Loop video, Convert to MP4, Video frame, Video to GIF, Mute video, Compress video, Fit, Reframe |
 | Audio | Normalize audio, Reduce noise, Mono audio, Audio speed, Bass boost, Fade in, Shorten pauses, Audio volume, Extract audio, Voice Split |
+| Sound | App mixer, Microphone, Voice Changer, Record Voice |
+| Online | Videos and sound from YouTube, TikTok, Twitch, Kick, Instagram, Streamable, Dailymotion and X, Internet speed, Bandwidth limiter |
+| Phone | Files and text, File link, and the phone as microphone, camera, touchpad, speaker, second screen and shared clipboard |
+| Windows | Display colour, Auto clicker, Anti screen share, Disk map, Uninstaller, Duplicates, Restore files, Auto Sorter |
 | Files | Mega Converter (34 formats), Documents & PDF |
 
 The video and audio tools need [ffmpeg](https://ffmpeg.org): a `tools\` folder beside
@@ -53,10 +58,21 @@ What else some tools need:
 - Remove background and Voice Split use the ONNX Runtime of Windows (`System32\onnxruntime.dll`); a
   newer `onnxruntime.dll` in `tools\` goes before it.
 - Voice Split downloads the Spleeter models (49 MB) from GitHub the first time, checks them, and
-  keeps them in `%APPDATA%\BloodTray\Models`. Nothing else goes online.
+  keeps them in `%APPDATA%\BloodTray\Models`.
+- The downloads fetch [yt-dlp](https://github.com/yt-dlp/yt-dlp), and for YouTube [Node.js](https://nodejs.org), which
+  the phone tools use too. The limiter fetches the driver [WinDivert](https://github.com/basil00/WinDivert) and asks for
+  administrator rights. Each is fetched once, after a click, in a fixed version whose SHA-256 is checked, and is kept
+  in `%APPDATA%\BloodTray\Tools`.
+- As a microphone for other programs the phone, and the voice changer, need [VB-CABLE](https://vb-audio.com/Cable/); as a
+  camera the phone needs [OBS Studio](https://obsproject.com).
+- Restoring deleted files uses Microsoft's
+  [Windows File Recovery](https://apps.microsoft.com/detail/9n26s50ln705).
 - Word, Excel and PowerPoint files become PDF through [LibreOffice](https://www.libreoffice.org), and
   PDFs get smaller through [Ghostscript](https://ghostscript.com), if you have them installed.
 - Text in PDFs is read with the languages that Windows has for it (Settings > Time & language).
+
+What goes online, and when, is on the [privacy page](https://traylit.pranshubasak.site/privacy). In short: only the tools
+that need it, only when they are used, and nothing is reported to anyone.
 
 ## Set up
 
@@ -86,14 +102,19 @@ Closing the window hides it to the tray. The tray icon, a second start and Ctrl+
 back; Quit is in the tray menu. A countdown that ends while the window is hidden or minimized is
 told by a Windows notification without a sound; a click on it shows the window.
 
-Settings are kept in `%APPDATA%\BloodTray`. On the first start they are taken over from QUANT's
-`%APPDATA%\QUANT`, which is only read. With no saved language, BloodTray is in Czech on a Windows
+"Start with Windows" is in the settings, and ticked in the setup: BloodTray then waits hidden beside the clock.
+
+Settings are kept in `%APPDATA%\BloodTray`. On the first start everything in `%APPDATA%\Traylit`, from before
+version 1.0, moves there. Without that they are taken over from QUANT's `%APPDATA%\QUANT`, which is only read. With no saved language, BloodTray is in Czech on a Windows
 shown in Czech or Slovak, and in English on any other. Results go to `Downloads\BloodTray` unless the
-settings name another folder, and never replace a file. A folder chosen in QUANT is kept; QUANT's
+settings name another folder, and never replace a file. Who has a `Downloads\Traylit` goes on there. A folder chosen in QUANT is kept; QUANT's
 usual `Downloads\QUANT` is not.
 
 ## Known limits
 
+- Screen recording, the phone tools and the limiter have run on few PCs so far. What was tried and what was not is in the
+  reports `docs/superpowers/plans/2026-12-29-area-*.md`.
+- The version of yt-dlp is fixed. When a platform changes, a download can fail until a new version of BloodTray.
 - A crash during a job ends the app at once, and can leave a `.bloodtray-<number>` folder with an
   unfinished file in the output folder. A start removes such folders once they are a day old.
 - Pictures can have up to 67 megapixels, the limit of Blood's `image` package.
@@ -109,6 +130,12 @@ tools\b.cmd blood test pictures
 tools\b.cmd blood test vision
 tools\b.cmd blood test engine
 tools\b.cmd blood test host
+tools\b.cmd blood test online
+tools\b.cmd blood test files
+tools\b.cmd blood test desk
+tools\b.cmd blood test record
+tools\b.cmd blood test sound
+tools\b.cmd blood test link
 tools\b.cmd blood test app
 ```
 

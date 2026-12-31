@@ -1,4 +1,4 @@
-BloodTray 0.1.0 preview, for Windows 10 and 11 (64-bit)
+BloodTray 1.0.0, for Windows 10 and 11 (64-bit)
 
 Start BloodTray.exe. It opens its window and puts an icon beside the clock.
 Keep the folders "assets", "models" and "tools" beside it.
@@ -13,7 +13,8 @@ If Remove background or Voice Split ask for a newer ONNX Runtime, install
 Microsoft's Visual C++ runtime, which the one in "tools" needs:
     winget install Microsoft.VCRedist.2015+.x64
 
-This is a preview: 60 of 103 planned tools work. The others are marked "Soon".
+Until version 1.0 this app was called Traylit. It takes over the settings of Traylit
+at its first start.
 
 BloodTray is inspired by and rewritten from QUANT by noqter and its contributors:
     https://github.com/noqter/QUANT

@@ -1,6 +1,6 @@
 Package {
     name: "bloodtray.engine"
-    version: "0.1.0"
+    version: "1.0.0"
     caps: []
     // Only for the tests, which publish into real temporary folders, two tasks at once among them,
     // and run the real ffmpeg.

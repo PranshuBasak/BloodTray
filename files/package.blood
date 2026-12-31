@@ -1,6 +1,6 @@
 Package {
     name: "bloodtray.files"
-    version: "0.1.0"
+    version: "1.0.0"
     caps: []
     // Only for the tests, which work on real files in temporary folders and run the real ffmpeg.
     test_caps: [.Clock, .Env, .Fs, .Process, .Random, .Scheduler]

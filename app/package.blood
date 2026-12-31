@@ -1,6 +1,6 @@
 Package {
     name: "bloodtray.app"
-    version: "0.1.0"
+    version: "1.0.0"
     entry: "bloodtray.app.main"
     // Files and ffmpeg, the clock and random numbers for the tools, the environment for the
     // profile folder, a task for the worker, and stderr for a start that cannot open a window.
