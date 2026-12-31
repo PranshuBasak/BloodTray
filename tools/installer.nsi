@@ -37,8 +37,8 @@ VIAddVersionKey "LegalCopyright" "MIT licence. Pranshu Basak, noqter and QUANT c
 !define MUI_ABORTWARNING
 !define MUI_COMPONENTSPAGE_NODESC
 !define MUI_FINISHPAGE_RUN "$INSTDIR\BloodTray.exe"
-!define MUI_FINISHPAGE_LINK "traylit.pranshubasak.site"
-!define MUI_FINISHPAGE_LINK_LOCATION "https://traylit.pranshubasak.site"
+!define MUI_FINISHPAGE_LINK "bloodtray.pranshubasak.site"
+!define MUI_FINISHPAGE_LINK_LOCATION "https://bloodtray.pranshubasak.site"
 
 !insertmacro MUI_PAGE_COMPONENTS
 !insertmacro MUI_PAGE_DIRECTORY
@@ -129,8 +129,8 @@ Section "BloodTray"
   WriteRegStr HKCU "${KEY}" "DisplayVersion" "${VERSION}"
   WriteRegStr HKCU "${KEY}" "DisplayIcon" "$INSTDIR\assets\icon.ico"
   WriteRegStr HKCU "${KEY}" "Publisher" "Pranshu Basak"
-  WriteRegStr HKCU "${KEY}" "URLInfoAbout" "https://traylit.pranshubasak.site"
-  WriteRegStr HKCU "${KEY}" "HelpLink" "https://github.com/PranshuBasak/Traylit/issues"
+  WriteRegStr HKCU "${KEY}" "URLInfoAbout" "https://bloodtray.pranshubasak.site"
+  WriteRegStr HKCU "${KEY}" "HelpLink" "https://github.com/PranshuBasak/BloodTray/issues"
   WriteRegStr HKCU "${KEY}" "InstallLocation" "$INSTDIR"
   WriteRegStr HKCU "${KEY}" "UninstallString" '"$INSTDIR\uninstall.exe"'
   WriteRegStr HKCU "${KEY}" "QuietUninstallString" '"$INSTDIR\uninstall.exe" /S'

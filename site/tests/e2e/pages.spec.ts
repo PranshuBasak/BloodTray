@@ -22,7 +22,7 @@ for (const [path, title] of Object.entries(PAGES)) {
     await expect(page.locator("h1")).toHaveText(title);
     await expect(page).toHaveTitle(/BloodTray/);
     expect((await page.locator('meta[name="description"]').getAttribute("content"))!.length).toBeGreaterThan(50);
-    await expect(page.locator('link[rel="canonical"]')).toHaveAttribute("href", `https://traylit.pranshubasak.site${path}`);
+    await expect(page.locator('link[rel="canonical"]')).toHaveAttribute("href", `https://bloodtray.pranshubasak.site${path}`);
     await expect(page.getByRole("navigation", { name: "Main" })).toBeVisible();
     await expect(page.locator("footer")).toContainText("Pranshu Basak");
     const [content, view] = await page.evaluate(() => [document.documentElement.scrollWidth, document.documentElement.clientWidth]);

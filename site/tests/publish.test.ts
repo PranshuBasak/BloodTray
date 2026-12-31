@@ -28,7 +28,7 @@ describe("publishing a version", () => {
     expect(releaseOf(setup, offer)).toEqual({
       version: "0.2.0-preview", url: setup.url, bytes: 12, sha256: setup.sha256,
       zip: { url: offer.url, bytes: 12, sha256: offer.sha256 },
-      page: "https://github.com/PranshuBasak/Traylit/releases/tag/v0.2.0-preview",
+      page: "https://github.com/PranshuBasak/BloodTray/releases/tag/v0.2.0-preview",
     });
   });
 });

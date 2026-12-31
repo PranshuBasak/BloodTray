@@ -42,7 +42,7 @@ export const feedOf = ({ version, notes, url, bytes, sha256 }, now) => ({ versio
 export const releaseOf = (setup, zip) => {
   /** @param {Offer} offer */
   const file = ({ url, bytes, sha256 }) => ({ url, bytes, sha256 });
-  return { version: setup.version, ...file(setup), zip: file(zip), page: `https://github.com/PranshuBasak/Traylit/releases/tag/v${setup.version}` };
+  return { version: setup.version, ...file(setup), zip: file(zip), page: `https://github.com/PranshuBasak/BloodTray/releases/tag/v${setup.version}` };
 };
 
 /** @param {string[]} args */

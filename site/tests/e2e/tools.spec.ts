@@ -17,7 +17,7 @@ test("typing and the groups narrow the list", async ({ page }) => {
   await expect(page.locator("#tools")).toContainText("No tool with that name yet.");
   await field.fill("");
   await page.locator("#tools label", { hasText: "Audio" }).click();
-  await expect(rows).toHaveCount(10);
+  await expect(rows).toHaveCount(19);
   await page.locator("#tools label", { hasText: /^All$/ }).click();
   await expect(rows).toHaveCount(103);
 });

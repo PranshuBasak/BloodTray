@@ -7,7 +7,7 @@
 [![BloodTray on BloodBank](https://bank.bloodpkgs.org/badge/apps/traylit.svg)](https://bank.bloodpkgs.org/)
 
 A Windows tray app with 103 small tools. Until version 1.0 it was called Traylit.
-[traylit.pranshubasak.site](https://traylit.pranshubasak.site)
+[bloodtray.pranshubasak.site](https://bloodtray.pranshubasak.site)
 
 **Inspired by and rewritten from [QUANT](https://github.com/noqter/QUANT) by
 [noqter](https://github.com/noqter) and its contributors.** The idea, the tools and the look are theirs.
@@ -20,9 +20,9 @@ to know how it holds up in a real app, so I rebuilt one I like in it and measure
 | | BloodTray 1.0.0 |
 |---|---|
 | From the click to the window | 0.3 s |
-| Processor while it waits | under 0.2 % of one core |
-| Memory | 86 to 97 MB |
-| The program | 5.5 MB |
+| Processor while it waits | under 0.7 % of one core |
+| Memory | 148 MB |
+| The program | 8.2 MB |
 
 Measured on one Windows 11 PC in December 2026.
 
@@ -71,7 +71,7 @@ What else some tools need:
   PDFs get smaller through [Ghostscript](https://ghostscript.com), if you have them installed.
 - Text in PDFs is read with the languages that Windows has for it (Settings > Time & language).
 
-What goes online, and when, is on the [privacy page](https://traylit.pranshubasak.site/privacy). In short: only the tools
+What goes online, and when, is on the [privacy page](https://bloodtray.pranshubasak.site/privacy). In short: only the tools
 that need it, only when they are used, and nothing is reported to anyone.
 
 ## Set up

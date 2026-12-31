@@ -4,7 +4,7 @@ import { byGroup, GROUP_NAMES, GROUPS, working } from "@/lib/tools";
 const NUMBERS = [
   [`${facts.openSeconds} s`, "from the click to the window"],
   [`< ${facts.idleCorePercent} %`, "of one processor core while it waits"],
-  [`${facts.memoryMb[0]}–${facts.memoryMb[1]} MB`, "of memory"],
+  [`${facts.memoryMb} MB`, "of memory"],
   [`${facts.programMb} MB`, "for the whole program"],
 ];
 

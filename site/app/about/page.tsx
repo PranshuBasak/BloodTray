@@ -48,7 +48,7 @@ export default function About() {
               <p>
                 So I took an app I like, rebuilt it in Blood and measured the result. The window is there{" "}
                 {facts.openSeconds} seconds after the click. While it waits, it uses under {facts.idleCorePercent} % of
-                one processor core and {facts.memoryMb[0]} to {facts.memoryMb[1]} MB of memory. The program is{" "}
+                one processor core and {facts.memoryMb} MB of memory. The program is{" "}
                 {facts.programMb} MB. {facts.measured}
               </p>
             </>

@@ -14,7 +14,7 @@ const about = {
   "@type": "SoftwareApplication",
   name: "BloodTray",
   description: "103 small tools in the Windows tray: convert a photo, cut a clip, record the screen.",
-  url: "https://traylit.pranshubasak.site",
+  url: "https://bloodtray.pranshubasak.site",
   operatingSystem: "Windows 10, Windows 11",
   applicationCategory: "UtilitiesApplication",
   author: { "@type": "Person", name: "Pranshu Basak", url: "https://www.pranshubasak.site" },

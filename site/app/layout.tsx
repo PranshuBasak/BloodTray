@@ -11,7 +11,7 @@ const schibsted = Schibsted_Grotesk({ variable: "--font-schibsted", subsets: ["l
 const martian = Martian_Mono({ variable: "--font-martian", subsets: ["latin"] });
 
 export const metadata: Metadata = {
-  metadataBase: new URL("https://traylit.pranshubasak.site"),
+  metadataBase: new URL("https://bloodtray.pranshubasak.site"),
   title: "BloodTray: 103 small tools in the Windows tray",
   description:
     "Convert a photo, cut a clip, record the screen. BloodTray sits beside the clock in Windows, works on your PC and needs no account.",
