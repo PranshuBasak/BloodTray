@@ -103,7 +103,7 @@ extern "C" uint64_t traylit_link_screens(uint8_t* out, size_t room) {
     return give(text, out, room);
 }
 
-// A JPEG of this part of the desktop, or of `window` alone, at most `most` dots wide and high. Gives how
+// A JPEG of this part of the desktop, or, for the tests, of the `window` of this process, at most `most` dots wide and high. Gives how
 // long it is, 0 if it shows what the one with the mark `seen` did, and -1 if there is none.
 extern "C" int64_t traylit_link_picture(uint64_t window, int32_t left, int32_t top, int32_t width, int32_t height, uint32_t most, uint32_t quality,
                                         uint64_t* seen, uint8_t* out, size_t room) {
@@ -118,7 +118,9 @@ extern "C" int64_t traylit_link_picture(uint64_t window, int32_t left, int32_t t
     if (window) {
         const Context whole(width, height);
         const auto handle = reinterpret_cast<HWND>(static_cast<uintptr_t>(window));
-        if (!whole.before || !PrintWindow(handle, whole.dc, PW_CLIENTONLY) || !StretchBlt(shot.dc, 0, 0, w, h, whole.dc, 0, 0, width, height, SRCCOPY)) return -1;
+        if (!whole.before || !IsWindow(handle)) return -1;
+        SendMessageW(handle, WM_PRINT, reinterpret_cast<WPARAM>(whole.dc), PRF_CLIENT | PRF_ERASEBKGND);
+        if (!StretchBlt(shot.dc, 0, 0, w, h, whole.dc, 0, 0, width, height, SRCCOPY)) return -1;
     } else {
         const HDC desktop = GetDC(nullptr);
         const bool good = desktop && StretchBlt(shot.dc, 0, 0, w, h, desktop, left, top, width, height, SRCCOPY | CAPTUREBLT);

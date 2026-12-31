@@ -1,6 +1,6 @@
 'use strict';
 // Every mode of `bridge.cjs` on 127.0.0.1, with this test as the phone and as Traylit. What it needs
-// comes on stdin: a certificate with its key, the script, an empty folder and a small picture.
+// is in the file that it is given: a certificate with its key, the script, an empty folder and a small picture.
 const assert = require('node:assert/strict'), http = require('node:https'), fs = require('node:fs'), path = require('node:path');
 const net = require('node:net'), tls = require('node:tls'), rl = require('node:readline'), {spawn} = require('node:child_process');
 const {once} = require('node:events');
@@ -268,7 +268,7 @@ async function strangers(cfg) {
 }
 
 async function main() {
-  const cfg = JSON.parse(fs.readFileSync(0, 'utf8'));
+  const cfg = JSON.parse(fs.readFileSync(process.argv[2], 'utf8'));
   for (const mode of Object.keys(modes)) {
     const run = await begin(cfg, {mode});
     try {
