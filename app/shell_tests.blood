@@ -533,7 +533,8 @@ test "a tool that is not ported yet says so in both languages" {
     provide { std.sys.SystemFs } {
         let state = state_in(true, true)?
         put_record_later(mut state)
-        let rig = open_rig(move state, 980.0, 660.0)
+        // Such a tool comes last, so the window is high enough for all of them.
+        let rig = open_rig(move state, 980.0, 6000.0)
         activate(mut rig, "Recording")
         assert page_is(rig, .Tool)
         assert shows(rig, "Coming in a later version")
@@ -545,7 +546,7 @@ test "a tool that is not ported yet says so in both languages" {
 
         let other = state_in(false, true)?
         put_record_later(mut other)
-        let czech = open_rig(move other, 980.0, 660.0)
+        let czech = open_rig(move other, 980.0, 6000.0)
         activate(mut czech, "Nahrávání")
         assert shows(czech, "Přijde v některé z dalších verzí")
     }
