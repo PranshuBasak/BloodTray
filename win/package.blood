@@ -1,0 +1,13 @@
+Package {
+    name: "traylit.win"
+    version: "0.1.0"
+    caps: []
+    test_caps: [.Env, .Fs]
+    ffi: .Some { value: Ffi {
+        symbols: [
+            "GetLogicalDrives", "GetDriveTypeW", "GetDiskFreeSpaceExW", "GetFileAttributesW", "MoveFileExW",
+            "ShellExecuteW", "FindFirstFileExW", "FindNextFileW", "FindClose", "RegOpenKeyExW", "RegEnumKeyExW", "RegGetValueW", "RegCloseKey",
+        ]
+        windows: Link { libs: ["kernel32", "shell32", "advapi32"] }
+    } }
+}

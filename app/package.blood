@@ -13,6 +13,7 @@ Package {
         Dep { name: "traylit.core" }
         Dep { name: "traylit.pictures" }
         Dep { name: "traylit.engine", allow_ffi: true }
+        Dep { name: "traylit.win", allow_ffi: true }
         Dep { name: "traylit.kit", allow_ffi: true }
         Dep { name: "traylit.vision", allow_ffi: true }
         Dep { name: "traylit.host", allow_ffi: true }

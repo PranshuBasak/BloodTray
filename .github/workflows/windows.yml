@@ -25,7 +25,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [core, pictures, vision, engine, host, kit, app]
+        part: [core, pictures, vision, engine, host, win, kit, app]
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/toolchain

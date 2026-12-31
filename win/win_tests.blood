@@ -1,0 +1,27 @@
+namespace traylit.win
+
+test "text goes to Windows and back" {
+    assert wide("až") == [97, 382, 0]
+    assert narrow([97, 382, 0, 98]) == "až"
+    assert is_special(0x20 | 0x2) && !is_special(0x20)
+}
+
+test "Windows says what drives and programs it has" {
+    provide { WinSys } {
+        let list = drives()
+        assert list.contains("C:")
+        let (free, whole) = space("C:\\") ?? (0, 0)
+        assert free > 0 && whole > free
+        assert (attributes(r"C:\Windows") ?? 0) & 0x10 != 0 && attributes(r"C:\no such thing").is_none()
+        let list = look_in(r"C:\Windows") ?? []
+        let at = list.find_index { one => one.name.lower() == "explorer.exe" }
+        assert at is .Some(i) && list[i].size > 100_000 && !list[i].is_folder
+        assert list.find_index({ one => one.name.lower() == "system32" && one.is_folder }).is_some()
+        assert look_in(r"C:\no such thing").is_none()
+        let programs = installed()
+        assert programs.len() > 3
+        for one in programs {
+            assert !one.name.is_empty() && !(one.command.is_empty() && one.msi.is_empty())
+        }
+    }
+}

@@ -76,7 +76,7 @@ pub struct Panel {
 
 /// The tools that are here.
 pub fn kit_tools() -> Vec<str> {
-    ["netcheck"]
+    ["netcheck", "duplicate", "restore", "filelink", "disk", "uninstall", "sorter"]
 }
 
 /// What was done on the page. The app itself sends `open`, with the language `en` or `cs`, when the page
@@ -221,6 +221,13 @@ pub struct Places {
     /// The user's own folder, and the folder that this program is in.
     pub home: str = "",
     pub beside: str = "",
+    /// The folders of Windows by the names of their variables, such as `APPDATA`.
+    pub folders: Map<str, str> = Map.new(),
+}
+
+/// The variables that `Places.folders` holds.
+pub fn folder_names() -> Vec<str> {
+    ["SystemRoot", "SystemDrive", "ProgramFiles", "ProgramFiles(x86)", "ProgramData", "USERPROFILE", "APPDATA", "LOCALAPPDATA", "TEMP"]
 }
 
 /// Shows `rows`.

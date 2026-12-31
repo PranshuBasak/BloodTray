@@ -1,0 +1,91 @@
+namespace traylit.kit
+
+// Tests of what only Windows can do.
+
+test "a folder is mapped and a file of it goes to the Recycle Bin" {
+    provide { std.sys.Host, traylit.vision.VisionSys, traylit.win.WinSys } {
+        let folder = test_folder()?
+        std.sys.Fs.make_dir_all(join(folder, "deep"))?
+        let _ = write_file(folder, "small.txt", "1234")?
+        let big = write_file(join(folder, "deep"), "big.txt", "0123456789")?
+        let script = scripted([("open", "en"), ("root", folder.clone()), ("view", "largest")])
+        defer std.sync.Shared.release_mutex(move script)
+        provide { ScriptDesk(script) } {
+            run_disk(Places {})
+        }
+        assert titles(last_rows(script)) == [folder.clone(), "big.txt", "small.txt"]
+        let s = Disk { root: folder.clone() }
+        let again = scripted([])
+        defer std.sync.Shared.release_mutex(move again)
+        let done = provide { ScriptDesk(again) } { scan_disk(mut s) }
+        assert done && s.tree.nodes[0].size == 14
+        let at = s.tree.nodes.find_index({ one => one.name == "big.txt" }) ?? 0
+        assert node_path(s, at) == big && may_recycle(big, Places {})
+        assert traylit.vision.trash(big) && !std.sys.Fs.exists(big)?
+        std.sys.Fs.remove_tree(folder)?
+    }
+}
+
+test "the installed programs are listed and searched" {
+    provide { std.sys.Host, traylit.vision.VisionSys, traylit.win.WinSys } {
+        let script = scripted([("open", "en"), ("search", "no such program at all")])
+        defer std.sync.Shared.release_mutex(move script)
+        provide { ScriptDesk(script) } {
+            run_uninstall(Places {})
+        }
+        assert titles(last_rows(script)).is_empty() && says(last_rows(script), "Desktop apps: 0.")
+        let all = scripted([("open", "en")])
+        defer std.sync.Shared.release_mutex(move all)
+        provide { ScriptDesk(all) } {
+            run_uninstall(Places {})
+        }
+        assert titles(last_rows(all)).len() > 3
+    }
+}
+
+priv fn press_all(places: Places, orders: Vec<(str, str)>) -> Vec<Row> needs { std.sys.Clock, std.sys.Fs, traylit.vision.VisionSys, traylit.win.WinSys } {
+    let script = scripted(orders)
+    defer std.sync.Shared.release_mutex(move script)
+    provide { ScriptDesk(script) } {
+        run_sorter(places)
+    }
+    last_rows(script)
+}
+
+test "files are sorted into folders, and back" {
+    provide { std.sys.Host, traylit.vision.VisionSys, traylit.win.WinSys } {
+        let folder = test_folder()?
+        let desk = join(folder, "desk")
+        std.sys.Fs.make_dir_all(join(desk, "Documents"))?
+        let _ = write_file(desk, "notes.txt", "mine")?
+        let _ = write_file(desk, "taken.txt", "new")?
+        let _ = write_file(join(desk, "Documents"), "taken.txt", "old")?
+        let _ = write_file(desk, "game.url", "[InternetShortcut]\nURL=steam://rungameid/1")?
+        let _ = write_file(desk, "strange.xyz", "?")?
+        let places = Places { data: join(folder, "data") }
+        let rows = press_all(places, [("open", "en"), ("root", desk.clone()), ("scan", "")])
+        assert titles(rows) == ["notes.txt", "taken.txt", "game.url", "strange.xyz"] && says(rows, "Files: 4 · protected or folders: 1")
+        rows = press_all(places, [("open", "en"), ("root", desk.clone()), ("scan", ""), ("review", ""), ("move", "")])
+        assert says(rows, "Files moved: 2. Skipped: taken.txt")
+        assert std.sys.Fs.exists(join(desk, r"Documents\notes.txt"))? && std.sys.Fs.exists(join(desk, r"Games\game.url"))? && std.sys.Fs.exists(join(desk, "strange.xyz"))?
+        assert std.sys.Fs.read_text(join(desk, r"Documents\taken.txt"))? == "old"
+        rows = press_all(places, [("open", "en"), ("tab", "undo"), ("undo", "")])
+        assert says(rows, "Files moved back: 2") && says(rows, "After sorting you can undo batches here")
+        assert std.sys.Fs.exists(join(desk, "notes.txt"))? && std.sys.Fs.exists(join(desk, "game.url"))? && !std.sys.Fs.exists(join(desk, "Games"))?
+        std.sys.Fs.remove_tree(folder)?
+    }
+}
+
+test "the rules of the sorter are kept" {
+    provide { std.sys.Host, traylit.vision.VisionSys, traylit.win.WinSys } {
+        let folder = test_folder()?
+        let places = Places { data: join(folder, "data") }
+        let rows = press_all(places, [("open", "en"), ("tab", "rules"), ("new rule", ""), ("folder", "Mine/Now"), ("words", "abc"), ("save rule", ""), ("manage", ""), ("new name", "School"), ("copy profile", "")])
+        assert titles(rows)[0] == "Mine/Now"
+        rows = press_all(places, [("open", "en"), ("tab", "rules"), ("rule", "0"), ("delete rule", ""), ("delete rule", "")])
+        assert titles(rows)[0] == "Games"
+        rows = press_all(places, [("open", "en"), ("tab", "rules"), ("profile", "Default")])
+        assert titles(rows)[0] == "Mine/Now"
+        std.sys.Fs.remove_tree(folder)?
+    }
+}

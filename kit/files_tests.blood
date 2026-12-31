@@ -1,0 +1,122 @@
+namespace traylit.kit
+
+/// A new folder for a test.
+priv fn test_folder() -> str needs { std.sys.Env, std.sys.Fs } fails { std.sys.IoError } {
+    let base = std.sys.Env.var("RUNNER_TEMP") ?? std.sys.Env.var("TEMP") ?? "/tmp"
+    let (_, random) = std.sys.Fs.temp_seed("kit")
+    let folder = join(base, "traylit-kit-$random")
+    std.sys.Fs.make_dir_all(folder)?
+    folder
+}
+
+priv fn write_file(folder: str, name: str, text: str) -> str needs { std.sys.Fs } fails { std.sys.IoError } {
+    let path = join(folder, name)
+    std.sys.Fs.write(path, std.bytes.of_str(text))?
+    path
+}
+
+/// The names of the things that the page lists.
+priv fn titles(rows: Vec<Row>) -> Vec<str> {
+    let list: Vec<str> = []
+    for row in rows {
+        if row is .Item { title, detail: _, share: _, presses: _ } {
+            list.push(title.clone())
+        }
+    }
+    list
+}
+
+test "Windows File Recovery is told what to look for" {
+    assert recovery_args("C:", "C:", "all").is_none() && recovery_args("C:", "invalid", "all").is_none() && recovery_args("C:", "D:", "x").is_none()
+    assert (recovery_args("C:", "E:", "audio") ?? "") == "C: E: /extensive /n *.mp3 /n *.wav /n *.flac /n *.m4a"
+    assert (recovery_args("C:", "E:", "all") ?? "") == "C: E: /extensive"
+}
+
+/// A picture of `w` × `h` that gets brighter to the right.
+priv fn slope(w: u32, h: u32) -> image.Image {
+    let pixels: Vec<u8> = []
+    for _ in 0..h {
+        for x in 0..w {
+            let level = (x * 240 / w).to_u8()
+            pixels.append_move([level, level, level, 255])
+        }
+    }
+    image.Image { w, h, pixels }
+}
+
+test "copies are found, and pictures that look alike" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let folder = test_folder()?
+        std.sys.Fs.make_dir_all(join(folder, "deep"))?
+        let _ = write_file(folder, "one.bin", "identical")?
+        let _ = write_file(join(folder, "deep"), "two.bin", "identical")?
+        let _ = write_file(folder, "not.bin", "different")?
+        let _ = write_file(folder, "empty.bin", "")?
+        for width in [100u32, 200] {
+            std.sys.Fs.write(join(folder, "$width.png"), traylit.pictures.save(slope(width, 100), "png", 90)?)?
+        }
+        let folders: Map<str, str> = Map.new()
+        folders.insert("TEMP", folder.clone())
+        let places = Places { folders }
+        let script = scripted([("open", "en"), ("folder", folder.clone()), ("start", ""), ("kind", "similar"), ("start", "")])
+        defer std.sync.Shared.release_mutex(move script)
+        provide { ScriptDesk(script) } {
+            run_duplicate(places)
+        }
+        let rows = last_rows(script)
+        assert titles(rows).len() == 4 && titles(rows).contains("two.bin") && titles(rows).contains("200.png")
+        assert says(rows, "Exact 1 · 2") && says(rows, "Similar 2 · 2")
+        // Nothing of its own is left there.
+        assert std.sys.Fs.list(folder)?.len() == 6
+        std.sys.Fs.remove_tree(folder)?
+    }
+}
+
+test "a stopped search for copies says nothing of the rest" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let folder = test_folder()?
+        let _ = write_file(folder, "one.bin", "identical")?
+        let script = scripted([("folder", folder.clone()), ("start", ""), ("stop", "")])
+        defer std.sync.Shared.release_mutex(move script)
+        provide { ScriptDesk(script) } {
+            run_duplicate(Places {})
+        }
+        let rows = last_rows(script)
+        assert !says(rows, "There are no copies here.")
+        std.sys.Fs.remove_tree(folder)?
+    }
+}
+
+test "the progress of curl is read" {
+    let head = "  % Total    % Received % Xferd  Average Speed   Time    Time     Time  Current\n                                 Dload  Upload   Total   Spent    Left  Speed\n"
+    assert sent_part("$head  0     0    0     0    0     0      0      0 --:--:-- --:--:-- --:--:--     0\r 50 1000k    0    40   50  500k      0   100k  0:00:10  0:00:05  0:00:05  100k\r") == .Some(0.5)
+    assert sent_part(head).is_none()
+    assert header_name("až b.txt") == "a%c5%be%20b.txt"
+}
+
+test "a file goes to the one who opens the link" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        if std.sys.Env.var("TRAYLIT_ONLINE").is_none() {
+            return
+        }
+        let folder = test_folder()?
+        let file = write_file(folder, "hello world.txt", "for you alone")?
+        let system = join(std.sys.Env.var("SystemRoot") ?? r"C:\Windows", "System32")
+        let s = Parcel { file, size: 13, link: "https://ppng.io/${std.enc.hex_str(std.sys.Random.bytes(16)?.view_of())}" }
+        let script = scripted([])
+        defer std.sync.Shared.release_mutex(move script)
+        let places = Places { programs: traylit.engine.Programs { system_dir: system.clone() } }
+        let curl = std.sys.command(join(system, "curl.exe"))
+        curl.args = ["-q", "-sS", "-m", "60", "-D", "-", s.link.clone()]
+        let got = scope {
+            let reader = fork { (try std.sys.run_batch([curl.clone()], 1)).ok() ?? [] }
+            provide { ScriptDesk(script) } {
+                s.ended = send_file(mut s, places)
+            }
+            reader.join_ok()
+        }
+        assert s.ended == .Done
+        assert got.len() == 1 && got[0].stdout.contains("for you alone") && got[0].stdout.contains("hello%20world.txt")
+        std.sys.Fs.remove_tree(folder)?
+    }
+}

@@ -1,0 +1,499 @@
+namespace traylit.kit
+
+@derive(Copy, Eq)
+priv enum SortTab {
+    Tidy,
+    Rules,
+    Undo,
+}
+
+priv struct Sorter {
+    en: bool = true,
+    settings: SortSettings = SortSettings {},
+    tab: SortTab = .Tidy,
+    root: str = "",
+    items: Vec<SortItem> = [],
+    skipped: u64 = 0,
+    scanned: bool = false,
+    /// The user looks at what would happen before saying yes.
+    confirm: bool = false,
+    filter: str = "",
+    bulk: str = "",
+    sheet: u64 = 0,
+    /// The file whose subfolder is being chosen.
+    target: Option<u64> = .None,
+    /// The rule being edited, and its place in the list if it is an old one.
+    edit: Option<SortRule> = .None,
+    edit_at: Option<u64> = .None,
+    /// What the user has to say a second time: `rule`, `profile` or `defaults`.
+    sure: str = "",
+    managing: bool = false,
+    new_name: str = "",
+    /// Counts what gives the fields new texts.
+    turn: u64 = 0,
+    note: str = "",
+    bad: bool = false,
+    history: Option<History> = .None,
+}
+
+priv const SHEET: u64 = 40
+
+/// The place of the profile that is in use. There is always one.
+priv fn profile_at(mut s: Sorter) -> u64 {
+    if s.settings.profiles.is_empty() {
+        let name = tr(s.en, "Základní", "Default")
+        s.settings = SortSettings { profile: name.clone(), profiles: [Profile { name, rules: default_rules(s.en) }] }
+    }
+    let at = s.settings.profiles.find_index { one => one.name == s.settings.profile }
+    if at is .Some(i) { i } else { 0 }
+}
+
+priv fn load_sorter(places: Places) -> SortSettings needs { std.sys.Fs } {
+    let notes = load_notes(places, "sorter")
+    (try std.json.decode<SortSettings>(notes.get_cloned("settings") ?? "{}")).ok() ?? SortSettings {}
+}
+
+priv fn save_sorter(s: Sorter, places: Places) needs { std.sys.Fs } {
+    let notes: Map<str, str> = Map.new()
+    notes.insert("settings", std.json.encode(s.settings))
+    save_notes(places, "sorter", notes)
+}
+
+/// Forgets the files that were looked through, as something they depend on is new.
+priv fn start_over(mut s: Sorter) {
+    s.items = []
+    s.scanned = false
+    s.confirm = false
+    s.target = .None
+    s.filter = ""
+    s.bulk = ""
+    s.sheet = 0
+    s.turn += 1
+}
+
+priv fn matching_items(s: Sorter) -> Vec<u64> {
+    let wanted = s.filter.trim().lower()
+    [i for i in 0..s.items.len() if s.items[i].name.lower().contains(wanted)]
+}
+
+pub fn run_sorter(places: Places) needs { Desk, std.sys.Clock, std.sys.Fs, traylit.vision.VisionSys, traylit.win.WinSys } {
+    let s = Sorter { settings: load_sorter(places), root: join(places.home, "Desktop") }
+    loop {
+        match Desk.next(3600 * SECOND) {
+            .Over => return,
+            .Quiet => {}
+            .Order(order) => {
+                if order.key == "shut" {
+                    s.confirm = false
+                    continue
+                }
+                let before = s.settings.clone()
+                sorter_order(mut s, order, places)
+                if s.settings != before && before.profiles.len() > 0 {
+                    save_sorter(s, places)
+                }
+                show(sorter_rows(mut s), false)
+            }
+        }
+    }
+}
+
+priv fn sorter_order(mut s: Sorter, order: Order, places: Places) needs { Desk, std.sys.Clock, std.sys.Fs, traylit.win.WinSys } {
+    let was_sure = std.mem.replace(mut s.sure, "")
+    s.note = ""
+    s.bad = false
+    let at = profile_at(mut s)
+    let value = order.value.clone()
+    let number = (try std.num.parse_u64(value)).ok() ?? 0
+    match order.key.clone() {
+        "open" => s.en = value == "en",
+        "tab" => {
+            s.tab = match value { "rules" => .Rules, "undo" => .Undo, _ => .Tidy }
+            s.edit = .None
+            s.managing = false
+            s.confirm = false
+            if s.tab == .Undo {
+                s.history = load_history(places)
+            }
+        }
+        // Tidying.
+        "root" => if !value.is_empty() {
+            s.root = value
+            start_over(mut s)
+        },
+        "desktop" => {
+            s.root = join(places.home, "Desktop")
+            start_over(mut s)
+        }
+        "downloads" => {
+            s.root = join(places.home, "Downloads")
+            start_over(mut s)
+        }
+        "scan" => {
+            start_over(mut s)
+            let found = sort_scan(s.root, s.settings.profiles[at].rules, places)
+            if move found is .Some(list) {
+                let (items, skipped) = move list
+                s.items = items
+                s.skipped = skipped
+                s.scanned = true
+            } else {
+                s.note = tr(s.en, "Tuhle složku nejde uklidit. Vyber jinou.", "This folder cannot be sorted. Choose another.")
+                s.bad = true
+            }
+        }
+        "filter" => {
+            s.filter = value
+            s.sheet = 0
+        }
+        "all" => {
+            let list = matching_items(s)
+            let every = list.find_index({ i => good_folder(s.items[i].folder) && !s.items[i].chosen }).is_none()
+            for i in list {
+                s.items[i].chosen = !every && good_folder(s.items[i].folder)
+            }
+        }
+        "bulk" => s.bulk = value,
+        "assign" => if good_folder(s.bulk.trim()) {
+            for i in matching_items(s) {
+                s.items[i].folder = std.text.replace(s.bulk.trim(), "\\", "/")
+                s.items[i].chosen = true
+            }
+        },
+        "toggle" => if number < s.items.len() {
+            s.items[number].chosen = !s.items[number].chosen && good_folder(s.items[number].folder)
+        },
+        "target" => s.target = if number < s.items.len() { .Some(number) } else { .None },
+        "send" => if s.target is .Some(i) {
+            let id = i.clone()
+            s.items[id].chosen = good_folder(value)
+            s.items[id].folder = value
+            s.target = .None
+        },
+        "sheet" => s.sheet = number,
+        "review" => s.confirm = true,
+        "back" => {
+            s.confirm = false
+            s.target = .None
+            s.edit = .None
+            s.managing = false
+        }
+        "move" => if s.confirm {
+            let moves: Vec<Move> = [Move { name: one.name.clone(), folder: one.folder.clone(), stamp: one.stamp.clone() } for one in s.items if one.chosen]
+            let when = if (try std.time.local(std.sys.Clock.wall())).ok() is .Some(date) { std.time.format_civil(date, "%Y-%m-%d %H:%M") } else { "" }
+            tell_moved(mut s, sort_run(.Some(Batch { root: s.root.clone(), when, moves, created: [] }), places), false)
+        },
+        "undo" => {
+            tell_moved(mut s, sort_run(.None, places), true)
+            s.history = load_history(places)
+        }
+        // Rules.
+        "profile" => {
+            s.settings.profile = value
+            start_over(mut s)
+        }
+        "manage" => s.managing = true,
+        "new name" => s.new_name = value,
+        "copy profile" => {
+            let name = s.new_name.trim()
+            let taken = s.settings.profiles.find_index { one => one.name.lower() == name.lower() }
+            if !name.is_empty() && taken.is_none() {
+                s.settings.profiles.push(Profile { name: name.clone(), rules: s.settings.profiles[at].rules.clone() })
+                s.settings.profile = name
+                s.new_name = ""
+                s.managing = false
+                start_over(mut s)
+            }
+        }
+        "remove profile" => if s.settings.profiles.len() > 1 {
+            if was_sure == "profile" {
+                let _ = s.settings.profiles.try_remove(at)
+                s.settings.profile = s.settings.profiles[0].name.clone()
+                s.managing = false
+                start_over(mut s)
+            } else {
+                s.sure = "profile"
+            }
+        },
+        "defaults" => if was_sure == "defaults" {
+            s.settings.profiles[at].rules = default_rules(s.en)
+            start_over(mut s)
+        } else {
+            s.sure = "defaults"
+        },
+        "new rule" | "family" => {
+            s.edit = .Some(if order.key == "family" { family_rule(s.en) } else { SortRule {} })
+            s.edit_at = .None
+            s.turn += 1
+        }
+        "rule" => if number < s.settings.profiles[at].rules.len() {
+            s.edit = .Some(s.settings.profiles[at].rules[number].clone())
+            s.edit_at = .Some(number)
+            s.turn += 1
+        },
+        "rule up" => if number > 0 && number < s.settings.profiles[at].rules.len() {
+            let rule = s.settings.profiles[at].rules[number].clone()
+            s.settings.profiles[at].rules[number] = s.settings.profiles[at].rules[number - 1].clone()
+            s.settings.profiles[at].rules[number - 1] = rule
+            start_over(mut s)
+        },
+        "rule on" => if number < s.settings.profiles[at].rules.len() {
+            s.settings.profiles[at].rules[number].enabled = !s.settings.profiles[at].rules[number].enabled
+            start_over(mut s)
+        },
+        "save rule" => if s.edit is .Some(edited) && can_save(edited) {
+            let rule = edited.clone()
+            rule.folder = std.text.replace(rule.folder.trim(), "\\", "/")
+            if s.edit_at is .Some(i) {
+                s.settings.profiles[at].rules[i.clone()] = rule
+            } else {
+                let all: Vec<SortRule> = [rule]
+                all.append_move(s.settings.profiles[at].rules.clone())
+                s.settings.profiles[at].rules = all
+            }
+            s.edit = .None
+            start_over(mut s)
+        },
+        "copy rule" => s.edit_at = .None,
+        "delete rule" => if s.edit_at is .Some(i) {
+            if was_sure == "rule" {
+                let _ = s.settings.profiles[at].rules.try_remove(i.clone())
+                s.edit = .None
+                start_over(mut s)
+            } else {
+                s.sure = "rule"
+            }
+        },
+        _ => if s.edit is .Some(edited) {
+            let rule = edited.clone()
+            match order.key.clone() {
+                "folder" => rule.folder = value,
+                "ext" => rule.ext = value,
+                "words" => rule.words = value,
+                "exclude" => rule.exclude = value,
+                "group" => rule.group = value,
+                "megabytes" => rule.min_mb = number,
+                "days" => rule.days = number,
+                "enabled" => rule.enabled = value == "on",
+                "ignore" => rule.ignore = value == "on",
+                _ => {}
+            }
+            s.edit = .Some(rule)
+        },
+    }
+}
+
+priv fn tell_moved(mut s: Sorter, done: Option<(u64, Vec<str>)>, undo: bool) {
+    start_over(mut s)
+    if done is .Some(result) {
+        let (moved, failed) = result.clone()
+        s.note = if undo { tr(s.en, "Vráceno souborů: $moved", "Files moved back: $moved") } else { tr(s.en, "Přesunuto souborů: $moved", "Files moved: $moved") }
+        if failed.len() > 0 {
+            s.bad = true
+            s.note.push(tr(s.en, ". Přeskočeno: ", ". Skipped: "))
+            s.note.push(std.text.join([failed[i].clone() for i in 0..std.num.min(failed.len(), 8)], ", "))
+        }
+    } else {
+        s.bad = true
+        s.note = tr(s.en, "Nepovedlo se to. Nic se nepřesunulo.", "It did not work. Nothing was moved.")
+    }
+}
+
+priv fn can_save(rule: SortRule) -> bool {
+    good_folder(rule.folder.trim()) && (!rule.ext.trim().is_empty() || !rule.words.trim().is_empty() || rule.days > 0 || rule.min_mb > 0)
+}
+
+priv fn sorter_rows(mut s: Sorter) -> Vec<Row> {
+    let en = s.en
+    let at = profile_at(mut s)
+    if s.edit is .Some(rule) {
+        return rule_rows(s, rule)
+    }
+    let tab = match s.tab { .Tidy => "tidy", .Rules => "rules", .Undo => "undo" }
+    let rows: Vec<Row> = [.Choice { key: "tab", label: "", options: [("tidy", tr(en, "Úklid", "Sort")), ("rules", tr(en, "Pravidla", "Rules")), ("undo", tr(en, "Vrátit", "Undo"))], value: tab }]
+    if !s.note.is_empty() {
+        rows.push(say(s.note, if s.bad { .Bad } else { .Good }))
+    }
+    match s.tab {
+        .Tidy => rows.append_move(tidy_rows(s, s.settings.profiles[at])),
+        .Rules => rows.append_move(rules_rows(s, s.settings.profiles[at])),
+        .Undo => rows.append_move(undo_rows(s)),
+    }
+    rows
+}
+
+priv fn tidy_rows(s: Sorter, profile: Profile) -> Vec<Row> {
+    let en = s.en
+    if s.target is .Some(id) {
+        let item = view_of_item(s, id)
+        let folders: Vec<(str, str)> = [("", tr(en, "Ponechat", "Keep here"))]
+        let known: Vec<str> = [""]
+        for one in profile.rules {
+            if one.enabled && !one.ignore && !known.contains(one.folder) {
+                known.push(one.folder.clone())
+                folders.push((one.folder.clone(), one.folder.clone()))
+            }
+        }
+        for one in s.items {
+            if !known.contains(one.folder) && known.len() < 60 {
+                known.push(one.folder.clone())
+                folders.push((one.folder.clone(), one.folder.clone()))
+            }
+        }
+        return [say(item.0, .Strong), .Choice { key: "send", label: tr(en, "Cílová složka", "Destination"), options: folders, value: item.1 }, .Presses([press("back", tr(en, "Zpět", "Back"))])]
+    }
+    let chosen: Vec<u64> = [i for i in 0..s.items.len() if s.items[i].chosen]
+    if s.confirm {
+        let rows: Vec<Row> = [
+            say(tr(en, "Přesunout soubory: ${chosen.len()}", "Move files: ${chosen.len()}"), .Strong),
+            say(s.root, .Plain),
+            say(tr(en, "Přesunou se všechny označené soubory i mimo filtr. Existující soubory zůstanou beze změny.", "All checked files across filters will move. Existing files are never replaced."), .Muted),
+            .Presses([press("back", tr(en, "Zpět", "Back")), main_press("move", tr(en, "Potvrdit přesun", "Confirm move"), chosen.len() > 0)]),
+        ]
+        let counts: Vec<(str, u64)> = []
+        for i in chosen {
+            let known = counts.find_index { one => one.0 == s.items[i].folder }
+            if known is .Some(n) {
+                counts[n].1 += 1
+            } else {
+                counts.push((s.items[i].folder.clone(), 1))
+            }
+        }
+        for one in counts {
+            rows.push(say("${one.1} · ${one.0}", .Plain))
+        }
+        return rows
+    }
+    let rows: Vec<Row> = [.Folder { key: "root", label: tr(en, "Složka k úklidu", "Folder to sort"), value: s.root.clone() }]
+    if !s.scanned {
+        rows.push(.Presses([press("desktop", tr(en, "Plocha", "Desktop")), press("downloads", tr(en, "Stažené", "Downloads"))]))
+        let active = [one.folder.clone() for one in profile.rules if one.enabled].len()
+        rows.push(say(tr(en, "${profile.name} · aktivních pravidel: $active", "${profile.name} · active rules: $active"), .Muted))
+        rows.push(.Presses([main_press("scan", tr(en, "Zobrazit náhled", "Preview changes"), !s.root.is_empty())]))
+        rows.push(say(tr(en, "Jen soubory a zástupci přímo v této složce. Podsložky zůstanou na místě. Přesun potvrdíš až po kontrole.", "Reviews files and shortcuts in this folder only. Subfolders stay in place. Nothing moves until you confirm."), .Muted))
+        return rows
+    }
+    rows.push(.Presses([press("scan", tr(en, "Načíst znovu", "Rescan")), main_press("review", tr(en, "Zkontrolovat · ${chosen.len()}", "Review moves · ${chosen.len()}"), chosen.len() > 0)]))
+    if s.items.is_empty() {
+        rows.push(say(tr(en, "Žádné vhodné soubory.", "No eligible files."), .Muted))
+    } else {
+        rows.push(.Field { key: "filter", label: tr(en, "Hledat soubor", "Find a file"), value: "", turn: s.turn })
+        rows.push(.Field { key: "bulk", label: tr(en, "Vlastní cíl pro nalezené, třeba Fotky/Rodina", "Folder for the found files, such as Photos/Family"), value: "", turn: s.turn })
+        rows.push(.Presses([press("all", tr(en, "Označit nebo zrušit vše", "Check or clear all")), Press { key: "assign", label: tr(en, "Přiřadit cíl", "Assign folder"), ready: good_folder(s.bulk.trim()) }]))
+        let list = matching_items(s)
+        let sheets = std.num.max((list.len() + SHEET - 1) / SHEET, 1)
+        let sheet = std.num.min(s.sheet, sheets - 1)
+        for n in sheet * SHEET..std.num.min((sheet + 1) * SHEET, list.len()) {
+            let i = list[n]
+            let item = s.items[i].clone()
+            rows.push(.Item {
+                title: item.name,
+                detail: if item.chosen { "→ ${item.folder}" } else { tr(en, "Zůstane tady", "Stays here") },
+                share: -1.0,
+                presses: [
+                    Press { key: "target", value: "$i", label: tr(en, "Kam", "Where to") },
+                    Press { key: "toggle", value: "$i", label: if item.chosen { tr(en, "Nechat", "Leave") } else { tr(en, "Přesunout", "Move") }, ready: good_folder(item.folder) },
+                ],
+            })
+        }
+        if sheets > 1 {
+            rows.push(.Presses([
+                Press { key: "sheet", value: "${if sheet > 0 { sheet - 1 } else { 0 }}", label: "‹ ${sheet + 1} / $sheets", ready: sheet > 0 },
+                Press { key: "sheet", value: "${sheet + 1}", label: tr(en, "Další ›", "Next ›"), ready: sheet + 1 < sheets },
+            ]))
+        }
+    }
+    rows.push(say(tr(en, "Souborů: ${s.items.len()} · chráněných nebo složek: ${s.skipped}", "Files: ${s.items.len()} · protected or folders: ${s.skipped}"), .Muted))
+    rows
+}
+
+/// The name of a file of the list and the subfolder it would go to.
+priv fn view_of_item(s: Sorter, id: u64) -> (str, str) {
+    (s.items[id].name.clone(), s.items[id].folder.clone())
+}
+
+priv fn rules_rows(s: Sorter, profile: Profile) -> Vec<Row> {
+    let en = s.en
+    let rows: Vec<Row> = [.Choice { key: "profile", label: tr(en, "Profil", "Profile"), options: [(one.name.clone(), one.name.clone()) for one in s.settings.profiles], value: profile.name.clone() }]
+    if s.managing {
+        let name = s.new_name.trim().lower()
+        let free = !name.is_empty() && s.settings.profiles.find_index({ one => one.name.lower() == name }).is_none()
+        rows.push(.Field { key: "new name", label: tr(en, "Kopírovat pravidla do nového profilu", "Copy rules to a new profile"), value: "", turn: s.turn })
+        rows.push(.Presses([main_press("copy profile", tr(en, "Vytvořit kopii", "Create copy"), free), press("back", tr(en, "Zpět", "Back"))]))
+        if s.settings.profiles.len() > 1 {
+            rows.push(.Presses([press("remove profile", if s.sure == "profile" { tr(en, "Potvrdit smazání profilu", "Confirm profile removal") } else { tr(en, "Smazat aktivní profil", "Delete current profile") })]))
+        }
+        return rows
+    }
+    rows.push(.Presses([main_press("new rule", tr(en, "Nové pravidlo", "New rule"), true), press("family", tr(en, "Rodinné fotky", "Family photos")), press("manage", tr(en, "Profily", "Profiles"))]))
+    rows.push(say(tr(en, "Vyhrává první shoda shora.", "First match wins."), .Muted))
+    for i in 0..profile.rules.len() {
+        let rule = profile.rules[i].clone()
+        rows.push(.Item {
+            title: if rule.ignore { "${tr(en, "Vynechat", "Skip")} · ${rule.folder}" } else { rule.folder },
+            detail: std.text.join([part.clone() for part in [rule.ext.clone(), rule.words.clone()] if !part.is_empty()], " · "),
+            share: -1.0,
+            presses: [
+                Press { key: "rule", value: "$i", label: tr(en, "Upravit", "Edit") },
+                Press { key: "rule on", value: "$i", label: if rule.enabled { tr(en, "Vypnout", "Turn off") } else { tr(en, "Zapnout", "Turn on") } },
+                Press { key: "rule up", value: "$i", label: "↑", ready: i > 0 },
+            ],
+        })
+    }
+    rows.push(say(tr(en, "Hry se poznávají podle názvu a značek spouštěče v zástupci. Před přesunem zkontroluj výběr.", "Games are matched by name and launcher markers in shortcuts. Review matches before moving."), .Muted))
+    rows.push(.Presses([press("defaults", if s.sure == "defaults" { tr(en, "Opravdu obnovit?", "Really restore?") } else { tr(en, "Obnovit výchozí pravidla", "Restore default rules") })]))
+    rows
+}
+
+priv fn rule_rows(s: Sorter, rule: SortRule) -> Vec<Row> {
+    let en = s.en
+    let turn = s.turn
+    let rows: Vec<Row> = [
+        .Presses([press("back", tr(en, "Zrušit", "Cancel")), main_press("save rule", tr(en, "Uložit pravidlo", "Save rule"), can_save(rule))]),
+        .Field { key: "folder", label: if rule.ignore { tr(en, "Název pravidla", "Rule name") } else { tr(en, "Cílová podsložka", "Destination subfolder") }, value: rule.folder.clone(), turn },
+    ]
+    if !rule.folder.trim().is_empty() && !good_folder(rule.folder.trim()) {
+        rows.push(say(tr(en, "Použij platný název podsložky.", "Enter a valid relative folder."), .Bad))
+    }
+    rows.append_move([
+        .Field { key: "ext", label: tr(en, "Přípony, odděl čárkou", "Extensions, comma separated"), value: rule.ext.clone(), turn },
+        .Field { key: "words", label: tr(en, "Název obsahuje alespoň jedno", "Name includes any of"), value: rule.words.clone(), turn },
+        say(tr(en, "Přípony i název musí souhlasit, pokud vyplníš obojí. Hvězdička * bere všechny typy.", "Both filters must match when filled. Use * for all types."), .Muted),
+        .Field { key: "exclude", label: tr(en, "Vynechat názvy obsahující", "Exclude names containing"), value: rule.exclude.clone(), turn },
+        .Number { key: "megabytes", label: tr(en, "Min. velikost (MB)", "Minimum size (MB)"), value: rule.min_mb.to_f64(), least: 0.0, most: 2000.0 },
+        .Number { key: "days", label: tr(en, "Min. stáří ve dnech", "Minimum age (days)"), value: rule.days.to_f64(), least: 0.0, most: 730.0 },
+        .Switch { key: "ignore", label: tr(en, "Nechat shody na místě", "Keep matches in place"), on: rule.ignore },
+    ])
+    if !rule.ignore {
+        let groups: Vec<(str, str)> = [("none", tr(en, "Žádné", "None")), ("year", tr(en, "Rok", "Year")), ("month", tr(en, "Rok a měsíc", "Year & month")), ("type", tr(en, "Přípona", "Extension"))]
+        rows.push(.Choice { key: "group", label: tr(en, "Další členění podle data změny nebo typu", "Subfolders by modified date or type"), options: groups, value: rule.group.clone() })
+    }
+    rows.push(.Switch { key: "enabled", label: tr(en, "Pravidlo zapnuté", "Enable rule"), on: rule.enabled })
+    if s.edit_at.is_some() {
+        rows.push(.Presses([press("copy rule", tr(en, "Uložit jako nové", "Save as a new one")), press("delete rule", if s.sure == "rule" { tr(en, "Potvrdit smazání", "Confirm removal") } else { tr(en, "Smazat pravidlo", "Delete rule") })]))
+    } else {
+        rows.push(say(tr(en, "Nové pravidlo bude první v pořadí.", "New rules go to the top of the list."), .Muted))
+    }
+    rows
+}
+
+priv fn undo_rows(s: Sorter) -> Vec<Row> {
+    let en = s.en
+    let .Some(history) = s.history.clone() else {
+        return [say(tr(en, "Historie úklidu je poškozená, proto se nic nezmění.", "The history of sorting is damaged, so nothing will be changed."), .Bad)]
+    }
+    if history.batches.is_empty() {
+        return [say(tr(en, "Po prvním úklidu tu můžeš vrátit přesuny v opačném pořadí.", "After sorting you can undo batches here, newest first."), .Muted)]
+    }
+    let last = history.batches[history.batches.len() - 1].clone()
+    let rows: Vec<Row> = [
+        say("${last.when} · ${last.moves.len()}", .Strong),
+        say(last.root, .Plain),
+        .Presses([main_press("undo", tr(en, "Vrátit poslední úklid", "Undo last sort"), true)]),
+        say(tr(en, "Změněné soubory a obsazená jména přeskočím. Potom můžeš vrácení zopakovat.", "Changed files and name conflicts are skipped. You can retry later."), .Muted),
+    ]
+    for i in 0..std.num.min(last.moves.len(), LISTED) {
+        rows.push(say("${last.moves[i].folder} / ${last.moves[i].name}", .Plain))
+    }
+    rows
+}

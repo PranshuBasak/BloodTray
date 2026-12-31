@@ -1,0 +1,115 @@
+namespace traylit.kit
+
+// Bringing deleted files back with Windows File Recovery, a free program of Microsoft. It has to be
+// started with the right words, and the user confirms the search there.
+
+priv struct Recovery {
+    en: bool = true,
+    drives: Vec<str> = [],
+    from: str = "",
+    to: str = "",
+    kind: str = "images",
+}
+
+priv fn is_drive(name: str) -> bool {
+    name.len() == 2 && name.ends_with(":")
+}
+
+/// What the program is told, or none if that cannot work: results never go to the searched drive.
+priv fn recovery_args(from: str, to: str, kind: str) -> Option<str> {
+    if !is_drive(from) || !is_drive(to) || from == to {
+        return .None
+    }
+    let endings: Vec<str> = match kind {
+        "images" => ["jpg", "jpeg", "png", "webp", "heic", "raw"],
+        "video" => ["mp4", "mkv", "mov", "avi", "webm"],
+        "documents" => ["pdf", "docx", "xlsx", "pptx", "txt", "zip"],
+        "audio" => ["mp3", "wav", "flac", "m4a"],
+        "all" => [],
+        _ => return .None,
+    }
+    let args = "$from $to /extensive"
+    for ending in endings {
+        args.push(" /n *.$ending")
+    }
+    .Some(args)
+}
+
+pub fn run_restore(places: Places) needs { Desk, std.sys.Fs, traylit.win.WinSys } {
+    let s = Recovery {}
+    loop {
+        match Desk.next(3600 * SECOND) {
+            .Over => return,
+            .Quiet => {}
+            .Order(order) => {
+                let args = recovery_args(s.from, s.to, s.kind) ?? ""
+                match order.key.clone() {
+                    "open" => s.en = order.value == "en",
+                    "shut" => continue,
+                    "from" => s.from = order.value.clone(),
+                    "to" => s.to = order.value.clone(),
+                    "kind" => s.kind = order.value.clone(),
+                    "copy" => Desk.send(.Copy("winfr $args")),
+                    "store" => Desk.send(.Open("https://apps.microsoft.com/detail/9n26s50ln705")),
+                    "bin" => {
+                        let _ = traylit.win.shell("shell:RecycleBinFolder", "")
+                    }
+                    "start" => if !traylit.win.shell(recovery_program(places), args) {
+                        Desk.send(.Tell(tr(s.en, "Spuštění se nezdařilo. Použij Terminál správce.", "Launch failed. Use an administrator terminal.")))
+                    },
+                    _ => {}
+                }
+                // A drive can come and go.
+                s.drives = traylit.win.drives()
+                if !s.drives.contains(s.from) {
+                    s.from = s.drives.get_cloned(0) ?? ""
+                }
+                if !s.drives.contains(s.to) || s.to == s.from {
+                    s.to = ""
+                    for drive in s.drives {
+                        if drive != s.from && s.to.is_empty() {
+                            s.to = drive.clone()
+                        }
+                    }
+                }
+                let ready = (try std.sys.Fs.exists(recovery_program(places))).ok() ?? false
+                show(recovery_rows(s, ready), false)
+            }
+        }
+    }
+}
+
+priv fn recovery_program(places: Places) -> str {
+    join(places.folders.get_cloned("LOCALAPPDATA") ?? "", r"Microsoft\WindowsApps\winfr.exe")
+}
+
+priv fn recovery_rows(s: Recovery, ready: bool) -> Vec<Row> {
+    let en = s.en
+    let rows: Vec<Row> = [
+        say(tr(en, "Na zdrojový disk nic neukládej. Přepsaná data už nelze obnovit.", "Stop writing to the source drive. Overwritten data cannot be recovered."), .Strong),
+        .Choice { key: "from", label: tr(en, "Hledat na", "Search on"), options: [(one.clone(), one.clone()) for one in s.drives], value: s.from.clone() },
+    ]
+    if s.to.is_empty() {
+        rows.push(say(tr(en, "Připoj jinou jednotku pro obnovené soubory, třeba externí disk.", "Connect another drive for recovered files, such as a USB drive."), .Bad))
+    } else {
+        rows.push(.Choice { key: "to", label: tr(en, "Obnovit na", "Recover to"), options: [(one.clone(), one.clone()) for one in s.drives if one != s.from], value: s.to.clone() })
+    }
+    let kinds: Vec<(str, str)> = [("images", tr(en, "Fotky", "Photos")), ("video", "Video"), ("documents", tr(en, "Dokumenty", "Documents")), ("audio", "Audio"), ("all", tr(en, "Vše", "All"))]
+    rows.push(.Choice { key: "kind", label: tr(en, "Typ souborů", "File types"), options: kinds, value: s.kind.clone() })
+    let presses: Vec<Press> = []
+    if !ready {
+        rows.push(say(tr(en, "Je potřeba Windows File Recovery. Instalace na zdrojový disk může přepsat data.", "Windows File Recovery is required. Installing it on the source drive may overwrite data."), .Muted))
+        presses.push(main_press("store", tr(en, "Otevřít Microsoft Store", "Open Microsoft Store"), true))
+    }
+    if recovery_args(s.from, s.to, s.kind) is .Some(args) {
+        rows.push(say(tr(en, "Hledání potvrdíš ve Windows File Recovery. Pokud se nespustí, vlož příkaz do Terminálu správce.", "Confirm the scan in Windows File Recovery. If launch fails, paste the command in an administrator terminal."), .Muted))
+        rows.push(say("winfr $args", .Plain))
+        if ready {
+            presses.push(main_press("start", tr(en, "Spustit hledání", "Start the search"), true))
+        }
+        presses.push(press("copy", tr(en, "Kopírovat příkaz", "Copy command")))
+    }
+    presses.push(press("bin", tr(en, "Otevřít koš", "Open Recycle Bin")))
+    rows.push(.Presses(presses))
+    rows
+}

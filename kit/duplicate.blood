@@ -1,0 +1,281 @@
+namespace traylit.kit
+
+// Finding copies of files in a folder: exact ones by SHA-256, and pictures and videos that look alike.
+// It only shows them.
+
+/// What a picture, or three frames of a video, look like: 9 × 8 shades of gray each.
+priv struct Print {
+    gray: Vec<u8>,
+    seconds: f64 = 0.0,
+}
+
+@derive(Eq)
+priv struct Group {
+    exact: bool,
+    paths: Vec<str>,
+}
+
+priv struct Copies {
+    en: bool = true,
+    folder: str = "",
+    near: bool = false,
+    running: bool = false,
+    done: bool = false,
+    checked: u64 = 0,
+    skipped: u64 = 0,
+    groups: Vec<Group> = [],
+}
+
+/// Whether two of them look the same. Each row of shades also counts by where it gets darker.
+priv fn alike(a: Print, b: Print) -> bool {
+    if a.gray.len() != b.gray.len() || std.f64.abs(a.seconds - b.seconds) > 0.6 {
+        return false
+    }
+    let apart: u64 = 0
+    for frame in 0..a.gray.len() / 72 {
+        let differing: u64 = 0
+        for i in 0u64..72 {
+            let at = frame * 72 + i
+            apart += std.num.max(a.gray[at], b.gray[at]).to_u64() - std.num.min(a.gray[at], b.gray[at]).to_u64()
+            if i % 9 < 8 && (a.gray[at] > a.gray[at + 1]) != (b.gray[at] > b.gray[at + 1]) {
+                differing += 1
+            }
+        }
+        if differing > 8 {
+            return false
+        }
+    }
+    apart <= a.gray.len() * 13
+}
+
+/// The shades of `img`, each the mean of its part.
+priv fn shades(img: image.Image) -> Vec<u8> {
+    let out: Vec<u8> = []
+    let (w, h) = (img.w.to_u64(), img.h.to_u64())
+    for y in 0u64..8 {
+        for x in 0u64..9 {
+            let (left, top) = (x * w / 9, y * h / 8)
+            let (right, bottom) = (std.num.max((x + 1) * w / 9, left + 1), std.num.max((y + 1) * h / 8, top + 1))
+            // A large picture has more dots than are needed for a mean.
+            let (dx, dy) = ((right - left) / 24 + 1, (bottom - top) / 24 + 1)
+            let (sum, count) = (0u64, 0u64)
+            let yy = top
+            while yy < bottom {
+                let xx = left
+                while xx < right {
+                    let at = (yy * w + xx) * 4
+                    sum += img.pixels[at].to_u64() * 2126 + img.pixels[at + 1].to_u64() * 7152 + img.pixels[at + 2].to_u64() * 722
+                    count += 1
+                    xx += dx
+                }
+                yy += dy
+            }
+            out.push((sum / count / 10_000).to_u8())
+        }
+    }
+    out
+}
+
+priv fn print_of(path: str, temp: str, places: Places, cancel: std.sync.Shared<std.sync.Atomic<u64>>) -> Option<Print> needs { std.sys.Fs, std.sys.Process } {
+    match (std.path.extension_view_in(std.path.host_flavor(), path) ?? "").lower() {
+        "jpg" | "jpeg" | "png" | "webp" | "bmp" => {
+            let .Some(bytes) = (try std.sys.Fs.read(path)).ok() else { return .None }
+            let .Some(img) = (try traylit.pictures.read(bytes.view_of(), traylit.pictures.MAX_PIXELS)).ok() else { return .None }
+            .Some(Print { gray: shades(img) })
+        }
+        "mp4" | "mkv" | "mov" | "webm" | "avi" | "m4v" => {
+            let .Some(seconds) = traylit.engine.video_length(path, temp, places.programs, cancel) else { return .None }
+            let gray: Vec<u8> = []
+            for part in [0.16f64, 0.5, 0.84] {
+                let at = ""
+                at.push_f64(seconds * part, 3)
+                let .Some(frame) = traylit.engine.small_frame(path, at, temp, places.programs, cancel) else { return .None }
+                gray.append_move(shades(frame))
+            }
+            .Some(Print { gray, seconds })
+        }
+        _ => .None,
+    }
+}
+
+/// The SHA-256 of a file, or none if it cannot be read or the user stopped it.
+priv fn digest_of(path: str, mut halted: bool) -> Option<str> needs { Desk, std.sys.Fs } {
+    let .Some(size) = (try std.sys.Fs.stat(path)).ok() else { return .None }
+    let opened = try std.sys.Fs.open(path, .Read)
+    let hash = std.crypto.Sha256.new()
+    let piece = std.bytes.Bytes.new()
+    let at: u64 = 0
+    let good = false
+    if move opened is .Ok(fd) {
+        good = true
+        while at < size.len {
+            piece.clear()
+            let got = (try std.sys.Fs.read_at(fd, at, 1 << 20, mut piece)).ok() ?? 0
+            halted = Desk.stopped()
+            if got == 0 || halted {
+                good = false
+                break
+            }
+            hash.update(piece.view_of())
+            at += got
+        }
+        std.sys.Fs.close_quiet(move fd)
+    }
+    if good { .Some(std.enc.hex_32(hash.finish())) } else { .None }
+}
+
+pub fn run_duplicate(places: Places) needs { Desk, std.sys.Fs, std.sys.Process } {
+    let s = Copies {}
+    loop {
+        match Desk.next(3600 * SECOND) {
+            .Over => return,
+            .Quiet => {}
+            .Order(order) => {
+                match order.key.clone() {
+                    "open" => s.en = order.value == "en",
+                    "folder" => s = Copies { en: s.en, near: s.near, folder: order.value.clone() },
+                    "kind" => s = Copies { en: s.en, near: order.value == "similar", folder: s.folder.clone() },
+                    "reveal" => Desk.send(.Reveal(order.value.clone())),
+                    "start" => if !s.folder.is_empty() {
+                        s = Copies { en: s.en, near: s.near, folder: s.folder.clone(), running: true }
+                        show(copies_rows(s), true)
+                        s.done = find_copies(mut s, places)
+                        s.running = false
+                    },
+                    "shut" => continue,
+                    _ => {}
+                }
+                show(copies_rows(s), false)
+            }
+        }
+    }
+}
+
+/// Looks through the folder. Whether that came to its end.
+priv fn find_copies(mut s: Copies, places: Places) -> bool needs { Desk, std.sys.Fs, std.sys.Process } {
+    let sizes: Vec<(u64, str)> = []
+    let todo: Vec<str> = [s.folder.clone()]
+    while todo.try_pop() is .Some(folder) {
+        if Desk.stopped() {
+            return false
+        }
+        let .Some(found) = (try std.sys.Fs.list(folder)).ok() else {
+            s.skipped += 1
+            continue
+        }
+        for one in found {
+            let path = join(folder, one.name)
+            match one.kind {
+                .Dir => todo.push(path),
+                .File => {
+                    if (try std.sys.Fs.stat(path)).ok() is .Some(info) {
+                        if info.len > 0 {
+                            s.checked += 1
+                            sizes.push((info.len, path))
+                        }
+                    } else {
+                        s.skipped += 1
+                    }
+                }
+                _ => s.skipped += 1,
+            }
+        }
+        show(copies_rows(s), true)
+    }
+    let prints: Vec<(Print, Vec<str>)> = []
+    let (_, random) = std.sys.Fs.temp_seed(s.folder)
+    let temp = join(places.folders.get_cloned("TEMP") ?? places.data, "Traylit-$random")
+    if s.near && (try std.sys.Fs.make_dir_all(temp)).is_err() {
+        return false
+    }
+    let cancel: std.sync.Shared<std.sync.Atomic<u64>> = std.sync.Shared.new_atomic<u64>(0)
+    let (whole, halted) = (true, false)
+    // The largest first, those of one size together.
+    sizes.sort_by_key { one => one.0 }
+    let left = sizes.len()
+    while left > 0 {
+        let size = sizes[left - 1].0
+        let files: Vec<str> = []
+        while left > 0 && sizes[left - 1].0 == size {
+            left -= 1
+            files.push(sizes[left].1.clone())
+        }
+        if files.len() < 2 && !s.near {
+            continue
+        }
+        if halted || Desk.stopped() {
+            whole = false
+            break
+        }
+        let same: Vec<(str, Vec<str>)> = []
+        if files.len() > 1 {
+            for path in files {
+                if digest_of(path, mut halted) is .Some(hash) {
+                    let at = same.find_index { one => one.0 == hash }
+                    if at is .Some(i) {
+                        same[i].1.push(path.clone())
+                    } else {
+                        same.push((hash, [path.clone()]))
+                    }
+                } else {
+                    s.skipped += 1
+                }
+            }
+        } else {
+            same.push(("", files))
+        }
+        for one in same {
+            let list = one.1.clone()
+            list.sort()
+            if list.len() > 1 {
+                s.groups.push(Group { exact: true, paths: list.clone() })
+                show(copies_rows(s), true)
+            }
+            if s.near && print_of(list[0], temp, places, cancel) is .Some(print) {
+                let at = prints.find_index { one => alike(one.0, print) }
+                if at is .Some(i) {
+                    prints[i].1.push(list[0].clone())
+                } else {
+                    prints.push((Print { gray: print.gray.clone(), seconds: print.seconds }, [list[0].clone()]))
+                }
+            }
+        }
+    }
+    std.sync.Shared.release_atomic(move cancel)
+    if s.near {
+        // What stays there is a frame of a video at most.
+        let _ = try std.sys.Fs.remove_tree(temp)
+    }
+    for one in prints {
+        if one.1.len() > 1 {
+            s.groups.push(Group { exact: false, paths: one.1.clone() })
+        }
+    }
+    whole
+}
+
+priv fn copies_rows(s: Copies) -> Vec<Row> {
+    let en = s.en
+    let rows: Vec<Row> = [
+        .Folder { key: "folder", label: tr(en, "Složka", "Folder"), value: s.folder.clone() },
+        .Choice { key: "kind", label: "", options: [("exact", tr(en, "Přesné kopie", "Exact copies")), ("similar", tr(en, "I podobné", "Include similar"))], value: if s.near { "similar" } else { "exact" } },
+        say(tr(en, "Přesné kopie podle SHA-256. Podobnost fotek a videí je odhad. Nic se nemaže.", "Exact copies use SHA-256. Photo and video similarity is approximate. Nothing is deleted."), .Muted),
+        .Presses([if s.running { press("stop", tr(en, "Zrušit", "Cancel")) } else { main_press("start", tr(en, "Porovnat soubory", "Compare files"), !s.folder.is_empty()) }]),
+    ]
+    if s.running || s.done || s.checked > 0 {
+        rows.push(.Facts([(tr(en, "Souborů", "Files"), "${s.checked}", ""), (tr(en, "Skupin", "Groups"), "${s.groups.len()}", ""), (tr(en, "Přeskočeno", "Skipped"), "${s.skipped}", "")]))
+    }
+    if s.done && s.groups.is_empty() {
+        rows.push(say(tr(en, "Žádné kopie tu nejsou.", "There are no copies here."), .Good))
+    }
+    for i in 0..s.groups.len() {
+        let group = s.groups[i].clone()
+        let kind = if group.exact { tr(en, "Shoda", "Exact") } else { tr(en, "Podobné", "Similar") }
+        rows.push(say("$kind ${i + 1} · ${group.paths.len()}", .Strong))
+        for path in group.paths {
+            let name = std.path.file_name_view_in(std.path.host_flavor(), path) ?? path
+            rows.push(.Item { title: "$name", detail: path.clone(), share: -1.0, presses: [Press { key: "reveal", value: path.clone(), label: tr(en, "Ukázat", "Show") }] })
+        }
+    }
+    rows
+}
