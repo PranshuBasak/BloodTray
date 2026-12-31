@@ -31,7 +31,7 @@ priv fn open_address_job(s: State) -> bool {
 
 /// Whether the tool works on several files at once.
 priv fn takes_many(id: str) -> bool {
-    id == "mega" || id == "paper" || id == "phone"
+    id == "mega" || id == "paper"
 }
 
 /// What can be made of the files of a tool for several, or done with them, as far as it is the same
@@ -95,10 +95,12 @@ priv fn title_of(s: State, id: str) -> str {
             return t.title.clone()
         }
     }
-    if id == bloodtray.engine.HELPERS {
-        return tr(s.prefs.en, "Pomocné programy", "Helper programs")
+    match id {
+        "export" => "Export",
+        "update" => tr(s.prefs.en, "Aktualizace", "Update"),
+        _ if id == bloodtray.engine.HELPERS => tr(s.prefs.en, "Pomocné programy", "Helper programs"),
+        _ => id.clone(),
     }
-    if id == "export" { "Export" } else { id.clone() }
 }
 
 /// `value` as an option of the tool `t`, written as the engine reads it, or `.None` if the tool
@@ -182,6 +184,10 @@ priv fn keep_choice(mut s: State) {
 /// changes nothing.
 priv fn take_files(mut s: State, move paths: Vec<str>) -> Vec<Ask> {
     let .Some(first) = paths.get_cloned(0) else { return [] }
+    if kit_drop(s) is .Some(many) {
+        let list = if many { std.text.join(paths, "\n") } else { first }
+        return order_kit(s, "files", list)
+    }
     let too_many = paths.len() > 1 && !takes_many(open_id(s))
     let asks = if open_photo_tool(s) { open_photo(mut s, first) } else { [] }
     s.form.files = if too_many { [move first] } else { move paths }
@@ -198,8 +204,7 @@ priv fn drop_files(mut s: State, move paths: Vec<str>) -> Vec<Ask> {
     if s.page != .Tool {
         return []
     }
-    let id = open_id(s)
-    area_dropped(mut s, id, move paths)
+    []
 }
 
 priv fn pick(mut s: State) -> Vec<Ask> {
@@ -220,8 +225,7 @@ priv fn picked(mut s: State, move paths: Vec<str>) -> Vec<Ask> {
     if !wanted {
         return []
     }
-    let id = open_id(s)
-    if area_of(id).is_some() { area_dropped(mut s, id, move paths) } else { take_files(mut s, move paths) }
+    take_files(mut s, move paths)
 }
 
 priv fn remove_file(mut s: State) {
@@ -295,6 +299,9 @@ priv fn tell_on_page(mut s: State, move done: Finished) {
 /// that tool is opened.
 priv fn job_ended(mut s: State, move outcome: Outcome) -> Vec<Ask> {
     let .Some(run) = std.mem.replace(mut s.running, .None) else { return [] }
+    if run.job.kind == "update" {
+        return setup_came(mut s, move outcome)
+    }
     let asks: Vec<Ask> = []
     if s.prefs.reveal_result && made_by(outcome).get_cloned(0) is .Some(first) {
         asks.push(.Reveal(first))

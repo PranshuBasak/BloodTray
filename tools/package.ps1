@@ -1,6 +1,10 @@
 # Makes out\release\BloodTray-<version>-x64.zip from a fresh build, and prints its size and SHA-256.
+# The app looks for updates in the releases of -Repository, unless its user names another.
 # Run: powershell -ExecutionPolicy Bypass -File tools\package.ps1 0.1.0-preview
-param([Parameter(Mandatory)][ValidatePattern('^\d+\.\d+\.\d+(-[a-z0-9.]+)?$')][string]$Version)
+param(
+    [Parameter(Mandatory)][ValidatePattern('^\d+\.\d+\.\d+(-[a-z0-9.]+)?$')][string]$Version,
+    [ValidatePattern('^[A-Za-z0-9-]+/[A-Za-z0-9._-]+$')][string]$Repository = 'PranshuBasak/BloodTray'
+)
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot -Parent
 $out = Join-Path $root 'out'
@@ -16,6 +20,8 @@ foreach ($old in $folder, $zip) { if (Test-Path $old) { Remove-Item $old -Recurs
 New-Item -ItemType Directory -Force (Join-Path $folder 'licences') | Out-Null
 Copy-Item (Join-Path $out 'BloodTray.exe') $folder
 foreach ($part in 'assets', 'models') { Copy-Item (Join-Path $out $part) $folder -Recurse }
+# Without a byte order mark, which Windows PowerShell's own way of writing UTF-8 would add.
+[IO.File]::WriteAllText((Join-Path $folder 'assets\release.json'), ([ordered]@{ version = $Version; repo = $Repository } | ConvertTo-Json))
 Copy-Item (Join-Path $root 'LICENSE') (Join-Path $folder 'LICENSE.txt')
 Copy-Item (Join-Path $root 'tools\licences\*') (Join-Path $folder 'licences')
 

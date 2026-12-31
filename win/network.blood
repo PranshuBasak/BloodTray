@@ -1,0 +1,159 @@
+namespace bloodtray.win
+
+// Which program has which connection, how much comes in, and WinDivert, the driver through which the
+// speed limiter lets the packets of the network pass. This app itself has no driver.
+
+/// WinDivert's functions. `fp` is the function.
+pub shareable extern service DivertSys {
+    fn load_library_from(@ptr name: [u16], file: u64, flags: u32) -> u64 = "LoadLibraryExW"
+    fn find_function(module: u64, @ptr name: [u8]) -> u64 = "GetProcAddress"
+    @indirect fn open(fp: u64, @ptr filter: [u8], layer: i32, priority: i32, flags: u64) -> u64
+    @indirect fn receive(fp: u64, handle: u64, @ptr mut packet: [u8], room: u32, @ptr mut length: [u32], @ptr mut address: [u64]) -> i32
+    @indirect fn send(fp: u64, handle: u64, @ptr packet: [u8], length: u32, sent: u64, @ptr address: [u64]) -> i32
+    @indirect fn end(fp: u64, handle: u64, how: i32) -> i32
+    @indirect fn close(fp: u64, handle: u64) -> i32
+}
+
+/// One end of a connection on this computer.
+@derive(Copy, Eq)
+pub struct Port {
+    pub process: u32,
+    pub port: u16,
+    pub tcp: bool,
+}
+
+/// The rows of such a table: each has `size` numbers, with the port and the process at these places.
+priv fn ports_in(table: Vec<u32>, size: u64, port: u64, process: u64, tcp: bool, mut into: Vec<Port>) {
+    if table.is_empty() {
+        return
+    }
+    for i in 0..table[0].to_u64() {
+        let at = 1 + i * size
+        if at + size > table.len() {
+            return
+        }
+        // The first byte is the high one.
+        let raw = table[at + port]
+        let number = (raw & 0xFF) << 8 | raw >> 8 & 0xFF
+        if table[at + process] != 0 && number != 0 {
+            into.push(Port { process: table[at + process], port: number.to_u16(), tcp })
+        }
+    }
+}
+
+/// All connections over TCP and all ports for UDP.
+pub fn ports() -> Vec<Port> needs { WinSys } {
+    let found: Vec<Port> = []
+    // The size of a row, the port in it and the process, for the addresses of IPv4 and IPv6.
+    for (family, tcp, size, port, process) in [(2u32, true, 6u64, 2u64, 5u64), (23, true, 14, 5, 13), (2, false, 3, 1, 2), (23, false, 7, 5, 6)] {
+        let room = 4096u64
+        for _ in 0u64..5 {
+            let table = Vec.filled<u32>(room, 0)
+            let bytes = (room * 4).to_u32()
+            // The connections with their processes are table 4, the ports of UDP table 1.
+            let fault = if tcp { WinSys.tcp_table(mut table, mut bytes, 0, family, 4, 0) } else { WinSys.udp_table(mut table, mut bytes, 0, family, 1, 0) }
+            if fault == 0 {
+                ports_in(table, size, port, process, tcp, mut found)
+                break
+            }
+            if fault != 122 {
+                break
+            }
+            room = bytes.to_u64() / 4 + 1024
+        }
+    }
+    found
+}
+
+/// What each network adapter that is up has received so far. The numbers begin again after 4 GB.
+pub fn received() -> Vec<(u32, u32)> needs { WinSys } {
+    let found: Vec<(u32, u32)> = []
+    let room = 16_384u64
+    for _ in 0u64..5 {
+        let table = Vec.filled<u32>(room, 0)
+        let bytes = (room * 4).to_u32()
+        let fault = WinSys.adapter_table(mut table, mut bytes, 0)
+        if fault == 0 {
+            // MIB_IFROW has 215 numbers: the adapter at 128, its kind at 129, whether it is up at 136 and
+            // what it received at 138. 24 is the computer itself.
+            for i in 0..table[0].to_u64() {
+                let at = 1 + i * 215
+                if at + 215 <= table.len() && table[at + 129] != 24 && table[at + 136] >= 4 {
+                    found.push((table[at + 128], table[at + 138]))
+                }
+            }
+            break
+        }
+        if fault != 122 {
+            break
+        }
+        room = bytes.to_u64() / 4 + 1024
+    }
+    found
+}
+
+/// WinDivert, once it is loaded.
+@derive(Copy)
+pub struct Divert {
+    open: u64,
+    receive: u64,
+    send: u64,
+    end: u64,
+    close: u64,
+}
+
+/// Loads WinDivert.dll from this full path. What it needs comes from its own folder or from Windows.
+pub fn load_divert(path: str) -> Option<Divert> needs { DivertSys } {
+    let module = DivertSys.load_library_from(wide(path).view_of(), 0, 0x100 | 0x800)
+    if module == 0 {
+        return .None
+    }
+    let list: Vec<u64> = []
+    for name in ["WinDivertOpen\0", "WinDivertRecv\0", "WinDivertSend\0", "WinDivertShutdown\0", "WinDivertClose\0"] {
+        let at = DivertSys.find_function(module, std.bytes.of_str(name).view_of())
+        if at == 0 {
+            return .None
+        }
+        list.push(at)
+    }
+    .Some(Divert { open: list[0], receive: list[1], send: list[2], end: list[3], close: list[4] })
+}
+
+/// Takes the packets that this filter names out of the network, until they are sent on. None if the
+/// driver does not start.
+pub fn Divert.take(d: Divert, filter: str) -> Option<u64> needs { DivertSys } {
+    let handle = DivertSys.open(d.open, std.bytes.of_str("$filter\0").view_of(), 0, 0, 0)
+    if handle == 0xFFFF_FFFF_FFFF_FFFF || handle == 0 { .None } else { .Some(handle) }
+}
+
+/// Waits for a packet: its length, or none when no more come. `address` belongs to it.
+pub fn Divert.next(d: Divert, handle: u64, mut packet: Vec<u8>, mut address: Vec<u64>) -> Option<u64> needs { DivertSys } {
+    let length: Vec<u32> = [0]
+    let room = packet.len().to_u32()
+    if DivertSys.receive(d.receive, handle, mut packet, room, mut length, mut address) == 0 { .None } else { .Some(length[0].to_u64()) }
+}
+
+/// Sends the packet on, unchanged.
+pub fn Divert.pass(d: Divert, handle: u64, packet: Vec<u8>, length: u64, address: Vec<u64>) -> bool needs { DivertSys } {
+    DivertSys.send(d.send, handle, packet[..length], length.to_u32(), 0, address.view_of()) != 0
+}
+
+/// No more packets are taken. Those that were are still given out.
+pub fn Divert.finish(d: Divert, handle: u64) needs { DivertSys } {
+    let _ = DivertSys.end(d.end, handle, 1)
+}
+
+pub fn Divert.close(d: Divert, handle: u64) needs { DivertSys } {
+    let _ = DivertSys.close(d.close, handle)
+}
+
+/// The folder for programs, as Windows and not the user says. Only an administrator can write there.
+pub fn program_files() -> str needs { WinSys } {
+    let key: u64 = 0
+    if WinSys.open_key(LOCAL_MACHINE, wide(r"SOFTWARE\Microsoft\Windows\CurrentVersion").view_of(), 0, KEY_READ | 0x100, mut key) != 0 {
+        return ""
+    }
+    let folder = key_text(key, "ProgramFilesDir")
+    let _ = WinSys.close_key(key)
+    folder
+}

@@ -1,0 +1,352 @@
+namespace bloodtray.kit
+
+// Tests of what only Windows can do.
+
+test "a folder is mapped and a file of it goes to the Recycle Bin" {
+    provide { std.sys.Host, bloodtray.vision.VisionSys, bloodtray.win.WinSys } {
+        let folder = test_folder()?
+        std.sys.Fs.make_dir_all(join(folder, "deep"))?
+        let _ = write_file(folder, "small.txt", "1234")?
+        let big = write_file(join(folder, "deep"), "big.txt", "0123456789")?
+        let script = scripted([("open", "en"), ("root", folder.clone()), ("view", "largest")])
+        defer std.sync.Shared.release_mutex(move script)
+        provide { ScriptDesk(script) } {
+            run_disk(Places {})
+        }
+        assert titles(last_rows(script)) == [folder.clone(), "big.txt", "small.txt"]
+        let s = Disk { root: folder.clone() }
+        let again = scripted([])
+        defer std.sync.Shared.release_mutex(move again)
+        let done = provide { ScriptDesk(again) } { scan_disk(mut s) }
+        assert done && s.tree.nodes[0].size == 14
+        let at = s.tree.nodes.find_index({ one => one.name == "big.txt" }) ?? 0
+        assert node_path(s, at) == big && may_recycle(big, Places {})
+        assert bloodtray.vision.trash(big) && !std.sys.Fs.exists(big)?
+        std.sys.Fs.remove_tree(folder)?
+    }
+}
+
+test "the installed programs are listed and searched" {
+    provide { std.sys.Host, bloodtray.vision.VisionSys, bloodtray.win.WinSys } {
+        let script = scripted([("open", "en"), ("search", "no such program at all")])
+        defer std.sync.Shared.release_mutex(move script)
+        provide { ScriptDesk(script) } {
+            run_uninstall(Places {})
+        }
+        assert titles(last_rows(script)).is_empty() && says(last_rows(script), "Desktop apps: 0.")
+        let all = scripted([("open", "en")])
+        defer std.sync.Shared.release_mutex(move all)
+        provide { ScriptDesk(all) } {
+            run_uninstall(Places {})
+        }
+        assert titles(last_rows(all)).len() > 3
+    }
+}
+
+priv fn press_all(places: Places, orders: Vec<(str, str)>) -> Vec<Row> needs { std.sys.Clock, std.sys.Fs, bloodtray.vision.VisionSys, bloodtray.win.WinSys } {
+    let script = scripted(orders)
+    defer std.sync.Shared.release_mutex(move script)
+    provide { ScriptDesk(script) } {
+        run_sorter(places)
+    }
+    last_rows(script)
+}
+
+test "files are sorted into folders, and back" {
+    provide { std.sys.Host, bloodtray.vision.VisionSys, bloodtray.win.WinSys } {
+        let folder = test_folder()?
+        let desk = join(folder, "desk")
+        std.sys.Fs.make_dir_all(join(desk, "Documents"))?
+        let _ = write_file(desk, "notes.txt", "mine")?
+        let _ = write_file(desk, "taken.txt", "new")?
+        let _ = write_file(join(desk, "Documents"), "taken.txt", "old")?
+        let _ = write_file(desk, "game.url", "[InternetShortcut]\nURL=steam://rungameid/1")?
+        let _ = write_file(desk, "strange.xyz", "?")?
+        let places = Places { data: join(folder, "data") }
+        let rows = press_all(places, [("open", "en"), ("root", desk.clone()), ("scan", "")])
+        assert titles(rows) == ["notes.txt", "taken.txt", "game.url", "strange.xyz"] && says(rows, "Files: 4 · protected or folders: 1")
+        rows = press_all(places, [("open", "en"), ("root", desk.clone()), ("scan", ""), ("review", ""), ("move", "")])
+        assert says(rows, "Files moved: 2. Skipped: taken.txt")
+        assert std.sys.Fs.exists(join(desk, r"Documents\notes.txt"))? && std.sys.Fs.exists(join(desk, r"Games\game.url"))? && std.sys.Fs.exists(join(desk, "strange.xyz"))?
+        assert std.sys.Fs.read_text(join(desk, r"Documents\taken.txt"))? == "old"
+        rows = press_all(places, [("open", "en"), ("tab", "undo"), ("undo", "")])
+        assert says(rows, "Files moved back: 2") && says(rows, "After sorting you can undo batches here")
+        assert std.sys.Fs.exists(join(desk, "notes.txt"))? && std.sys.Fs.exists(join(desk, "game.url"))? && !std.sys.Fs.exists(join(desk, "Games"))?
+        std.sys.Fs.remove_tree(folder)?
+    }
+}
+
+test "the rules of the sorter are kept" {
+    provide { std.sys.Host, bloodtray.vision.VisionSys, bloodtray.win.WinSys } {
+        let folder = test_folder()?
+        let places = Places { data: join(folder, "data") }
+        let rows = press_all(places, [("open", "en"), ("tab", "rules"), ("new rule", ""), ("folder", "Mine/Now"), ("words", "abc"), ("save rule", ""), ("manage", ""), ("new name", "School"), ("copy profile", "")])
+        assert titles(rows)[0] == "Mine/Now"
+        rows = press_all(places, [("open", "en"), ("tab", "rules"), ("rule", "0"), ("delete rule", ""), ("delete rule", "")])
+        assert titles(rows)[0] == "Games"
+        rows = press_all(places, [("open", "en"), ("tab", "rules"), ("profile", "Default")])
+        assert titles(rows)[0] == "Mine/Now"
+        std.sys.Fs.remove_tree(folder)?
+    }
+}
+
+/// Runs a tool as the app does. Each order goes out after so many milliseconds; what came by then is
+/// what it told.
+priv fn live(id: str, places: Places, steps: Vec<(i64, str, str)>) -> Vec<News> needs { std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Process, std.sys.Random, std.tasks.Tasks, bloodtray.vision.VisionSys, bloodtray.win.ComSys, bloodtray.win.NvidiaSys, bloodtray.win.SoundSys, bloodtray.win.ScreenSys, bloodtray.win.WinSys } {
+    let orders = std.sync.Channel.new<Order>(0)
+    let news = std.sync.Channel.new<(str, News)>(0)
+    let list: Vec<News> = []
+    scope {
+        let tool = fork { run_tool(id, places, orders, news) }
+        for (ms, key, value) in steps {
+            std.sys.Clock.sleep(std.time.millis(ms))
+            let _ = orders.try_send(Order { key: key.clone(), value: value.clone() })
+        }
+        std.sync.Channel.close(orders)
+        tool.join_ok()
+    }
+    while news.try_recv() is .Ok(one) {
+        list.push(one.1.clone())
+    }
+    std.sync.Channel.release(move orders)
+    std.sync.Channel.release(move news)
+    list
+}
+
+priv fn rows_in(news: Vec<News>) -> Vec<Row> {
+    let rows: Vec<Row> = []
+    for one in news {
+        if one is .Show(panel) {
+            rows.append_move(panel.rows.clone())
+        }
+    }
+    rows
+}
+
+priv fn tries_cover() needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Process, std.sys.Random, std.tasks.Tasks, bloodtray.vision.VisionSys, bloodtray.win.ComSys, bloodtray.win.NvidiaSys, bloodtray.win.SoundSys, bloodtray.win.ScreenSys, bloodtray.win.WinSys } {
+    let news = live("antiscreenshare", Places {}, [(0, "open", "en"), (100, "start", ""), (500, "stop", ""), (300, "open", "en")])
+    assert news.len() >= 3 && says(rows_in(news), "The cover is on") && !says(rows_in(news), "refused")
+    assert news[news.len() - 1] is .Show(last) && !last.busy
+    // F6 ends it as well.
+    let keyed = live("antiscreenshare", Places {}, [(0, "open", "en"), (0, "start", "")])
+    assert says(rows_in(keyed), "The cover is off")
+}
+
+priv fn tries_screenshot() needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Process, std.sys.Random, std.tasks.Tasks, bloodtray.vision.VisionSys, bloodtray.win.ComSys, bloodtray.win.NvidiaSys, bloodtray.win.SoundSys, bloodtray.win.ScreenSys, bloodtray.win.WinSys } fails { std.sys.IoError } {
+    let folder = test_folder()?
+    let news = live("screenshot", Places { results: folder.clone() }, [(0, "open", "en"), (0, "screen", ""), (6000, "open", "en")])
+    assert news.contains(News.Window(false)) && news.contains(News.Window(true))
+    assert says(rows_in(news), "Screenshot saved")
+    let files = std.sys.Fs.list(join(folder, "Images"))?
+    assert files.len() == 1
+    std.sys.Fs.remove_tree(folder)?
+}
+
+priv fn tries_clicker() needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Process, std.sys.Random, std.tasks.Tasks, bloodtray.vision.VisionSys, bloodtray.win.ComSys, bloodtray.win.NvidiaSys, bloodtray.win.SoundSys, bloodtray.win.ScreenSys, bloodtray.win.WinSys } {
+    let news = live("clicker", Places {}, [(0, "open", "en"), (0, "button", "middle"), (0, "countdown", "1"), (0, "start", ""), (2500, "stop", ""), (200, "open", "en")])
+    assert says(rows_in(news), "Clicking starts in 1 s")
+    assert news[news.len() - 1] is .Show(last) && !last.busy
+}
+
+priv fn tries_display() needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Process, std.sys.Random, std.tasks.Tasks, bloodtray.vision.VisionSys, bloodtray.win.ComSys, bloodtray.win.NvidiaSys, bloodtray.win.SoundSys, bloodtray.win.ScreenSys, bloodtray.win.WinSys } {
+    let news = live("display", Places {}, [(0, "open", "en"), (0, "shadows", "20"), (0, "reset", ""), (0, "view", "profiles")])
+    assert says(rows_in(news), "Monitor 1")
+}
+
+test "text on a picture is read" {
+    provide { std.sys.Host, bloodtray.vision.VisionSys, bloodtray.win.ScreenSys } {
+        let (w, h, plate) = notice_picture("Invoice 2047", 900) ?? (0, 0, [])
+        assert w > 0
+        let temp = std.sys.temp_dir()
+        let text = read_picture(image.Image { w: w.to_u32(), h: h.to_u32(), pixels: plate }, Places { programs: bloodtray.engine.Programs { temp } })?
+        assert text.contains("2047")
+    }
+}
+
+test "a text is translated" {
+    provide { std.sys.Host } {
+        if std.sys.Env.var("BLOODTRAY_ONLINE").is_none() {
+            return
+        }
+        let places = Places { programs: bloodtray.engine.Programs { system_dir: join(std.sys.Env.var("SystemRoot") ?? r"C:\Windows", "System32") } }
+        let got = translated("good morning", "auto", "cs", places) ?? ("", "")
+        assert got.0.lower().contains("dobr") && got.1 == "en"
+    }
+}
+
+/// The first stream of this kind in the file, as ffprobe tells it.
+priv fn probed(path: str, stream: str, what: str) -> str needs { std.sys.Fs, std.sys.Process } {
+    let command = std.sys.command(bloodtray.engine.find_tool("", "ffprobe.exe"))
+    command.args = ["-v", "error", "-select_streams", stream.clone(), "-show_entries", what.clone(), "-of", "default=nw=1:nk=1", path.clone()]
+    let done = (try std.sys.run_batch([command], 1)).ok() ?? []
+    if done.len() == 1 { done[0].stdout.trim() } else { "" }
+}
+
+/// Fails with all that the page said, as that tells why.
+priv fn expect(good: bool, news: Vec<News>) fails { std.sys.IoError } {
+    if good {
+        return
+    }
+    let all = ""
+    for row in rows_in(news) {
+        if row is .Say { words, tone: _ } && !all.contains(words) {
+            all.push("$words | ")
+        }
+        if row is .Facts(list) {
+            all.push("${list[0].1} ")
+        }
+    }
+    fail std.sys.io(.Invalid, all)
+}
+
+priv fn tries_capture() needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Process, std.sys.Random, std.tasks.Tasks, bloodtray.vision.VisionSys, bloodtray.win.ComSys, bloodtray.win.NvidiaSys, bloodtray.win.SoundSys, bloodtray.win.ScreenSys, bloodtray.win.WinSys } fails { std.sys.IoError } {
+    let folder = test_folder()?
+    let places = Places { results: folder.clone(), programs: bloodtray.engine.Programs { temp: folder.clone() } }
+    let news = live("capture", places, [(0, "open", "en"), (0, "fps", "30"), (0, "height", "720"), (0, "start", ""), (15_000, "stop", ""), (4000, "open", "en")])
+    expect(news.contains(News.Tell("Recording saved")), news)?
+    let files = std.sys.Fs.list(join(folder, "Recordings"))?
+    assert files.len() == 1 && files[0].name.ends_with(".mp4")
+    let path = join(join(folder, "Recordings"), files[0].name)
+    assert probed(path, "v:0", "stream=codec_name") == "h264" && probed(path, "a:0", "stream=codec_name") == "aac"
+    let seconds = (try std.num.parse_f64(probed(path, "v:0", "format=duration"))).ok() ?? 0.0
+    assert seconds > 2.0 && seconds < 16.0
+    std.sys.Fs.remove_tree(folder)?
+}
+
+priv fn tries_clips() needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Process, std.sys.Random, std.tasks.Tasks, bloodtray.vision.VisionSys, bloodtray.win.ComSys, bloodtray.win.NvidiaSys, bloodtray.win.SoundSys, bloodtray.win.ScreenSys, bloodtray.win.WinSys } fails { std.sys.IoError } {
+    let folder = test_folder()?
+    let places = Places { results: folder.clone(), programs: bloodtray.engine.Programs { temp: folder.clone() } }
+    let news = live("clipping", places, [(0, "open", "en"), (0, "fps", "30"), (0, "height", "720"), (0, "system", "off"), (0, "start", ""), (14_000, "clip", ""), (6000, "stop", ""), (3000, "open", "en")])
+    expect(news.contains(News.Tell("Clip saved")), news)?
+    let files = std.sys.Fs.list(join(folder, "Clips"))?
+    assert files.len() == 1 && probed(join(join(folder, "Clips"), files[0].name), "v:0", "stream=codec_name") == "h264"
+    // The pieces are gone with the memory.
+    assert std.sys.Fs.list(folder)?.len() == 1
+    std.sys.Fs.remove_tree(folder)?
+}
+
+/// The tools of the sound, with a virtual cable if there is one.
+priv fn tries_sound() needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Process, std.sys.Random, std.tasks.Tasks, bloodtray.vision.VisionSys, bloodtray.win.ComSys, bloodtray.win.NvidiaSys, bloodtray.win.SoundSys, bloodtray.win.ScreenSys, bloodtray.win.WinSys } fails { std.sys.IoError } {
+    let folder = test_folder()?
+    let places = Places { results: folder.clone() }
+    let (inputs, outputs) = (bloodtray.win.sound_devices(true), bloodtray.win.sound_devices(false))
+    let news = live("mixer", places, [(0, "open", "en"), (0, "all", "on"), (700, "shut", "")])
+    assert says(rows_in(news), "Nothing is playing") || !titles(rows_in(news)).is_empty()
+    if inputs.find_index({ one => one.name.contains("CABLE Output") }) is .Some(i) && outputs.find_index({ one => one.name.contains("VB-Audio Virtual Cable") && !one.name.contains("16 Ch") }) is .Some(o) {
+        let (input, output) = (inputs[i].id.clone(), outputs[o].id.clone())
+        let heard = rows_in(live("microphone", places, [(0, "open", "en"), (0, "input", input.clone()), (0, "output", output.clone()), (0, "listen", ""), (700, "stop", ""), (100, "open", "en")]))
+        assert titles(heard).contains("You hear yourself") && !says(heard, "Listening failed")
+        let voice = rows_in(live("voice", places, [(0, "open", "en"), (0, "mic", input.clone()), (0, "output", output.clone()), (0, "loud", "10"), (0, "preset", "high"), (0, "start", ""), (700, "stop", ""), (100, "open", "en")]))
+        assert titles(voice).contains("Voice") && !says(voice, "not available")
+        // Nothing listens there, so the model is said to be missing.
+        let model = rows_in(live("voice", places, [(0, "open", "en"), (0, "mic", input.clone()), (0, "output", output.clone()), (0, "port", "47999"), (0, "model", "on"), (0, "start", ""), (4000, "open", "en")]))
+        assert says(model, "w-okada does not answer")
+        let spoken = live("narration", places, [(0, "open", "en"), (0, "mic", input.clone()), (0, "record", ""), (2500, "stop", ""), (3000, "open", "en")])
+        expect(spoken.contains(News.Tell("Recording saved")), spoken)?
+        let files = std.sys.Fs.list(join(folder, "Voice"))?
+        assert files.len() == 1 && probed(join(join(folder, "Voice"), files[0].name), "a:0", "stream=codec_name") == "pcm_s16le"
+    }
+    std.sys.Fs.remove_tree(folder)?
+}
+
+/// The tools for a phone, up to the code that a phone scans, and what they send to it.
+priv fn tries_phone() needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Process, std.sys.Random, std.tasks.Tasks, bloodtray.vision.VisionSys, bloodtray.win.ComSys, bloodtray.win.NvidiaSys, bloodtray.win.SoundSys, bloodtray.win.ScreenSys, bloodtray.win.WinSys } fails { std.sys.IoError } {
+    let folder = test_folder()?
+    let places = Places { results: folder.clone(), data: folder.clone(), beside: "." }
+    for (id, start) in [("phone", "http://"), ("clipboard", "https://"), ("wificam", "https://")] {
+        let news = live(id, places, [(0, "open", "en"), (0, "start", ""), (2500, "stop", ""), (300, "open", "en")])
+        let shown = false
+        for row in rows_in(news) {
+            if row is .Code(link) {
+                shown = shown || link.starts_with(start)
+            }
+        }
+        expect(shown, news)?
+        expect(says(rows_in(news), "The connection ended") || !says(rows_in(news), "cannot start"), news)?
+    }
+    let s = Phone { tool: .Display, id: "second", allowed: true }
+    let gear = Gear {}
+    assert work_for_phone(mut s, mut gear, std.sys.Clock.now())
+    assert s.frame.len() > 100 && s.frame[0] == 0xFF && s.frame[1] == 0xD8 && s.revision == 2
+    let pad = Phone { tool: .Touchpad, id: "touchpad", allowed: true, moves: [PadMove { k: "move", x: 5, y: 5 }] }
+    assert work_for_phone(mut pad, mut gear, std.sys.Clock.now()) && pad.moves.is_empty()
+    let board = Phone { tool: .Clipboard, id: "clipboard", allowed: true, copied: .Some("from a phone ž") }
+    for _ in 0u64..20 {
+        assert work_for_phone(mut board, mut gear, std.sys.Clock.now())
+        std.sys.Clock.sleep(std.time.millis(50))
+    }
+    assert board.copied.is_none() && board.text == "from a phone ž"
+    std.sys.Fs.remove_tree(folder)?
+}
+
+/// Slows this computer down for a few seconds, if the tests may use the internet. The runner is an
+/// administrator, so the helper runs in this process.
+priv fn tries_limiter() needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Process, std.sys.Random, std.tasks.Tasks, bloodtray.vision.VisionSys, bloodtray.win.ComSys, bloodtray.win.DivertSys, bloodtray.win.NvidiaSys, bloodtray.win.SoundSys, bloodtray.win.ScreenSys, bloodtray.win.WinSys } fails { std.sys.IoError } {
+    let folder = test_folder()?
+    let system = join(std.sys.Env.var("SystemRoot") ?? r"C:\Windows", "System32")
+    let places = Places { data: folder.clone(), programs: bloodtray.engine.Programs { system_dir: system, downloads_dir: folder.clone(), worker: join(folder, "none.exe") } }
+    let page = rows_in(live("limiter", places, [(0, "open", "en"), (1500, "shut", "")]))
+    assert says(page, "administrator's consent")
+    if std.sys.Env.var("BLOODTRAY_ONLINE").is_none() {
+        std.sys.Fs.remove_tree(folder)?
+        return
+    }
+    let script = scripted([])
+    let files = provide { ScriptDesk(script) } { driver_folder(places) } ?? ""
+    std.sync.Shared.release_mutex(move script)
+    if files.is_empty() {
+        fail std.sys.io(.Invalid, "WinDivert was not fetched")
+    }
+    let said_there = ""
+    let answers = ""
+    let opened = listen_at("127.0.0.1")
+    if move opened is .Some(pair) {
+        let (listener, port) = move pair
+        scope {
+            let helper = fork { shape(["$SHAPER_FLAG", "$port"]) }
+            let line = helper_line(listener, Task { token: "abc", files: files.clone(), rate: 1_000_000 })
+            if move line is .Some(fd) {
+                std.sys.Clock.sleep(std.time.millis(1500))
+                said_there = said([curl_for(places, ["--location", "--max-time", "8", "-o", "NUL", "-w", "%{speed_download}", "https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp.exe"])])
+                let inbox = std.bytes.Bytes.new()
+                let _ = try std.sys.Net.recv_upto(fd, mut inbox, 16_384)
+                answers = std.text.from_utf8_lossy(inbox.view_of())
+                std.sys.Net.close_quiet(move fd)
+            }
+            let _ = helper.join_ok()
+        }
+        std.sys.Net.close_quiet(move listener)
+    }
+    let speed = (try std.num.parse_f64("${said_there.trim()}")).ok() ?? 0.0
+    if !answers.starts_with("abc\n1 ") || speed < 300_000.0 || speed > 1_500_000.0 {
+        fail std.sys.io(.Invalid, "speed $said_there answers $answers")
+    }
+    std.sys.Fs.remove_tree(folder)?
+}
+
+/// Keeps what went wrong with these tools, so that the others are tried too.
+priv fn note(mut bad: Vec<str>, name: str, done: Result<(), std.sys.IoError>) {
+    if done is .Err(fault) {
+        bad.push("$name: ${fault.path}")
+    }
+}
+
+// One after the other, because they share one screen and one mouse.
+test "the tools of the screen do their work" {
+    provide { std.Unsafe } { provide { std.sys.Host, std.tasks.PoolTasks, bloodtray.vision.VisionSys, bloodtray.win.WinSys, bloodtray.win.ScreenSys, bloodtray.win.NvidiaSys, bloodtray.win.ComSys, bloodtray.win.DivertSys, bloodtray.win.SoundSys } {
+        let bad: Vec<str> = []
+        tries_display()
+        note(mut bad, "screenshot", try tries_screenshot())
+        tries_clicker()
+        tries_cover()
+        note(mut bad, "phone", try tries_phone())
+        note(mut bad, "capture", try tries_capture())
+        note(mut bad, "clips", try tries_clips())
+        note(mut bad, "sound", try tries_sound())
+        note(mut bad, "limiter", try tries_limiter())
+        if !bad.is_empty() {
+            let _ = try std.sys.Fs.write(join(std.sys.Env.var("RUNNER_TEMP") ?? "/tmp", "bloodtray-faults.txt"), std.bytes.of_str(std.text.join(bad, "\n")))
+        }
+        assert bad.is_empty()
+    } }
+}

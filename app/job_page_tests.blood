@@ -116,7 +116,7 @@ test "a drop where there is no file tool does nothing" {
         drop_on(mut rig, [SONG])
         assert page_is(rig, .Tools) && taken(mut rig).is_empty()
         assert rig.app.state.notice.is_none()
-        for id in ["uuid", "capture"] {
+        for id in ["uuid", "count"] {
             open_page(mut rig, id)
             let _ = taken(mut rig)
             drop_on(mut rig, [SONG])

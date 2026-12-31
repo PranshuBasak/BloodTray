@@ -1,0 +1,123 @@
+namespace bloodtray.app
+
+// What `update` does to bring in a newer version of the app, from the repository in the settings.
+
+/// How often the app looks by itself, if it is to: at its start, and then once a day.
+priv const CHECK_EVERY_NS: u64 = 86_400_000_000_000
+
+/// The repository to look in.
+priv fn update_repo(s: State) -> str {
+    if s.prefs.update_repo.is_empty() { s.origin.repo.clone() } else { s.prefs.update_repo.clone() }
+}
+
+/// Whether it is time for the app to look by itself, which then is not again for a day.
+priv fn update_due(mut d: Driver, s: State, now_ns: u64) -> bool {
+    if !s.prefs.update_auto || now_ns < d.check_ns {
+        return false
+    }
+    d.check_ns = std.u64.saturating_add(now_ns, CHECK_EVERY_NS)
+    true
+}
+
+/// Whether the setup is being fetched or runs already.
+priv fn is_updating(s: State) -> bool {
+    s.update == .Installing || (s.running is .Some(run) && run.job.kind == "update")
+}
+
+/// Takes what has been typed as the repository. It counts as soon as it names one, and an empty field
+/// stands for the repository that this copy is from.
+priv fn type_repo(mut s: State, text: str) -> Vec<Ask> {
+    s.repo_typed = .Some(text.clone())
+    let named = if text.trim().is_empty() { Option.Some("") } else { bloodtray.core.repo_from(text) }
+    let .Some(repo) = named else { return [] }
+    let kept: str = if repo == s.origin.repo { "" } else { repo }
+    if kept == s.prefs.update_repo {
+        return []
+    }
+    s.prefs.update_repo = kept
+    // What was found is of the other one.
+    if !is_updating(s) {
+        s.update = .Unknown
+    }
+    [.SavePrefs]
+}
+
+/// Whether what stands in the field is no repository.
+priv fn bad_repo(s: State) -> bool {
+    s.repo_typed is .Some(text) && !text.trim().is_empty() && bloodtray.core.repo_from(text).is_none()
+}
+
+priv fn set_auto_update(mut s: State, on: bool) -> Vec<Ask> {
+    if on == s.prefs.update_auto {
+        return []
+    }
+    s.prefs.update_auto = on
+    [.SavePrefs]
+}
+
+priv fn check_update(mut s: State, asked: bool) -> Vec<Ask> {
+    if is_updating(s) || (asked && bad_repo(s)) {
+        return []
+    }
+    if s.update == .Checking {
+        s.update_asked = s.update_asked || asked
+        return []
+    }
+    s.update = .Checking
+    s.update_asked = asked
+    [.FindUpdate(update_repo(s), s.origin.version.clone())]
+}
+
+/// The answer for `repo`. One for a repository that is no longer the one in the settings does not
+/// count. What the app looked for by itself is told in the banner, if there is something new.
+priv fn update_came(mut s: State, repo: str, move found: Result<Option<bloodtray.core.Release>, bloodtray.engine.Error>) -> Option<Vec<Ask>> {
+    if s.update != .Checking || repo != update_repo(s) {
+        return .None
+    }
+    match move found {
+        .Ok(.Some(release)) => {
+            if !s.update_asked && s.page != .Settings {
+                s.notice = .Some(update_notice(s.prefs.en, release.tag))
+                forget_cards(mut s)
+            }
+            s.update = .Found(release)
+        }
+        .Ok(.None) => s.update = .Newest,
+        // Nobody asked, so nobody has to hear that there is no connection.
+        .Err(error) => s.update = if s.update_asked { .Failed(error) } else { .Unknown },
+    }
+    .Some([])
+}
+
+/// Fetches the setup of the version found, as a job that the banner shows and that can be stopped.
+priv fn install_update(mut s: State) -> Vec<Ask> {
+    let .Found(release) = s.update.clone() else { return [] }
+    if s.running.is_some() {
+        s.notice = .Some(busy_notice(s.prefs.en))
+        return []
+    }
+    let job = bloodtray.engine.update_job(release, s.prefs.en)
+    s.running = .Some(Running { job: job.clone(), stopping: false, files: [] })
+    s.notice = .None
+    forget_cards(mut s)
+    [.StartJob(move job)]
+}
+
+/// The setup is there, or is not. One that is there runs at once: no other job can have started.
+priv fn setup_came(mut s: State, move outcome: Outcome) -> Vec<Ask> {
+    forget_cards(mut s)
+    match move outcome {
+        .Done(made) => {
+            let .Some(setup) = made.get_cloned(0) else { return [] }
+            s.update = .Installing
+            [.SavePrefs, .RunSetup(setup)]
+        }
+        // A stopped download leaves the offer as it was.
+        .Failed(.Cancelled) => [],
+        .Failed(error) => {
+            s.update = .Failed(error)
+            []
+        }
+        .Partly(_, _) => [],
+    }
+}

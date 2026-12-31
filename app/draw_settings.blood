@@ -221,6 +221,7 @@ priv fn draw_settings(s: State, mut v: ui.View<Msg>, compact: bool, width: f32) 
     let starts = tr(en, "Spouštět s Windows", "Start with Windows")
     let quietly = tr(en, "Po přihlášení čeká skrytý u hodin.", "Waits beside the clock after you sign in.")
     draw_switch(mut v, "autostart", starts, quietly, s.autostart, compact, .SetAutostart(!s.autostart))
+    draw_updates(s, mut v, compact, width)
     draw_order(s, mut v, compact, width)
     draw_hidden(s, mut v, compact, width)
 }

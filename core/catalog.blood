@@ -42,8 +42,8 @@ pub enum Order {
     Name,
 }
 
-/// The tools BloodTray can run so far.
-pub const PORTED: [str; 60] = [
+/// The tools BloodTray can run.
+pub const PORTED: [str; 103] = [
     "count", "case", "lines", "json", "b64", "urlencode", "password", "uuid", "color", "epoch",
     "units", "percent", "draw", "watch", "countdown", "contrast", "shades", "gradient", "symbols",
     "speed", "fps", "vsize", "turn", "vcrop", "repeat", "mp4", "normalize", "denoise", "mono",
@@ -51,53 +51,16 @@ pub const PORTED: [str; 60] = [
     "crop", "effects", "blur", "jpeg", "pixel", "sharpen", "avatar", "border", "rotate", "convert",
     "resize", "qr", "mega", "paper", "fit", "reframe", "cutout", "voicesplit",
     "finder", "palette", "imageinfo",
+    "ytvideo", "ytaudio", "tiktokvideo", "tiktokaudio", "twitchvideo", "twitchaudio", "kickvideo",
+    "kickaudio", "instagramvideo", "instagramaudio", "streamablevideo", "streamableaudio",
+    "dailymotionvideo", "dailymotionaudio", "twittervideo", "twitteraudio", "netcheck", "duplicate", "restore", "filelink", "disk", "uninstall", "sorter",
+    "display", "clicker", "antiscreenshare", "screenshot", "ocr", "translate", "capture", "clipping",
+    "mixer", "microphone", "narration", "voice",
+    "phone", "touchpad", "clipboard", "second", "speaker", "wifimic", "wificam", "limiter",
 ]
-
-/// The working tools of each area that has pages of its own (`app/areas.blood`). A tool is added in the
-/// change that makes it work.
-pub const ONLINE_PORTED: [str; 18] = [
-    "ytvideo", "ytaudio", "tiktokvideo", "tiktokaudio", "twitchvideo", "twitchaudio", "kickvideo", "kickaudio",
-    "instagramvideo", "instagramaudio", "streamablevideo", "streamableaudio", "dailymotionvideo", "dailymotionaudio",
-    "twittervideo", "twitteraudio", "netcheck", "limiter",
-]
-pub const FILES_PORTED: [str; 5] = ["disk", "uninstall", "duplicate", "restore", "sorter"]
-pub const DESK_PORTED: [str; 6] = ["display", "clicker", "antiscreenshare", "screenshot", "ocr", "translate"]
-pub const RECORD_PORTED: [str; 2] = ["capture", "clipping"]
-pub const SOUND_PORTED: [str; 4] = ["mixer", "microphone", "voice", "narration"]
-pub const LINK_PORTED: [str; 8] = ["phone", "filelink", "wifimic", "wificam", "touchpad", "clipboard", "second", "speaker"]
 
 pub fn is_ported(id: str) -> bool {
-    one_of(id, PORTED) || in_online(id) || in_files(id) || in_desk(id) || in_record(id) || in_sound(id) || in_link(id)
-}
-
-/// Whether `id` is a working tool of the area `online`.
-pub fn in_online(id: str) -> bool {
-    one_of(id, ONLINE_PORTED)
-}
-
-/// Whether `id` is a working tool of the area `files`.
-pub fn in_files(id: str) -> bool {
-    one_of(id, FILES_PORTED)
-}
-
-/// Whether `id` is a working tool of the area `desk`.
-pub fn in_desk(id: str) -> bool {
-    one_of(id, DESK_PORTED)
-}
-
-/// Whether `id` is a working tool of the area `record`.
-pub fn in_record(id: str) -> bool {
-    one_of(id, RECORD_PORTED)
-}
-
-/// Whether `id` is a working tool of the area `sound`.
-pub fn in_sound(id: str) -> bool {
-    one_of(id, SOUND_PORTED)
-}
-
-/// Whether `id` is a working tool of the area `link`.
-pub fn in_link(id: str) -> bool {
-    one_of(id, LINK_PORTED)
+    one_of(id, PORTED)
 }
 
 priv fn one_of(id: str, ids: [str]) -> bool {

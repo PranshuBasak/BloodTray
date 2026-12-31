@@ -1,0 +1,36 @@
+namespace bloodtray.kit
+
+/// Runs the tool `id` until the app ends.
+pub fn run_tool(id: str, places: Places, orders: std.sync.Channel<Order>, news: std.sync.Channel<(str, News)>) needs { std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Process, std.sys.Random, bloodtray.vision.VisionSys, bloodtray.win.ComSys, bloodtray.win.NvidiaSys, bloodtray.win.ScreenSys, bloodtray.win.SoundSys, bloodtray.win.WinSys } {
+    let kept = new_kept()
+    defer std.sync.Shared.release_mutex(move kept)
+    provide { LiveDesk(id, orders, news, kept) } {
+        match id {
+            "netcheck" => run_netcheck(places),
+            "duplicate" => run_duplicate(places),
+            "restore" => run_restore(places),
+            "filelink" => run_filelink(places),
+            "disk" => run_disk(places),
+            "uninstall" => run_uninstall(places),
+            "sorter" => run_sorter(places),
+            "display" => run_display(places),
+            "clicker" => run_clicker(places),
+            "antiscreenshare" => run_antiscreenshare(places),
+            "screenshot" => run_screenshot(places),
+            "ocr" => run_ocr(places),
+            "translate" => run_translate(places),
+            "capture" => run_capture(places, false),
+            "clipping" => run_capture(places, true),
+            "mixer" => run_mixer(places),
+            "microphone" => run_microphone(places),
+            "narration" => run_narration(places),
+            "voice" => run_voice(places),
+            "limiter" => run_limiter(places),
+            "phone" | "touchpad" | "clipboard" | "second" | "speaker" | "wifimic" | "wificam" => {
+                // Blood has no audited TLS that needs no C library; this one only ever talks to a phone nearby.
+                provide { tls.Unaudited } { run_phone(places, id) }
+            }
+            _ => {}
+        }
+    }
+}

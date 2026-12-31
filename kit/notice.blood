@@ -1,0 +1,41 @@
+namespace bloodtray.kit
+
+// Short words over everything else on the screen, for when the app is behind another window.
+
+/// The picture of a notice: light words on a dark plate, with its size.
+priv fn notice_picture(words: str, room: i32) -> Option<(i32, i32, Vec<u8>)> needs { bloodtray.win.ScreenSys } {
+    let .Some(mask) = bloodtray.win.text_mask(words, 18, true, room - 48) else { return .None }
+    let (w, h) = (mask.0 + 32, mask.1 + 20)
+    let pixels = Vec.filled<u8>(w.to_u64() * h.to_u64() * 4, 0)
+    for y in 0..h {
+        for x in 0..w {
+            let at = (y.to_u64() * w.to_u64() + x.to_u64()) * 4
+            let inside = x >= 16 && y >= 10 && x < w - 16 && y < h - 10
+            let ink = if inside { mask.2[(y - 10).to_u64() * mask.0.to_u64() + (x - 16).to_u64()].to_u32() } else { 0 }
+            let level = (24 + ink * 220 / 255).to_u8()
+            pixels[at] = level
+            pixels[at + 1] = level
+            pixels[at + 2] = level
+            // The corners are cut a little.
+            let edge = std.num.min(x, w - 1 - x) + std.num.min(y, h - 1 - y)
+            pixels[at + 3] = if edge < 5 { 0 } else { 235 }
+        }
+    }
+    .Some((w, h, pixels))
+}
+
+/// Shows the words at the top of the monitor.
+priv fn put_notice(o: bloodtray.win.Overlay, words: str, on: bloodtray.win.Area) needs { bloodtray.win.ScreenSys } {
+    if notice_picture(words, on.w) is .Some(picture) {
+        let (w, h, pixels) = move picture
+        let _ = o.show(bloodtray.win.Area { x: on.x + (on.w - w) / 2, y: on.y + 24, w, h }, pixels.view_of())
+    }
+    let _ = bloodtray.win.pump()
+}
+
+/// The monitor that this point is on, or the main one.
+priv fn monitor_with(x: i32, y: i32) -> bloodtray.win.Area needs { bloodtray.win.ScreenSys } {
+    let list = bloodtray.win.monitors()
+    let at = list.find_index({ m => m.area.holds(x, y) }) ?? list.find_index({ m => m.main }) ?? 0
+    if at < list.len() { list[at].area } else { bloodtray.win.desktop() }
+}

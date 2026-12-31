@@ -25,7 +25,7 @@ priv fn is_text_tool(id: str) -> bool {
 priv fn has_page(t: bloodtray.core.Tool) -> bool {
     match t.id.clone() {
         "watch" | "countdown" | "contrast" | "shades" | "gradient" | "symbols" => true,
-        _ => is_text_tool(t.id) || is_file_tool(t) || is_photo_tool(t) || makes_from_text(t) || area_of(t.id).is_some(),
+        _ => is_text_tool(t.id) || is_file_tool(t) || is_photo_tool(t) || makes_from_text(t) || is_address_tool(t) || is_kit_tool(t.id),
     }
 }
 

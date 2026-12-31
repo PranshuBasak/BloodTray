@@ -1,0 +1,43 @@
+namespace bloodtray.kit
+
+priv fn an_item(name: str, ext: str) -> SortItem {
+    SortItem { name: name.clone(), ext: ext.clone(), key: name.lower(), stamp: Stamp { len: 3_000_000 }, month: "2026-05", age: 10 }
+}
+
+/// Where the first rules send a file with this name.
+priv fn sent(name: str, ext: str) -> str {
+    let rules = default_rules(true)
+    let at = rules.find_index { rule => fits(rule, an_item(name, ext)) }
+    if at is .Some(i) { rules[i].folder.clone() } else { "" }
+}
+
+test "the first rule that fits decides" {
+    assert sent("Screenshot 1.PNG", "png") == "Photos/Screenshots" && sent("trip.png", "png") == "Photos"
+    assert sent("Tarkov.lnk", "lnk") == "Games" && sent("Notes.lnk", "lnk") == "Apps"
+    assert sent("my setup.exe", "exe") == "Installers" && sent("thing.exe", "exe") == ""
+}
+
+test "endings, words, size and age of a rule" {
+    let item = an_item("Family trip.jpg", "jpg")
+    assert fits(SortRule { ext: "*.jpg; .png" }, item) && fits(SortRule { ext: "*" }, item) && !fits(SortRule { ext: "png" }, item)
+    assert !fits(SortRule { ext: "jpg", exclude: "trip" }, item) && !fits(SortRule { ext: "jpg", enabled: false }, item)
+    assert fits(SortRule { min_mb: 2, days: 10 }, item) && !fits(SortRule { min_mb: 3 }, item) && !fits(SortRule { days: 11 }, item)
+    assert folder_for(SortRule { folder: r"Photos\Family", group: "month" }, item) == "Photos/Family/2026-05"
+    assert folder_for(SortRule { folder: "P", group: "year" }, item) == "P/2026" && folder_for(SortRule { folder: "P", group: "type" }, item) == "P/jpg"
+}
+
+test "only plain names are taken for folders" {
+    for name in ["Photos/Family", "Fotky", r"a\b"] {
+        assert good_folder(name)
+    }
+    for name in ["", "/a", "a/", "..", "a/../b", "C:", "con", "a/LPT1.x", "a.", "a ", "a?b", "1/2/3/4/5/6/7/8/9"] {
+        assert !good_folder(name)
+    }
+}
+
+test "what is closed is not sorted" {
+    for path in [r"C:\", r"C:\Windows", r"C:\windows\system32", r"D:\apps\BloodTray\tools", "here"] {
+        assert is_closed(path, some_places())
+    }
+    assert !is_closed(r"C:\Users\me\Desktop", some_places())
+}

@@ -24,6 +24,10 @@ priv enum LoadOrder {
     Thumb(bloodtray.engine.Entry),
     Rename { folder: str, entry: bloodtray.engine.Entry, name: str },
     Recycle { folder: str, entries: Vec<bloodtray.engine.Entry> },
+    /// What this tool still needs from the internet.
+    LookFor(str),
+    /// What the repository `repo` has that is newer than the version `current`.
+    Update { repo: str, current: str },
 }
 
 priv enum Loaded {
@@ -36,6 +40,10 @@ priv enum Loaded {
     Renamed(Option<bloodtray.engine.Error>),
     /// How many files were to go, how many did not, and why the last of them.
     Recycled { all: u64, failed: u64, why: Option<bloodtray.engine.Error> },
+    /// What the tool with this id still needs from the internet.
+    Missing(str, Vec<bloodtray.engine.Helper>),
+    /// What came of looking for a newer version in this repository.
+    Update { repo: str, found: Result<Option<bloodtray.core.Release>, bloodtray.engine.Error> },
 }
 
 /// Where the loader finds what it needs.
@@ -140,6 +148,11 @@ priv fn loaded_by(order: LoadOrder, places: LoadPlaces, quit: std.sync.Shared<st
             let picture = bloodtray.engine.small_picture(entry, places.thumbs, places.programs, quit)
             // Also without one, so that the page asks for the next.
             .Some(.Thumb { key: thumb_key(entry), picture: move picture })
+        }
+        .LookFor(id) => .Some(.Missing(id.clone(), bloodtray.engine.missing_helpers(id, places.programs))),
+        .Update { repo, current } => {
+            let found = try bloodtray.engine.find_update(repo, current, places.programs, quit)
+            .Some(.Update { repo: repo.clone(), found: move found })
         }
         .Rename { folder, entry, name } => {
             let failed = (try bloodtray.engine.rename_entry(folder, entry, name)).err()

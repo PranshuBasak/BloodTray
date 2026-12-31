@@ -120,8 +120,8 @@ priv fn names_for(kind: str) -> str {
 test "each tool asks only for the helpers it needs, over https, at a fixed version" {
     assert names_for("ytvideo") == "yt-dlp 2026.12.12, Node.js v26.15.1" && names_for("ytaudio") == names_for("ytvideo")
     assert names_for("tiktokvideo") == "yt-dlp 2026.12.12" && names_for("twitteraudio") == "yt-dlp 2026.12.12"
-    assert names_for("limiter") == "WinDivert 2.2.2" && names_for("volume") == ""
-    for kind in ["ytvideo", "limiter"] {
+    assert names_for("volume") == ""
+    for kind in ["ytvideo", "tiktokvideo"] {
         for one in helpers_for(kind) {
             assert one.address.starts_with("https://${one.site.split("/")[0]}/") && one.protocols == "=https"
             assert !one.address.contains("latest") && one.digest.len() == 64 && one.size > 0

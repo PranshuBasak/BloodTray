@@ -1,0 +1,260 @@
+namespace bloodtray.kit
+
+// The installed programs: starting the uninstaller of each, and finding the folders it leaves.
+
+priv struct Programs {
+    en: bool = true,
+    list: Vec<bloodtray.win.Installed> = [],
+    search: str = "",
+    by_size: bool = false,
+    /// The program whose page is open, which can be gone from the list.
+    open: Option<bloodtray.win.Installed> = .None,
+    /// Folders it left, once that was looked for.
+    left: Option<Vec<str>> = .None,
+    /// The folder that is about to go to the Recycle Bin.
+    sure: str = "",
+    note: str = "",
+}
+
+/// A whole path from a line of the registry, without its quotes, or `""`.
+priv fn clean_path(text: str) -> str {
+    let path = text.trim()
+    if path.starts_with("\"") {
+        let rest = path[1..].clone()
+        path = "${std.text.split(rest, "\"")[0]}"
+    }
+    if std.path.is_fully_qualified_win(path) && !path.contains("..") && path.len() > 3 { path } else { "" }
+}
+
+/// The folder of a program: what it says, or where its icon or uninstaller is.
+priv fn program_folder(one: bloodtray.win.Installed) -> str {
+    let said = clean_path(one.location)
+    if !said.is_empty() {
+        return std.path.normalize_in(.Windows, said)
+    }
+    let icon = clean_path("${std.text.split(one.icon, ",")[0]}")
+    for file in [icon, clean_path(one.command)] {
+        if file.lower().ends_with(".exe") {
+            return "${std.path.parent_view_in(.Windows, file) ?? ""}"
+        }
+    }
+    ""
+}
+
+/// How deep a path is: `C:\a\b` is 2.
+priv fn depth_of(path: str) -> u64 {
+    let parts: Vec<str> = [part.clone() for part in std.text.split(path, "\\") if !part.is_empty()]
+    if parts.len() > 0 { parts.len() - 1 } else { 0 }
+}
+
+/// The uninstaller that can be started as it is: one of the usual name, in the program's own folder.
+priv fn own_uninstaller(one: bloodtray.win.Installed) -> str {
+    let command = one.command.trim()
+    let file = clean_path(command)
+    let name = "${std.path.file_name_view_in(.Windows, file) ?? ""}".lower()
+    let folder = program_folder(one)
+    let above = "${std.path.parent_view_in(.Windows, file) ?? ""}"
+    if name.starts_with("unins") && name.ends_with(".exe") && depth_of(folder) >= 2 && above.lower() == folder.lower() { file } else { "" }
+}
+
+/// Folders that a program no longer in `list` can have left: only ones with exactly its name, in the
+/// places where programs keep theirs.
+priv fn possible_leftovers(gone: bloodtray.win.Installed, list: Vec<bloodtray.win.Installed>, places: Places) -> Vec<str> {
+    let name = gone.name.trim()
+    let low = name.lower()
+    let common: Vec<str> = ["windows", "microsoft", "packages", "programs", "temp", "common files", "bloodtray", "quant", "users", "system", "nvidia", "google", "mozilla", "adobe", "apple", "common", "shared", "system32", "desktop", "downloads", "documents", "public", "local", "roaming", "default"]
+    if name.len() < 4 || name.contains("\\") || name.contains("/") || name.contains(":") || name.ends_with(".") || common.contains(low) {
+        return []
+    }
+    for one in list {
+        if one.id == gone.id || one.name.lower() == low {
+            return []
+        }
+    }
+    let own = program_folder(gone).lower()
+    let out: Vec<str> = []
+    for place in ["LOCALAPPDATA", "APPDATA", "ProgramFiles", "ProgramFiles(x86)", "Programs"] {
+        let base = if place == "Programs" { std.path.join_in(.Windows, places.folders.get_cloned("LOCALAPPDATA") ?? "", "Programs") } else { places.folders.get_cloned(place) ?? "" }
+        let path = std.path.join_in(.Windows, base, name)
+        // Where programs themselves are, a folder counts only if the program said that it is its own.
+        if base.is_empty() || place.starts_with("Program") && path.lower() != own {
+            continue
+        }
+        let used = list.find_index { one =>
+            let other = program_folder(one).lower()
+            !other.is_empty() && (other == path.lower() || std.path.is_under_in(.Windows, other, path.lower()) || std.path.is_under_in(.Windows, path.lower(), other))
+        }
+        if used.is_none() && !out.contains(path) {
+            out.push(path)
+        }
+    }
+    out
+}
+
+pub fn run_uninstall(places: Places) needs { Desk, std.sys.Fs, bloodtray.vision.VisionSys, bloodtray.win.WinSys } {
+    let s = Programs {}
+    loop {
+        match Desk.next(3600 * SECOND) {
+            .Over => return,
+            .Quiet => {}
+            .Order(order) => {
+                let was_sure = std.mem.replace(mut s.sure, "")
+                s.note = ""
+                match order.key.clone() {
+                    "open" => {
+                        s.en = order.value == "en"
+                        s.list = bloodtray.win.installed()
+                    }
+                    "shut" => continue,
+                    "refresh" => s.list = bloodtray.win.installed(),
+                    "search" => s.search = order.value.clone(),
+                    "order" => s.by_size = order.value == "size",
+                    "program" => {
+                        let at = s.list.find_index { one => one.id == order.value }
+                        if at is .Some(i) {
+                            s.open = .Some(s.list[i].clone())
+                            s.left = .None
+                        }
+                    }
+                    "back" => {
+                        s.open = .None
+                        s.list = bloodtray.win.installed()
+                    }
+                    "settings" => {
+                        let _ = bloodtray.win.shell("ms-settings:appsfeatures", "")
+                    }
+                    "copy" => if s.open is .Some(one) {
+                        Desk.send(.Copy(one.name.clone()))
+                    },
+                    "start" => if s.open is .Some(one) {
+                        let now = bloodtray.win.installed()
+                        let command = own_uninstaller(one)
+                        if !now.contains(one) {
+                            s.note = tr(s.en, "Seznam se změnil. Obnov aplikace.", "App list changed. Refresh first.")
+                        } else {
+                            let good = if !one.msi.is_empty() { bloodtray.win.shell(join(places.programs.system_dir, "msiexec.exe"), "/x ${one.msi}") } else { bloodtray.win.shell(command, "") }
+                            if !good {
+                                s.note = tr(s.en, "Spuštění selhalo. Zkus Nastavení Windows.", "Launch failed. Try Windows Settings.")
+                            }
+                        }
+                    },
+                    "check" => look_for_leftovers(mut s, places),
+                    "inspect" => Desk.send(.Open(order.value.clone())),
+                    "recycle" => {
+                        if !(s.left is .Some(left) && left.contains(order.value)) {
+                            continue
+                        }
+                        if was_sure != order.value {
+                            s.sure = order.value.clone()
+                        } else {
+                            // It could have been installed again meanwhile.
+                            look_for_leftovers(mut s, places)
+                            let still = s.left is .Some(left) && left.contains(order.value)
+                            if !still || !could_leave(order.value, places) || !bloodtray.vision.trash(order.value) {
+                                s.note = tr(s.en, "Složku se nepodařilo přesunout.", "Could not recycle folder.")
+                            }
+                            look_for_leftovers(mut s, places)
+                        }
+                    }
+                    _ => {}
+                }
+                show(program_rows(s), false)
+            }
+        }
+    }
+}
+
+/// Whether a leftover may go: it is a real folder, not reached through a link.
+priv fn could_leave(path: str, places: Places) -> bool needs { std.sys.Fs } {
+    for (_, folder) in places.folders.entries() {
+        if folder.lower() == path.lower() {
+            return false
+        }
+    }
+    let at = path.clone()
+    while !std.path.is_root_in(.Windows, at) {
+        let info = (try std.sys.Fs.lstat(at)).ok()
+        if !(info is .Some(known) && known.kind is .Dir) {
+            return false
+        }
+        at = "${std.path.parent_view_in(.Windows, at) ?? r"C:\"}"
+    }
+    true
+}
+
+priv fn look_for_leftovers(mut s: Programs, places: Places) needs { std.sys.Fs, bloodtray.win.WinSys } {
+    s.list = bloodtray.win.installed()
+    if s.open is .Some(gone) {
+        let paths = possible_leftovers(gone, s.list, places)
+        let real: Vec<str> = []
+        for path in paths {
+            if could_leave(path, places) {
+                real.push(path.clone())
+            }
+        }
+        let here = s.list.find_index { one => one.id == gone.id }
+        if here.is_some() {
+            s.note = tr(s.en, "Aplikace je stále registrovaná. Dokonči odinstalaci a zkontroluj znovu.", "App is still registered. Finish uninstalling, then check again.")
+        }
+        s.left = if here.is_some() { .None } else { .Some(real) }
+    }
+}
+
+priv fn program_rows(s: Programs) -> Vec<Row> {
+    let en = s.en
+    let rows: Vec<Row> = []
+    if s.open is .Some(one) {
+        let folder = program_folder(one)
+        rows.push(.Item { title: one.name.clone(), detail: std.text.join([part.clone() for part in [one.publisher.clone(), one.version.clone()] if !part.is_empty()], " · "), share: -1.0, presses: [press("back", tr(en, "Zpět", "Back"))] })
+        if !folder.is_empty() {
+            rows.push(say(folder, .Muted))
+        }
+        if !s.note.is_empty() {
+            rows.push(say(s.note, .Bad))
+        }
+        let ready = !one.msi.is_empty() || !own_uninstaller(one).is_empty()
+        if s.left is .Some(left) {
+            if left.is_empty() {
+                rows.push(say(tr(en, "Ve známých umístěních nejsou složky se stejným názvem.", "No matching folders in known locations."), .Good))
+            } else {
+                rows.push(say(tr(en, "Možné zbytky. Před odebráním zkontroluj obsah.", "Possible leftovers. Inspect before removing."), .Strong))
+                rows.push(say(tr(en, "Celá složka včetně nastavení a případných uložených her půjde do koše.", "The whole folder, including settings and possible game saves, will go to the Recycle Bin."), .Muted))
+            }
+            for path in left {
+                let sure = s.sure == path
+                rows.push(.Item { title: path.clone(), detail: "", share: -1.0, presses: [
+                    Press { key: "inspect", value: path.clone(), label: tr(en, "Prohlédnout", "Inspect") },
+                    Press { key: "recycle", value: path.clone(), label: if sure { tr(en, "Opravdu?", "Really?") } else { tr(en, "Do koše", "Recycle") }, main: sure },
+                ] })
+            }
+        } else if ready {
+            rows.push(say(tr(en, "Spustit odinstalační program? Může odebrat i místní data. Nejdřív si ulož práci.", "Start the uninstaller? It may remove local data. Save your work first."), .Plain))
+        } else {
+            rows.push(say(tr(en, "Ve Windows vyhledej název výše a zvol Odinstalovat. Pak se vrať ke kontrole zbytků.", "Find this app in Windows and select Uninstall. Return here to check leftovers."), .Plain))
+        }
+        rows.push(.Presses([
+            if ready { main_press("start", tr(en, "Spustit odinstalaci", "Start uninstall"), s.left.is_none()) } else { main_press("settings", tr(en, "Otevřít nastavení Windows", "Open Windows settings"), true) },
+            press("copy", tr(en, "Kopírovat název", "Copy name")),
+            press("check", tr(en, "Zkontrolovat zbytky", "Review leftovers")),
+        ]))
+        return rows
+    }
+    rows.push(.Field { key: "search", label: tr(en, "Hledat aplikaci", "Find an app"), value: "", turn: 0 })
+    rows.push(.Choice { key: "order", label: "", options: [("name", tr(en, "Podle názvu", "By name")), ("size", tr(en, "Podle velikosti", "By size"))], value: if s.by_size { "size" } else { "name" } })
+    let wanted = s.search.trim().lower()
+    let shown: Vec<bloodtray.win.Installed> = [one.clone() for one in s.list if one.name.lower().contains(wanted) || one.publisher.lower().contains(wanted)]
+    if s.by_size {
+        shown.sort_by_key { one => std.u32.MAX - one.kilobytes }
+    }
+    rows.push(say(tr(en, "Klasické aplikace: ${shown.len()}. Velikosti odhaduje Windows.", "Desktop apps: ${shown.len()}. Windows estimates the sizes."), .Muted))
+    rows.push(.Presses([press("refresh", tr(en, "Obnovit", "Refresh")), press("settings", tr(en, "Všechny aplikace ve Windows", "All apps in Windows"))]))
+    for i in 0..std.num.min(shown.len(), LISTED) {
+        let one = shown[i].clone()
+        let about: Vec<str> = [one.publisher.clone(), one.version.clone(), if one.kilobytes > 0 { size_words(one.kilobytes.to_u64() * 1024) } else { "" }]
+        rows.push(.Item { title: one.name.clone(), detail: std.text.join([part.clone() for part in about if !part.is_empty()], " · "), share: -1.0, presses: [Press { key: "program", value: one.id.clone(), label: tr(en, "Vybrat", "Choose") }] })
+    }
+    if shown.len() > LISTED {
+        rows.push(say(tr(en, "Další najdeš hledáním.", "Search to find the others."), .Muted))
+    }
+    rows
+}

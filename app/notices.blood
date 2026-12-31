@@ -60,6 +60,11 @@ priv fn copy_failed_notice(en: bool) -> Notice {
     Notice { text: tr(en, "Schránka je obsazená. Zkus to znovu.", "Clipboard busy. Try again."), tone: .Bad }
 }
 
+/// What is said when the app has found the version `tag` by itself.
+priv fn update_notice(en: bool, tag: str) -> Notice {
+    Notice { text: "BloodTray $tag ${tr(en, "je venku. Najdeš ho v Nastavení.", "is out. See Settings.")}", tone: .Good }
+}
+
 priv fn is_copy_failed(notice: Notice) -> bool {
     notice.text == copy_failed_notice(true).text || notice.text == copy_failed_notice(false).text
 }
@@ -88,6 +93,9 @@ priv fn known_notices(s: State) -> Vec<Notice> {
         copy_failed_notice(en),
         open_failed_notice(en),
     ]
+    if s.update is .Found(release) {
+        known.push(update_notice(en, release.tag))
+    }
     for id in s.finished.keys_view() {
         if s.finished.get_view(id) is .Some(done) {
             known.push(job_notice(s, done))

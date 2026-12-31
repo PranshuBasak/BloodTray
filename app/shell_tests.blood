@@ -270,7 +270,7 @@ test "a card opens its tool and counts the use" {
         assert page_is(rig, .Tool)
         assert rig.app.state.tool == index_of(rig, "clicker")
         assert (rig.app.state.prefs.look.uses.lookup("clicker") ?? 0) == 1
-        assert taken(mut rig) == [Ask.SavePrefs]
+        assert taken(mut rig).contains(Ask.SavePrefs)
         assert shows(rig, "Auto clicker") && shows(rig, "Cursor or ordered points")
     }
 }
@@ -618,18 +618,12 @@ test "closing hides to the tray and the tray and the hotkey show the window agai
         deliver(mut rig, .Host(.Tray { action: "folder" }))
         assert taken(mut rig) == [Ask.Reveal("")]
         deliver(mut rig, .Host(.Tray { action: "shot" }))
-        let shot = taken(mut rig)
-        assert shot.len() == 1 && shot[0] is .Desk(.Shot(.Take { whole: false, wait_ms: 0, .. }))
-        deliver(mut rig, .Desk(.ShotNews(.Cancelled)))
-        let _ = taken(mut rig)
+        assert taken(mut rig).contains(.Kit("screenshot", bloodtray.kit.Order { key: "now" }))
         deliver(mut rig, .Host(.Tray { action: "cover" }))
-        assert taken(mut rig) == [Ask.Desk(.Cover(true))]
-        deliver(mut rig, .CloseWindow)
-        let _ = taken(mut rig)
-        // A cover that did not come on is told, also when the window was out of sight.
-        deliver(mut rig, .Desk(.CoverNews(.Set(.Some(.Seen)))))
-        assert taken(mut rig).contains(Ask.ShowWindow(true)) && rig.app.state.visible && page_is(rig, .Tool)
-        assert shows(rig, "Windows can't hide the cover from captures here, so it wasn't turned on.")
+        assert taken(mut rig).contains(.Kit("antiscreenshare", bloodtray.kit.Order { key: "start" }))
+        deliver(mut rig, .KitNews("antiscreenshare", .Show(bloodtray.kit.Panel { busy: true })))
+        deliver(mut rig, .Host(.Tray { action: "cover" }))
+        assert taken(mut rig).contains(.Kit("antiscreenshare", bloodtray.kit.Order { key: "stop" }))
         deliver(mut rig, .Host(.Tray { action: "quit" }))
         assert taken(mut rig) == [Ask.Quit]
         deliver(mut rig, .Quit)

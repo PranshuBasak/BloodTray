@@ -1,0 +1,195 @@
+namespace bloodtray.kit
+
+// A link that gives one file to one person. The relay ppng.io passes the file on while it is being sent,
+// and keeps nothing: Windows' curl waits there until somebody opens the link.
+
+@derive(Copy, Eq)
+priv enum Sent {
+    No,
+    Done,
+    Stopped,
+    Expired,
+    Changed,
+    Empty,
+    Failed,
+}
+
+priv struct Parcel {
+    en: bool = true,
+    file: str = "",
+    size: u64 = 0,
+    link: str = "",
+    /// The relay has said that it waits, and that somebody is there.
+    waiting: bool = false,
+    sending: bool = false,
+    part: f32 = 0.0,
+    ended: Sent = .No,
+}
+
+priv const EXPIRES_NS: u64 = 1_800_000_000_000
+
+pub fn run_filelink(places: Places) needs { Desk, std.sys.Clock, std.sys.Fs, std.sys.Process, std.sys.Random } {
+    let s = Parcel {}
+    loop {
+        match Desk.next(3600 * SECOND) {
+            .Over => return,
+            .Quiet => {}
+            .Order(order) => {
+                match order.key.clone() {
+                    "open" => s.en = order.value == "en",
+                    "shut" => continue,
+                    "files" => {
+                        let info = (try std.sys.Fs.stat(order.value)).ok()
+                        s = Parcel { en: s.en, ended: .Empty }
+                        if info is .Some(known) && known.kind is .File && known.len > 0 {
+                            s = Parcel { en: s.en, file: order.value.clone(), size: known.len }
+                        }
+                    }
+                    "start" => if !s.file.is_empty() {
+                        let changed = (try std.sys.Fs.stat(s.file)).ok()
+                        let random = (try std.sys.Random.bytes(16)).ok() ?? []
+                        if random.is_empty() {
+                            s.ended = .Failed
+                        } else if changed is .Some(now) && now.len == s.size {
+                            s = Parcel { en: s.en, file: s.file.clone(), size: s.size, link: "https://ppng.io/${std.enc.hex_str(random.view_of())}" }
+                            s.ended = send_file(mut s, places)
+                            s.link = ""
+                        } else {
+                            s.ended = .Changed
+                        }
+                    },
+                    _ => {}
+                }
+                show(parcel_rows(s), false)
+            }
+        }
+    }
+}
+
+/// The name of a file for a header, in UTF-8 as RFC 5987 writes it.
+priv fn header_name(name: str) -> str {
+    let out = ""
+    for byte in std.bytes.of_str(name) {
+        let plain = byte >= 48 && byte <= 57 || byte >= 65 && byte <= 90 || byte >= 97 && byte <= 122 || byte == 45 || byte == 46 || byte == 95
+        if plain {
+            out.push(std.text.from_utf8_lossy([byte]))
+        } else {
+            out.push("%${std.enc.hex_str([byte])}")
+        }
+    }
+    out
+}
+
+/// What part of the file has gone, by the last line of curl's table of progress.
+priv fn sent_part(table: str) -> Option<f32> {
+    let lines = std.text.split(table, "\r")
+    for i in 0..lines.len() {
+        let words = std.text.split_whitespace(lines[lines.len() - 1 - i])
+        // The columns: total % and size, received % and size, sent % and size, then speeds and times.
+        if words.len() >= 12 && (try std.num.parse_f64(words[4])).ok() is .Some(x) {
+            return .Some((x / 100.0).to_f32())
+        }
+    }
+    .None
+}
+
+/// Sends the file to whoever opens the link.
+priv fn send_file(mut s: Parcel, places: Places) -> Sent needs { Desk, std.sys.Clock, std.sys.Process } {
+    show(parcel_rows(s), true)
+    let name = std.path.file_name_view_in(std.path.host_flavor(), s.file) ?? "file"
+    let command = std.sys.command(join(places.programs.system_dir, "curl.exe"))
+    let args: Vec<str> = ["-q", "-g", "-N", "--fail", "--http1.1", "--proto", "=https", "--connect-timeout", "30"]
+    args.append_move(["-H", "Expect:", "-H", "Content-Type: application/octet-stream", "-H", "Content-Disposition: attachment; filename*=UTF-8''${header_name("$name")}", "-T", s.file.clone(), s.link.clone()])
+    command.args = args
+    let options = std.sys.SpawnOptions { stdin: .Null, stdout: .Capture, stderr: .Capture, own_group: true, reset_sigpipe: true }
+    let started = try std.sys.spawn_io(command, options)
+    let ended: Sent = .Failed
+    if move started is .Ok(child) {
+        let since = std.sys.Clock.now()
+        let (said, table) = ("", "")
+        let bytes = std.bytes.Bytes.new()
+        loop {
+            bytes.clear()
+            let got = try child.read_stdout_within(mut bytes, 250_000_000)
+            said.push(std.text.from_utf8_lossy(bytes.view_of()))
+            let over = match got {
+                .Ok(n) => n == 0,
+                .Err(e) => e.kind != .TimedOut,
+            }
+            bytes.clear()
+            // Nothing new there is the usual case.
+            let _ = try child.read_stderr_within(mut bytes, 1_000_000)
+            table.push(std.text.from_utf8_lossy(bytes.view_of()))
+            if table.len() > 8192 {
+                table = std.text.from_utf8_lossy(std.bytes.of_str(table)[table.len() - 1024..])
+            }
+            s.waiting = said.contains("Waiting for")
+            s.sending = said.contains("Start sending")
+            if s.sending && sent_part(table) is .Some(part) {
+                s.part = part
+            }
+            if said.contains("received successfully") {
+                ended = .Done
+                break
+            }
+            if over || said.contains("[ERROR]") {
+                break
+            }
+            if Desk.stopped() {
+                ended = .Stopped
+                break
+            }
+            if !s.sending && std.sys.Clock.now() - since > EXPIRES_NS {
+                ended = .Expired
+                break
+            }
+            // The page can be asked for again meanwhile, and the link copied.
+            loop {
+                if Desk.next(0) is .Order(order) {
+                    match order.key.clone() {
+                        "open" => s.en = order.value == "en",
+                        "copy" => Desk.send(.Copy(s.link.clone())),
+                        _ => {}
+                    }
+                } else {
+                    break
+                }
+            }
+            show(parcel_rows(s), true)
+        }
+        child.abort()
+    }
+    ended
+}
+
+priv fn parcel_rows(s: Parcel) -> Vec<Row> {
+    let en = s.en
+    let name = "${std.path.file_name_view_in(std.path.host_flavor(), s.file) ?? ""}"
+    let rows: Vec<Row> = []
+    if !s.link.is_empty() {
+        rows.push(.Item { title: name, detail: size_words(s.size), share: if s.sending { s.part } else { -1.0 }, presses: [] })
+        rows.push(say(if s.sending { tr(en, "Odesílám", "Sending") } else if s.waiting { tr(en, "Čekám na stažení", "Waiting for download") } else { tr(en, "Připojuji se k ppng.io…", "Connecting to ppng.io…") }, .Good))
+        if s.waiting && !s.sending {
+            rows.push(.Code(s.link.clone()))
+            rows.push(.Presses([main_press("copy", tr(en, "Kopírovat odkaz", "Copy link"), true), press("stop", tr(en, "Ukončit sdílení", "Stop sharing"))]))
+        } else {
+            rows.push(.Presses([press("stop", tr(en, "Ukončit sdílení", "Stop sharing"))]))
+        }
+        rows.push(say(tr(en, "Nech BloodTray spuštěný. Automatický náhled v chatu může odkaz spotřebovat. Pošli ho bez náhledu.", "Keep BloodTray running. Disable chat link previews so they don't use up the link."), .Muted))
+        return rows
+    }
+    rows.push(.Drop { label: if s.file.is_empty() { tr(en, "Přetáhni sem soubor, nebo ho vyber", "Drop a file here, or choose one") } else { "$name · ${size_words(s.size)}" }, many: false })
+    rows.push(say(tr(en, "Jednorázový odkaz, bez účtu. Přes ppng.io může soubor stáhnout první, kdo odkaz otevře. Služba vidí obsah. Nesdílej citlivá data.", "One-time link, no account. The first to open the link downloads via ppng.io. The relay can read the file. Avoid sensitive data."), .Muted))
+    rows.push(.Presses([main_press("start", tr(en, "Vytvořit odkaz", "Create link"), !s.file.is_empty())]))
+    match s.ended {
+        .No => {}
+        .Done => rows.push(say(tr(en, "Přenos dokončen. Odkaz už neplatí.", "Transfer complete. Link expired."), .Good)),
+        .Stopped => rows.push(say(tr(en, "Sdílení ukončeno.", "Sharing stopped."), .Good)),
+        .Expired => rows.push(say(tr(en, "Odkaz po 30 minutách vypršel.", "Link expired after 30 minutes."), .Bad)),
+        .Changed => rows.push(say(tr(en, "Soubor se změnil. Vyber ho znovu.", "File changed. Choose it again."), .Bad)),
+        .Empty => rows.push(say(tr(en, "Vyber neprázdný soubor.", "Choose a non-empty file."), .Bad)),
+        .Failed => rows.push(say(tr(en, "Přenos se nezdařil. Zkontroluj připojení a vytvoř nový odkaz.", "Transfer failed. Check your connection and create a new link."), .Bad)),
+    }
+    rows.push(say(tr(en, "Nech BloodTray spuštěný. Příjemce má 30 minut na zahájení stahování.", "Keep BloodTray running. The recipient has 30 minutes to start downloading."), .Muted))
+    rows
+}

@@ -1,0 +1,54 @@
+name: Toolchain
+description: Blood, the Windows SDK and the models that BloodTray is built with
+runs:
+  using: composite
+  steps:
+    - uses: actions/cache@v4
+      with:
+        path: |
+          .toolchain
+          .reference
+        key: toolchain-${{ hashFiles('tools/setup.ps1') }}
+    - name: Blood
+      shell: pwsh
+      run: |
+        $install = "$env:RUNNER_TEMP\install-blood.ps1"
+        Invoke-WebRequest -UseBasicParsing "https://raw.githubusercontent.com/anomalyco/blood/v$env:BLOOD_VERSION/tools/install/install.ps1" -OutFile $install
+        & powershell -ExecutionPolicy Bypass -File $install -Version $env:BLOOD_VERSION -InstallRoot "$env:USERPROFILE\.blood"
+        if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+    - name: Setup
+      shell: cmd
+      run: powershell -ExecutionPolicy Bypass -File tools\setup.ps1
+    # The runner's Windows has an ONNX Runtime that is too old, or none.
+    - name: ONNX Runtime
+      shell: pwsh
+      run: |
+        $wheel = "$env:RUNNER_TEMP\wheel"
+        python -m pip download onnxruntime==1.23.2 --only-binary=:all: --no-deps --python-version 3.12 --platform win_amd64 -d $wheel
+        if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+        $zip = (Get-ChildItem $wheel -Filter onnxruntime*.whl).FullName
+        Copy-Item $zip "$wheel\onnxruntime.zip"
+        Expand-Archive "$wheel\onnxruntime.zip" "$wheel\files"
+        New-Item -ItemType Directory -Force .toolchain\onnxruntime | Out-Null
+        foreach ($part in 'capi\onnxruntime.dll', 'LICENSE', 'ThirdPartyNotices.txt') { Copy-Item "$wheel\files\onnxruntime\$part" .toolchain\onnxruntime }
+        # The old one belongs to Windows, which this throwaway machine can do without.
+        $old = "$env:SystemRoot\System32\onnxruntime.dll"
+        if (Test-Path $old) {
+          takeown /f $old | Out-Null
+          icacls $old /grant "*S-1-5-32-544:F" | Out-Null
+        }
+        Copy-Item .toolchain\onnxruntime\onnxruntime.dll $old -Force
+    - name: ffmpeg
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+      run: |
+        # The full build, whose filters the tests of the QR codes use, and the programs themselves
+        # rather than stand-ins that start them.
+        gh release download --repo GyanD/codexffmpeg --pattern '*-full_build.zip' --dir "$RUNNER_TEMP/ffmpeg"
+        7z e -y "-o$RUNNER_TEMP/ffmpeg/bin" "$RUNNER_TEMP"/ffmpeg/*.zip ffmpeg.exe ffprobe.exe -r > /dev/null
+        test -s "$RUNNER_TEMP/ffmpeg/bin/ffmpeg.exe"
+        cygpath -w "$RUNNER_TEMP/ffmpeg/bin" >> "$GITHUB_PATH"
+    - name: Packages
+      shell: cmd
+      run: tools\b.cmd blood pkg fetch

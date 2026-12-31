@@ -153,8 +153,21 @@ pub enum Dialog {
     Folder,
     /// Where to copy these files of the library.
     Export(Vec<str>),
-    /// The folder that this tool of the area "files" is to look at.
-    Files(str),
+    /// A folder for the tool with this id, and what it calls it.
+    KitFolder(str, str),
+}
+
+/// What is known about a newer version.
+@derive(Eq)
+pub enum Update {
+    Unknown,
+    Checking,
+    /// There was none.
+    Newest,
+    Found(bloodtray.core.Release),
+    Failed(bloodtray.engine.Error),
+    /// The setup runs. It closes the app.
+    Installing,
 }
 
 /// The menu of one tool's card, at the point of the window that was right clicked.
@@ -189,8 +202,21 @@ pub struct State {
     /// of which only the banner tells.
     pub told: Option<Finished>,
     pub dialog: Option<Dialog>,
+    /// What the pages of the tools of `bloodtray.kit` show, by the tools' ids.
+    pub panels: Map<str, bloodtray.kit.Panel>,
+    /// What was typed into their fields, by the tool and the field, with the field's `turn`.
+    pub kit_typed: Map<str, (u64, str)>,
+    /// The language and the id of the one of them that was last told it is on screen, or `""`.
+    pub kit_open: str,
     /// Where results go while `prefs.folder` is empty. `main` sets it; the settings page shows it.
     pub default_folder: str,
+    /// What this copy is. `main` sets it.
+    pub origin: bloodtray.core.Origin,
+    pub update: Update,
+    /// Whether what `update` says was asked for by the user, not by the app itself.
+    pub update_asked: bool,
+    /// What has been typed as the repository for updates, until the page is left.
+    pub repo_typed: Option<str>,
     pub notice: Option<Notice>,
     pub visible: bool,
     /// Whether the window is minimized. `main`'s watch sets it.
@@ -213,11 +239,8 @@ pub struct State {
     pub look_image: ui.ImageId,
     pub shelf: Shelf,
     pub online: OnlineState,
-    pub files: FilesState,
-    pub desk: DeskState,
-    pub record: RecordState,
-    pub sound: SoundState,
-    pub link: LinkState,
+    /// What the tray icon was last told, for `fresh_tray`.
+    pub tray_said: str,
     /// The size of the window, in points. `main` sets it on each turn.
     pub size: (f32, f32),
     /// Whether Ctrl and Shift are down. `main` sets it before each message.
@@ -270,7 +293,14 @@ pub fn State.new(move prefs: bloodtray.core.Prefs, move english: Vec<bloodtray.c
         finished: Map.new(),
         told: .None,
         dialog: .None,
+        panels: Map.new(),
+        kit_typed: Map.new(),
+        kit_open: "",
         default_folder: "",
+        origin: bloodtray.core.Origin { version: "0.0.0", repo: "" },
+        update: .Unknown,
+        update_asked: false,
+        repo_typed: .None,
         notice: .None,
         visible: true,
         minimized: false,
@@ -285,12 +315,8 @@ pub fn State.new(move prefs: bloodtray.core.Prefs, move english: Vec<bloodtray.c
         looks: 0,
         look_image: ui.ImageId.none(),
         shelf: new_shelf(),
-        online: new_online(),
-        files: new_files(),
-        desk: new_desk(),
-        record: new_record(),
-        sound: new_sound(),
-        link: new_link(),
+        online: OnlineState {},
+        tray_said: "",
         size,
         held: (false, false),
         other_tools: move other_tools,

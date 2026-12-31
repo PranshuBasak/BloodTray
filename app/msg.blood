@@ -131,12 +131,27 @@ pub enum Msg {
     AutostartFailed(bool),
     /// The window has stayed with its corner here, in dots of the screens.
     Moved(i32, i32),
+    /// Something on the page of a download.
     Online(OnlineMsg),
-    Files(FilesMsg),
-    Desk(DeskMsg),
-    Record(RecordMsg),
-    Sound(SoundMsg),
-    Link(LinkMsg),
+    /// What the tool with this id still needs from the internet.
+    Missing(str, Vec<bloodtray.engine.Helper>),
+    /// What has been typed as the repository for updates.
+    RepoText(str),
+    SetAutoUpdate(bool),
+    /// Look for a newer version. True if the user asked for it.
+    CheckUpdate(bool),
+    /// Fetch and install the version that was found.
+    InstallUpdate,
+    /// The setup could not be started.
+    InstallFailed,
+    /// An order for the open tool of `bloodtray.kit`: its key and its value.
+    Kit(str, str),
+    /// The text of the field with this key and turn on its page.
+    KitText(str, u64, str),
+    /// Ask for the folder that its page calls this.
+    KitFolder(str),
+    /// What the tool with this id wants.
+    KitNews(str, bloodtray.kit.News),
 }
 
 /// What `update` wants done outside itself.
@@ -146,6 +161,8 @@ pub enum Ask {
     StartJob(bloodtray.engine.Job),
     /// Set the running job's flag. It still ends with one of those two.
     CancelJob,
+    /// Pass the order on to the tool of `bloodtray.kit` with this id.
+    Kit(str, bloodtray.kit.Order),
     Copy(str),
     /// As `Copy`, for a selection already cut from this area. If the clipboard refuses either, send
     /// `Msg.CopyFailed`.
@@ -163,6 +180,12 @@ pub enum Ask {
     RecycleFiles(Vec<bloodtray.engine.Entry>),
     /// Put these files on the clipboard. If it refuses, send `Msg.CopyFailed`.
     CopyFiles(Vec<str>),
+    /// Find out what the tool with this id still needs from the internet, and send `Msg.Missing`.
+    LookFor(str),
+    /// Look in this repository for what is newer than this version.
+    FindUpdate(str, str),
+    /// Start this setup, which closes the app. If it does not start, send `Msg.InstallFailed`.
+    RunSetup(str),
     /// Open the file with the user's program for it. If that fails, send `Msg.OpenFailed`.
     OpenFile(str),
     /// Let the user choose one file, or several where the open tool takes them, and send `Msg.Picked`, also if no dialog opens.
@@ -194,11 +217,4 @@ pub enum Ask {
     /// Have Windows start BloodTray when the user signs in, or no more. If that fails, send
     /// `Msg.AutostartFailed`.
     Autostart(bool),
-    /// Work for the worker of an area.
-    Online(OnlineOrder),
-    Files(FilesOrder),
-    Desk(DeskOrder),
-    Record(RecordOrder),
-    Sound(SoundOrder),
-    Link(LinkOrder),
 }

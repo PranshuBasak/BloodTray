@@ -1,0 +1,668 @@
+namespace bloodtray.win
+
+// The screen: its monitors, what is on it, the mouse and the keys, and windows that lie over the others.
+
+pub shareable extern service ScreenSys {
+    fn enum_devices(device: u64, index: u32, @ptr mut out: [u16], flags: u32) -> i32 = "EnumDisplayDevicesW"
+    fn enum_settings(@ptr name: [u16], mode: u32, @ptr mut out: [u16], flags: u32) -> i32 = "EnumDisplaySettingsExW"
+    fn metric(which: i32) -> i32 = "GetSystemMetrics"
+    fn get_dc(window: u64) -> u64 = "GetDC"
+    fn release_dc(window: u64, dc: u64) -> i32 = "ReleaseDC"
+    fn create_dc(@ptr driver: [u16], device: u64, port: u64, mode: u64) -> u64 = "CreateDCW"
+    fn compatible_dc(dc: u64) -> u64 = "CreateCompatibleDC"
+    fn delete_dc(dc: u64) -> i32 = "DeleteDC"
+    fn dib_section(dc: u64, @ptr info: [u32], usage: u32, mut bits: u64, section: u64, offset: u32) -> u64 = "CreateDIBSection"
+    fn select(dc: u64, object: u64) -> u64 = "SelectObject"
+    fn delete_object(object: u64) -> i32 = "DeleteObject"
+    fn blit(to: u64, x: i32, y: i32, w: i32, h: i32, from: u64, from_x: i32, from_y: i32, how: u32) -> i32 = "BitBlt"
+    fn get_bits(dc: u64, bitmap: u64, start: u32, lines: u32, @ptr mut bits: [u8], @ptr mut info: [u32], usage: u32) -> i32 = "GetDIBits"
+    /// To an address of Windows, and `bytes` have to be at least `n` long.
+    fn copy_memory(to: u64, @ptr bytes: [u8], n: u64) -> u64 = "memmove"
+    fn solid_brush(color: u32) -> u64 = "CreateSolidBrush"
+    fn create_font(height: i32, width: i32, escapement: i32, orientation: i32, weight: i32, italic: u32, underline: u32, strike: u32, charset: u32, precision: u32, clip: u32, quality: u32, family: u32, @ptr face: [u16]) -> u64 = "CreateFontW"
+    fn background_mode(dc: u64, mode: i32) -> i32 = "SetBkMode"
+    fn text_color(dc: u64, color: u32) -> u32 = "SetTextColor"
+    fn draw_text(dc: u64, @ptr text: [u16], len: i32, @ptr mut rect: [i32], format: u32) -> i32 = "DrawTextW"
+    fn get_ramp(dc: u64, @ptr mut ramp: [u16]) -> i32 = "GetDeviceGammaRamp"
+    fn set_ramp(dc: u64, @ptr ramp: [u16]) -> i32 = "SetDeviceGammaRamp"
+    fn mag_start() -> i32 = "MagInitialize"
+    fn mag_set(@ptr matrix: [f32]) -> i32 = "MagSetFullscreenColorEffect"
+
+    fn cursor(@ptr mut point: [i32]) -> i32 = "GetCursorPos"
+    fn set_cursor(x: i32, y: i32) -> i32 = "SetCursorPos"
+    fn key_state(key: i32) -> i16 = "GetAsyncKeyState"
+    fn send_input(count: u32, @ptr inputs: [u32], size: i32) -> u32 = "SendInput"
+    /// A point goes to these as one number, `x` in its lower half.
+    fn monitor_at(point: u64, otherwise: u32) -> u64 = "MonitorFromPoint"
+    fn window_at(point: u64) -> u64 = "WindowFromPoint"
+    fn ancestor(window: u64, which: u32) -> u64 = "GetAncestor"
+    fn window_process(window: u64, mut process: u32) -> u32 = "GetWindowThreadProcessId"
+    fn current_process() -> u32 = "GetCurrentProcessId"
+
+    fn module(name: u64) -> u64 = "GetModuleHandleW"
+    fn load_library(@ptr name: [u16]) -> u64 = "LoadLibraryW"
+    fn procedure(module: u64, @ptr name: [u8]) -> u64 = "GetProcAddress"
+    /// Copies text and answers with the address of the copy.
+    fn copy_text(@ptr mut to: [u16], @ptr from: [u16]) -> u64 = "lstrcpyW"
+    fn register_class(@ptr class: [u64]) -> u16 = "RegisterClassW"
+    fn create_window(extra: u32, @ptr class: [u16], @ptr title: [u16], style: u32, x: i32, y: i32, w: i32, h: i32, parent: u64, menu: u64, module: u64, param: u64) -> u64 = "CreateWindowExW"
+    fn destroy_window(window: u64) -> i32 = "DestroyWindow"
+    fn show_window(window: u64, how: i32) -> i32 = "ShowWindow"
+    fn place_window(window: u64, after: i64, x: i32, y: i32, w: i32, h: i32, flags: u32) -> i32 = "SetWindowPos"
+    fn set_affinity(window: u64, affinity: u32) -> i32 = "SetWindowDisplayAffinity"
+    fn window_long(window: u64, index: i32) -> i64 = "GetWindowLongPtrW"
+    fn set_window_long(window: u64, index: i32, value: i64) -> i64 = "SetWindowLongPtrW"
+    fn layered(window: u64, key: u32, alpha: u8, flags: u32) -> i32 = "SetLayeredWindowAttributes"
+    fn update_layered(window: u64, screen: u64, @ptr place: [i32], @ptr size: [i32], dc: u64, @ptr source: [i32], key: u32, @ptr blend: [u8], flags: u32) -> i32 = "UpdateLayeredWindow"
+    fn load_cursor(module: u64, id: u64) -> u64 = "LoadCursorW"
+    fn window_region(window: u64, shape: u64, redraw: i32) -> i32 = "SetWindowRgn"
+    fn box_region(left: i32, top: i32, right: i32, bottom: i32) -> u64 = "CreateRectRgn"
+    fn mix_regions(to: u64, a: u64, b: u64, how: i32) -> i32 = "CombineRgn"
+    fn first_window(parent: u64) -> u64 = "GetTopWindow"
+    fn next_window(window: u64, how: u32) -> u64 = "GetWindow"
+    fn is_visible(window: u64) -> i32 = "IsWindowVisible"
+    fn is_iconic(window: u64) -> i32 = "IsIconic"
+    fn is_window(window: u64) -> i32 = "IsWindow"
+    fn window_text(window: u64, @ptr mut text: [u16], room: i32) -> i32 = "GetWindowTextW"
+    fn frame_part(window: u64, what: u32, @ptr mut out: [i32], bytes: u32) -> i32 = "DwmGetWindowAttribute"
+    fn open_clipboard(window: u64) -> i32 = "OpenClipboard"
+    fn empty_clipboard() -> i32 = "EmptyClipboard"
+    fn close_clipboard() -> i32 = "CloseClipboard"
+    fn give_clipboard(kind: u32, memory: u64) -> u64 = "SetClipboardData"
+    fn clipboard_turn() -> u32 = "GetClipboardSequenceNumber"
+    fn clipboard_memory(kind: u32) -> u64 = "GetClipboardData"
+    fn memory_size(memory: u64) -> u64 = "GlobalSize"
+    fn read_memory(@ptr mut to: [u16], from: u64, n: u64) -> u64 = "memmove"
+    fn clipboard_kind(@ptr name: [u16]) -> u32 = "RegisterClipboardFormatW"
+    fn take_memory(how: u32, bytes: u64) -> u64 = "GlobalAlloc"
+    fn lock_memory(memory: u64) -> u64 = "GlobalLock"
+    fn unlock_memory(memory: u64) -> i32 = "GlobalUnlock"
+    fn free_memory(memory: u64) -> u64 = "GlobalFree"
+    fn peek(@ptr mut message: [u64], window: u64, first: u32, last: u32, remove: u32) -> i32 = "PeekMessageW"
+    fn dispatch(@ptr message: [u64]) -> i64 = "DispatchMessageW"
+    fn hotkey(window: u64, id: i32, mods: u32, key: u32) -> i32 = "RegisterHotKey"
+    fn drop_hotkey(window: u64, id: i32) -> i32 = "UnregisterHotKey"
+}
+
+/// A rectangle of the desktop in pixels.
+@derive(Copy, Eq)
+pub struct Area {
+    pub x: i32,
+    pub y: i32,
+    pub w: i32,
+    pub h: i32,
+}
+
+pub fn Area.holds(a: Area, x: i32, y: i32) -> bool {
+    x >= a.x && y >= a.y && x < a.x + a.w && y < a.y + a.h
+}
+
+@derive(Eq)
+pub struct Monitor {
+    /// What Windows calls it, such as `\\.\DISPLAY1`.
+    pub name: str,
+    pub area: Area,
+    pub hertz: u32,
+    pub main: bool,
+}
+
+priv fn long_at(units: [u16], at: u64) -> u32 {
+    units[at].to_u32() | units[at + 1].to_u32() << 16
+}
+
+priv fn signed(x: u32) -> i32 {
+    x.cast_signed()
+}
+
+/// The monitors of the desktop, by name.
+pub fn monitors() -> Vec<Monitor> needs { ScreenSys } {
+    let list: Vec<Monitor> = []
+    for i in 0u32..64 {
+        // DISPLAY_DEVICEW: its size, the name, a description, the state and two more names.
+        let device = Vec.filled<u16>(420, 0)
+        device[0] = 840
+        if ScreenSys.enum_devices(0, i, mut device, 0) == 0 {
+            break
+        }
+        let state = long_at(device.view_of(), 162)
+        if state & 1 == 0 {
+            continue
+        }
+        let name = narrow(device[2..34])
+        // DEVMODEW, with its size in the 34th word.
+        let mode = Vec.filled<u16>(110, 0)
+        mode[34] = 220
+        if ScreenSys.enum_settings(wide(name).view_of(), 0xFFFF_FFFF, mut mode, 0) != 0 {
+            let part = [signed(long_at(mode.view_of(), n)) for n in [38u64, 40, 86, 88]]
+            list.push(Monitor { name, area: Area { x: part[0], y: part[1], w: part[2], h: part[3] }, hertz: long_at(mode.view_of(), 92), main: state & 4 != 0 })
+        }
+    }
+    list.sort_by_key { one => one.name.clone() }
+    list
+}
+
+/// All monitors together.
+pub fn desktop() -> Area needs { ScreenSys } {
+    Area { x: ScreenSys.metric(76), y: ScreenSys.metric(77), w: ScreenSys.metric(78), h: ScreenSys.metric(79) }
+}
+
+/// The header of a picture whose lines go from the top, with 4 bytes for a dot.
+priv fn bitmap_header(w: i32, h: i32) -> Vec<u32> {
+    [40, w.cast_unsigned(), (0 - h).cast_unsigned(), 1 | 32 << 16, 0, 0, 0, 0, 0, 0, 0]
+}
+
+/// What is on this part of the screen, as red, green, blue and alpha.
+pub fn grab(area: Area) -> Option<Vec<u8>> needs { ScreenSys } {
+    if area.w <= 0 || area.h <= 0 || area.w > 32768 || area.h > 32768 {
+        return .None
+    }
+    let screen = ScreenSys.get_dc(0)
+    if screen == 0 {
+        return .None
+    }
+    let bits: u64 = 0
+    let header = bitmap_header(area.w, area.h)
+    let bitmap = ScreenSys.dib_section(screen, header.view_of(), 0, mut bits, 0, 0)
+    let dc = ScreenSys.compatible_dc(screen)
+    let old = ScreenSys.select(dc, bitmap)
+    // With the windows that are partly transparent.
+    let copied = bitmap != 0 && ScreenSys.blit(dc, 0, 0, area.w, area.h, screen, area.x, area.y, 0x40CC_0020) != 0
+    let _ = ScreenSys.select(dc, old)
+    let out: Vec<u8> = []
+    if copied {
+        out = Vec.filled<u8>(area.w.to_u64() * area.h.to_u64() * 4, 0)
+        if ScreenSys.get_bits(dc, bitmap, 0, area.h.to_u32(), mut out, mut header, 0) != area.h {
+            out = []
+        }
+    }
+    if bitmap != 0 {
+        let _ = ScreenSys.delete_object(bitmap)
+    }
+    let _ = ScreenSys.delete_dc(dc)
+    let _ = ScreenSys.release_dc(0, screen)
+    if out.is_empty() {
+        return .None
+    }
+    let i: u64 = 0
+    while i < out.len() {
+        let blue = out[i]
+        out[i] = out[i + 2]
+        out[i + 2] = blue
+        out[i + 3] = 255
+        i += 4
+    }
+    .Some(out)
+}
+
+// The mouse and the keys.
+
+pub fn cursor() -> (i32, i32) needs { ScreenSys } {
+    let point: Vec<i32> = [0, 0]
+    let _ = ScreenSys.cursor(mut point)
+    (point[0], point[1])
+}
+
+/// Whether the key with this code of Windows is down, also outside the app.
+pub fn is_down(key: u32) -> bool needs { ScreenSys } {
+    ScreenSys.key_state(key.to_i32()) < 0
+}
+
+@derive(Copy, Eq)
+pub enum MouseButton {
+    Left,
+    Right,
+    Middle,
+}
+
+/// What is sent for the mouse: a move, a wheel or a button.
+priv fn mouse_input(dx: i32, dy: i32, data: i32, flags: u32) -> Vec<u32> {
+    [0, 0, dx.cast_unsigned(), dy.cast_unsigned(), data.cast_unsigned(), flags, 0, 0, 0, 0]
+}
+
+priv fn button_flags(button: MouseButton) -> (u32, u32) {
+    match button {
+        .Left => (0x2, 0x4),
+        .Right => (0x8, 0x10),
+        .Middle => (0x20, 0x40),
+    }
+}
+
+/// Presses or lets go of a button. False if Windows refused.
+pub fn mouse_button(button: MouseButton, down: bool) -> bool needs { ScreenSys } {
+    let (a, b) = button_flags(button)
+    ScreenSys.send_input(1, mouse_input(0, 0, 0, if down { a } else { b }).view_of(), 40) == 1
+}
+
+/// Moves the cursor by this much, as a mouse does.
+pub fn mouse_move(dx: i32, dy: i32) needs { ScreenSys } {
+    let _ = ScreenSys.send_input(1, mouse_input(dx, dy, 0, 0x1).view_of(), 40)
+}
+
+/// Turns the wheel; 120 is one step up. `sideways` is the wheel that tilts.
+pub fn mouse_wheel(amount: i32, sideways: bool) needs { ScreenSys } {
+    let _ = ScreenSys.send_input(1, mouse_input(0, 0, amount, if sideways { 0x1000 } else { 0x800 }).view_of(), 40)
+}
+
+/// Presses or lets go of a key by its code, or types a unit of UTF-16 if `unicode`.
+pub fn key_input(code: u16, down: bool, unicode: bool) -> bool needs { ScreenSys } {
+    let flags = (if unicode { 0x4u32 } else { 0 }) | (if down { 0u32 } else { 0x2 })
+    let first = if unicode { code.to_u32() << 16 } else { code.to_u32() }
+    ScreenSys.send_input(1, [1u32, 0, first, flags, 0, 0, 0, 0, 0, 0], 40) == 1
+}
+
+/// Types text where the keyboard is.
+pub fn type_text(text: str) needs { ScreenSys } {
+    for unit in std.utf16.utf8_to_utf16(text) {
+        // A new line is the key Enter.
+        if unit == 10 {
+            let _ = key_input(13, true, false)
+            let _ = key_input(13, false, false)
+        } else if unit != 13 {
+            let _ = key_input(unit, true, true)
+            let _ = key_input(unit, false, true)
+        }
+    }
+}
+
+@derive(Copy, Eq)
+pub enum ClickError {
+    /// There is no monitor there.
+    Outside,
+    /// The app itself is there.
+    Own,
+    /// Windows did not let it through.
+    Blocked,
+}
+
+priv fn packed(x: i32, y: i32) -> u64 {
+    x.cast_unsigned().to_u64() | y.cast_unsigned().to_u64() << 32
+}
+
+/// Clicks at a point, or where the cursor is.
+pub fn click(at: Option<(i32, i32)>, button: MouseButton) needs { ScreenSys } fails { ClickError } {
+    let (x, y) = at ?? cursor()
+    if ScreenSys.monitor_at(packed(x, y), 0) == 0 {
+        fail .Outside
+    }
+    let process: u32 = 0
+    let _ = ScreenSys.window_process(ScreenSys.ancestor(ScreenSys.window_at(packed(x, y)), 2), mut process)
+    if process == ScreenSys.current_process() {
+        fail .Own
+    }
+    if at.is_some() && ScreenSys.set_cursor(x, y) == 0 {
+        fail .Blocked
+    }
+    if cursor() != (x, y) {
+        fail .Outside
+    }
+    let pressed = mouse_button(button, true)
+    // Never leave a button down.
+    if !mouse_button(button, false) || !pressed {
+        fail .Blocked
+    }
+}
+
+// The colours of a monitor.
+
+priv fn monitor_dc(name: str) -> u64 needs { ScreenSys } {
+    ScreenSys.create_dc(wide(name).view_of(), 0, 0, 0)
+}
+
+/// The curves of red, green and blue of a monitor, 256 values each.
+pub fn gamma_ramp(name: str) -> Option<Vec<u16>> needs { ScreenSys } {
+    let dc = monitor_dc(name)
+    if dc == 0 {
+        return .None
+    }
+    let ramp = Vec.filled<u16>(768, 0)
+    let good = ScreenSys.get_ramp(dc, mut ramp) != 0
+    let _ = ScreenSys.delete_dc(dc)
+    if good { .Some(ramp) } else { .None }
+}
+
+pub fn set_gamma_ramp(name: str, ramp: Vec<u16>) -> bool needs { ScreenSys } {
+    let dc = monitor_dc(name)
+    if dc == 0 || ramp.len() != 768 {
+        return false
+    }
+    let good = ScreenSys.set_ramp(dc, ramp.view_of()) != 0
+    let _ = ScreenSys.delete_dc(dc)
+    good
+}
+
+/// Multiplies the colours of the whole screen by a matrix of 5 × 5. It lasts as long as the thread that
+/// asked first, which alone may change it.
+pub fn color_effect(matrix: Vec<f32>) -> bool needs { ScreenSys } {
+    matrix.len() == 25 && ScreenSys.mag_start() != 0 && ScreenSys.mag_set(matrix.view_of()) != 0
+}
+
+// Windows that lie over the others.
+
+/// A window of this app without a frame, over all others. Close it with `Overlay.close`, on the thread
+/// that made it; that thread also has to call `pump` now and then.
+pub linear struct Overlay {
+    priv window: u64,
+}
+
+@derive(Copy, Eq)
+pub enum OverlayKind {
+    /// Clicks go through it.
+    Glass,
+    /// It takes the clicks.
+    Board,
+}
+
+/// A colour that nothing is likely to have, which the cover is painted with and seen through.
+priv const COVER_KEY: u32 = 0x0003_0201
+
+/// The green of the app, as Windows writes colours.
+priv const FRAME_COLOR: u32 = 0x0092_D654
+
+/// Registers a kind of window, once: it does what Windows does with any, and is painted with one colour.
+priv fn overlay_class(name: str, color: u32) -> Vec<u16> needs { ScreenSys } {
+    let kept = Vec.filled<u16>(32, 0)
+    let address = ScreenSys.copy_text(mut kept, wide(name).view_of())
+    let usual = ScreenSys.procedure(ScreenSys.load_library(wide("user32.dll").view_of()), std.bytes.of_str("DefWindowProcW\0").view_of())
+    // WNDCLASSW: style, procedure, spare bytes, module, icon, cursor, brush, menu and name. A second
+    // time it is refused, which does no harm.
+    let _ = ScreenSys.register_class([0u64, usual, 0, ScreenSys.module(0), 0, ScreenSys.load_cursor(0, 32515), ScreenSys.solid_brush(color), 0, address])
+    // The copy of the name has to be there until then.
+    if kept.is_empty() { [] } else { wide(name) }
+}
+
+pub fn open_overlay(kind: OverlayKind, title: str) -> Option<Overlay> needs { ScreenSys } {
+    // On top, not in the taskbar, never active, layered; and transparent for clicks.
+    let extra: u32 = 0x8 | 0x80 | 0x0800_0000 | 0x8_0000 | (if kind == .Glass { 0x20 } else { 0 })
+    let window = ScreenSys.create_window(extra, overlay_class("BloodTrayOverlay", COVER_KEY).view_of(), wide(title).view_of(), 0x8000_0000, 0, 0, 1, 1, 0, 0, ScreenSys.module(0), 0)
+    if window == 0 { .None } else { .Some(Overlay { window }) }
+}
+
+/// Shows a picture of red, green, blue and alpha there. False if Windows refused.
+pub fn Overlay.show(o: Overlay, area: Area, pixels: [u8]) -> bool needs { ScreenSys } {
+    if area.w <= 0 || area.h <= 0 || pixels.len() != area.w.to_u64() * area.h.to_u64() * 4 {
+        return false
+    }
+    // Windows wants blue first, and each colour already multiplied by alpha.
+    let bytes = Vec.filled<u8>(pixels.len(), 0)
+    let i: u64 = 0
+    while i < pixels.len() {
+        let alpha = pixels[i + 3].to_u32()
+        if alpha != 0 {
+            bytes[i] = (pixels[i + 2].to_u32() * alpha / 255).to_u8()
+            bytes[i + 1] = (pixels[i + 1].to_u32() * alpha / 255).to_u8()
+            bytes[i + 2] = (pixels[i].to_u32() * alpha / 255).to_u8()
+            bytes[i + 3] = pixels[i + 3]
+        }
+        i += 4
+    }
+    let screen = ScreenSys.get_dc(0)
+    let bits: u64 = 0
+    let header = bitmap_header(area.w, area.h)
+    let bitmap = ScreenSys.dib_section(screen, header.view_of(), 0, mut bits, 0, 0)
+    let dc = ScreenSys.compatible_dc(screen)
+    let good = bitmap != 0 && bits != 0
+    if good {
+        let _ = ScreenSys.copy_memory(bits, bytes.view_of(), bytes.len())
+        let old = ScreenSys.select(dc, bitmap)
+        good = ScreenSys.update_layered(o.window, screen, [area.x, area.y], [area.w, area.h], dc, [0i32, 0], 0, [0u8, 0, 255, 1], 2) != 0
+        let _ = ScreenSys.select(dc, old)
+        // Without taking the focus, and over what came on top since.
+        let _ = ScreenSys.show_window(o.window, 8)
+        let _ = ScreenSys.place_window(o.window, -1, 0, 0, 0, 0, 0x13)
+    }
+    if bitmap != 0 {
+        let _ = ScreenSys.delete_object(bitmap)
+    }
+    let _ = ScreenSys.delete_dc(dc)
+    let _ = ScreenSys.release_dc(0, screen)
+    good
+}
+
+pub fn Overlay.hide(o: Overlay) needs { ScreenSys } {
+    let _ = ScreenSys.show_window(o.window, 0)
+}
+
+/// Leaves the window out of what other programs, and this one, record of the screen.
+pub fn Overlay.keep_out(o: Overlay) needs { ScreenSys } {
+    let _ = ScreenSys.set_affinity(o.window, 0x11)
+}
+
+pub fn Overlay.close(move o: Overlay) needs { ScreenSys } {
+    let Overlay { window } = move o
+    let _ = ScreenSys.destroy_window(window)
+}
+
+/// A window over the whole desktop that the user sees and clicks through, but that is black for every
+/// program that records the screen.
+pub fn open_cover() -> Option<Overlay> needs { ScreenSys } {
+    let all = desktop()
+    // It is shown before it is layered: Windows does not hide a window that is layered already.
+    let window = ScreenSys.create_window(0x8 | 0x80 | 0x0800_0000, overlay_class("BloodTrayOverlay", COVER_KEY).view_of(), wide("BloodTray").view_of(), 0x9000_0000, all.x, all.y, all.w, all.h, 0, 0, ScreenSys.module(0), 0)
+    if window == 0 {
+        return .None
+    }
+    if ScreenSys.set_affinity(window, 1) == 0 {
+        let _ = ScreenSys.destroy_window(window)
+        return .None
+    }
+    let _ = ScreenSys.set_window_long(window, -20, ScreenSys.window_long(window, -20) | 0x8_0020)
+    let _ = ScreenSys.layered(window, COVER_KEY, 0, 1)
+    let _ = ScreenSys.show_window(window, 8)
+    let _ = ScreenSys.place_window(window, -1, 0, 0, 0, 0, 0x13)
+    .Some(Overlay { window })
+}
+
+/// A thin frame in the colour of the app, which clicks go through. Move it with `Overlay.surround`.
+pub fn open_frame() -> Option<Overlay> needs { ScreenSys } {
+    let window = ScreenSys.create_window(0x8 | 0x80 | 0x0800_0000 | 0x8_0020, overlay_class("BloodTrayFrame", FRAME_COLOR).view_of(), wide("BloodTray").view_of(), 0x8000_0000, 0, 0, 1, 1, 0, 0, ScreenSys.module(0), 0)
+    if window == 0 {
+        return .None
+    }
+    let _ = ScreenSys.layered(window, 0, 255, 2)
+    .Some(Overlay { window })
+}
+
+/// Lays the frame around this area, outside of it.
+pub fn Overlay.surround(o: Overlay, area: Area) needs { ScreenSys } {
+    let (w, h) = (area.w + 4, area.h + 4)
+    let whole = ScreenSys.box_region(0, 0, w, h)
+    let hole = ScreenSys.box_region(2, 2, w - 2, h - 2)
+    let _ = ScreenSys.mix_regions(whole, whole, hole, 4)
+    let _ = ScreenSys.delete_object(hole)
+    let _ = ScreenSys.place_window(o.window, -1, area.x - 2, area.y - 2, w, h, 0x10)
+    // Windows owns the region from here on.
+    let _ = ScreenSys.window_region(o.window, whole, 1)
+    let _ = ScreenSys.show_window(o.window, 8)
+}
+
+@derive(Eq)
+pub struct Window {
+    pub handle: u64,
+    pub title: str,
+    /// What is seen of it, without its shadow.
+    pub area: Area,
+}
+
+/// The windows that are open on the desktop, the one on top first.
+pub fn windows() -> Vec<Window> needs { ScreenSys } {
+    let list: Vec<Window> = []
+    let window = ScreenSys.first_window(0)
+    // Windows can close while this goes from one to the next, so it does not go on for ever.
+    for _ in 0u64..5000 {
+        if window == 0 {
+            break
+        }
+        if ScreenSys.is_visible(window) != 0 && ScreenSys.is_iconic(window) == 0 && ScreenSys.window_long(window, -20) & 0x80 == 0 {
+            let cloaked: Vec<i32> = [0]
+            let edges: Vec<i32> = [0, 0, 0, 0]
+            let _ = ScreenSys.frame_part(window, 14, mut cloaked, 4)
+            let title = Vec.filled<u16>(512, 0)
+            let _ = ScreenSys.window_text(window, mut title, 512)
+            if cloaked[0] == 0 && title[0] != 0 && ScreenSys.frame_part(window, 9, mut edges, 16) == 0 && edges[2] > edges[0] && edges[3] > edges[1] {
+                list.push(Window { handle: window, title: narrow(title.view_of()), area: Area { x: edges[0], y: edges[1], w: edges[2] - edges[0], h: edges[3] - edges[1] } })
+            }
+        }
+        window = ScreenSys.next_window(window, 2)
+    }
+    list
+}
+
+pub fn is_window(handle: u64) -> bool needs { ScreenSys } {
+    ScreenSys.is_window(handle) != 0
+}
+
+/// Hands bytes to the clipboard, which is open.
+priv fn give(kind: u32, bytes: [u8]) -> bool needs { ScreenSys } {
+    let memory = ScreenSys.take_memory(2, bytes.len())
+    if memory == 0 {
+        return false
+    }
+    let at = ScreenSys.lock_memory(memory)
+    if at != 0 {
+        let _ = ScreenSys.copy_memory(at, bytes, bytes.len())
+        let _ = ScreenSys.unlock_memory(memory)
+        if ScreenSys.give_clipboard(kind, memory) != 0 {
+            return true
+        }
+    }
+    let _ = ScreenSys.free_memory(memory)
+    false
+}
+
+/// A number that is another one after each change of the clipboard.
+pub fn clipboard_turn() -> u32 needs { ScreenSys } {
+    ScreenSys.clipboard_turn()
+}
+
+/// The text on the clipboard, `""` if something else is there. None while another program holds it.
+pub fn clipboard_text() -> Option<str> needs { ScreenSys } {
+    if ScreenSys.open_clipboard(0) == 0 {
+        return .None
+    }
+    let text = ""
+    let memory = ScreenSys.clipboard_memory(13)
+    let at = if memory == 0 { 0u64 } else { ScreenSys.lock_memory(memory) }
+    if at != 0 {
+        // Nobody copies more than this to read it on a phone.
+        let units = Vec.filled<u16>(std.num.min(ScreenSys.memory_size(memory) / 2, 200_000), 0)
+        let bytes = units.len() * 2
+        let _ = ScreenSys.read_memory(mut units, at, bytes)
+        let _ = ScreenSys.unlock_memory(memory)
+        text = narrow(units.view_of())
+    }
+    let _ = ScreenSys.close_clipboard()
+    .Some(text)
+}
+
+/// Puts a text on the clipboard. False while another program holds it.
+pub fn copy_text(text: str) -> bool needs { ScreenSys } {
+    if ScreenSys.open_clipboard(0) == 0 {
+        return false
+    }
+    let _ = ScreenSys.empty_clipboard()
+    let bytes: Vec<u8> = []
+    for unit in std.utf16.utf8_to_utf16(text) {
+        bytes.push((unit & 255).to_u8())
+        bytes.push((unit >> 8).to_u8())
+    }
+    bytes.append_move([0, 0])
+    let given = give(13, bytes.view_of())
+    let _ = ScreenSys.close_clipboard()
+    given
+}
+
+/// Puts a picture on the clipboard: as a PNG, and as the bitmap that every program takes.
+pub fn copy_picture(png: [u8], w: u32, h: u32, pixels: [u8]) -> bool needs { ScreenSys } {
+    if pixels.len() != w.to_u64() * h.to_u64() * 4 || ScreenSys.open_clipboard(0) == 0 {
+        return false
+    }
+    let _ = ScreenSys.empty_clipboard()
+    let bitmap = Vec.filled<u8>(40 + pixels.len(), 0)
+    // The header of a bitmap whose lines go from the bottom.
+    let header = [40u32, w, h, 1 | 32 << 16, 0, 0, 0, 0, 0, 0]
+    for i in 0u64..40 {
+        bitmap[i] = (header[i / 4] >> (i % 4 * 8).to_u32() & 255).to_u8()
+    }
+    let line = w.to_u64() * 4
+    for y in 0..h.to_u64() {
+        let (from, to) = (y * line, 40 + (h.to_u64() - 1 - y) * line)
+        let i: u64 = 0
+        while i < line {
+            bitmap[to + i] = pixels[from + i + 2]
+            bitmap[to + i + 1] = pixels[from + i + 1]
+            bitmap[to + i + 2] = pixels[from + i]
+            bitmap[to + i + 3] = 255
+            i += 4
+        }
+    }
+    let given = give(8, bitmap.view_of())
+    let better = give(ScreenSys.clipboard_kind(wide("PNG").view_of()), png)
+    let _ = ScreenSys.close_clipboard()
+    given || better
+}
+
+/// Handles what Windows has sent to the windows of this thread. The hotkeys of it that were pressed.
+pub fn pump() -> Vec<u32> needs { ScreenSys } {
+    let pressed: Vec<u32> = []
+    let message = Vec.filled<u64>(8, 0)
+    while ScreenSys.peek(mut message, 0, 0, 0, 1) != 0 {
+        if message[1] & 0xFFFF_FFFF == 0x312 {
+            pressed.push((message[2] & 0xFFFF).to_u32())
+        } else {
+            let _ = ScreenSys.dispatch(message.view_of())
+        }
+    }
+    pressed
+}
+
+/// Takes a key for this thread, wherever the user is. False if another program has it.
+pub fn take_hotkey(id: u32, mods: u32, key: u32) -> bool needs { ScreenSys } {
+    // It does not come again while it is held.
+    ScreenSys.hotkey(0, id.to_i32(), mods | 0x4000, key) != 0
+}
+
+pub fn drop_hotkey(id: u32) needs { ScreenSys } {
+    let _ = ScreenSys.drop_hotkey(0, id.to_i32())
+}
+
+/// How much of each dot the letters of `text` cover, with the width and height, for text at most `room`
+/// wide. Longer text gets more lines.
+pub fn text_mask(text: str, size: i32, bold: bool, room: i32) -> Option<(i32, i32, Vec<u8>)> needs { ScreenSys } {
+    let units = wide(text)
+    let screen = ScreenSys.get_dc(0)
+    let dc = ScreenSys.compatible_dc(screen)
+    let font = ScreenSys.create_font(0 - size, 0, 0, 0, if bold { 600 } else { 400 }, 0, 0, 0, 1, 0, 0, 4, 0, wide("Segoe UI").view_of())
+    let old_font = ScreenSys.select(dc, font)
+    let rect: Vec<i32> = [0, 0, room, 0]
+    // Broken at words, without the marks for shortcuts; first only measured.
+    let _ = ScreenSys.draw_text(dc, units.view_of(), -1, mut rect, 0x10 | 0x800 | 0x400)
+    let (w, h) = (std.num.max(rect[2], 1), std.num.max(rect[3], 1))
+    let header = bitmap_header(w, h)
+    let bits: u64 = 0
+    let bitmap = ScreenSys.dib_section(screen, header.view_of(), 0, mut bits, 0, 0)
+    let out: Vec<u8> = []
+    if bitmap != 0 && w <= 8192 && h <= 8192 {
+        let old = ScreenSys.select(dc, bitmap)
+        let _ = ScreenSys.background_mode(dc, 1)
+        let _ = ScreenSys.text_color(dc, 0xFF_FFFF)
+        let _ = ScreenSys.draw_text(dc, units.view_of(), -1, mut rect, 0x10 | 0x800)
+        let _ = ScreenSys.select(dc, old)
+        let dots = Vec.filled<u8>(w.to_u64() * h.to_u64() * 4, 0)
+        if ScreenSys.get_bits(dc, bitmap, 0, h.to_u32(), mut dots, mut header, 0) == h {
+            out = [dots[i * 4 + 1] for i in 0..dots.len() / 4]
+        }
+    }
+    let _ = ScreenSys.select(dc, old_font)
+    let _ = ScreenSys.delete_object(font)
+    if bitmap != 0 {
+        let _ = ScreenSys.delete_object(bitmap)
+    }
+    let _ = ScreenSys.delete_dc(dc)
+    let _ = ScreenSys.release_dc(0, screen)
+    if out.is_empty() { .None } else { .Some((w, h, out)) }
+}
+
+/// The number that Windows gave this app.
+pub fn own_process() -> u32 needs { ScreenSys } {
+    ScreenSys.current_process()
+}

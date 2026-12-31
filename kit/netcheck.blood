@@ -1,0 +1,311 @@
+namespace bloodtray.kit
+
+// The speed of the internet connection. Windows' curl fetches the closest of several files that are
+// published for this, and sends to the endpoint of Cloudflare's own test. The numbers are QUANT's.
+
+priv const CLOUDFLARE: str = "https://speed.cloudflare.com"
+
+/// Cloudflare turns large downloads away after a few tests, so it is only the last resort.
+priv fn speed_files() -> Vec<str> {
+    [
+        "https://proof.ovh.net/files/1Gb.dat",
+        "https://proof.ovh.us/files/1Gb.dat",
+        "https://proof.ovh.ca/files/1Gb.dat",
+        "https://fsn1-speed.hetzner.com/1GB.bin",
+        "https://nbg1-speed.hetzner.com/1GB.bin",
+        "https://hel1-speed.hetzner.com/1GB.bin",
+        "https://ash-speed.hetzner.com/1GB.bin",
+        "https://hil-speed.hetzner.com/1GB.bin",
+        "https://sin-speed.hetzner.com/1GB.bin",
+    ]
+}
+
+priv const DOWN_MOST: u64 = 150_000_000
+priv const UP_MOST: u64 = 50_000_000
+priv const SECOND: u64 = 1_000_000_000
+priv const TEST_NS: u64 = 7_000_000_000
+priv const SHOW_NS: u64 = 100_000_000
+
+priv struct Speed {
+    en: bool = true,
+    running: bool = false,
+    /// What is measured now: 0 the ping, 1 the download, 2 the upload.
+    phase: u64 = 0,
+    /// Milliseconds, then two speeds in megabits a second.
+    values: [Option<f64>; 3] = [Option.None, Option.None, Option.None],
+    samples: [Vec<f32>; 2] = [[], []],
+    failed: str = "",
+}
+
+pub fn run_netcheck(places: Places) needs { Desk, std.sys.Clock, std.sys.Process } {
+    let s = Speed {}
+    loop {
+        match Desk.next(3600 * SECOND) {
+            .Over => return,
+            .Quiet => {}
+            .Order(order) => match order.key.clone() {
+                "open" => {
+                    s.en = order.value == "en"
+                    show_speed(s)
+                }
+                "start" => {
+                    s = Speed { en: s.en, running: true }
+                    show_speed(s)
+                    measure(mut s, places)
+                    s.running = false
+                    show_speed(s)
+                }
+                _ => {}
+            },
+        }
+    }
+}
+
+priv fn show_speed(s: Speed) needs { Desk } {
+    show(speed_rows(s), false)
+}
+
+priv fn speed_text(value: Option<f64>, digits: u8) -> str {
+    let .Some(x) = value else { return "–" }
+    let out = ""
+    out.push_f64(x, if x >= 100.0 { 0 } else { digits })
+    out
+}
+
+priv fn speed_rows(s: Speed) -> Vec<Row> {
+    let en = s.en
+    let now = s.values.clone()
+    // The one that is being measured shows how it goes.
+    if s.running && s.phase > 0 && s.samples[s.phase - 1].len() > 0 {
+        let list = s.samples[s.phase - 1].clone()
+        now[s.phase] = .Some(list[list.len() - 1].to_f64())
+    }
+    let rows: Vec<Row> = [.Facts([
+        ("Ping", speed_text(now[0], 0), "ms"),
+        (tr(en, "Stahování", "Download"), speed_text(now[1], 1), "Mbps"),
+        (tr(en, "Odesílání", "Upload"), speed_text(now[2], 1), "Mbps"),
+    ]), .Graph([s.samples[0].clone(), s.samples[1].clone()])]
+    if !s.failed.is_empty() {
+        let words = if s.failed.contains("429") {
+            tr(en, "Server má teď moc testů. Zkus to za chvíli.", "The test server is busy. Try again in a while.")
+        } else if s.values[0].is_none() {
+            tr(en, "Nejde se připojit k internetu.", "Cannot reach the internet.")
+        } else {
+            tr(en, "Část testu se nepovedla. Zkus to znovu.", "Part of the test failed. Try again.")
+        }
+        rows.push(say(words, .Bad))
+    } else if !s.running && s.values[0] is .Some(ping) && s.values[1] is .Some(down) && s.values[2] is .Some(up) {
+        for (ok, words) in [
+            (down >= 25.0, tr(en, "4K video", "4K video")),
+            (ping <= 60.0 && down >= 5.0, tr(en, "Online hry", "Online games")),
+            (up >= 8.0, tr(en, "Streamování", "Streaming")),
+        ] {
+            rows.push(say("${if ok { "✓" } else { "×" }} $words", if ok { .Good } else { .Muted }))
+        }
+        let minutes = std.f64.ceil(80_000.0 / down / 60.0).to_u64()
+        rows.push(say(tr(en, "Hra o 10 GB: $minutes min", "A 10 GB game takes $minutes min"), .Muted))
+    } else {
+        rows.push(say(tr(en, "Jeden test přenese až 200 MB. Měří se se servery OVH, Hetzner a Cloudflare.", "One test uses up to 200 MB. It runs against servers of OVH, Hetzner and Cloudflare."), .Muted))
+    }
+    rows.push(.Presses([if s.running { press("stop", tr(en, "Zrušit", "Cancel")) } else { main_press("start", tr(en, "Spustit test", "Start test"), true) }]))
+    rows
+}
+
+/// How curl is started for a test.
+priv fn curl_for(places: Places, more: Vec<str>) -> std.sys.Command {
+    let command = std.sys.command(join(places.programs.system_dir, "curl.exe"))
+    let args: Vec<str> = ["-q", "-sS", "--proto", "=https", "--connect-timeout", "4"]
+    args.append_move(more.clone())
+    command.args = args
+    command
+}
+
+priv fn piped(input: bool) -> std.sys.SpawnOptions {
+    std.sys.SpawnOptions { stdin: if input { .Pipe } else { .Null }, stdout: .Capture, stderr: .Null, own_group: true, reset_sigpipe: true }
+}
+
+/// What several curls say, one after another. They run at the same time.
+priv fn said(commands: Vec<std.sys.Command>) -> str needs { std.sys.Process } {
+    let out = ""
+    for answer in (try std.sys.run_batch(commands, 9)).ok() ?? [] {
+        out.push(answer.stdout)
+        out.push("\n")
+    }
+    out
+}
+
+/// The servers that answer in the lines `out`, with their latency in milliseconds, the closest first.
+priv fn servers(out: str) -> Vec<(f64, str)> {
+    let found: Vec<(f64, str)> = []
+    for line in out.lines() {
+        let words = std.text.split_whitespace(line)
+        if words.len() == 4 && words[0] == "206" {
+            let sent = (try std.num.parse_f64(words[1])).ok()
+            let first = (try std.num.parse_f64(words[2])).ok()
+            if sent is .Some(a) && first is .Some(b) {
+                found.push(((b - a) * 1000.0, words[3].clone()))
+            }
+        }
+    }
+    found.sort_by_key { one => (one.0 * 1000.0).to_i64() }
+    found
+}
+
+/// Four connections, shared between the closest server of each company: one alone can have a slow way
+/// to somebody's provider.
+priv fn mixed(files: Vec<(f64, str)>) -> Vec<str> {
+    let near: Vec<str> = []
+    for company in ["ovh", "hetzner"] {
+        if files.find_index({ one => one.1.contains(company) }) is .Some(at) {
+            near.push(files[at].1.clone())
+        }
+    }
+    if near.is_empty() { [] } else { [near[i % near.len()].clone() for i in 0u64..4] }
+}
+
+/// The least of the times in `out` but the first, which also opened the connection, in milliseconds.
+priv fn ping_in(out: str) -> Option<f64> {
+    let words = std.text.split_whitespace(out)
+    let least: Option<f64> = .None
+    for i in 1..std.num.max(words.len(), 1) {
+        if (try std.num.parse_f64(words[i])).ok() is .Some(x) && x > 0.0 {
+            least = .Some(std.f64.min(least ?? x, x))
+        }
+    }
+    if least is .Some(x) { .Some(x * 1000.0) } else { .None }
+}
+
+/// Megabits a second between the first and the last of `marks`, which are times in seconds and counts
+/// of bytes. The first second is the connection speeding up, and counts only in a short transfer.
+priv fn average(marks: [(f64, u64)]) -> Option<f64> {
+    if marks.len() < 2 {
+        return .None
+    }
+    let last = marks[marks.len() - 1]
+    let from: u64 = 0
+    if last.0 > 2.0 {
+        while from + 1 < marks.len() && marks[from].0 < 1.0 {
+            from += 1
+        }
+    }
+    let (time, bytes) = (last.0 - marks[from].0, last.1 - marks[from].1)
+    if time > 0.0 && bytes > 0 { .Some(bytes.to_f64() * 8.0 / 1_000_000.0 / time) } else { .None }
+}
+
+priv fn measure(mut s: Speed, places: Places) needs { Desk, std.sys.Clock, std.sys.Process } {
+    let ask: Vec<str> = ["-m", "5", "--fail", "-w", "%{time_starttransfer}\n"]
+    for _ in 0..7 {
+        ask.append_move(["-o", "NUL", "$CLOUDFLARE/__down?bytes=0"])
+    }
+    let shown = "%{http_code} %{time_pretransfer} %{time_starttransfer} %{url_effective}\n"
+    let probes: Vec<std.sys.Command> = [curl_for(places, ["-m", "4", "-r", "0-0", "-w", shown.clone(), "-o", "NUL", file.clone()]) for file in speed_files()]
+    let files = servers(said(probes))
+    let ping = ping_in(said([curl_for(places, ask)]))
+    if ping.is_none() && files.len() > 0 {
+        ping = .Some(files[0].0)
+    }
+    if ping.is_none() {
+        s.failed = "offline"
+    }
+    if ping.is_none() || Desk.stopped() {
+        return
+    }
+    s.values[0] = ping
+    s.phase = 1
+    let first = mixed(files)
+    let others: Vec<(f64, str)> = [one.clone() for one in files if !first.contains(one.1)]
+    for addresses in [first, mixed(others), ["$CLOUDFLARE/__down?bytes=50000000"]] {
+        if addresses.is_empty() {
+            continue
+        }
+        s.samples[0] = []
+        let commands: Vec<std.sys.Command> = [curl_for(places, ["--fail", "-m", "15", address.clone()]) for address in addresses]
+        let (speed, stopped) = carried(mut s, commands, false)
+        if stopped {
+            return
+        }
+        s.values[1] = speed
+        if speed.is_some() {
+            break
+        }
+    }
+    s.phase = 2
+    let send = curl_for(places, ["--fail", "-m", "15", "-o", "NUL", "-X", "POST", "-H", "Expect:", "-T", "-", "$CLOUDFLARE/__up"])
+    let (speed, stopped) = carried(mut s, [send], true)
+    if stopped {
+        return
+    }
+    s.values[2] = speed
+    if s.values[1].is_none() || s.values[2].is_none() {
+        s.failed = "part"
+    }
+}
+
+/// Runs `commands` at once and counts what goes through them, for a few seconds. The speed, if there
+/// was one, and whether the user stopped it.
+priv fn carried(mut s: Speed, commands: Vec<std.sys.Command>, up: bool) -> (Option<f64>, bool) needs { Desk, std.sys.Clock, std.sys.Process } {
+    let children: Vec<std.sys.IoChild> = []
+    for command in commands {
+        let started = try std.sys.spawn_io(command, piped(up))
+        if move started is .Ok(child) {
+            children.push(move child)
+        }
+    }
+    let begun = std.sys.Clock.now()
+    let (start, shown, total) = (Option<u64>.None, begun, 0u64)
+    let marks: Vec<(f64, u64)> = []
+    let piece = Vec.filled<u8>(65536, 0)
+    let bytes = std.bytes.Bytes.new()
+    let stopped = false
+    let side: u64 = if up { 1 } else { 0 }
+    loop {
+        let open = false
+        for i in 0..children.len() {
+            if up {
+                let sent = try children[i].write_some(piece.view_of())
+                if sent is .Ok(n) {
+                    total += n
+                    open = true
+                }
+            } else {
+                bytes.clear()
+                let got = try children[i].read_stdout_within(mut bytes, 5_000_000)
+                match got {
+                    .Ok(n) => {
+                        total += n
+                        open = open || n > 0
+                    }
+                    .Err(e) => open = open || e.kind == .TimedOut,
+                }
+            }
+        }
+        let now = std.sys.Clock.now()
+        if start.is_none() && total > 0 {
+            start = .Some(now)
+        }
+        if now - shown >= SHOW_NS {
+            shown = now
+            if start is .Some(since) {
+                marks.push(((now - since).to_f64() / 1.0e9, total))
+                // Half a second is steady enough to watch.
+                let from = if marks.len() > 6 { marks.len() - 6 } else { 0 }
+                if average(marks[from..]) is .Some(speed) {
+                    s.samples[side].push(speed.to_f32())
+                    show_speed(s)
+                }
+            }
+            stopped = Desk.stopped()
+        }
+        let long = now - (start ?? begun) > TEST_NS
+        if !open || stopped || long || total >= (if up { UP_MOST } else { DOWN_MOST }) {
+            break
+        }
+    }
+    if start is .Some(since) {
+        marks.push(((std.sys.Clock.now() - since).to_f64() / 1.0e9, total))
+    }
+    for child in move children {
+        child.abort()
+    }
+    (average(marks.view_of()), stopped)
+}

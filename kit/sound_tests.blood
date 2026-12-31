@@ -1,0 +1,103 @@
+namespace bloodtray.kit
+
+test "what waits is filled up with silence by the clock" {
+    let line = Line {}
+    line_up(mut line, 0, 480, Vec.filled<f32>(960, 0.5))
+    assert line.waiting.len() == 960
+    // Nothing came for a second, then a packet.
+    line_up(mut line, 0, 48_960, Vec.filled<f32>(960, 0.5))
+    assert line.waiting.len() == 48_960 * 2 + 960 || line.waiting.len() == (48_960 - 960) * 2 + 1920
+    assert line.waiting[2000] == 0.0 && line.waiting[line.waiting.len() - 1] == 0.5
+    // More than a tenth of a second too much is cut at the front.
+    let fast = Line {}
+    line_up(mut fast, 1000, 1000, Vec.filled<f32>(20_000, 0.1))
+    assert fast.waiting.len() == 9600
+}
+
+test "lines are mixed, bent and missing sound is silent" {
+    let lines: Vec<Line> = [Line { waiting: [0.5, 0.5, 0.5, 0.5] }, Line { waiting: [1.0, 1.0], gain: 2.0 }]
+    let out = mixed_lines(mut lines, 3)
+    assert out.len() == 6 && out[2] == 0.5 && out[4] == 0.0 && out[0] > 0.75 && out[0] < 1.0
+    assert lines[0].waiting.is_empty() && softened(-3.0) > -1.0 && softened(-3.0) < -0.9
+}
+
+test "samples become bytes, and back" {
+    assert sound_bytes([1.0, -2.0]) == [0, 0, 128, 63, 0, 0, 0, 192]
+    assert short_bytes([1.0, -1.0, 0.0]) == [255, 127, 1, 128, 0, 0]
+    let back = from_short([255, 127, 1, 128, 0, 0])
+    assert back.len() == 3 && back[0] > 0.99 && back[1] < -0.99 && back[2] == 0.0
+    assert decibels(1.0) == 0.0 && level_share(1.0) == 1.0 && level_share(0.0) == 0.0
+    assert mono_of([1.0, 0.0, 0.5, 0.5]) == [0.5, 0.5] && pairs_of([0.5, 2.0], 1.0) == [0.5, 0.5, 1.0, 1.0]
+}
+
+test "the last pieces of a clip" {
+    let list = "piece000.ts,0.0,1.0\npiece001.ts,1.0,2.0\npiece002.ts,2.0,3.0\npiece003"
+    assert last_pieces(list, 2) == ["piece001.ts", "piece002.ts"]
+    assert last_pieces(list, 9).len() == 3 && last_pieces("", 3).is_empty()
+}
+
+test "what ffmpeg is told for a recording" {
+    let area = bloodtray.win.Area { x: 10, y: 20, w: 1920, h: 1080 }
+    let usual = reel_args(sound_reel(Reel { height: 720 }), area, "libx264", false, "", "out.mkv")
+    assert usual.contains("gdigrab") && usual.contains("1920x1080") && usual.contains("scale=-2:720,format=yuv420p") && usual.contains("pipe:0") && usual[usual.len() - 1] == "out.mkv"
+    let clip = reel_args(sound_reel(Reel { system: false, seconds: 1 }), area, "h264_nvenc", true, "work", "")
+    assert !clip.contains("pipe:0") && clip.contains("segment") && clip.contains("18") && !clip.contains("gdigrab")
+    let wild = sound_reel(Reel { fps: 100_000, seconds: 9999, spot: [1, 2] })
+    assert wild.fps == 144 && wild.seconds == 300 && wild.spot.is_empty()
+}
+
+test "a microphone is tuned by a voice" {
+    let blocks: Vec<f32> = []
+    for i in 0u64..100 {
+        blocks.push(if i % 2 == 0 { 0.0005 } else { 0.03 })
+    }
+    let found = tuned_by(blocks, 0.1) ?? Tuned { gain: 0.0, denoise: false, voice: 0.0, noise: 0.0 }
+    // The voice is at −30.5 dB, so it gets 10.5.
+    assert found.gain == 10.5 && found.denoise
+    assert tuned_by(blocks, 1.0) is .Some(loud) && loud.gain == -3.0
+    assert tuned_by(Vec.filled<f32>(100, 0.1), 0.1).is_none() && tuned_by([0.1], 0.1).is_none()
+    assert block_levels(Vec.filled<f32>(1000, 0.5)) == [0.5, 0.5]
+    assert speech_filter(Speech { gain: 3.5, denoise: false, leveler: false }) == "highpass=f=80,volume=3.5dB,alimiter=limit=0.97:level=0"
+}
+
+/// How often the samples cross zero upwards.
+priv fn crossings(samples: Vec<f32>) -> u64 {
+    let count = 0u64
+    for i in 1..samples.len() {
+        if samples[i - 1] < 0.0 && samples[i] >= 0.0 {
+            count += 1
+        }
+    }
+    count
+}
+
+test "the pitch of a voice moves" {
+    let tone: Vec<f32> = [(0.5 * std.f64.sin(6.283185307179586 * 200.0 * i.to_f64() / 48_000.0)).to_f32() for i in 0u64..48_000]
+    let same = new_effect(0, 0.0)
+    assert changed_voice(mut same, tone) == tone
+    let octave = new_effect(12, 0.0)
+    let high = crossings(changed_voice(mut octave, tone))
+    assert high > 350 && high < 450
+    let under = new_effect(-12, 0.0)
+    let deep = crossings(changed_voice(mut under, tone))
+    assert deep > 80 && deep < 130
+}
+
+test "programs that belong together, and their names" {
+    let list: Vec<(u32, u32, str)> = [(4, 0, "System"), (10, 4, "browser.exe"), (11, 10, "Browser.EXE"), (20, 99, "game.exe")]
+    assert belongs_to(list, 10, 11) && belongs_to(list, 10, 10) && !belongs_to(list, 11, 10) && !belongs_to(list, 10, 20)
+    let on = bloodtray.win.Volume { level: 80, muted: false }
+    let voices = voices_of([
+        bloodtray.win.Playing { process: 20, volume: on, active: false, system: false },
+        bloodtray.win.Playing { process: 11, volume: on, active: true, system: false },
+        bloodtray.win.Playing { process: 20, volume: bloodtray.win.Volume { level: 50, muted: true }, active: true, system: false },
+        bloodtray.win.Playing { process: 7, volume: on, active: true, system: false },
+    ], list, true)
+    assert [v.name.clone() for v in voices] == ["Browser", "game", "PID 7"]
+    assert voices[1].volume == (bloodtray.win.Volume { level: 50, muted: true }) && voices[1].active
+    assert lifted([0.5, 1.0], 150) == [0.25, 0.5] && lifted([1.0], 200) == [0.96]
+}
+
+test "the whole of an answer has come" {
+    assert whole_answer("HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok") && !whole_answer("HTTP/1.1 200 OK\r\nContent-Length: 3\r\n\r\nok") && !whole_answer("HTTP/1.1 200")
+}

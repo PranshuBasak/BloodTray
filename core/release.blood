@@ -1,0 +1,213 @@
+namespace bloodtray.core
+
+// What the updater has to know of GitHub: how a repository and a version are written, and which of a
+// repository's releases is worth offering.
+
+/// The largest setup that is fetched.
+priv const MAX_SETUP_BYTES: u64 = 600_000_000
+
+/// A release that can be installed.
+@derive(Eq)
+pub struct Release {
+    /// The repository it is from, as `owner/name`.
+    pub repo: str,
+    /// Its tag, such as `v0.2.0`.
+    pub tag: str,
+    /// The name of its setup.
+    pub setup: str,
+    /// The SHA-256 that GitHub gives for the setup, in lower case.
+    pub digest: str,
+}
+
+/// What this copy of the app is, as `assets/release.json` says.
+pub struct Origin {
+    pub version: str,
+    /// The repository that it was released from, where it looks for updates unless told otherwise.
+    pub repo: str,
+}
+
+/// Reads `assets/release.json`. `.None` if it does not name a version and a repository.
+pub fn read_origin(json: str) -> Option<Origin> {
+    let value = parsed(json)?
+    let version = member_as<str>(value, "version")?
+    let repo = repo_from(member_as<str>(value, "repo")?)?
+    let _ = version_from(version)?
+    .Some(Origin { version, repo })
+}
+
+/// The address of the setup of `release`. It is made here and not taken from an answer, so that it
+/// always leads to the repository that was asked for.
+pub fn setup_address(release: Release) -> str {
+    "https://github.com/${release.repo}/releases/download/${release.tag}/${release.setup}"
+}
+
+/// `text` as `owner/name`, if it is that or the address of a repository on GitHub.
+pub fn repo_from(text: str) -> Option<str> {
+    let rest = text.trim()
+    for start in ["https://", "http://", "www.", "github.com/"] {
+        if std.text.ascii_lower_str(rest).starts_with(start) {
+            rest = rest[start.len()..].clone()
+        }
+    }
+    let parts = rest.split("/")
+    if parts.len() < 2 {
+        return .None
+    }
+    let owner = parts[0].clone()
+    let name = parts[1].clone()
+    if name.ends_with(".git") {
+        name = name[..name.len() - 4].clone()
+    }
+    if !is_owner(owner) || !is_repo_name(name) {
+        return .None
+    }
+    .Some("$owner/$name")
+}
+
+priv fn is_letter_or_digit(b: u8) -> bool {
+    (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') || (b >= '0' && b <= '9')
+}
+
+priv fn is_owner(s: str) -> bool {
+    for i in 0..s.len() {
+        if !is_letter_or_digit(s.byte(i)) && s.byte(i) != '-' {
+            return false
+        }
+    }
+    !s.is_empty() && s.len() <= 39 && !s.starts_with("-")
+}
+
+/// Whether `s` holds nothing that could mean something else in an address or a file name.
+priv fn is_repo_name(s: str) -> bool {
+    for i in 0..s.len() {
+        let b = s.byte(i)
+        if !is_letter_or_digit(b) && b != '-' && b != '_' && b != '.' {
+            return false
+        }
+    }
+    !s.is_empty() && s.len() <= 100 && s != "." && s != ".."
+}
+
+/// A version: its three numbers and what follows a `-`, such as `preview`.
+priv struct Version {
+    priv numbers: (u64, u64, u64),
+    priv stage: str,
+}
+
+/// `text` as a version, with or without a `v` before it.
+priv fn version_from(text: str) -> Option<Version> {
+    let rest = if text.starts_with("v") { text[1..].clone() } else { text.clone() }
+    let stage = ""
+    if (try rest.find("-")).ok() is .Some(dash) {
+        stage = rest[dash + 1..].clone()
+        rest = rest[..dash].clone()
+        if !is_repo_name(stage) {
+            return .None
+        }
+    }
+    let numbers: Vec<u64> = []
+    for part in rest.split(".") {
+        for i in 0..part.len() {
+            if part.byte(i) < '0' || part.byte(i) > '9' {
+                return .None
+            }
+        }
+        numbers.push((try std.num.parse_u64(part)).ok()?)
+    }
+    if numbers.len() != 3 {
+        return .None
+    }
+    .Some(Version { numbers: (numbers[0], numbers[1], numbers[2]), stage })
+}
+
+/// Whether `a` comes after `b`. A finished version comes after its previews.
+priv fn is_after(a: Version, b: Version) -> bool {
+    let pairs = [(a.numbers.0, b.numbers.0), (a.numbers.1, b.numbers.1), (a.numbers.2, b.numbers.2)]
+    for (x, y) in pairs {
+        if x != y {
+            return x > y
+        }
+    }
+    if a.stage.is_empty() || b.stage.is_empty() {
+        return a.stage.is_empty() && !b.stage.is_empty()
+    }
+    stage_after(a.stage, b.stage)
+}
+
+/// Whether the stage `a` comes after `b`: part by part, and numbers by their value.
+priv fn stage_after(a: str, b: str) -> bool {
+    let (left, right) = (a.split("."), b.split("."))
+    for i in 0..std.num.min<u64>(left.len(), right.len()) {
+        if left[i] == right[i] {
+            continue
+        }
+        let (x, y) = ((try std.num.parse_u64(left[i])).ok(), (try std.num.parse_u64(right[i])).ok())
+        if x is .Some(m) && y is .Some(n) {
+            return m > n
+        }
+        // A number comes before a word.
+        if x.is_some() != y.is_some() {
+            return y.is_some()
+        }
+        return left[i].cmp(right[i]) is .Greater
+    }
+    left.len() > right.len()
+}
+
+/// The newest release in `json`, GitHub's list of the releases of `repo`, that comes after `current`
+/// and has a setup. Previews count only for a copy that is one itself. `.None` in the answer is that
+/// there is nothing newer; no answer at all is that `json` is not such a list.
+pub fn newer_release(json: str, repo: str, current: str) -> Option<Option<Release>> {
+    let list = value_as<Vec<std.json.Value>>(parsed_any(json)?)?
+    let here = version_from(current)?
+    let previews = !here.stage.is_empty()
+    let best = here
+    let found: Option<Release> = .None
+    for entry in list {
+        let tag = member_as<str>(entry, "tag_name") ?? ""
+        let .Some(version) = version_from(tag) else { continue }
+        let unfinished = (member_as<bool>(entry, "prerelease") ?? false) || !version.stage.is_empty()
+        if (member_as<bool>(entry, "draft") ?? false) || (unfinished && !previews) || !is_after(version, best) {
+            continue
+        }
+        if setup_of(entry) is .Some((setup, digest)) {
+            best = version
+            found = .Some(Release { repo: repo.clone(), tag, setup, digest })
+        }
+    }
+    .Some(found)
+}
+
+/// The name and the digest of the setup among the files of the release `entry`.
+priv fn setup_of(entry: std.json.Value) -> Option<(str, str)> {
+    for file in list_of<std.json.Value>(entry, "assets") {
+        let name = member_as<str>(file, "name") ?? ""
+        let digest = member_as<str>(file, "digest") ?? ""
+        let size = member_as<u64>(file, "size") ?? 0
+        let right = name.starts_with("BloodTray-") && name.ends_with("-setup.exe") && is_repo_name(name)
+        if right && size > 0 && size <= MAX_SETUP_BYTES && digest.starts_with("sha256:") && is_digest(digest[7..].clone()) {
+            return .Some((name, digest[7..].clone()))
+        }
+    }
+    .None
+}
+
+/// Whether `s` is a SHA-256 in lower case.
+pub fn is_digest(s: str) -> bool {
+    for i in 0..s.len() {
+        let b = s.byte(i)
+        if !((b >= '0' && b <= '9') || (b >= 'a' && b <= 'f')) {
+            return false
+        }
+    }
+    s.len() == 64
+}
+
+priv fn parsed_any(json: str) -> Option<std.json.Value> {
+    (try std.json.Value.parse(json)).ok()
+}
+
+priv fn parsed(json: str) -> Option<std.json.Value> {
+    let value = parsed_any(json)?
+    if value.is_object() { .Some(move value) } else { .None }
+}

@@ -1,0 +1,33 @@
+Package {
+    name: "bloodtray.win"
+    version: "1.0.0"
+    caps: []
+    test_caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Stdio]
+    ffi: .Some { value: Ffi {
+        symbols: [
+            "ActivateAudioInterfaceAsync", "BitBlt", "CloseClipboard", "CloseHandle", "CoCreateInstance",
+            "CoInitializeEx", "CoTaskMemFree", "CombineRgn", "CreateCompatibleDC", "CreateDCW",
+            "CreateDIBSection", "CreateFontW", "CreateRectRgn", "CreateSolidBrush",
+            "CreateToolhelp32Snapshot", "CreateWindowExW", "DecodePointer", "DeleteDC", "DeleteObject",
+            "DestroyWindow", "DispatchMessageW", "DrawTextW", "DwmGetWindowAttribute", "EmptyClipboard",
+            "EncodePointer", "EnumDisplayDevicesW", "EnumDisplaySettingsExW", "FindClose",
+            "FindFirstFileExW", "FindNextFileW", "GetAncestor", "GetAsyncKeyState", "GetClipboardData",
+            "GetClipboardSequenceNumber", "GetCurrentProcessId", "GetCursorPos", "GetDC", "GetDIBits",
+            "GetDeviceGammaRamp", "GetDiskFreeSpaceExW", "GetDriveTypeW", "GetExtendedTcpTable",
+            "GetExtendedUdpTable", "GetFileAttributesW", "GetIfTable", "GetLogicalDrives",
+            "GetModuleHandleW", "GetProcAddress", "GetSystemMetrics", "GetTopWindow", "GetWindow",
+            "GetWindowLongPtrW", "GetWindowTextW", "GetWindowThreadProcessId", "GlobalAlloc", "GlobalFree",
+            "GlobalLock", "GlobalSize", "GlobalUnlock", "IsIconic", "IsWindow", "IsWindowVisible",
+            "LoadCursorW", "LoadLibraryExW", "LoadLibraryW", "MagInitialize", "MagSetFullscreenColorEffect",
+            "MonitorFromPoint", "MoveFileExW", "OpenClipboard", "PeekMessageW", "Process32FirstW",
+            "Process32NextW", "PropVariantClear", "RegCloseKey", "RegEnumKeyExW", "RegGetValueW",
+            "RegOpenKeyExW", "RegisterClassW", "RegisterClipboardFormatW", "RegisterHotKey", "ReleaseDC",
+            "SelectObject", "SendInput", "SetBkMode", "SetClipboardData", "SetCursorPos",
+            "SetDeviceGammaRamp", "SetLayeredWindowAttributes", "SetTextColor", "SetWindowDisplayAffinity",
+            "SetWindowLongPtrW", "SetWindowPos", "SetWindowRgn", "ShellExecuteW", "ShowWindow", "Sleep",
+            "UnregisterHotKey", "UpdateLayeredWindow", "WindowFromPoint", "lstrcpyW", "lstrlenW", "memmove",
+            "bloodtray_win_count", "bloodtray_win_done", "bloodtray_win_question", "@indirect",
+        ]
+        windows: Link { libs: ["kernel32", "shell32", "advapi32", "user32", "gdi32", "dwmapi", "ole32", "mmdevapi", "magnification", "iphlpapi"] }
+    } }
+}

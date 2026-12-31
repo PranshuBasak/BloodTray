@@ -1,0 +1,68 @@
+namespace bloodtray.app
+
+priv fn kits_told(asks: Vec<Ask>) -> Vec<str> {
+    let list: Vec<str> = []
+    for ask in asks {
+        if ask is .Kit(id, order) {
+            list.push("$id ${order.key} ${order.value}")
+        }
+    }
+    list
+}
+
+priv fn every_row() -> Vec<bloodtray.kit.Row> {
+    let small = bloodtray.kit.Press { key: "end", value: "7", label: "End it" }
+    [
+        .Say { words: "Some words", tone: .Strong },
+        .Facts([("Ping", "18", "ms"), ("Count", "3", "")]),
+        .Field { key: "name", label: "Name", value: "first", turn: 0 },
+        .Choice { key: "kind", label: "Kind", options: [("a", "One"), ("b", "Two")], value: "a" },
+        .Choice { key: "many", label: "Many", options: [("$i", "Choice $i") for i in 0u64..9], value: "3" },
+        .Number { key: "loud", label: "Loudness", value: 40.0, least: 0.0, most: 200.0 },
+        .Switch { key: "on", label: "Work at all", on: false },
+        .Presses([bloodtray.kit.Press { key: "go", label: "Go on", main: true }, bloodtray.kit.Press { key: "no", label: "Not now", ready: false }]),
+        .Item { title: "A thing", detail: "12 MB", share: 0.4, presses: [small] },
+        .Graph([[1.0, 5.0, 3.0], [2.0]]),
+        .Tiles([bloodtray.kit.Tile { x: 0.0, y: 0.0, w: 0.5, h: 1.0, name: "Left", detail: "1 GB", shade: 0, value: "l" }, bloodtray.kit.Tile { x: 0.5, y: 0.0, w: 0.5, h: 1.0, name: "Right", detail: "2 GB", shade: 1, value: "" }]),
+        .Code("http://192.168.1.2:8080/abc"),
+        .Drop { label: "Choose files", many: true },
+        .Folder { key: "where", label: "Folder", value: r"C:\some\folder" },
+    ]
+}
+
+test "a tool in a task of its own shows its rows, and hears what is done with them" {
+    provide { std.sys.SystemFs } {
+        for (width, height) in [(980.0f32, 660.0f32), (476.0, 420.0)] {
+            let rig = open_rig(state_in(true, true)?, width, height)
+            open_page(mut rig, "netcheck")
+            let told = kits_told(taken(mut rig))
+            assert told.len() == 2 && told[0].starts_with("netcheck results ") && told[1] == "netcheck open en"
+            assert shows(rig, "Loading…") && !shows(rig, "Coming in a later version")
+            deliver(mut rig, .KitNews("netcheck", .Show(bloodtray.kit.Panel { rows: every_row() })))
+            expect_clean(rig)
+            for words in ["Some words", "18", "Name", "Kind"] {
+                assert shows(rig, words)
+            }
+            activate(mut rig, "Two")
+            assert kits_told(taken(mut rig)) == ["netcheck kind b"]
+            deliver(mut rig, .KitText("name", 0, "typed"))
+            assert kits_told(taken(mut rig)) == ["netcheck name typed"] && kit_text(rig.app.state, "name", "first", 0) == "typed"
+            // The tool can put another text there.
+            assert kit_text(rig.app.state, "name", "second", 1) == "second"
+            // Files and a folder go to the tool.
+            drop_on(mut rig, [r"C:\a.txt", r"C:\b.txt"])
+            assert kits_told(taken(mut rig)) == ["netcheck files C:\\a.txt\nC:\\b.txt"]
+            deliver(mut rig, .KitFolder("where"))
+            assert taken(mut rig) == [Ask.PickFolder]
+            deliver(mut rig, .Host(.FolderPicked { path: r"D:\new" }))
+            assert kits_told(taken(mut rig)) == [r"netcheck where D:\new"]
+            // Another language, and another page.
+            deliver(mut rig, .ToggleLanguage)
+            assert kits_told(taken(mut rig)).contains("netcheck open cs")
+            deliver(mut rig, .Back)
+            assert kits_told(taken(mut rig)) == ["netcheck shut "]
+            deliver(mut rig, .Kit("go", ""))
+            assert kits_told(taken(mut rig)).is_empty()
+        }
+    }
+}

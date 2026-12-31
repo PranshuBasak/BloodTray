@@ -1,0 +1,299 @@
+namespace bloodtray.kit
+
+// The part of the speed limiter that runs as an administrator: this same program, started again with a
+// flag. It talks to the page over a connection inside this computer, and ends when that does. It can do
+// nothing but let the packets that come in wait a little; what is in them is never looked at.
+
+priv const SHAPER_FLAG: str = "--limiter"
+
+/// The files of WinDivert 2.2.2 with their digests.
+priv fn driver_files() -> Vec<(str, str)> {
+    [
+        ("WinDivert.dll", "c1e060ee19444a259b2162f8af0f3fe8c4428a1c6f694dce20de194ac8d7d9a2"),
+        ("WinDivert64.sys", "8da085332782708d8767bcace5327a6ec7283c17cfb85e40b03cd2323a90ddc2"),
+    ]
+}
+
+/// What the page asks of it.
+@derive(std.Json, Eq)
+priv struct Task {
+    token: str = "",
+    /// The name of the program, `""` for the whole computer.
+    program: str = "",
+    /// Where the files of the driver were put. They are checked again, as others can write there.
+    files: str = "",
+    /// Bytes in a second.
+    rate: u64 = 0,
+}
+
+/// Whether the app was started, with these arguments, to be the limiter.
+pub fn is_shaper(args: Vec<str>) -> bool {
+    args.len() == 2 && args[0] == SHAPER_FLAG
+}
+
+/// Bytes with this digest, or none.
+priv fn checked_file(path: str, digest: str) -> Option<Vec<u8>> needs { std.sys.Fs } {
+    let .Some(bytes) = (try std.sys.Fs.read(path)).ok() else { return .None }
+    if std.enc.hex_32(std.crypto.sha256(bytes.view_of())) == digest { .Some(bytes) } else { .None }
+}
+
+/// The ports of the programs with these numbers, joined to ranges. A port that another program has too,
+/// or any between that another one has, is left out.
+priv fn port_ranges(all: Vec<bloodtray.win.Port>, own: Vec<u32>, tcp: bool) -> Vec<(u16, u16)> {
+    let (mine, others): (Vec<u16>, Vec<u16>) = ([], [])
+    for one in all {
+        if one.tcp == tcp {
+            if own.contains(one.process) {
+                mine.push(one.port)
+            } else {
+                others.push(one.port)
+            }
+        }
+    }
+    mine.sort()
+    others.sort()
+    let out: Vec<(u16, u16)> = []
+    let next = 0u64
+    for port in mine {
+        while next < others.len() && others[next] < port {
+            next += 1
+        }
+        if next < others.len() && others[next] == port {
+            continue
+        }
+        // The driver takes a filter of 256 steps at most, and a browser has more connections than that.
+        if out.len() > 0 {
+            let last = out[out.len() - 1]
+            let free = next == 0 || others[next - 1] < last.0
+            if last.1 == port || free && port - last.1 < 512 {
+                out[out.len() - 1] = (last.0, port)
+                continue
+            }
+        }
+        if out.len() < 50 {
+            out.push((port, port))
+        }
+    }
+    out
+}
+
+/// Which packets wait, in the language of WinDivert. `""` if the program has no connection now.
+priv fn packet_filter(program: str, all: Vec<bloodtray.win.Port>, running: Vec<(u32, u32, str)>) -> str {
+    let base = "inbound and !loopback and"
+    if program.is_empty() {
+        return "$base (tcp.PayloadLength > 0 or udp.PayloadLength > 0)"
+    }
+    let name = program.lower()
+    let own: Vec<u32> = [one.0 for one in running if one.2.lower() == name]
+    let parts: Vec<str> = []
+    for (tcp, word) in [(true, "tcp"), (false, "udp")] {
+        let list: Vec<str> = []
+        for (from, to) in port_ranges(all, own, tcp) {
+            list.push(if from == to { "$word.DstPort == $from" } else { "($word.DstPort >= $from and $word.DstPort <= $to)" })
+        }
+        if !list.is_empty() {
+            parts.push("($word.PayloadLength > 0 and (${std.text.join(list, " or ")}))")
+        }
+    }
+    if parts.is_empty() { "" } else { "$base (${std.text.join(parts, " or ")})" }
+}
+
+/// When the next packet may go on. Time that was not used is lost, but for a little, as Windows never
+/// wakes up quite in time.
+priv fn paced(due: u64, now: u64, bytes: u64, rate: u64) -> u64 {
+    let from = if now > 15_000_000 { std.num.max(due, now - 15_000_000) } else { due }
+    from + bytes * SECOND / std.num.max(rate, 12_500)
+}
+
+
+priv fn seen(flag: std.sync.Shared<std.sync.Atomic<u64>>) -> u64 {
+    flag.with { a => a.load(.Acquire) }
+}
+
+/// Lets the packets go on, each at its time, until the driver gives no more.
+priv fn pump(divert: bloodtray.win.Divert, handle: u64, move rate: std.sync.Shared<std.sync.Atomic<u64>>, move total: std.sync.Shared<std.sync.Atomic<u64>>, move state: std.sync.Shared<std.sync.Atomic<u64>>) needs { std.sys.Clock, bloodtray.win.DivertSys } {
+    let packet = Vec.filled<u8>(65_575, 0)
+    let address: Vec<u64> = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+    let due = std.sys.Clock.now()
+    while divert.next(handle, mut packet, mut address) is .Some(length) {
+        due = paced(due, std.sys.Clock.now(), length, seen(rate))
+        while seen(state) == 0 {
+            let now = std.sys.Clock.now()
+            if due < now + 1_000_000 {
+                break
+            }
+            std.sys.Clock.sleep(std.time.millis(std.num.min((due - now) / 1_000_000, 20).to_i64()))
+        }
+        if !divert.pass(handle, packet, length, address) {
+            break
+        }
+        let _ = total.with { a => a.fetch_add(length, .AcqRel) }
+    }
+    // Whoever did not ask for the end sees here that it came by itself.
+    let _ = state.with { a => a.fetch_or(2, .AcqRel) }
+    std.sync.Shared.release_atomic(move rate)
+    std.sync.Shared.release_atomic(move total)
+    std.sync.Shared.release_atomic(move state)
+}
+
+/// The connection to the page.
+priv struct PageLine {
+    inbox: std.bytes.Bytes,
+    rate: u64,
+    alive: bool = true,
+}
+
+/// Reads the newest limit. The line is dead once the page is gone.
+priv fn hear_page(fd: std.os.Fd, mut line: PageLine) needs { std.sys.Net } {
+    loop {
+        let got = try std.sys.Net.recv_upto(fd, mut line.inbox, 4096)
+        if got is .Ok(n) {
+            if n == 0 {
+                line.alive = false
+                return
+            }
+        } else {
+            if got is .Err(fault) && !(fault.kind is .WouldBlock) {
+                line.alive = false
+            }
+            break
+        }
+    }
+    let text = std.text.from_utf8_lossy(line.inbox.view_of())
+    let lines = std.text.split(text, "\n")
+    if lines.len() < 2 {
+        return
+    }
+    let used = text.len() - lines[lines.len() - 1].len()
+    line.inbox.consume(used)
+    if (try std.num.parse_u64("${lines[lines.len() - 2].trim()}")).ok() is .Some(rate) && rate > 0 {
+        line.rate = rate
+    }
+}
+
+/// Says a line to the page.
+priv fn tell_page(fd: std.os.Fd, words: str) -> bool needs { std.sys.Net } {
+    (try std.sys.Net.send(fd, std.bytes.of_str("$words\n").view_of())).is_ok()
+}
+
+/// Runs the limiter until the page or the app ends. 0 if nothing went wrong.
+pub fn shape(args: Vec<str>) -> u8 needs { std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Random, std.tasks.Tasks, bloodtray.win.DivertSys, bloodtray.win.SoundSys, bloodtray.win.WinSys } {
+    let .Some(address) = (try std.sys.SocketAddr.parse("127.0.0.1:${args[1]}")).ok() else { return 1 }
+    let joined = try std.sys.Net.connect(address, .Some(std.os.Timespec { sec: 5, nsec: 0 }))
+    if move joined is .Ok(fd) {
+        let done = shape_for(fd)
+        std.sys.Net.close_quiet(move fd)
+        return done
+    }
+    1
+}
+
+/// The task comes first, on one line.
+priv fn read_task(fd: std.os.Fd) -> Option<Task> needs { std.sys.Clock, std.sys.Net } {
+    let inbox = std.bytes.Bytes.new()
+    let since = std.sys.Clock.now()
+    if (try std.sys.Net.set_nonblocking(fd, true)).is_err() {
+        return .None
+    }
+    while std.sys.Clock.now() < since + 10 * SECOND && inbox.len() < 16_384 {
+        let got = try std.sys.Net.recv_upto(fd, mut inbox, 16_384)
+        if got is .Ok(0) {
+            return .None
+        }
+        let text = std.text.from_utf8_lossy(inbox.view_of())
+        if (try text.find("\n")).ok() is .Some(at) {
+            return (try std.json.decode<Task>("${text[..at]}")).ok()
+        }
+        std.sys.Clock.sleep(std.time.millis(10))
+    }
+    .None
+}
+
+priv fn shape_for(fd: std.os.Fd) -> u8 needs { std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Random, std.tasks.Tasks, bloodtray.win.DivertSys, bloodtray.win.SoundSys, bloodtray.win.WinSys } {
+    let .Some(task) = read_task(fd) else { return 1 }
+    // The page has to know that it is this program, and nobody else, who answers.
+    if task.token.is_empty() || !tell_page(fd, task.token) {
+        return 1
+    }
+    // The files go where only an administrator can change them, and are loaded from there.
+    let base = bloodtray.win.program_files()
+    let random = random_text(8)
+    if base.is_empty() || random.is_empty() {
+        return 1
+    }
+    for old in (try std.sys.Fs.list(base)).ok() ?? [] {
+        if old.name.starts_with("BloodTray-Limiter-") {
+            // The driver of the last time may still be in there, if Windows was slow to let it go.
+            let _ = try std.sys.Fs.remove_tree(join(base, old.name))
+        }
+    }
+    let folder = join(base, "BloodTray-Limiter-$random")
+    if (try std.sys.Fs.make_dir_all(folder)).is_err() {
+        let _ = tell_page(fd, "files")
+        return 1
+    }
+    let status = 0u8
+    let whole = true
+    for (name, digest) in driver_files() {
+        let bytes = checked_file(join(task.files, name), digest)
+        whole = whole && bytes is .Some(good) && (try std.sys.Fs.write(join(folder, name), good.clone())).is_ok()
+    }
+    let loaded: Option<bloodtray.win.Divert> = if whole { bloodtray.win.load_divert(join(folder, "WinDivert.dll")) } else { .None }
+    if loaded is .Some(divert) {
+        if !hold_back(fd, task, divert) {
+            let _ = tell_page(fd, "driver")
+            status = 2
+        }
+    } else {
+        let _ = tell_page(fd, "files")
+        status = 1
+    }
+    // The library is still loaded, so what is left goes the next time.
+    let _ = try std.sys.Fs.remove_tree(folder)
+    status
+}
+
+/// Limits the program until the page is gone. False if the driver gave up.
+priv fn hold_back(fd: std.os.Fd, task: Task, divert: bloodtray.win.Divert) -> bool needs { std.sys.Clock, std.sys.Net, std.tasks.Tasks, bloodtray.win.DivertSys, bloodtray.win.SoundSys, bloodtray.win.WinSys } {
+    let line = PageLine { inbox: std.bytes.Bytes.new(), rate: task.rate }
+    let rate = std.sync.Shared.new_atomic<u64>(task.rate)
+    let total = std.sync.Shared.new_atomic<u64>(0)
+    let good = true
+    while good && line.alive {
+        let filter = packet_filter(task.program, bloodtray.win.ports(), bloodtray.win.processes())
+        if filter.is_empty() {
+            line.alive = tell_page(fd, "2 ${seen(total)}")
+            std.sys.Clock.sleep(std.time.millis(300))
+            hear_page(fd, mut line)
+            continue
+        }
+        let .Some(handle) = divert.take(filter) else {
+            good = false
+            break
+        }
+        // 1 asks for the end, 2 says that it came.
+        let state = std.sync.Shared.new_atomic<u64>(0)
+        scope {
+            let task_of_pump = fork { pump(divert, handle, rate.share(), total.share(), state.share()) }
+            while line.alive && seen(state) == 0 {
+                line.alive = tell_page(fd, "1 ${seen(total)}")
+                for _ in 0u64..4 {
+                    std.sys.Clock.sleep(std.time.millis(100))
+                    hear_page(fd, mut line)
+                    rate.with { a => a.store(line.rate, .Release) }
+                }
+                if packet_filter(task.program, bloodtray.win.ports(), bloodtray.win.processes()) != filter {
+                    break
+                }
+            }
+            good = state.with({ a => a.fetch_or(1, .AcqRel) }) == 0
+            divert.finish(handle)
+            task_of_pump.join_ok()
+        }
+        divert.close(handle)
+        std.sync.Shared.release_atomic(move state)
+    }
+    std.sync.Shared.release_atomic(move rate)
+    std.sync.Shared.release_atomic(move total)
+    good
+}

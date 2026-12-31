@@ -1,0 +1,69 @@
+namespace bloodtray.app
+
+// The tray icon while a tool goes on without its page: what it says, and what its menu can stop. What
+// goes on is what the tools of `bloodtray.kit` show on their pages.
+
+/// Whether the tool `id` works on something that goes on without its page.
+priv fn is_busy(s: State, id: str) -> bool {
+    s.panels.get_view(id) is .Some(panel) && panel.busy
+}
+
+/// What the tray icon says and offers, if that has changed since the last time.
+priv fn fresh_tray(mut s: State) -> Option<(str, Vec<(str, str)>)> {
+    let now = "${s.prefs.en} ${is_busy(s, "capture")} ${is_busy(s, "clipping")} ${is_busy(s, "antiscreenshare")}"
+    if now == s.tray_said {
+        return .None
+    }
+    s.tray_said = now
+    .Some((tray_tip(s), busy_items(s)))
+}
+
+/// The tooltip. While anything records, it says so.
+priv fn tray_tip(s: State) -> str {
+    let en = s.prefs.en
+    let going: Vec<str> = []
+    if is_busy(s, "capture") {
+        going.push(tr(en, "nahrává", "recording"))
+    }
+    if is_busy(s, "clipping") {
+        going.push(tr(en, "klipy jsou zapnuté", "clips are on"))
+    }
+    if is_busy(s, "antiscreenshare") {
+        going.push(tr(en, "obrazovka je krytá", "the screen is covered"))
+    }
+    if going.is_empty() { "BloodTray" } else { "BloodTray: ${std.text.join(going, ", ")}" }
+}
+
+/// The items of the tray menu, with those for recording after the first.
+priv fn busy_items(s: State) -> Vec<(str, str)> {
+    let en = s.prefs.en
+    let items: Vec<(str, str)> = []
+    for item in tray_items(en) {
+        items.push(item.clone())
+        if items.len() == 1 {
+            items.push(("record", if is_busy(s, "capture") { tr(en, "Zastavit nahrávání", "Stop recording") } else { tr(en, "Nahrávat", "Record") }))
+            if is_busy(s, "clipping") {
+                items.push(("clip", tr(en, "Uložit klip", "Save clip")))
+                items.push(("clips", tr(en, "Vypnout klipy", "Turn clips off")))
+            }
+        }
+    }
+    items
+}
+
+/// The order for a tool that an item of the tray menu stands for, if it stands for one.
+priv fn tray_order(s: State, action: str) -> Vec<Ask> {
+    let (id, key) = match action.clone() {
+        "shot" => ("screenshot", "now"),
+        "cover" => ("antiscreenshare", if is_busy(s, "antiscreenshare") { "stop" } else { "start" }),
+        "record" => ("capture", if is_busy(s, "capture") { "stop" } else { "start" }),
+        "clip" => ("clipping", "clip"),
+        "clips" => ("clipping", "stop"),
+        _ => return [],
+    }
+    [
+        .Kit(id.clone(), bloodtray.kit.Order { key: "language", value: if s.prefs.en { "en" } else { "cs" } }),
+        .Kit(id.clone(), bloodtray.kit.Order { key: "results", value: results_folder(s) }),
+        .Kit(id.clone(), bloodtray.kit.Order { key: key.clone() }),
+    ]
+}

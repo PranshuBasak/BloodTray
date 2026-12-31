@@ -1,0 +1,246 @@
+namespace bloodtray.kit
+
+// Sound for recordings: what the computer plays and what the microphone hears, in step with the clock.
+
+/// Pairs of samples that wait to be used, and how many were used already.
+priv struct Line {
+    tap: Option<bloodtray.win.Tap> = .None,
+    waiting: Vec<f32> = [],
+    gain: f32 = 1.0,
+}
+
+/// Where the sound of a recording comes from. All of it is in pairs of 48 000 a second.
+priv struct Feed {
+    lines: Vec<Line>,
+    /// When it began, and how many pairs have left it since.
+    since: u64,
+    gone: u64 = 0,
+    /// The loudest sample since somebody looked.
+    peak: f32 = 0.0,
+    lost: bool = false,
+}
+
+/// How far the recording stays behind the clock, so that every packet has come: a tenth of a second.
+priv const FEED_DELAY: u64 = 4800
+
+/// Puts new samples at the end of the line, where they belong by the clock: `now` pairs since it began.
+/// An output sends nothing while nothing plays, and that silence is filled in.
+priv fn line_up(mut line: Line, gone: u64, now: u64, fresh: Vec<f32>) {
+    let end = gone + (line.waiting.len() + fresh.len()) / 2
+    if !fresh.is_empty() && end + 2400 < now {
+        line.waiting.append_move(Vec.filled<f32>((now - end) * 2, 0.0))
+    }
+    line.waiting.append_move(fresh.clone())
+    // The clock of a sound card can run a little faster than that of the computer.
+    let most = (now + 4800 - std.num.min(gone, now)) * 2
+    if line.waiting.len() > most {
+        line.waiting = line.waiting[line.waiting.len() - most..].to_vec()
+    }
+}
+
+/// Never louder than what a file can hold: from three quarters on it bends.
+priv fn softened(x: f32) -> f32 {
+    let over = std.f32.abs(x) - 0.75
+    if over <= 0.0 {
+        return x
+    }
+    let y = 1.0 - 0.25 / (1.0 + 4.0 * over)
+    if x < 0.0 { 0.0 - y } else { y }
+}
+
+/// The samples of `count` pairs, with all lines mixed and what is missing silent.
+priv fn mixed_lines(mut lines: Vec<Line>, count: u64) -> Vec<f32> {
+    let out = Vec.filled<f32>(count * 2, 0.0)
+    for i in 0..lines.len() {
+        let have = std.num.min(lines[i].waiting.len(), count * 2)
+        for at in 0..have {
+            out[at] = out[at] + lines[i].waiting[at] * lines[i].gain
+        }
+        lines[i].waiting = lines[i].waiting[have..].to_vec()
+    }
+    for at in 0..out.len() {
+        out[at] = softened(out[at])
+    }
+    out
+}
+
+priv fn start_feed(output: Option<str>, mic: Option<str>, output_gain: f32, mic_gain: f32) -> Feed needs { std.sys.Clock, bloodtray.win.ComSys, bloodtray.win.SoundSys } {
+    let lines: Vec<Line> = []
+    let lost = false
+    if output is .Some(id) {
+        let tap = bloodtray.win.open_tap(.Output(id.clone()))
+        lost = lost || tap.is_none()
+        lines.push(Line { tap, gain: output_gain })
+    }
+    if mic is .Some(id) {
+        let tap = bloodtray.win.open_tap(.Microphone(id.clone()))
+        lost = lost || tap.is_none()
+        lines.push(Line { tap, gain: mic_gain })
+    }
+    Feed { lines, since: std.sys.Clock.now(), lost }
+}
+
+/// Begins to count anew, without what has come so far.
+priv fn restart_feed(mut f: Feed) needs { std.sys.Clock, bloodtray.win.ComSys, bloodtray.win.SoundSys } {
+    for i in 0..f.lines.len() {
+        let old: Vec<f32> = []
+        if f.lines[i].tap is .Some(tap) {
+            let _ = tap.read(mut old)
+        }
+        f.lines[i].waiting = []
+    }
+    f.since = std.sys.Clock.now()
+    f.gone = 0
+}
+
+/// What is due since the last time.
+priv fn next_sound(mut f: Feed) -> Vec<f32> needs { std.sys.Clock, bloodtray.win.ComSys, bloodtray.win.SoundSys } {
+    let now = (std.sys.Clock.now() - f.since) / 1000 * bloodtray.win.SOUND_RATE / 1_000_000
+    for i in 0..f.lines.len() {
+        let fresh: Vec<f32> = []
+        let good = if f.lines[i].tap is .Some(tap) { tap.read(mut fresh) } else { true }
+        if !good {
+            // A microphone was pulled out: the recording goes on without it.
+            f.lost = true
+            f.lines[i].tap = .None
+        }
+        let line = std.mem.replace(mut f.lines[i], Line {})
+        line_up(mut line, f.gone, now, fresh)
+        f.lines[i] = line
+    }
+    if now < f.gone + FEED_DELAY {
+        return []
+    }
+    let count = now - FEED_DELAY - f.gone
+    let out = mixed_lines(mut f.lines, count)
+    f.gone += count
+    for x in out {
+        f.peak = std.f32.max(f.peak, std.f32.abs(x))
+    }
+    out
+}
+
+priv fn end_feed(move f: Feed) needs { bloodtray.win.ComSys, bloodtray.win.SoundSys } {
+    for line in f.lines {
+        if line.tap is .Some(tap) {
+            tap.clone().close()
+        }
+    }
+}
+
+/// The samples as bytes, as ffmpeg takes them under the name `f32le`.
+priv fn sound_bytes(samples: Vec<f32>) -> Vec<u8> {
+    let out: Vec<u8> = []
+    for x in samples {
+        let bits = std.f32.to_bits(x)
+        out.push((bits & 255).to_u8())
+        out.push((bits >> 8 & 255).to_u8())
+        out.push((bits >> 16 & 255).to_u8())
+        out.push((bits >> 24).to_u8())
+    }
+    out
+}
+
+/// The devices for a choice on a page, after the usual one.
+priv fn device_options(en: bool, input: bool) -> Vec<(str, str)> needs { bloodtray.win.ComSys, bloodtray.win.SoundSys } {
+    let out: Vec<(str, str)> = [("", tr(en, "Výchozí ve Windows", "Windows default"))]
+    for one in bloodtray.win.sound_devices(input) {
+        out.push((one.id.clone(), one.name.clone()))
+    }
+    out
+}
+
+/// How loud a sample is in decibels, 0 for the loudest.
+priv fn decibels(x: f32) -> f64 {
+    20.0 * std.f64.log10(std.f64.max(x.to_f64(), 0.000001))
+}
+
+/// The level as a part of a bar that begins at −60 dB.
+priv fn level_share(x: f32) -> f32 {
+    std.f64.clamp((decibels(x) + 60.0) / 60.0, 0.0, 1.0).to_f32()
+}
+
+// Sound that goes from one place straight on to another.
+
+/// The way from a tap to an output. What waits between them stays short, so that nothing lags behind.
+priv struct Wire {
+    tap: bloodtray.win.Tap,
+    player: bloodtray.win.Player,
+    waiting: Vec<f32> = [],
+    /// The most pairs that may wait.
+    most: u64 = 3840,
+}
+
+priv fn open_wire(what: bloodtray.win.TapOf, output: str) -> Option<Wire> needs { bloodtray.win.ComSys, bloodtray.win.SoundSys } {
+    let .Some(tap) = bloodtray.win.open_tap(what) else { return .None }
+    let .Some(player) = bloodtray.win.open_player(output) else {
+        tap.clone().close()
+        return .None
+    }
+    .Some(Wire { tap: tap.clone(), player: player.clone() })
+}
+
+priv fn close_wire(move w: Wire) needs { bloodtray.win.ComSys, bloodtray.win.SoundSys } {
+    w.tap.clone().close()
+    w.player.clone().close()
+}
+
+/// Sends these samples on, and what still waits. False if the output is gone.
+priv fn send_on(mut w: Wire, fresh: Vec<f32>) -> bool needs { bloodtray.win.ComSys, bloodtray.win.SoundSys } {
+    feed_player(mut w.player, mut w.waiting, w.most, fresh)
+}
+
+/// Plays what waits and then `fresh`, as far as it fits now. At most `most` pairs go on waiting.
+priv fn feed_player(mut player: bloodtray.win.Player, mut waiting: Vec<f32>, most: u64, fresh: Vec<f32>) -> bool needs { bloodtray.win.ComSys, bloodtray.win.SoundSys } {
+    waiting.append_move(fresh.clone())
+    if waiting.len() > most * 2 {
+        waiting = waiting[waiting.len() - most * 2..].to_vec()
+    }
+    if waiting.is_empty() {
+        return true
+    }
+    if player.dry() {
+        // A little silence first keeps small delays of this loop from being heard.
+        let cushion = Vec.filled<f32>(1920, 0.0)
+        if !player.write(cushion.view_of()) {
+            return false
+        }
+    }
+    let .Some(space) = player.space() else { return false }
+    let count = std.num.min(space * 2, waiting.len())
+    let good = player.write(waiting[..count])
+    waiting = waiting[count..].to_vec()
+    good
+}
+
+/// Both channels as one.
+priv fn mono_of(pairs: Vec<f32>) -> Vec<f32> {
+    let out: Vec<f32> = []
+    for i in 0..pairs.len() / 2 {
+        out.push((pairs[i * 2] + pairs[i * 2 + 1]) * 0.5)
+    }
+    out
+}
+
+priv fn pairs_of(mono: Vec<f32>, gain: f32) -> Vec<f32> {
+    let out: Vec<f32> = []
+    for x in mono {
+        let y = std.f32.max(-1.0, std.f32.min(1.0, x * gain))
+        out.push(y)
+        out.push(y)
+    }
+    out
+}
+
+priv fn loudest(samples: Vec<f32>) -> f32 {
+    let top: f32 = 0.0
+    for x in samples {
+        top = std.f32.max(top, std.f32.abs(x))
+    }
+    top
+}
+
+/// A gain as decibels say it.
+priv fn gain_of(db: f64) -> f32 {
+    std.f64.pow(10.0, db / 20.0).to_f32()
+}

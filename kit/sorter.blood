@@ -1,0 +1,366 @@
+namespace bloodtray.kit
+
+// Tidying a folder: rules say which subfolder each file goes to, the user looks through what would
+// happen, and every batch of moves can be taken back.
+
+/// Which files go to one subfolder. The first rule that fits a file counts.
+@derive(std.Json, Eq)
+priv struct SortRule {
+    folder: str = "",
+    /// Endings and words, separated by commas. Empty stands for any.
+    ext: str = "",
+    words: str = "",
+    exclude: str = "",
+    /// `none`, or a further subfolder by `year`, `month` or `type`.
+    group: str = "none",
+    min_mb: u64 = 0,
+    days: u64 = 0,
+    enabled: bool = true,
+    /// Files that fit stay where they are.
+    ignore: bool = false,
+}
+
+@derive(std.Json, Eq)
+priv struct Profile {
+    name: str,
+    rules: Vec<SortRule>,
+}
+
+@derive(std.Json, Eq)
+priv struct SortSettings {
+    profile: str = "",
+    profiles: Vec<Profile> = [],
+}
+
+/// What a file was when it was moved, so that another one is never taken for it.
+@derive(std.Json, Eq)
+priv struct Stamp {
+    volume: u64 = 0,
+    number: u64 = 0,
+    more: u64 = 0,
+    len: u64 = 0,
+    modified: i64 = 0,
+}
+
+@derive(std.Json, Eq)
+priv struct Move {
+    name: str,
+    folder: str,
+    stamp: Stamp,
+}
+
+@derive(std.Json, Eq)
+priv struct Batch {
+    root: str,
+    when: str,
+    moves: Vec<Move>,
+    /// The folders that were made for it, in that order.
+    created: Vec<str>,
+}
+
+@derive(std.Json, Eq)
+priv struct History {
+    batches: Vec<Batch> = [],
+}
+
+/// A file that may be moved.
+priv struct SortItem {
+    name: str,
+    ext: str,
+    /// What the words of rules are looked for in: the name, and for a shortcut what game it starts.
+    key: str,
+    stamp: Stamp,
+    month: str,
+    age: u64 = 0,
+    folder: str = "",
+    chosen: bool = false,
+}
+
+priv const PHOTOS: str = "jpg, jpeg, heic, heif, png, webp, avif, raw, cr2, cr3, arw, nef, dng, bmp, tif, tiff, gif, jxl"
+priv const GAMES: str = "steam://rungameid, steam://run/, steamapps, com.epicgames.launcher://apps, epic games, riot games, battle.net, gog galaxy, ubisoft connect, xboxgames, minecraft, roblox, valorant, tarkov, fortnite, counter-strike, league of legends"
+
+priv fn a_rule(folder: str, ext: str, words: str) -> SortRule {
+    SortRule { folder: folder.clone(), ext: ext.clone(), words: words.clone() }
+}
+
+priv fn default_rules(en: bool) -> Vec<SortRule> {
+    [
+        a_rule(tr(en, "Hry", "Games"), "lnk, url, exe, appref-ms", GAMES),
+        a_rule(tr(en, "Aplikace", "Apps"), "lnk, url, appref-ms", ""),
+        a_rule(tr(en, "Fotky/Snímky obrazovky", "Photos/Screenshots"), PHOTOS, "screenshot, snímek obrazovky, screen shot, výstřižek, snimek obrazovky"),
+        a_rule(tr(en, "Fotky", "Photos"), PHOTOS, ""),
+        a_rule(tr(en, "Videa", "Videos"), "mp4, mov, avi, mkv, webm, m4v, wmv, flv, mpg, mpeg", ""),
+        a_rule(tr(en, "Hudba", "Music"), "mp3, wav, flac, ogg, aac, opus, m4a, wma", ""),
+        a_rule(tr(en, "Dokumenty", "Documents"), "doc, docx, pdf, odt, txt, csv, xls, xlsx, ppt, pptx, rtf, md, ods, epub", ""),
+        a_rule(tr(en, "Archivy", "Archives"), "zip, 7z, rar, tar, gz, bz2, xz, iso", ""),
+        a_rule(tr(en, "Instalace", "Installers"), "exe, msi, msix, appx", "install, setup, installer, instalace"),
+        a_rule(tr(en, "Instalace", "Installers"), "msi, msix, appx", ""),
+        a_rule(tr(en, "Grafika", "Design"), "psd, svg, ai, blend, kra, xcf, fig", ""),
+    ]
+}
+
+priv fn family_rule(en: bool) -> SortRule {
+    a_rule(tr(en, "Fotky/Rodina", "Photos/Family"), PHOTOS, "rodina, family, babička, grandma")
+}
+
+/// The parts of a list with commas, semicolons, and spaces if `spaces`, without the empty ones.
+priv fn parts_of(list: str, spaces: bool) -> Vec<str> {
+    let even = std.text.replace(list, ";", ",")
+    if spaces {
+        even = std.text.replace(even, " ", ",")
+    }
+    let out: Vec<str> = []
+    for part in std.text.split(even, ",") {
+        let clean = part.trim().lower()
+        if !clean.is_empty() {
+            out.push(clean)
+        }
+    }
+    out
+}
+
+priv fn has_word(words: str, key: str) -> bool {
+    for word in parts_of(words, false) {
+        if key.contains(word) {
+            return true
+        }
+    }
+    false
+}
+
+priv fn fits(rule: SortRule, item: SortItem) -> bool {
+    let endings = [std.text.replace(std.text.replace(one, "*.", ""), ".", "") for one in parts_of(rule.ext, true)]
+    rule.enabled
+        && (rule.ext.trim().is_empty() || endings.contains("*") || endings.contains(item.ext))
+        && (rule.words.trim().is_empty() || has_word(rule.words, item.key))
+        && !has_word(rule.exclude, item.key)
+        && item.stamp.len >= rule.min_mb * 1_048_576
+        && item.age >= rule.days
+}
+
+/// The subfolder that the rule sends the file to.
+priv fn folder_for(rule: SortRule, item: SortItem) -> str {
+    let folder = std.text.replace(rule.folder.trim(), "\\", "/")
+    let group = match rule.group {
+        "year" => if item.month.len() >= 4 { item.month[..4].clone() } else { "" },
+        "month" => item.month.clone(),
+        "type" => item.ext.clone(),
+        _ => "",
+    }
+    if group.is_empty() { folder } else { "$folder/$group" }
+}
+
+/// Whether a file or folder of Windows can have this name, and one that is not hidden.
+priv fn good_name(name: str) -> bool {
+    if name.is_empty() || name.len() > 240 || name.starts_with(".") || name.ends_with(".") || name.ends_with(" ") {
+        return false
+    }
+    for byte in std.bytes.of_str(name) {
+        if byte < 32 || byte == 127 {
+            return false
+        }
+    }
+    let odd: Vec<str> = ["\\", "/", ":", "*", "?", "\"", "<", ">", "|"]
+    for one in odd {
+        if name.contains(one) {
+            return false
+        }
+    }
+    let stem = "${std.text.split(name, ".")[0]}".trim().lower()
+    let taken: Vec<str> = ["con", "prn", "aux", "nul"]
+    let numbered = stem.len() == 4 && (stem.starts_with("com") || stem.starts_with("lpt"))
+    !taken.contains(stem) && !numbered
+}
+
+priv fn good_folder(folder: str) -> bool {
+    let parts = std.text.split(std.text.replace(folder, "\\", "/"), "/")
+    for part in parts {
+        if !good_name(part) {
+            return false
+        }
+    }
+    parts.len() <= 8
+}
+
+/// Whether two files that Windows describes so are the same one, unchanged.
+priv fn stamp_of(path: str) -> Option<Stamp> needs { std.sys.Fs, bloodtray.win.WinSys } {
+    let special = bloodtray.win.is_special(bloodtray.win.attributes(path) ?? 0x2)
+    let info = (try std.sys.Fs.lstat(path)).ok()
+    if special {
+        return .None
+    }
+    if info is .Some(known) && known.kind is .File {
+        .Some(Stamp { volume: known.dev, number: known.inode, more: known.inode_hi, len: known.len, modified: known.modified.ns })
+    } else {
+        .None
+    }
+}
+
+/// The marks of game launchers that a shortcut holds. It is only read, never followed or opened.
+priv fn game_marks(path: str) -> str needs { std.sys.Fs } {
+    let .Some(bytes) = (try std.sys.Fs.read_regular_bounded(path, 65536)).ok() else { return "" }
+    // Text in a shortcut takes two bytes for a letter.
+    let plain: Vec<u8> = [byte for byte in bytes.view_of() if byte != 0]
+    let text = std.text.from_utf8_lossy(plain.view_of()).lower()
+    std.text.join([mark.clone() for mark in parts_of(GAMES, false) if text.contains(mark)], " ")
+}
+
+/// Whether the folder must stay as it is: a drive, Windows, or the one of this program.
+priv fn is_closed(root: str, places: Places) -> bool {
+    let low = std.path.normalize_in(.Windows, root).lower()
+    if std.path.is_root_in(.Windows, low) || !std.path.is_fully_qualified_win(low) {
+        return true
+    }
+    for folder in [places.folders.get_cloned("SystemRoot") ?? "", places.beside.clone()] {
+        let base = folder.lower()
+        if !base.is_empty() && (base == low || std.path.is_under_in(.Windows, low, base)) {
+            return true
+        }
+    }
+    false
+}
+
+/// The files right in `root` with where the rules send them, and how many things were left out.
+priv fn sort_scan(root: str, rules: Vec<SortRule>, places: Places) -> Option<(Vec<SortItem>, u64)> needs { std.sys.Clock, std.sys.Fs, bloodtray.win.WinSys } {
+    if is_closed(root, places) {
+        return .None
+    }
+    let .Some(found) = (try std.sys.Fs.list(root)).ok() else { return .None }
+    let now = std.sys.Clock.wall().ns
+    let items: Vec<SortItem> = []
+    let skipped: u64 = 0
+    let unfinished: Vec<str> = ["part", "crdownload", "tmp", "download", "partial"]
+    for one in found {
+        let ext = "${std.path.extension_view_in(.Windows, one.name) ?? ""}".lower()
+        let path = join(root, one.name)
+        if !(one.kind is .File) || !good_name(one.name) || one.name.lower() == "desktop.ini" || unfinished.contains(ext) {
+            skipped += 1
+            continue
+        }
+        let .Some(stamp) = stamp_of(path) else {
+            skipped += 1
+            continue
+        }
+        let key = one.name.lower()
+        if ext == "lnk" || ext == "url" {
+            key = "$key ${game_marks(path)}"
+        }
+        let month = if (try std.time.local(std.time.Timestamp { ns: stamp.modified })).ok() is .Some(date) { std.time.format_civil(date, "%Y-%m") } else { "" }
+        let age = if now > stamp.modified { ((now - stamp.modified) / 86_400_000_000_000).to_u64() } else { 0 }
+        let item = SortItem { name: one.name.clone(), ext, key, stamp, month, age }
+        let at = rules.find_index { rule => fits(rule, item) }
+        if at is .Some(i) && !rules[i].ignore {
+            item.folder = folder_for(rules[i], item)
+            item.chosen = good_folder(item.folder)
+        }
+        items.push(move item)
+    }
+    items.sort_by_key { item => "${if item.chosen { "0" } else { "1" }}${item.folder.lower()}/${item.name.lower()}" }
+    .Some((items, skipped))
+}
+
+/// Whether each part of the subfolder is a real folder in `root`, not a link. With `create`, missing ones
+/// are made and added to it.
+priv fn check_folders(root: str, folder: str, make: bool, mut created: Vec<str>) -> bool needs { std.sys.Fs, bloodtray.win.WinSys } {
+    if !good_folder(folder) {
+        return false
+    }
+    let sub = ""
+    for part in std.text.split(std.text.replace(folder, "\\", "/"), "/") {
+        sub = if sub.is_empty() { "$part" } else { join(sub, "$part") }
+        let full = join(root, sub)
+        if !((try std.sys.Fs.exists(full)).ok() ?? true) {
+            if !make || (try std.sys.Fs.create_dir(full)).is_err() {
+                return false
+            }
+            created.push(sub.clone())
+        }
+        let info = (try std.sys.Fs.lstat(full)).ok()
+        if !(info is .Some(known) && known.kind is .Dir) || bloodtray.win.is_special(bloodtray.win.attributes(full) ?? 0x2) {
+            return false
+        }
+    }
+    true
+}
+
+/// Moves one file there, or back. Nothing is ever put in the place of another file.
+priv fn move_one(root: str, one: Move, undo: bool, mut created: Vec<str>) -> bool needs { std.sys.Fs, bloodtray.win.WinSys } {
+    if !good_folder(one.folder) || !good_name(one.name) {
+        return false
+    }
+    let here = join(root, one.name)
+    let there = join(join(root, std.text.replace(one.folder, "/", "\\")), one.name)
+    if undo && !check_folders(root, one.folder, false, mut created) {
+        return false
+    }
+    if stamp_of(if undo { there } else { here }) != .Some(one.stamp.clone()) {
+        return false
+    }
+    if !undo && !check_folders(root, one.folder, true, mut created) {
+        return false
+    }
+    if undo { bloodtray.win.move_new(there, here) } else { bloodtray.win.move_new(here, there) }
+}
+
+priv fn history_file(places: Places) -> str {
+    join(join(places.data, "tools"), "sorter-history.json")
+}
+
+/// None if there is a history that cannot be read, which then must not be written over.
+priv fn load_history(places: Places) -> Option<History> needs { std.sys.Fs } {
+    if !((try std.sys.Fs.exists(history_file(places))).ok() ?? true) {
+        return .Some(History {})
+    }
+    let .Some(bytes) = (try std.sys.Fs.read(history_file(places))).ok() else { return .None }
+    (try std.json.decode<History>(std.text.from_utf8_lossy(bytes.view_of()))).ok()
+}
+
+priv fn store_history(places: Places, history: History) -> bool needs { std.sys.Fs } {
+    (try std.sys.Fs.make_dir_all(join(places.data, "tools"))).is_ok()
+        && (try std.sys.Fs.write_atomic(history_file(places), std.bytes.of_str(std.json.encode(history)))).is_ok()
+}
+
+/// Carries out `batch`, or takes back the last one. How many files were moved, and the names of those
+/// that could not be, or none if nothing could be done at all.
+priv fn sort_run(batch: Option<Batch>, places: Places) -> Option<(u64, Vec<str>)> needs { std.sys.Fs, bloodtray.win.WinSys } {
+    let undo = batch.is_none()
+    let .Some(history) = load_history(places) else { return .None }
+    if batch is .Some(new) {
+        // It is written down first, so that a move cut short can still be taken back.
+        history.batches.push(new.clone())
+        if new.moves.is_empty() || !store_history(places, history) {
+            return .None
+        }
+    }
+    let .Some(now) = history.batches.try_pop() else { return .None }
+    let moved: u64 = 0
+    let failed: Vec<str> = []
+    let left: Vec<Move> = []
+    for one in now.moves {
+        // It never left, or the user has put it back.
+        if undo && stamp_of(join(now.root, one.name)) == .Some(one.stamp.clone()) {
+            continue
+        }
+        let good = move_one(now.root, one, undo, mut now.created)
+        if good {
+            moved += 1
+        } else {
+            failed.push(one.name.clone())
+        }
+        if good != undo {
+            left.push(one.clone())
+        }
+    }
+    now.moves = left
+    if undo || now.moves.is_empty() {
+        for i in 0..now.created.len() {
+            // Only an empty folder goes.
+            let _ = try std.sys.Fs.remove(join(now.root, now.created[now.created.len() - 1 - i]))
+        }
+    }
+    if !now.moves.is_empty() {
+        history.batches.push(now)
+    }
+    let _ = store_history(places, history)
+    .Some((moved, failed))
+}

@@ -1,0 +1,110 @@
+namespace bloodtray.app
+
+priv fn found_release() -> bloodtray.core.Release {
+    bloodtray.core.Release { repo: "me/app", tag: "v0.2.0", setup: "BloodTray-0.2.0-setup.exe", digest: "a".repeat(64) }
+}
+
+/// The settings page of a copy of version 0.1.0 from `me/app`.
+priv fn update_page() -> Rig needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed, std.json.Bad } {
+    let rig = english()?
+    rig.app.state.origin = bloodtray.core.Origin { version: "0.1.0", repo: "me/app" }
+    deliver(mut rig, .Go(.Settings))
+    let _ = taken(mut rig)
+    rig
+}
+
+test "the user looks for a newer version, and installs it" {
+    provide { std.sys.SystemFs } {
+        let rig = update_page()?
+        assert shows(rig, "Updates  ·  BloodTray 0.1.0")
+        activate(mut rig, "Check now")
+        assert taken(mut rig) == [Ask.FindUpdate("me/app", "0.1.0")] && shows(rig, "Checking…")
+        // The button is off while it looks.
+        assert !has_button(rig, "Check now")
+        assert take_loaded(mut rig.app.state, .Update { repo: "me/app", found: .Ok(.Some(found_release())) }).is_some()
+        frame(mut rig)
+        activate(mut rig, "Update now")
+        let job = bloodtray.engine.update_job(found_release(), true)
+        assert taken(mut rig) == [Ask.StartJob(job)] && is_updating(rig.app.state)
+        assert !has_button(rig, "Update now")
+        deliver(mut rig, .JobDone([r"C:\x\BloodTray-setup.exe"]))
+        assert taken(mut rig) == [Ask.SavePrefs, Ask.RunSetup(r"C:\x\BloodTray-setup.exe")]
+        assert rig.app.state.update == .Installing
+        deliver(mut rig, .InstallFailed)
+        assert shows(rig, "Couldn't download the update. Check your connection.")
+    }
+}
+
+test "the end of a check is told on the page" {
+    provide { std.sys.SystemFs } {
+        let rig = update_page()?
+        deliver(mut rig, .CheckUpdate(true))
+        assert take_loaded(mut rig.app.state, .Update { repo: "me/app", found: .Ok(.None) }).is_some()
+        frame(mut rig)
+        assert shows(rig, "You have the newest version.")
+        deliver(mut rig, .CheckUpdate(true))
+        assert take_loaded(mut rig.app.state, .Update { repo: "me/app", found: .Err(.NoRepository) }).is_some()
+        frame(mut rig)
+        assert shows(rig, "There is no such public repository on GitHub.")
+    }
+}
+
+test "another repository can be named, and an answer for the one before does not count" {
+    provide { std.sys.SystemFs } {
+        let rig = update_page()?
+        deliver(mut rig, .CheckUpdate(true))
+        let _ = taken(mut rig)
+        deliver(mut rig, .RepoText("https://github.com/you/fork"))
+        assert rig.app.state.prefs.update_repo == "you/fork" && taken(mut rig) == [Ask.SavePrefs]
+        assert take_loaded(mut rig.app.state, .Update { repo: "me/app", found: .Ok(.Some(found_release())) }).is_none()
+        deliver(mut rig, .CheckUpdate(true))
+        assert taken(mut rig) == [Ask.FindUpdate("you/fork", "0.1.0")]
+        // Half a name changes nothing, and nothing can be looked for with it.
+        deliver(mut rig, .RepoText("you/"))
+        assert rig.app.state.prefs.update_repo == "you/fork" && bad_repo(rig.app.state)
+        rig.app.state.update = .Unknown
+        deliver(mut rig, .CheckUpdate(true))
+        assert taken(mut rig).is_empty()
+        // An empty field, or the name of the copy's own, goes back to that.
+        deliver(mut rig, .RepoText(""))
+        assert rig.app.state.prefs.update_repo.is_empty() && update_repo(rig.app.state) == "me/app"
+    }
+}
+
+test "the app looks by itself only if it is told to, once a day, and is quiet about failures" {
+    provide { std.sys.SystemFs } {
+        let rig = update_page()?
+        let driver = new_driver(rig.app.state.prefs)
+        assert !update_due(mut driver, rig.app.state, 5)
+        activate(mut rig, "Check for updates automatically")
+        assert rig.app.state.prefs.update_auto && taken(mut rig) == [Ask.SavePrefs]
+        assert update_due(mut driver, rig.app.state, 5) && !update_due(mut driver, rig.app.state, 6)
+        assert update_due(mut driver, rig.app.state, 6 + CHECK_EVERY_NS)
+        deliver(mut rig, .Go(.Tools))
+        deliver(mut rig, .CheckUpdate(false))
+        assert take_loaded(mut rig.app.state, .Update { repo: "me/app", found: .Err(.CheckFailed) }).is_some()
+        assert rig.app.state.update == .Unknown && rig.app.state.notice.is_none()
+        deliver(mut rig, .CheckUpdate(false))
+        assert take_loaded(mut rig.app.state, .Update { repo: "me/app", found: .Ok(.Some(found_release())) }).is_some()
+        frame(mut rig)
+        assert shows(rig, "BloodTray v0.2.0 is out. See Settings.")
+    }
+}
+
+test "an update waits for the running job, and one that is stopped can be started again" {
+    provide { std.sys.SystemFs } {
+        let rig = update_page()?
+        rig.app.state.update = .Found(found_release())
+        rig.app.state.running = .Some(Running { job: bloodtray.engine.Job { kind: "mute", source: "a", option: "" }, stopping: false, files: [] })
+        deliver(mut rig, .InstallUpdate)
+        assert taken(mut rig).is_empty()
+        rig.app.state.running = .None
+        deliver(mut rig, .InstallUpdate)
+        let _ = taken(mut rig)
+        deliver(mut rig, .JobFailed(.Cancelled))
+        assert taken(mut rig).is_empty() && rig.app.state.update == .Found(found_release())
+        deliver(mut rig, .InstallUpdate)
+        deliver(mut rig, .JobFailed(.BadUpdate))
+        assert rig.app.state.update == .Failed(.BadUpdate)
+    }
+}

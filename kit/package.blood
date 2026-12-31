@@ -1,0 +1,19 @@
+Package {
+    name: "bloodtray.kit"
+    version: "1.0.0"
+    caps: [.Fs, .Net]
+    test_caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Scheduler, .Stdio]
+    ffi: .Some { value: Ffi {} }
+    deps: [
+        Dep { name: "bloodtray.core" }
+        Dep { name: "bloodtray.pictures" }
+        Dep { name: "bloodtray.vision", allow_ffi: true }
+        Dep { name: "bloodtray.win", allow_ffi: true }
+        Dep { name: "image", source: .Blood }
+        // The pages for a phone go over HTTPS, without which its browser gives neither camera nor
+        // microphone.
+        Dep { name: "tls", source: .Blood, caps: [.Fs] }
+        Dep { name: "tls.io", source: .Blood, caps: [.Fs, .Net] }
+        Dep { name: "bloodtray.engine", allow_ffi: true }
+    ]
+}

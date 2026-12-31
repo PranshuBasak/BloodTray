@@ -94,6 +94,7 @@ priv struct Assets {
     priv icons: str,
     /// The brand mark, a PNG.
     priv mark: Vec<u8>,
+    priv origin: bloodtray.core.Origin,
 }
 
 /// The file at `path` is missing or cannot be read.
@@ -106,9 +107,12 @@ priv fn load_assets(dir: str) -> Assets needs { std.sys.Fs } fails { Unreadable 
     let czech = catalogue(dir, "cs.json")?
     let icons = asset_text(dir, "icons.json")?
     let mark = asset(dir, "mark.png")?
+    let .Some(origin) = bloodtray.core.read_origin(asset_text(dir, "release.json")?) else {
+        fail Unreadable { path: inside(dir, "release.json") }
+    }
     // The shim loads this one itself, and would show Windows' plain icon instead without a word.
     let _ = asset(dir, "icon.ico")?
-    Assets { english, czech, icons, mark }
+    Assets { english, czech, icons, mark, origin }
 }
 
 priv fn asset(dir: str, name: str) -> Vec<u8> needs { std.sys.Fs } fails { Unreadable } {

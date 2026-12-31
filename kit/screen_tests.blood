@@ -1,0 +1,80 @@
+namespace bloodtray.kit
+
+test "the curves of a colour always rise" {
+    assert ramp_of(Color {})[255] == 65535 && ramp_of(Color {})[128] == 32896
+    let wild: Vec<Color> = [
+        Color { shadows: 100, highlights: -100, blacks: 100, midtones: 100, clarity: 100 },
+        Color { shadows: -100, highlights: 100, midtones: -100, clarity: -100, warmth: 100 },
+    ]
+    for id in ["dark", "vivid", "evening", "night", "haze", "snow"] {
+        wild.push(ready_color(id) ?? Color {})
+    }
+    for c in wild {
+        assert !is_straight(c)
+        let ramp = ramp_of(c)
+        for i in 0u64..768 {
+            assert i % 256 == 0 || ramp[i] >= ramp[i - 1]
+        }
+    }
+    assert ready_color("other").is_none() && is_straight(Color { vibrance: 80, saturation: 10 })
+}
+
+test "sliders change one value, for all channels or one" {
+    let c = slid(Color {}, "all", "gamma", "150") ?? Color {}
+    assert c.red.gamma == 150 && c.blue.gamma == 150 && c.red.contrast == 50
+    let one = slid(c, "green", "gamma", "900") ?? Color {}
+    assert one.green.gamma == 280 && one.red.gamma == 150
+    assert (slid(c, "all", "shadows", "-7") ?? c).shadows == -7 && slid(c, "all", "nothing", "1").is_none()
+    let filter = curve_filter(Color {})
+    for i in 0u64..25 {
+        let wanted = if i % 6 == 0 { 1.0f64 } else { 0.0 }
+        assert filter[i] - wanted < 0.0001 && wanted - filter[i] < 0.0001
+    }
+}
+
+test "a plan of clicks" {
+    let plan = sound_plan(ClickPlan { points: [ClickPoint { x: -500, y: 9, delay: 125 }, ClickPoint { x: 300, y: 4, delay: 5, button: "right" }], cycles: 2, countdown: 99 })
+    assert plan.countdown == 15 && plan.points[1].delay == 30 && click_total(plan) == 4
+    assert click_step(plan, 2) == (.Some((-500i32, 9i32)), "left", 125) && click_step(plan, 3) == (.Some((300i32, 4i32)), "right", 30)
+    assert click_step(ClickPlan {}, 7) == (Option<(i32, i32)>.None, "left", 100) && click_total(ClickPlan {}) == 0
+    let s = Clicker { plan }
+    change_plan(mut s, "earlier", "1")
+    change_plan(mut s, "edit", "0")
+    change_plan(mut s, "own", "middle")
+    assert s.plan.points[0].x == 300 && s.plan.points[0].button == "middle"
+    change_plan(mut s, "remove", "0")
+    change_plan(mut s, "remove", "9")
+    assert s.plan.points.len() == 1 && s.plan.points[0].x == -500 && stop_code("F9") == 0x78 && stop_code("") == 0x75
+}
+
+test "a part is cut out of the picture of the desktop" {
+    let desktop = bloodtray.win.Area { x: -2, y: 0, w: 4, h: 3 }
+    let pixels: Vec<u8> = []
+    for i in 0u8..12 {
+        pixels.append_move([i, i, i, 255])
+    }
+    let part = cut_out(pixels, desktop, between((1, 2), (0, 1))) ?? image.Image { w: 0, h: 0, pixels: [] }
+    assert part.w == 2 && part.h == 2 && [part.pixels[i * 4] for i in 0u64..4] == [6, 7, 10, 11]
+    let edge = cut_out(pixels, desktop, bloodtray.win.Area { x: -9, y: 2, w: 8, h: 9 }) ?? image.Image { w: 0, h: 0, pixels: [] }
+    assert edge.w == 1 && edge.h == 1 && edge.pixels[0] == 8
+    assert cut_out(pixels, desktop, bloodtray.win.Area { x: 5, y: 0, w: 1, h: 1 }).is_none()
+    assert hex_color((255, 10, 0)) == "#FF0A00"
+}
+
+test "the answer of the translator is read" {
+    let answer = r#"[[["Ahoj, ","Hello, ",null,null,10],["světe\n","world",null],[null,null,"x"]],null,"en",null]"#
+    assert (translation_in(answer) ?? ("", "")) == ("Ahoj, světe\n", "en")
+    for wrong in ["", "{}", "[]", "[[],null,\"en\"]", "<html>"] {
+        assert translation_in(wrong).is_none()
+    }
+    let long = ""
+    for _ in 0..700 {
+        long.push("ab")
+    }
+    assert last_part("$long.").len() == 1200 && last_part("$long.").ends_with("b.") && last_part("žš") == "žš"
+}
+
+test "a picture becomes a page" {
+    let page = std.text.from_utf8_lossy(picture_page(image.Image { w: 1, h: 2, pixels: [65, 66, 67, 255, 68, 69, 70, 255] }).view_of())
+    assert page.starts_with("%PDF-1.4") && page.contains("stream\nABCDEF\nendstream") && page.contains("/MediaBox[0 0 900 500]")
+}

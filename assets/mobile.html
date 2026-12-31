@@ -2,15 +2,15 @@
 <html lang="__LANG__"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>BloodTray</title>
 <style>
-*{box-sizing:border-box}body{margin:auto;max-width:680px;background:#0b0b0e;color:#f7f7fa;color-scheme:dark;font:16px system-ui;padding:20px}
-header,.row{display:flex;align-items:center;gap:8px;justify-content:space-between}b{color:#f5263a}h1{font-size:24px;margin-top:30px}
-button,textarea,#pad{font:inherit;border:1px solid #28282e;background:#19191d;color:inherit;border-radius:13px;width:100%;margin:6px 0;padding:13px}
-button{font-weight:600;touch-action:manipulation;cursor:pointer}header button{width:auto}button:active,.primary{background:#d20a22;border-color:#d20a22;color:#f7f7fa}button:disabled{opacity:.55}
+*{box-sizing:border-box}body{margin:auto;max-width:680px;background:#0b0b0e;color:white;font:16px system-ui;padding:20px}
+header,.row{display:flex;align-items:center;gap:8px;justify-content:space-between}b{color:#ff8795}h1{font-size:24px;margin-top:30px}
+button,textarea,#pad{font:inherit;border:1px solid #28282e;background:#131316;color:white;border-radius:13px;width:100%;margin:6px 0;padding:13px}
+button{font-weight:600;touch-action:manipulation;cursor:pointer}header button{width:auto}button:active,.primary{background:#d20a22;color:#f7f7fa}button:disabled{opacity:.55}
 #status{color:#b6b6bf;word-break:break-word}#code{font:bold 36px monospace;letter-spacing:6px}#pad{height:36vh;touch-action:none;user-select:none;display:grid;place-items:center;background:radial-gradient(#30303c 1px,transparent 1px) 0 0/14px 14px}
 video,img{object-fit:contain;max-height:54vh;width:100%;border-radius:12px;background:black}img:fullscreen{max-height:100vh}
 textarea{resize:vertical;min-height:84px} [hidden]{display:none!important}
 </style>
-<header><strong>BloodTray</strong><button id="end"></button></header>
+<header><strong>✥ &nbsp;BloodTray</strong><button id="end"></button></header>
 <h1 id="title"></h1><p id="status"></p><b id="code"></b><main hidden id="main">
 <section id="touchpad"><div id="pad">Touchpad</div><div class="row"><button data-k="left">L</button><button data-k="up">↑</button><button data-k="down">↓</button><button data-k="right">R</button></div>
 <div class="row"><button data-k="prev">⏮</button><button data-k="play">⏯</button><button data-k="next">⏭</button><button data-k="less">−</button><button data-k="more">+</button></div>
@@ -24,15 +24,10 @@ textarea{resize:vertical;min-height:84px} [hidden]{display:none!important}
 'use strict';
 const api='__API__',mode='__MODE__', el=id=>document.getElementById(id), t=(cs,en)=>document.documentElement.lang==='en'?en:cs;
 const statusLine=s=>el('status').textContent=s;
-el('title').textContent=({phone:t('Přenos souborů','Phone transfer'),speaker:'Wi-Fi Speaker',touchpad:'Remote Touchpad',clipboard:'Universal Clipboard',second:'Virtual Display',wificam:'Virtual Camera',wifimic:'Virtual Microphone'})[mode];
+el('title').textContent=({speaker:'Wi-Fi Speaker',touchpad:'Remote Touchpad',clipboard:'Universal Clipboard',second:'Virtual Display',wificam:'Virtual Camera',wifimic:'Virtual Microphone'})[mode];
 el('end').textContent=t('Odpojit','Disconnect');
 const id=Array.from(crypto.getRandomValues(new Uint8Array(16)),b=>b.toString(16).padStart(2,'0')).join('');
 let alive=true,stream,audio,processor,front=false,live=false,seqMedia=0,resolution=960;
-let browser='';
-if(location.pathname.startsWith('/open/'))try{
- browser=localStorage.getItem('bloodtray-device')||Array.from(crypto.getRandomValues(new Uint8Array(16)),b=>b.toString(16).padStart(2,'0')).join('');
- localStorage.setItem('bloodtray-device',browser);
-}catch{}
 const pause=ms=>new Promise(r=>setTimeout(r,ms));
 async function request(action,body,extra={}){
   const res=await fetch(api+action,{method:'POST',headers:{'X-BloodTray':id,...extra},body,cache:'no-store'});
@@ -48,13 +43,13 @@ function halt(){
 function end(){
   if(!alive)return;
   alive=false;halt();el('main').hidden=true;el('end').disabled=true;el('code').textContent='';
-  el('text').value='';el('display').removeAttribute('src');statusLine(location.pathname.startsWith('/open/')?t('Odpojeno. Spusť párování v BloodTrayu a obnov stránku.','Disconnected. Start pairing in BloodTray and reload.'):t('Odpojeno. Vytvoř nový QR kód v BloodTrayu.','Disconnected. Create a new code in BloodTray.'));
+  el('text').value='';el('display').removeAttribute('src');statusLine(t('Odpojeno. Vytvoř nový QR kód v BloodTrayu.','Disconnected. Create a new code in BloodTray.'));
 }
 el('end').onclick=()=>{request('bye').catch(()=>{});end()};
 addEventListener('pagehide',()=>{if(alive)fetch(api+'bye',{method:'POST',headers:{'X-BloodTray':id},keepalive:true}).catch(()=>{});end()});
 async function connect(){
   while(alive){
-    const result=await (await request('pair',undefined,{'X-Device':browser})).text();
+    const result=await (await request('pair')).text();
     if(result==='ok')break;
     statusLine(t('Ověř tento kód na PC a povol připojení.','Match this code on your PC and allow the connection.'));
     el('code').textContent=result;await pause(800)
@@ -63,12 +58,6 @@ async function connect(){
   el('code').textContent='';statusLine(t('Připojeno · Nech stránku otevřenou.','Connected · Keep this page open.'));
   for(const s of document.querySelectorAll('section'))s.hidden=s.id!==(mode.startsWith('wifi')?'media':mode);
   el('main').hidden=false;
-  if(mode==='phone'){
-    const path=await (await request('get')).text();
-    if(!path.startsWith(api+'p/'))throw Error();
-    if(reusable)try{sessionStorage.setItem('bloodtray-entry',JSON.stringify({path,entry:location.pathname}))}catch{}
-    alive=false;location.replace(path);return
-  }
   const timer=setInterval(()=>{if(!alive)return clearInterval(timer);request('ping').catch(end)},3500);
   let revision='';
   if(mode==='second'||mode==='clipboard')while(alive){
@@ -137,22 +126,12 @@ el('listen').onclick=async()=>{
 };
 const cam=mode==='wificam',video=el('camera');
 el('quality').hidden=video.hidden=el('flip').hidden=!cam;
-const reusable=location.pathname.startsWith('/open/');
-function rememberCamera(){
- if(cam&&reusable)try{localStorage.setItem('bloodtray-camera',JSON.stringify({front,resolution}))}catch{}
-}
-if(cam&&reusable)try{
- const prefs=JSON.parse(localStorage.getItem('bloodtray-camera')||'{}');
- if([640,960,1280].includes(prefs.resolution))resolution=prefs.resolution;
- front=prefs.front===true;
- for(const x of document.querySelectorAll('[data-size]'))x.classList.toggle('primary',Number(x.dataset.size)===resolution);
-}catch{}
 for(const button of document.querySelectorAll('[data-size]'))button.onclick=()=>{
-  resolution=Number(button.dataset.size);rememberCamera();
+  resolution=Number(button.dataset.size);
   for(const x of document.querySelectorAll('[data-size]'))x.classList.toggle('primary',x===button);
   if(live){halt();begin()}
 };el('flip').textContent=t('Otočit kameru','Flip camera');
-el('flip').onclick=()=>{front=!front;rememberCamera();if(live){halt();begin()}else statusLine(front?t('Přední','Front'):t('Zadní','Rear'))};
+el('flip').onclick=()=>{front=!front;if(live){halt();begin()}else statusLine(front?t('Přední','Front'):t('Zadní','Rear'))};
 el('run').textContent=t('Spustit','Start');
 el('run').onclick=()=>{if(live){halt();if(cam)request('clear',undefined,{'X-Sequence':String(++seqMedia)}).catch(end)}else begin()};
 async function begin(){

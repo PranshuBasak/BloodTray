@@ -1,0 +1,353 @@
+namespace bloodtray.kit
+
+// The tools that do more than turn one thing into another: each runs in a task of its own, tells the
+// window what its page shows, and hears what is done there. A page is a `Panel`, which knows nothing
+// of how it is drawn, so a tool can be tested without a window.
+
+@derive(Copy, Eq)
+pub enum Tone {
+    Plain,
+    Strong,
+    Muted,
+    Good,
+    Bad,
+}
+
+/// A button. Pressing it sends the order `key` with `value`.
+@derive(Eq)
+pub struct Press {
+    pub key: str,
+    pub value: str = "",
+    pub label: str,
+    /// The one that stands out.
+    pub main: bool = false,
+    pub ready: bool = true,
+}
+
+/// A piece of a map of sizes, with its place as parts of the whole from 0 to 1.
+@derive(Eq)
+pub struct Tile {
+    pub x: f32,
+    pub y: f32,
+    pub w: f32,
+    pub h: f32,
+    pub name: str,
+    pub detail: str,
+    /// Which of the colours it has.
+    pub shade: u8,
+    /// What pressing it sends as the value of the order `tile`, or `""`.
+    pub value: str,
+}
+
+@derive(Eq)
+pub enum Row {
+    Say { words: str, tone: Tone },
+    /// Several short facts side by side: a label, a value and its unit.
+    Facts(Vec<(str, str, str)>),
+    /// A line of text to type. What is typed is sent as the order `key`. A higher `turn` puts `value` in
+    /// the place of what was typed.
+    Field { key: str, label: str, value: str, turn: u64 },
+    /// One of several values, each with its label.
+    Choice { key: str, label: str, options: Vec<(str, str)>, value: str },
+    /// A whole number.
+    Number { key: str, label: str, value: f64, least: f64, most: f64 },
+    Switch { key: str, label: str, on: bool },
+    Presses(Vec<Press>),
+    /// A thing in a list, with buttons for it. `share` from 0 to 1 is drawn as a bar, a negative one is not.
+    Item { title: str, detail: str, share: f32, presses: Vec<Press> },
+    /// The lines of a graph, each scaled to the highest value of all.
+    Graph(Vec<Vec<f32>>),
+    Tiles(Vec<Tile>),
+    /// A QR code of the text, and the text.
+    Code(str),
+    /// An area that takes files, sent as the order `files` with a path on each line.
+    Drop { label: str, many: bool },
+    /// A button that lets a folder be chosen, sent as the order `key`.
+    Folder { key: str, label: str, value: str },
+}
+
+/// What the page of a tool shows, from top to bottom.
+@derive(Eq)
+pub struct Panel {
+    pub rows: Vec<Row> = [],
+    /// The tool works on something that goes on without its page, such as a recording.
+    pub busy: bool = false,
+}
+
+/// The tools that are here.
+pub fn kit_tools() -> Vec<str> {
+    ["netcheck", "duplicate", "restore", "filelink", "disk", "uninstall", "sorter", "display", "clicker", "antiscreenshare", "screenshot", "ocr", "translate", "capture", "clipping", "mixer", "microphone", "narration", "voice", "phone", "touchpad", "clipboard", "second", "speaker", "wifimic", "wificam", "limiter"]
+}
+
+/// What was done on the page. The app itself sends `open`, with the language `en` or `cs`, when the page
+/// is shown or the language changes, and `shut` when it is left.
+@derive(Eq)
+pub struct Order {
+    pub key: str,
+    pub value: str = "",
+}
+
+/// What a tool wants of the app.
+@derive(Eq)
+pub enum News {
+    Show(Panel),
+    /// A notification, or a banner if the window is in view.
+    Tell(str),
+    /// Put this on the clipboard.
+    Copy(str),
+    /// Show this file in its folder.
+    Reveal(str),
+    /// Open this folder, file or address of the web.
+    Open(str),
+    /// Show the app's window, or hide it.
+    Window(bool),
+}
+
+pub enum Next {
+    Order(Order),
+    /// Nothing came in the time.
+    Quiet,
+    /// The app ends.
+    Over,
+}
+
+/// The line between a tool and the app.
+pub service Desk {
+    /// The next order, waiting for at most `ns` nanoseconds.
+    fn next(ns: u64) -> Next from {};
+    /// Whether the order `stop` or the end of the app has come. Other orders wait for `next`.
+    fn stopped() -> bool;
+    fn send(news: News);
+    /// The folder where results go by the settings of now, or `""`.
+    fn results() -> str;
+}
+
+/// What a line has kept for later.
+pub struct Kept {
+    waiting: Vec<Order>,
+    shown: Option<Panel>,
+    over: bool,
+    results: str,
+}
+
+pub fn new_kept() -> std.sync.Shared<std.sync.Mutex<Kept>> {
+    std.sync.Shared.new_mutex<Kept>(Kept { waiting: [], shown: .None, over: false, results: "" })
+}
+
+/// The real line of the tool `id`.
+pub layer LiveDesk(id: str, orders: std.sync.Channel<Order>, news: std.sync.Channel<(str, News)>, kept: std.sync.Shared<std.sync.Mutex<Kept>>): Desk {
+    fn next(ns: u64) -> Next {
+        let first = std.sync.Shared.with_mutex(kept, { mut k => k.waiting.try_remove(0) })
+        if first is .Some(order) {
+            return .Order(order.clone())
+        }
+        let came = orders.recv_timeout(ns)
+        if came is .Ok(order) {
+            if order.key == "results" {
+                std.sync.Shared.with_mutex(kept, { mut k => k.results = order.value.clone() })
+                return .Quiet
+            }
+            return .Order(order.clone())
+        }
+        if came is .Err(.Closed) { .Over } else { .Quiet }
+    }
+
+    fn results() -> str {
+        std.sync.Shared.with_mutex(kept, { mut k => k.results.clone() })
+    }
+
+    fn stopped() -> bool {
+        std.sync.Shared.with_mutex(kept, { mut k =>
+            loop {
+                let came = orders.try_recv()
+                if came is .Err(.Closed) {
+                    k.over = true
+                }
+                let .Ok(order) = came else { break }
+                if order.key == "results" {
+                    k.results = order.value.clone()
+                } else {
+                    k.waiting.push(order.clone())
+                }
+            }
+            let at = k.waiting.find_index { order => order.key == "stop" }
+            if at is .Some(i) {
+                let _ = k.waiting.try_remove(i)
+            }
+            at.is_some() || k.over
+        })
+    }
+
+    fn send(news_item: News) {
+        // Only what has changed, as every new page is drawn anew.
+        let old = news_item is .Show(panel) && std.sync.Shared.with_mutex(kept, { mut k =>
+            let same = k.shown == .Some(panel.clone())
+            if !same {
+                k.shown = .Some(panel.clone())
+            }
+            same
+        })
+        if !old {
+            // The queue has no limit, so this fails only once the window is gone.
+            let _ = news.try_send((id.clone(), news_item.clone()))
+        }
+    }
+}
+
+/// The line of a test: it gives the orders one after another, then says that the app ends, and keeps
+/// what the tool sent.
+pub struct Script {
+    pub orders: Vec<Order>,
+    pub news: Vec<News>,
+}
+
+pub layer ScriptDesk(script: std.sync.Shared<std.sync.Mutex<Script>>): Desk {
+    fn next(_ns: u64) -> Next {
+        let first = std.sync.Shared.with_mutex(script, { mut s => s.orders.try_remove(0) })
+        if first is .Some(order) {
+            if order.key == "quiet" { .Quiet } else { .Order(order.clone()) }
+        } else {
+            .Over
+        }
+    }
+
+    fn stopped() -> bool {
+        std.sync.Shared.with_mutex(script, { mut s =>
+            let stop = s.orders.len() > 0 && s.orders[0].key == "stop"
+            if stop {
+                let _ = s.orders.try_remove(0)
+            }
+            stop
+        })
+    }
+
+    fn results() -> str {
+        ""
+    }
+
+    fn send(news: News) {
+        std.sync.Shared.with_mutex(script, { mut s => s.news.push(news.clone()) })
+    }
+}
+
+/// Where a tool finds what it needs.
+pub struct Places {
+    pub programs: bloodtray.engine.Programs = bloodtray.engine.Programs {},
+    /// Where the app keeps its own files. `""` if that is not known.
+    pub data: str = "",
+    /// The folder where results go when the settings name none.
+    pub results: str = "",
+    /// The user's own folder, and the folder that this program is in.
+    pub home: str = "",
+    pub beside: str = "",
+    /// The folders of Windows by the names of their variables, such as `APPDATA`.
+    pub folders: Map<str, str> = Map.new(),
+    /// The app only takes a picture of itself, so nothing may be changed by itself.
+    pub still: bool = false,
+}
+
+/// The variables that `Places.folders` holds.
+pub fn folder_names() -> Vec<str> {
+    ["SystemRoot", "SystemDrive", "ProgramFiles", "ProgramFiles(x86)", "ProgramData", "USERPROFILE", "APPDATA", "LOCALAPPDATA", "TEMP"]
+}
+
+/// Shows `rows`.
+priv fn show(move rows: Vec<Row>, busy: bool) needs { Desk } {
+    Desk.send(.Show(Panel { rows, busy }))
+}
+
+priv fn say(words: str, tone: Tone) -> Row {
+    .Say { words: words.clone(), tone }
+}
+
+priv fn press(key: str, label: str) -> Press {
+    Press { key: key.clone(), label: label.clone() }
+}
+
+priv fn main_press(key: str, label: str, ready: bool) -> Press {
+    Press { key: key.clone(), label: label.clone(), main: true, ready }
+}
+
+/// The whole number that a slider sent, kept between the two.
+priv fn whole(value: str, least: i64, most: i64) -> i64 {
+    std.num.max(least, std.num.min(most, (try std.num.parse_i64(value)).ok() ?? least))
+}
+
+/// `x`, kept between the two.
+priv fn within(x: i64, least: i64, most: i64) -> i64 {
+    std.num.max(least, std.num.min(most, x))
+}
+
+/// A number with its slider.
+priv fn number(key: str, label: str, value: i64, least: i64, most: i64) -> Row {
+    .Number { key: key.clone(), label: label.clone(), value: value.to_f64(), least: least.to_f64(), most: most.to_f64() }
+}
+
+/// A new file for a result, such as `Screenshot 2026-05-04 12.30.15.png`. `""` if there is no folder.
+priv fn new_result(places: Places, folder: str, name: str, ext: str) -> str needs { Desk, std.sys.Clock, std.sys.Fs } {
+    let base = Desk.results()
+    if base.is_empty() {
+        base = places.results.clone()
+    }
+    if base.is_empty() || (try std.sys.Fs.make_dir_all(join(base, folder))).is_err() {
+        return ""
+    }
+    let when = if (try std.time.local(std.sys.Clock.wall())).ok() is .Some(date) { std.time.format_civil(date, " %Y-%m-%d %H.%M.%S") } else { "" }
+    for i in 1..1000 {
+        let path = join(join(base, folder), "$name$when${if i > 1 { " ($i)" } else { "" }}.$ext")
+        if !((try std.sys.Fs.exists(path)).ok() ?? true) {
+            return path
+        }
+    }
+    ""
+}
+
+/// What a tool wrote into its notes under `name`.
+priv fn noted<T: std.Json>(notes: Map<str, str>, name: str) -> Option<T> {
+    let .Some(text) = notes.get_view(name) else { return .None }
+    (try std.json.decode<T>(text)).ok()
+}
+
+/// The Czech or the English wording.
+priv fn tr(en: bool, cs: str, english: str) -> str {
+    if en { english.clone() } else { cs.clone() }
+}
+
+priv fn join(folder: str, name: str) -> str {
+    std.path.join_in(std.path.host_flavor(), folder, name)
+}
+
+/// The settings of the tool `id`, which it keeps by itself.
+priv fn load_notes(places: Places, id: str) -> Map<str, str> needs { std.sys.Fs } {
+    let text = (try std.sys.Fs.read(join(join(places.data, "tools"), "$id.json"))).ok()
+    if text is .Some(bytes) {
+        (try std.json.decode<Map<str, str>>(std.text.from_utf8_lossy(bytes.view_of()))).ok() ?? Map.new()
+    } else {
+        Map.new()
+    }
+}
+
+priv fn save_notes(places: Places, id: str, notes: Map<str, str>) needs { std.sys.Fs } {
+    if places.data.is_empty() {
+        return
+    }
+    let folder = join(places.data, "tools")
+    if (try std.sys.Fs.make_dir_all(folder)).is_ok() {
+        // What is lost is a setting, and the next change writes it again.
+        let _ = try std.sys.Fs.write_atomic(join(folder, "$id.json"), std.bytes.of_str(std.json.encode(notes)))
+    }
+}
+
+/// `n` bytes in words.
+pub fn size_words(n: u64) -> str {
+    let units: [str; 5] = ["B", "KB", "MB", "GB", "TB"]
+    let (x, unit) = (n.to_f64(), 0u64)
+    while x >= 1000.0 && unit < 4 {
+        x = x / 1024.0
+        unit += 1
+    }
+    let digits: u8 = if unit > 0 && x < 100.0 { 1 } else { 0 }
+    let out = ""
+    out.push_f64(x, digits)
+    "$out ${units[unit]}"
+}

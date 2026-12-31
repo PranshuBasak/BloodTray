@@ -1,8 +1,0 @@
-namespace bloodtray.online
-
-test "the clock goes on" {
-    provide { OnlineNative, OnlineSys.Live } {
-        let first = now()
-        assert first > 0 && now() >= first
-    }
-}

@@ -1,0 +1,146 @@
+namespace bloodtray.win
+
+test "monitors and the picture of the screen" {
+    provide { ScreenSys } {
+        let list = monitors()
+        assert list.len() > 0 && list[0].name.starts_with(r"\\.\DISPLAY") && list[0].area.w >= 640
+        let all = desktop()
+        assert all.w >= list[0].area.w && all.h >= list[0].area.h
+        let shot = grab(Area { x: list[0].area.x, y: list[0].area.y, w: 64, h: 32 }) ?? []
+        assert shot.len() == 64 * 32 * 4 && shot[3] == 255
+        assert grab(Area { x: 0, y: 0, w: 0, h: 5 }).is_none()
+    }
+}
+
+test "text becomes a picture" {
+    provide { ScreenSys } {
+        let (w, h, mask) = text_mask("Hello Žluťoučký", 24, true, 600) ?? (0, 0, [])
+        assert w > 100 && h > 20 && h < 60 && mask.len() == w.to_u64() * h.to_u64()
+        let ink = [byte for byte in mask if byte > 200].len()
+        assert ink > 200 && ink < mask.len() / 2
+        let lines = text_mask("one two three four five six seven eight", 24, false, 120) ?? (0, 0, [])
+        assert lines.1 > 2 * h
+    }
+}
+
+priv fn shows_overlay() needs { ScreenSys, std.sys.Clock } {
+    let area = Area { x: 40, y: 40, w: 60, h: 50 }
+    let red: Vec<u8> = []
+    for _ in 0u64..60 * 50 {
+        red.append_move([255, 0, 0, 255])
+    }
+    let opened = open_overlay(.Glass, "BloodTray test")
+    assert opened.is_some()
+    if move opened is .Some(o) {
+        let shown = o.show(area, red.view_of())
+        for _ in 0..20 {
+            let _ = pump()
+            std.sys.Clock.sleep(std.time.millis(20))
+        }
+        let shot = grab(area) ?? []
+        let wrong = o.show(area, [0u8, 0, 0, 0])
+        o.close()
+        assert shown && !wrong && shot.len() == red.len()
+        assert shot[0] > 200 && shot[1] < 60
+    }
+}
+
+priv fn shows_cover() needs { ScreenSys, std.sys.Clock } {
+    let under = ScreenSys.window_at(packed(300, 300))
+    let opened = open_cover()
+    assert opened.is_some()
+    if move opened is .Some(o) {
+        for _ in 0..25 {
+            let _ = pump()
+            std.sys.Clock.sleep(std.time.millis(20))
+        }
+        let shot = grab(Area { x: 100, y: 100, w: 200, h: 200 }) ?? [255]
+        let hit = ScreenSys.window_at(packed(300, 300))
+        o.close()
+        let bright: u64 = 0
+        for i in 0..shot.len() {
+            if i % 4 != 3 {
+                bright += shot[i].to_u64()
+            }
+        }
+        assert hit == under && bright == 0
+    }
+}
+
+test "the cursor moves, and hotkeys come to the thread that took them" {
+    provide { ScreenSys, std.sys.Host } {
+        assert ScreenSys.set_cursor(120, 130) != 0 && cursor() == (120, 130)
+        mouse_move(0, 0)
+        // F24, which nothing uses.
+        assert take_hotkey(7, 0, 0x87)
+        let _ = key_input(0x87, true, false)
+        let _ = key_input(0x87, false, false)
+        let pressed: Vec<u32> = []
+        for _ in 0..25 {
+            pressed.append_move(pump())
+            std.sys.Clock.sleep(std.time.millis(20))
+        }
+        drop_hotkey(7)
+        assert pressed == [7]
+    }
+}
+
+test "the curves of a monitor can be read, or Windows says no" {
+    provide { std.Unsafe } { provide { ScreenSys, NvidiaSys } {
+        assert gamma_ramp(r"\\.\NOTHING").is_none()
+        if gamma_ramp(monitors()[0].name) is .Some(ramp) {
+            assert ramp.len() == 768 && set_gamma_ramp(monitors()[0].name, ramp.clone())
+        }
+        // There is no such card in most computers that run this.
+        assert vibrance(r"\\.\NOTHING").is_none()
+    } }
+}
+
+priv fn shows_frame() needs { ScreenSys, std.sys.Clock } {
+    for one in windows() {
+        assert is_window(one.handle) && !one.title.is_empty() && one.area.w > 0
+    }
+    assert !is_window(1)
+    let opened = open_frame()
+    assert opened.is_some()
+    if move opened is .Some(o) {
+        o.surround(Area { x: 100, y: 100, w: 80, h: 60 })
+        for _ in 0..20 {
+            let _ = pump()
+            std.sys.Clock.sleep(std.time.millis(20))
+        }
+        let shot = grab(Area { x: 98, y: 98, w: 1, h: 1 }) ?? [0, 0, 0, 0]
+        o.close()
+        assert shot == [84, 214, 146, 255]
+    }
+    assert copy_picture([1, 2, 3], 1, 2, [9u8, 8, 7, 255, 1, 2, 3, 255]) && !copy_picture([], 2, 2, [])
+}
+
+// One after the other, because each of them covers what the next one looks at.
+test "windows over the others: a picture, a cover for recorders and a frame" {
+    provide { ScreenSys, std.sys.Host } {
+        shows_overlay()
+        shows_frame()
+        shows_cover()
+    }
+}
+
+test "a text goes to the clipboard and back" {
+    provide { ScreenSys, std.sys.Host } {
+        let before = clipboard_text() ?? ""
+        let turn = clipboard_turn()
+        for text in ["Žluťoučký kůň 🙂\r\nsecond line", before] {
+            // Another program may look at it at the same moment.
+            let done = false
+            for _ in 0u64..40 {
+                if copy_text(text) && clipboard_text() == .Some(text.clone()) {
+                    done = true
+                    break
+                }
+                std.sys.Clock.sleep(std.time.millis(25))
+            }
+            assert done
+        }
+        assert clipboard_turn() != turn
+    }
+}

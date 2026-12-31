@@ -57,7 +57,7 @@ priv fn open_photo_tool(s: State) -> bool {
 
 /// Whether the open page takes a file.
 priv fn takes_file(s: State) -> bool {
-    s.page == .Tool && (open_file_tool(s) || open_photo_tool(s))
+    s.page == .Tool && (open_file_tool(s) || open_photo_tool(s) || kit_drop(s).is_some())
 }
 
 /// Opens the picture `path` on the page of a photo tool.
@@ -111,6 +111,8 @@ priv fn take_loaded(mut s: State, move loaded: Loaded) -> Option<Vec<Ask>> {
         }
         .Thumb { .. } => return .None,
         .Renamed(failed) => return .Some(renamed(mut s, failed)),
+        .Missing(id, helpers) => return .Some(update(mut s, .Missing(id, move helpers))),
+        .Update { repo, found } => return update_came(mut s, repo, move found),
         .Recycled { all, failed, why } => return .Some(recycled(mut s, all, failed, why)),
     }
     .Some([])
@@ -297,12 +299,6 @@ priv fn keep_time(mut s: State) {
 
 /// What there is to show in a window of this size, if a picture is open.
 priv fn look_key(s: State, width: f32, height: f32, dots: f32) -> Option<LookKey> {
-    if s.page == .Tool && area_of(open_id(s)) == .Some(.Desk) {
-        return desk_look_key(s, width, height, dots)
-    }
-    if s.page == .Tool && area_of(open_id(s)) == .Some(.Link) {
-        return link_look_key(s, width, dots)
-    }
     if s.page == .Library && s.shelf.look.photo.is_some() {
         let (w, h) = view_room(s)
         let room = room_of(s.shelf.look, w, h)
@@ -326,12 +322,6 @@ priv fn look_key(s: State, width: f32, height: f32, dots: f32) -> Option<LookKey
 
 /// The picture that `key` stands for.
 priv fn look_picture(s: State, key: LookKey) -> Option<image.Image> {
-    if s.page == .Tool && area_of(open_id(s)) == .Some(.Desk) {
-        return desk_look_picture(s, key)
-    }
-    if s.page == .Tool && area_of(open_id(s)) == .Some(.Link) {
-        return link_look_picture(s, key)
-    }
     let .Some(photo) = (if s.page == .Library { s.shelf.look.photo } else { s.form.look.photo }) else { return .None }
     .Some(desk_seen_through(photo, key))
 }

@@ -15,19 +15,17 @@ button,a{font:inherit;font-weight:650;border:0;text-decoration:none;background:#
 button{background:#d20a22;color:#f7f7fa;width:100%}button:disabled{opacity:.55}
 .row{border-top:1px solid #32323a;padding:14px 0 4px;margin-top:12px}.row div,#status{overflow-wrap:anywhere;min-width:0}
 a{font-size:14px;flex-shrink:0}progress{width:100%;margin-top:16px;accent-color:#d20a22}#status{white-space:pre-line}
-#cancel{background:#35353d;color:inherit;margin-top:8px}#network{color:#ffb254}#queue{overflow-wrap:anywhere}
-body{background:radial-gradient(ellipse at 20% 0%,#2a1218,transparent 340px),#0b0b0e}
+#cancel{background:#35353d;color:inherit;margin-top:8px}#network{color:#efc586}#queue{overflow-wrap:anywhere}
+body{background:radial-gradient(ellipse at 20% 0%,#2a1218,transparent 340px),#0d0e13}
 header{margin-bottom:20px}#clock{background:#34161c;border:1px solid #5a2530;padding:6px 12px;border-radius:20px}
-section{background:linear-gradient(145deg,#19191d,#131316);border-color:#28282e;border-radius:21px;box-shadow:0 10px 24px #0002}
+section{background:linear-gradient(145deg,#1d2027,#15171e);border-color:#30343e;border-radius:21px;box-shadow:0 10px 24px #0002}
 h2{display:flex;align-items:center;gap:10px;font-size:17px}
-h2:before{display:grid;place-items:center;width:34px;height:34px;background:#34161c;color:#ff6879;border-radius:12px;font-size:21px;content:"↗"}
-#from:before{content:"↙";color:#ff6879;background:#34161c}
-#noteTitle:before{content:"T";font-size:16px}
-button,a{border-radius:14px}a{background:#212126;color:#f7f7fa}
+h2:before{display:grid;place-items:center;width:34px;height:34px;background:#34161c;color:#ff8795;border-radius:12px;font-size:21px;content:"↗"}
+#from:before{content:"↙";color:#afbaff;background:#2c2f47}
+button,a{border-radius:14px}a{background:#292c38;color:#c1caff}
 button:active,a:active{filter:brightness(.85)}
-#draft{background:#0b0b0e;border:1px solid #28282e;border-radius:12px;color:white;min-height:84px}
 </style>
-<header><strong>BloodTray</strong><span id="clock"></span></header>
+<header><strong>✥ &nbsp;BloodTray</strong><span id="clock"></span></header>
 <section>
 <h2 id="to"></h2>
 <input type="file" id="pick" multiple hidden>
@@ -42,18 +40,10 @@ button:active,a:active{filter:brightness(.85)}
 <p id="network" role="status"></p>
 <div id="list"></div>
 </section>
-<section id="notes" hidden><h2 id="noteTitle"></h2>
-<p id="incoming" style="overflow-wrap:anywhere;white-space:pre-wrap"></p><button id="copyNote"></button>
-<textarea id="draft" maxlength="16000" style="width:100%;margin:16px 0;padding:10px;font:inherit"></textarea>
-<button id="pushNote"></button><p role="status" id="noteStatus"></p></section>
 <footer id="note"></footer>
 <script>
 'use strict';
 const base=globalThis.location?.pathname||'';
-if(base.includes('/p/'))try{
- const {path,entry}=JSON.parse(sessionStorage.getItem('bloodtray-entry'));
- if(path===base&&/^\/open\/[a-f0-9]{32}\/$/.test(entry))window.history.replaceState(null,'',entry);
-}catch{}
 const by=id=>document.getElementById(id);
 const cz=/^cs/i.test(navigator.language),t=(a,b)=>cz?a:b;
 document.documentElement.lang=cz?'cs':'en';
@@ -63,20 +53,6 @@ by('send').textContent=t('Vybrat a poslat soubory','Choose files to send');
 by('note').textContent=t('Výběr z PC se obnovuje automaticky. Nech stránku otevřenou. Limit je 2 GB na soubor a 8 GB za relaci.','Files from the PC refresh automatically. Keep this page open. Up to 2 GB per file and 8 GB per session.');
 by('cancel').textContent=t('Zrušit zbývající přenosy','Cancel remaining uploads');
 const closed=t('Spojení skončilo. Načti nový QR kód.','Session closed. Scan a new QR code.');
-by('noteTitle').textContent=t('Text a odkazy','Text and links');
-by('copyNote').textContent=t('Zkopírovat','Copy');
-by('pushNote').textContent=t('Poslat do PC','Send to PC');
-by('copyNote').onclick=async()=>{
- try{await navigator.clipboard.writeText(by('incoming').textContent);by('noteStatus').textContent=t('Zkopírováno','Copied')}
- catch{by('noteStatus').textContent=t('Označ a zkopíruj text.','Select and copy the text.')}
-};
-by('pushNote').onclick=async()=>{
- try{
-  const r=await fetch(base+'note',{method:'POST',headers:{'X-BloodTray':'1'},body:by('draft').value});
-  if(!r.ok)throw Error();
-  by('noteStatus').textContent=t('Odesláno','Sent');
- }catch{by('noteStatus').textContent=t('Přenos selhal','Transfer failed')}
-};
 let until=0, revision=0, polling=false, stopped=false, timer;
 function tick(){
  if(!until||stopped)return;
@@ -86,7 +62,7 @@ function tick(){
 }
 function render(files){
  const list=by('list');
- list.textContent=files.length?'':t('Přidej soubory v BloodTrayu. Objeví se tady.','Add files in BloodTray and they will appear here.');
+ list.textContent=files.length?'':t('Přidej soubory v BloodTray. Objeví se tady.','Add files in BloodTray and they will appear here.');
  for(const f of files){
   const row=document.createElement('div'),name=document.createElement('div'),link=document.createElement('a'),size=document.createElement('small');
   row.className='row';name.textContent=f.name;
@@ -108,11 +84,6 @@ async function connect(){
   until=Date.now()+data.seconds*1000;
   by('network').textContent='';
   by('send').disabled=false;
-  if(typeof data.portal==='string'){
-   by('notes').hidden=false;
-   by('copyNote').hidden=!data.portal;
-   if(by('incoming').textContent!==data.portal)by('incoming').textContent=data.portal;
-  }
   if(data.files){render(data.files);revision=data.revision}
   tick();
  }catch{
@@ -148,7 +119,7 @@ function pump(){
    active.delete(x);done++;
    let saved;
    if(x.status===201)try{saved=JSON.parse(x.responseText).name}catch{}
-   const reason=cancelled?t('Zrušeno','Cancelled'):x.status===413?t('Překročen limit.','Limit exceeded.'):x.status===507?t('Na disku PC není místo.','The disk of the PC is full.'):t('Ověř přijetí na PC.','Check receipt on the PC.');
+   const reason=cancelled?t('Zrušeno','Cancelled'):x.status===413?t('Překročen limit.','Limit exceeded.'):t('Ověř přijetí na PC.','Check receipt on the PC.');
    history.unshift(saved?'✓ '+saved:'× '+file.name+' · '+reason);
    history.length=Math.min(12,history.length);
    by('status').textContent=history.join('\n');

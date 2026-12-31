@@ -1,0 +1,209 @@
+namespace bloodtray.win
+
+// What the tools need of Windows and the standard library does not have, called from Blood directly.
+
+/// The functions of Windows itself. Text goes in as UTF-16 that ends with a zero, a handle is a number,
+/// and a pointer that is always null here is written as a number too.
+pub shareable extern service WinSys {
+    fn logical_drives() -> u32 = "GetLogicalDrives"
+    fn drive_type(@ptr root: [u16]) -> u32 = "GetDriveTypeW"
+    fn disk_space(@ptr root: [u16], mut free: u64, mut whole: u64, all_free: u64) -> i32 = "GetDiskFreeSpaceExW"
+    fn attributes(@ptr path: [u16]) -> u32 = "GetFileAttributesW"
+    fn move_file(@ptr from: [u16], @ptr to: [u16], flags: u32) -> i32 = "MoveFileExW"
+    fn find_first(@ptr path: [u16], level: i32, @ptr mut found: [u16], search: i32, filter: u64, flags: u32) -> u64 = "FindFirstFileExW"
+    fn find_next(search: u64, @ptr mut found: [u16]) -> i32 = "FindNextFileW"
+    fn find_close(search: u64) -> i32 = "FindClose"
+    fn shell_execute(window: u64, @ptr verb: [u16], @ptr file: [u16], @ptr args: [u16], folder: u64, how: i32) -> u64 = "ShellExecuteW"
+    fn open_key(root: u64, @ptr path: [u16], options: u32, access: u32, mut key: u64) -> i32 = "RegOpenKeyExW"
+    fn enum_key(key: u64, index: u32, @ptr mut name: [u16], mut len: u32, reserved: u64, class: u64, class_len: u64, time: u64) -> i32 = "RegEnumKeyExW"
+    fn get_text(key: u64, sub: u64, @ptr name: [u16], flags: u32, kind: u64, @ptr mut out: [u16], mut bytes: u32) -> i32 = "RegGetValueW"
+    fn close_key(key: u64) -> i32 = "RegCloseKey"
+    fn tcp_table(@ptr mut table: [u32], mut bytes: u32, sorted: i32, family: u32, class: i32, reserved: u32) -> u32 = "GetExtendedTcpTable"
+    fn udp_table(@ptr mut table: [u32], mut bytes: u32, sorted: i32, family: u32, class: i32, reserved: u32) -> u32 = "GetExtendedUdpTable"
+    fn adapter_table(@ptr mut table: [u32], mut bytes: u32, sorted: i32) -> u32 = "GetIfTable"
+}
+
+/// `text` as Windows takes it.
+priv fn wide(text: str) -> Vec<u16> {
+    let out = std.utf16.utf8_to_utf16(text)
+    out.push(0)
+    out
+}
+
+/// The text in `units` up to the first zero.
+priv fn narrow(units: [u16]) -> str {
+    let end = units.find_index({ unit => unit == 0 }) ?? units.len()
+    std.utf16.utf16_to_utf8_lossy(units[..end])
+}
+
+/// The fixed and the removable drives, such as `C:`.
+pub fn drives() -> Vec<str> needs { WinSys } {
+    let mask = WinSys.logical_drives()
+    let list: Vec<str> = []
+    for i in 0u8..26 {
+        if mask >> i.to_u32() & 1 == 1 {
+            let name = std.text.from_utf8_lossy([65 + i, 58])
+            let kind = WinSys.drive_type(wide("$name\\").view_of())
+            if kind == 2 || kind == 3 {
+                list.push(name)
+            }
+        }
+    }
+    list
+}
+
+/// The free and all bytes of the drive that holds the folder `path`.
+pub fn space(path: str) -> Option<(u64, u64)> needs { WinSys } {
+    let (free, whole) = (0u64, 0u64)
+    if WinSys.disk_space(wide(path).view_of(), mut free, mut whole, 0) == 0 { .None } else { .Some((free, whole)) }
+}
+
+/// The attributes of a file or folder, as Windows numbers them.
+pub fn attributes(path: str) -> Option<u32> needs { WinSys } {
+    let found = WinSys.attributes(wide(path).view_of())
+    if found == 0xFFFF_FFFF { .None } else { .Some(found) }
+}
+
+/// Hidden, of the system, a link, or kept only in the cloud.
+pub fn is_special(attributes: u32) -> bool {
+    attributes & (0x2 | 0x4 | 0x400 | 0x1000) != 0
+}
+
+/// A thing in a folder, with what Windows says of it at once.
+@derive(Eq)
+pub struct Found {
+    pub name: str,
+    pub is_folder: bool = false,
+    /// It leads somewhere else, so it is not part of what is here.
+    pub is_link: bool = false,
+    pub size: u64 = 0,
+}
+
+/// What is in the folder `path`, or none if it cannot be read. Much faster than to ask for each file.
+pub fn look_in(path: str) -> Option<Vec<Found>> needs { WinSys } {
+    // The words of WIN32_FIND_DATAW: attributes, three times, the size, two spare ones, then the name.
+    let data = Vec.filled<u16>(296, 0)
+    // Long paths need the prefix.
+    let whole = if path.starts_with(r"\\") { path.clone() } else { "\\\\?\\$path" }
+    let pattern = if whole.ends_with("\\") { "$whole*" } else { "$whole\\*" }
+    let search = WinSys.find_first(wide(pattern).view_of(), 1, mut data, 0, 0, 2)
+    if search == 0xFFFF_FFFF_FFFF_FFFF {
+        return .None
+    }
+    let list: Vec<Found> = []
+    loop {
+        let name = narrow(data[22..282])
+        if name != "." && name != ".." {
+            let attributes = data[0].to_u32() | data[1].to_u32() << 16
+            let size = data[16].to_u64() | data[17].to_u64() << 16 | data[14].to_u64() << 32 | data[15].to_u64() << 48
+            let is_folder = attributes & 0x10 != 0
+            list.push(Found { name, is_folder, is_link: attributes & 0x400 != 0, size: if is_folder { 0 } else { size } })
+        }
+        if WinSys.find_next(search, mut data) == 0 {
+            break
+        }
+    }
+    let _ = WinSys.find_close(search)
+    .Some(list)
+}
+
+/// Gives a file another name on the same drive. Never puts it in the place of another.
+pub fn move_new(from: str, to: str) -> bool needs { WinSys } {
+    WinSys.move_file(wide(from).view_of(), wide(to).view_of(), 0) != 0
+}
+
+/// Opens a file, a folder, a program or an address as a double click would.
+pub fn shell(target: str, args: str) -> bool needs { WinSys } {
+    WinSys.shell_execute(0, wide("open").view_of(), wide(target).view_of(), wide(args).view_of(), 0, 1) > 32
+}
+
+/// Runs a program as an administrator, after Windows has asked the user. False if they said no.
+pub fn shell_as_admin(program: str, args: str) -> bool needs { WinSys } {
+    WinSys.shell_execute(0, wide("runas").view_of(), wide(program).view_of(), wide(args).view_of(), 0, 0) > 32
+}
+
+/// An installed program, as the registry lists it.
+@derive(Eq)
+pub struct Installed {
+    pub id: str,
+    pub name: str,
+    pub publisher: str,
+    pub version: str,
+    /// What the registry says of its folder, its icon and how to remove it.
+    pub location: str,
+    pub icon: str,
+    pub command: str,
+    pub kilobytes: u32,
+    /// The name of its key, if Windows Installer put it there.
+    pub msi: str,
+}
+
+priv const KEY_READ: u32 = 0x20019
+priv const LOCAL_MACHINE: u64 = 0xFFFF_FFFF_8000_0002
+priv const CURRENT_USER: u64 = 0xFFFF_FFFF_8000_0001
+
+priv fn key_text(key: u64, name: str) -> str needs { WinSys } {
+    let out = Vec.filled<u16>(4096, 0)
+    let bytes: u32 = 8192
+    // Text, also with the names of variables, which Windows fills in.
+    if WinSys.get_text(key, 0, wide(name).view_of(), 0x2 | 0x4, 0, mut out, mut bytes) != 0 {
+        return ""
+    }
+    narrow(out.view_of()).trim()
+}
+
+priv fn key_number(key: u64, name: str) -> u32 needs { WinSys } {
+    let out: Vec<u16> = [0, 0]
+    let bytes: u32 = 4
+    if WinSys.get_text(key, 0, wide(name).view_of(), 0x10, 0, mut out, mut bytes) != 0 {
+        return 0
+    }
+    out[0].to_u32() | out[1].to_u32() << 16
+}
+
+/// The programs that Windows can remove, by name.
+pub fn installed() -> Vec<Installed> needs { WinSys } {
+    let list: Vec<Installed> = []
+    let branch = wide(r"Software\Microsoft\Windows\CurrentVersion\Uninstall")
+    let places: Vec<(u64, u32)> = [(LOCAL_MACHINE, 0x100), (LOCAL_MACHINE, 0x200), (CURRENT_USER, 0)]
+    for n in 0..places.len() {
+        let place = places[n]
+        let base: u64 = 0
+        if WinSys.open_key(place.0, branch.view_of(), 0, KEY_READ | place.1, mut base) != 0 {
+            continue
+        }
+        for i in 0u32..65536 {
+            let name = Vec.filled<u16>(512, 0)
+            let len: u32 = 512
+            if WinSys.enum_key(base, i, mut name, mut len, 0, 0, 0, 0) != 0 {
+                break
+            }
+            let key: u64 = 0
+            if WinSys.open_key(base, name.view_of(), 0, KEY_READ | place.1, mut key) != 0 {
+                continue
+            }
+            let title = key_text(key, "DisplayName")
+            let hidden = key_number(key, "SystemComponent") != 0 || key_number(key, "NoRemove") != 0 || !key_text(key, "ParentKeyName").is_empty()
+            let command = key_text(key, "UninstallString")
+            let code = narrow(name.view_of())
+            let msi = if key_number(key, "WindowsInstaller") == 1 && code.starts_with("{") && code.len() == 38 { code.clone() } else { "" }
+            if !title.is_empty() && !hidden && (!command.is_empty() || !msi.is_empty()) {
+                list.push(Installed {
+                    id: "$n:$code",
+                    name: title,
+                    publisher: key_text(key, "Publisher"),
+                    version: key_text(key, "DisplayVersion"),
+                    location: key_text(key, "InstallLocation"),
+                    icon: key_text(key, "DisplayIcon"),
+                    command,
+                    kilobytes: key_number(key, "EstimatedSize"),
+                    msi,
+                })
+            }
+            let _ = WinSys.close_key(key)
+        }
+        let _ = WinSys.close_key(base)
+    }
+    list.sort_by_key { one => one.name.lower() }
+    list
+}

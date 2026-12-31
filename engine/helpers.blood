@@ -63,44 +63,10 @@ priv fn node() -> Helper {
     }
 }
 
-/// WinDivert, the driver that lets the limiter hold packets back. The digests are QUANT's.
-priv fn windivert() -> Helper {
-    let inner = "WinDivert-2.2.2-A"
-    Helper {
-        name: "WinDivert 2.2.2",
-        site: "github.com/basil00/WinDivert",
-        size: 405_137,
-        folder: "WinDivert-2.2.2",
-        address: "https://github.com/basil00/WinDivert/releases/download/v2.2.2/$inner.zip",
-        digest: "63cb41763bb4b20f600b6de04e991a9c2be73279e317d4d82f237b150c5f3f15",
-        packed: true,
-        files: [
-            ("$inner/x64/WinDivert.dll", "c1e060ee19444a259b2162f8af0f3fe8c4428a1c6f694dce20de194ac8d7d9a2"),
-            ("$inner/x64/WinDivert64.sys", "8da085332782708d8767bcace5327a6ec7283c17cfb85e40b03cd2323a90ddc2"),
-        ],
-    }
-}
-
-/// The tools that join the PC and a phone, or a file and somebody elsewhere: Node.js runs their servers.
-priv const LINKED: [str; 8] = ["phone", "filelink", "wifimic", "wificam", "touchpad", "clipboard", "second", "speaker"]
-
-priv fn is_linked(kind: str) -> bool {
-    for one in LINKED {
-        if one == kind {
-            return true
-        }
-    }
-    false
-}
-
 /// What the tool `kind` needs from the internet before it can work. Of the downloads only YouTube's need
 /// Node.js.
 pub fn helpers_for(kind: str) -> Vec<Helper> {
-    if kind == "limiter" {
-        [windivert()]
-    } else if is_linked(kind) {
-        [node()]
-    } else if kind.starts_with("yt") && is_download(kind) {
+    if kind.starts_with("yt") && is_download(kind) {
         [ytdlp(), node()]
     } else if is_download(kind) {
         [ytdlp()]
@@ -199,19 +165,4 @@ priv fn fetch_helper(helper: Helper, programs: Programs, cancel: std.sync.Shared
     for (name, _) in kept {
         std.sys.Fs.rename(join(unpacked, name), join(home, name))?
     }
-}
-
-/// Where Node.js is once it has been fetched.
-pub fn node_program(programs: Programs) -> str {
-    join(home_of(node(), programs), NODE)
-}
-
-/// Where the driver of the limiter is once it has been fetched.
-pub fn driver_folder(programs: Programs) -> str {
-    home_of(windivert(), programs)
-}
-
-/// The files of that driver with their digests, the DLL first.
-pub fn driver_files() -> Vec<(str, str)> {
-    kept_files(windivert())
 }

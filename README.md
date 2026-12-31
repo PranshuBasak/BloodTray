@@ -59,20 +59,30 @@ What else some tools need:
   newer `onnxruntime.dll` in `tools\` goes before it.
 - Voice Split downloads the Spleeter models (49 MB) from GitHub the first time, checks them, and
   keeps them in `%APPDATA%\BloodTray\Models`.
-- The downloads fetch [yt-dlp](https://github.com/yt-dlp/yt-dlp), and for YouTube [Node.js](https://nodejs.org), which
-  the phone tools use too. The limiter fetches the driver [WinDivert](https://github.com/basil00/WinDivert) and asks for
-  administrator rights. Each is fetched once, after a click, in a fixed version whose SHA-256 is checked, and is kept
-  in `%APPDATA%\BloodTray\Tools`.
-- As a microphone for other programs the phone, and the voice changer, need [VB-CABLE](https://vb-audio.com/Cable/); as a
-  camera the phone needs [OBS Studio](https://obsproject.com).
-- Restoring deleted files uses Microsoft's
-  [Windows File Recovery](https://apps.microsoft.com/detail/9n26s50ln705).
+- The downloads fetch [yt-dlp](https://github.com/yt-dlp/yt-dlp), and for YouTube [Node.js](https://nodejs.org). The
+  limiter fetches the signed driver [WinDivert](https://github.com/basil00/WinDivert) and asks for an administrator's
+  consent at every start; an antivirus or Memory integrity may block it. Each is fetched once, after a click, in a fixed
+  version whose SHA-256 is checked. Download only what you have the right to.
+- As a microphone for other programs the phone, and the voice changer, need a virtual cable such as
+  [VB-CABLE](https://vb-audio.com/Cable/); as a camera the phone needs [OBS Studio](https://obsproject.com). The voice
+  models are those of [w-okada](https://github.com/w-okada/voice-changer), if you run it.
+- The phone needs only its browser and the same Wi-Fi. Nobody vouches for the certificate of a computer at
+  home, so the browser warns once; BloodTray shows its fingerprint to compare. The encryption comes from
+  Blood's own `tls` package, which is young and was not audited: use the phone tools at home, not on a
+  network of strangers. Phone files goes without encryption, under a secret address that ends by itself.
 - Word, Excel and PowerPoint files become PDF through [LibreOffice](https://www.libreoffice.org), and
   PDFs get smaller through [Ghostscript](https://ghostscript.com), if you have them installed.
 - Text in PDFs is read with the languages that Windows has for it (Settings > Time & language).
 
 What goes online, and when, is on the [privacy page](https://bloodtray.pranshubasak.site/privacy). In short: only the tools
 that need it, only when they are used, and nothing is reported to anyone.
+
+## Updates
+
+Under Settings, BloodTray looks for a newer release in a GitHub repository, only when you ask or if you switch the
+daily check on. It is the one that the release was built in, and you can enter any other as `owner/name`. The setup it
+downloads is checked against the SHA-256 that GitHub gives for it before it runs. An update from another repository
+runs that author's program, so enter only one you trust.
 
 ## Set up
 
@@ -112,8 +122,8 @@ usual `Downloads\QUANT` is not.
 
 ## Known limits
 
-- Screen recording, the phone tools and the limiter have run on few PCs so far. What was tried and what was not is in the
-  reports `docs/superpowers/plans/2026-12-29-area-*.md`.
+- The tools for the screen, the sound, the phone and the network were tried by tests on a Windows server, which has no
+  graphics card, microphone or phone. They have not run on many real PCs yet.
 - The version of yt-dlp is fixed. When a platform changes, a download can fail until a new version of BloodTray.
 - A crash during a job ends the app at once, and can leave a `.bloodtray-<number>` folder with an
   unfinished file in the output folder. A start removes such folders once they are a day old.
@@ -130,17 +140,19 @@ tools\b.cmd blood test pictures
 tools\b.cmd blood test vision
 tools\b.cmd blood test engine
 tools\b.cmd blood test host
-tools\b.cmd blood test online
-tools\b.cmd blood test files
-tools\b.cmd blood test desk
-tools\b.cmd blood test record
-tools\b.cmd blood test sound
-tools\b.cmd blood test link
 tools\b.cmd blood test app
+tools\b.cmd blood test win
+tools\b.cmd blood test kit --timeout=300
 ```
 
 `tools\b.cmd` runs a command with the compiler and SDK paths set, so run every `blood` command
-through it. The `engine` and `app` tests run the ffmpeg on `PATH`.
+through it. The `engine`, `app` and `kit` tests run the ffmpeg on
+`PATH`. The `kit` tests move the mouse and record the screen. With `BLOODTRAY_ONLINE=1` some tests use the internet, a
+virtual sound cable and, as an administrator, the driver of the speed limiter.
+
+`.github/workflows/windows.yml` runs all of this on every push. A tag such as `v1.1.0-preview` also builds the zip and
+the setup, tries the setup out, and publishes both as a release of the repository that the tag is in, with the notes
+from `docs/releases`.
 
 ## License
 

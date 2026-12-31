@@ -95,9 +95,9 @@ priv fn draw_tool(s: State, mut v: ui.View<Msg>, compact: bool, room: f32) {
                 "contrast" | "shades" | "gradient" => draw_studio(s, mut v, compact, width),
                 "symbols" => draw_symbols(s, mut v, compact, width),
                 "finder" | "palette" | "imageinfo" => draw_photo(s, mut v, compact, width),
-                _ => if area_of(id).is_some() {
-                    draw_area_page(s, mut v, id, compact, width)
-                } else if is_file_tool(s.tools[s.tool]) || open_text_job(s) {
+                _ if is_kit_tool(id) => draw_kit(s, mut v, compact, width),
+                _ if open_address_job(s) => draw_download(s, mut v, compact, width),
+                _ => if is_file_tool(s.tools[s.tool]) || open_text_job(s) {
                     draw_job(s, mut v, compact, width)
                 } else {
                     draw_text_tool(s, mut v, compact, width)

@@ -25,73 +25,6 @@ priv const SELECT_TRIES: u8 = 10
 /// The exit status when the window cannot be opened.
 priv const NO_WINDOW: u8 = 2
 
-/// The channels to and from the workers of the areas.
-priv struct Lines {
-    priv online: view std.sync.Channel<OnlineOrder>,
-    priv online_news: view std.sync.Channel<OnlineMsg>,
-    priv files: view std.sync.Channel<FilesOrder>,
-    priv files_news: view std.sync.Channel<FilesMsg>,
-    priv desk: view std.sync.Channel<DeskOrder>,
-    priv desk_news: view std.sync.Channel<DeskMsg>,
-    priv record: view std.sync.Channel<RecordOrder>,
-    priv record_news: view std.sync.Channel<RecordMsg>,
-    priv sound: view std.sync.Channel<SoundOrder>,
-    priv sound_news: view std.sync.Channel<SoundMsg>,
-    priv link: view std.sync.Channel<LinkOrder>,
-    priv link_news: view std.sync.Channel<LinkMsg>,
-}
-
-priv fn close_lines(lines: Lines) {
-    std.sync.Channel.close(lines.online)
-    std.sync.Channel.close(lines.files)
-    std.sync.Channel.close(lines.desk)
-    std.sync.Channel.close(lines.record)
-    std.sync.Channel.close(lines.sound)
-    std.sync.Channel.close(lines.link)
-}
-
-/// What the areas have to tell the pages, from their workers and from Windows.
-priv fn area_news(mut s: State, lines: Lines) -> Vec<Msg> needs { bloodtray.online.OnlineSys, bloodtray.files.FilesSys, bloodtray.desk.DeskSys, bloodtray.record.RecordSys, bloodtray.sound.SoundSys } {
-    let news: Vec<Msg> = []
-    news.append_move(online_turn(mut s))
-    loop {
-        let came = lines.online_news.try_recv()
-        let .Ok(came) = move came else { break }
-        news.push(.Online(move came))
-    }
-    news.append_move(files_turn(mut s))
-    loop {
-        let came = lines.files_news.try_recv()
-        let .Ok(came) = move came else { break }
-        news.push(.Files(move came))
-    }
-    news.append_move(desk_turn(mut s))
-    loop {
-        let came = lines.desk_news.try_recv()
-        let .Ok(came) = move came else { break }
-        news.push(.Desk(move came))
-    }
-    news.append_move(record_turn(mut s))
-    loop {
-        let came = lines.record_news.try_recv()
-        let .Ok(came) = move came else { break }
-        news.push(.Record(move came))
-    }
-    news.append_move(sound_turn(mut s))
-    loop {
-        let came = lines.sound_news.try_recv()
-        let .Ok(came) = move came else { break }
-        news.push(.Sound(move came))
-    }
-    news.append_move(link_turn(mut s))
-    loop {
-        let came = lines.link_news.try_recv()
-        let .Ok(came) = move came else { break }
-        news.push(.Link(move came))
-    }
-    news
-}
-
 /// What the loop keeps from turn to turn.
 priv struct Program {
     priv state: State,
@@ -114,26 +47,24 @@ priv struct Program {
 }
 
 pub fn main() -> u8 {
-    provide { ui.WindowHost, bloodtray.host.HostSys, bloodtray.vision.VisionSys, bloodtray.online.OnlineNative, bloodtray.online.OnlineSys.Live, bloodtray.files.FilesSys, bloodtray.desk.DeskSys, bloodtray.record.RecordSys, bloodtray.sound.SoundNative, bloodtray.sound.SoundSys.Live, bloodtray.link.LinkNative, bloodtray.link.LinkSys.Live, std.sys.Host, std.tasks.PoolTasks } {
+    // The driver of NVIDIA is called through addresses that it gives itself, which only `Unsafe` allows.
+    provide { std.Unsafe } { provide { ui.WindowHost, bloodtray.host.HostSys, bloodtray.vision.VisionSys, bloodtray.win.ComSys, bloodtray.win.DivertSys, bloodtray.win.NvidiaSys, bloodtray.win.SoundSys, bloodtray.win.ScreenSys, bloodtray.win.WinSys, std.sys.Host, std.tasks.PoolTasks } {
         let args = std.os.args()
         if bloodtray.engine.is_work(args) {
             // A child of this app that works on one file, and has no window.
             bloodtray.engine.work(args)
-        } else if bloodtray.online.is_limiter(args) {
-            // A copy with administrator rights that only limits or measures, and has no window.
-            bloodtray.online.limit_apart(args, bloodtray.engine.driver_files())
-        } else if bloodtray.desk.is_watch(args) {
-            // A child of this app that puts a display back when the app is gone.
-            desk_watch(args)
+        } else if bloodtray.kit.is_shaper(args) {
+            // A child as an administrator that slows the network down, without a window too.
+            bloodtray.kit.shape(args)
         } else {
             launch(render_only(args), args)
         }
-    }
+    } }
 }
 
 /// Starts the app and runs it to its end. `render` is a run that only saves a picture: it is not
 /// an instance of the app, so it takes no tray icon and writes no settings.
-priv fn launch(render: bool, args: Vec<str>) -> u8 needs { ui.WindowHost, bloodtray.host.HostSys, bloodtray.vision.VisionSys, bloodtray.online.OnlineSys, bloodtray.files.FilesSys, bloodtray.desk.DeskSys, bloodtray.record.RecordSys, bloodtray.sound.SoundSys, bloodtray.link.LinkSys, std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Random, std.sys.Stdio, std.tasks.Tasks } {
+priv fn launch(render: bool, args: Vec<str>) -> u8 needs { ui.WindowHost, bloodtray.host.HostSys, bloodtray.vision.VisionSys, bloodtray.win.ComSys, bloodtray.win.NvidiaSys, bloodtray.win.SoundSys, bloodtray.win.ScreenSys, bloodtray.win.WinSys, std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Process, std.sys.Random, std.sys.Stdio, std.tasks.Tasks } {
     // Before anything that touches the settings.
     if !render && !bloodtray.host.first_instance() {
         return 0
@@ -150,7 +81,7 @@ priv fn launch(render: bool, args: Vec<str>) -> u8 needs { ui.WindowHost, bloodt
     }
     let prefs = load_settings(places, english_for(bloodtray.host.display_language()))
     let program_path = (try std.sys.Process.self_path()).ok() ?? ""
-    let beside = (try std.path.parent_in(std.path.host_flavor(), program_path)).ok() ?? ""
+    let beside = program_folder()
     let assets = try {
         load_assets(inside(beside, "assets"))?
     } catch {
@@ -169,6 +100,7 @@ priv fn launch(render: bool, args: Vec<str>) -> u8 needs { ui.WindowHost, bloodt
     let pictured = pictured_page(args, assets.english)
     let state = State.new(if pictured.is_some() { picture_prefs() } else { move prefs }, assets.english.clone(), assets.czech.clone(), tray)
     state.default_folder = if render { places.results.clone() } else { results_home(places) }
+    state.origin = bloodtray.core.Origin { version: assets.origin.version.clone(), repo: assets.origin.repo.clone() }
     if !render {
         state.program = program_path.clone()
         state.autostart = keep_autostart(program_path)
@@ -180,11 +112,6 @@ priv fn launch(render: bool, args: Vec<str>) -> u8 needs { ui.WindowHost, bloodt
         // Nothing it asks for is needed for a picture.
         .Some(.Tool(tool)) => {
             let _ = open_tool(mut state, tool)
-            files_pictured(mut state)
-            desk_pictured(mut state, args)
-            sound_pictured(mut state)
-            link_pictured(mut state, args)
-            record_pictured(mut state, args)
         }
         .Some(.Images) => { state.category = IMAGES }
         .None => {}
@@ -195,6 +122,13 @@ priv fn launch(render: bool, args: Vec<str>) -> u8 needs { ui.WindowHost, bloodt
     let ended = std.sync.Channel.new<JobNews>(0)
     let loads = std.sync.Channel.new<LoadOrder>(0)
     let loaded = std.sync.Channel.new<Loaded>(0)
+    // A line to each of the tools that run in a task of their own, in the order of `kit_tools`.
+    let names = bloodtray.kit.kit_tools()
+    let kits: Vec<std.sync.Channel<bloodtray.kit.Order>> = []
+    for _ in names {
+        kits.push(std.sync.Channel.new<bloodtray.kit.Order>(0))
+    }
+    let told_by_kits = std.sync.Channel.new<(str, bloodtray.kit.News)>(0)
     let cancel: std.sync.Shared<std.sync.Atomic<u64>> = std.sync.Shared.new_atomic<u64>(0)
     let programs = bloodtray.engine.Programs {
         tools_dir: inside(beside, "tools"),
@@ -210,36 +144,29 @@ priv fn launch(render: bool, args: Vec<str>) -> u8 needs { ui.WindowHost, bloodt
     // A picture is taken without touching anything.
     let tidied = if render { "" } else { results_folder(program.state) }
     let quit: std.sync.Shared<std.sync.Atomic<u64>> = std.sync.Shared.new_atomic<u64>(0)
-    let online_orders = std.sync.Channel.new<OnlineOrder>(0)
-    let online_news = std.sync.Channel.new<OnlineMsg>(0)
-    let files_orders = std.sync.Channel.new<FilesOrder>(0)
-    let files_news = std.sync.Channel.new<FilesMsg>(0)
-    let desk_orders = std.sync.Channel.new<DeskOrder>(0)
-    let desk_news = std.sync.Channel.new<DeskMsg>(0)
-    let record_orders = std.sync.Channel.new<RecordOrder>(0)
-    let record_news = std.sync.Channel.new<RecordMsg>(0)
-    let sound_orders = std.sync.Channel.new<SoundOrder>(0)
-    let sound_news = std.sync.Channel.new<SoundMsg>(0)
-    let link_orders = std.sync.Channel.new<LinkOrder>(0)
-    let link_news = std.sync.Channel.new<LinkMsg>(0)
-    let lines = Lines {
-        online: online_orders,
-        online_news: online_news,
-        files: files_orders,
-        files_news: files_news,
-        desk: desk_orders,
-        desk_news: desk_news,
-        record: record_orders,
-        record_news: record_news,
-        sound: sound_orders,
-        sound_news: sound_news,
-        link: link_orders,
-        link_news: link_news,
-    }
     let places_of_loader = LoadPlaces {
-        programs: bloodtray.engine.Programs { tools_dir: programs.tools_dir.clone() },
+        programs: bloodtray.engine.Programs {
+            tools_dir: programs.tools_dir.clone(),
+            system_dir: programs.system_dir.clone(),
+            downloads_dir: programs.downloads_dir.clone(),
+        },
         // A run that only pictures a page leaves the folder of the settings alone.
         thumbs: if render { inside(programs.temp, "bloodtray-picture") } else { inside(if places.data.is_empty() { programs.temp.clone() } else { places.data.clone() }, "thumbs") },
+    }
+    let folders: Map<str, str> = Map.new()
+    for name in bloodtray.kit.folder_names() {
+        if std.sys.Env.var(name) is .Some(path) {
+            folders.insert(name.clone(), path.clone())
+        }
+    }
+    let places_of_kits = bloodtray.kit.Places {
+        programs: programs.clone(),
+        data: places.data.clone(),
+        results: results_folder(program.state),
+        home: std.sys.Env.var("USERPROFILE") ?? "",
+        beside: beside.clone(),
+        folders,
+        still: render,
     }
     let now = std.sys.Clock.wall().ns
     let status = scope {
@@ -250,23 +177,17 @@ priv fn launch(render: bool, args: Vec<str>) -> u8 needs { ui.WindowHost, bloodt
             work(orders, ended, cancel, programs)
         }
         let loader = fork { load(loads, loaded, places_of_loader, quit) }
-        let online = fork { online_work(online_orders, online_news, programs, quit) }
-        let files = fork { files_work(files_orders, files_news, programs, quit) }
-        let desk = fork { desk_work(desk_orders, desk_news, programs, quit) }
-        let record = fork { record_work(record_orders, record_news, programs, quit) }
-        let sound = fork { sound_work(sound_orders, sound_news, programs, quit) }
-        let link = fork { link_work(link_orders, link_news, programs, quit) }
-        let status = show(mut program, render, places.data, bitmaps, assets.mark, orders, ended, loads, loaded, lines, cancel)
+        let helpers: Vec<std.tasks.Task<(), std.tasks.NoError>> = []
+        for i in 0..names.len() {
+            helpers.push(fork { bloodtray.kit.run_tool(names[i], places_of_kits, kits[i], told_by_kits) })
+        }
+        let status = show(mut program, render, places.data, bitmaps, assets.mark, orders, ended, loads, loaded, kits, told_by_kits, cancel)
         stop_worker(orders, cancel)
         ask_to_stop(quit)
         std.sync.Channel.close(loads)
-        close_lines(lines)
-        online_closed(mut program.state)
-        files_closed(mut program.state)
-        desk_closed(mut program.state)
-        record_closed(mut program.state)
-        sound_closed(mut program.state)
-        link_closed(mut program.state)
+        for line in kits {
+            std.sync.Channel.close(line)
+        }
         // Before the worker is waited for: a drive that does not answer can hold it longer than an
         // ending Windows session waits.
         if !render {
@@ -274,12 +195,9 @@ priv fn launch(render: bool, args: Vec<str>) -> u8 needs { ui.WindowHost, bloodt
         }
         worker.join_ok()
         loader.join_ok()
-        online.join_ok()
-        files.join_ok()
-        desk.join_ok()
-        record.join_ok()
-        sound.join_ok()
-        link.join_ok()
+        for helper in move helpers {
+            helper.join_ok()
+        }
         status
     }
     // After the save, as this lets an ending session go on.
@@ -291,18 +209,10 @@ priv fn launch(render: bool, args: Vec<str>) -> u8 needs { ui.WindowHost, bloodt
     std.sync.Channel.release(move ended)
     std.sync.Channel.release(move loads)
     std.sync.Channel.release(move loaded)
-    std.sync.Channel.release(move online_orders)
-    std.sync.Channel.release(move online_news)
-    std.sync.Channel.release(move files_orders)
-    std.sync.Channel.release(move files_news)
-    std.sync.Channel.release(move desk_orders)
-    std.sync.Channel.release(move desk_news)
-    std.sync.Channel.release(move record_orders)
-    std.sync.Channel.release(move record_news)
-    std.sync.Channel.release(move sound_orders)
-    std.sync.Channel.release(move sound_news)
-    std.sync.Channel.release(move link_orders)
-    std.sync.Channel.release(move link_news)
+    for line in move kits {
+        std.sync.Channel.release(move line)
+    }
+    std.sync.Channel.release(move told_by_kits)
     std.sync.Shared.release_atomic(move cancel)
     std.sync.Shared.release_atomic(move quit)
     status
@@ -329,7 +239,7 @@ priv fn complain(words: str, render: bool) needs { bloodtray.host.HostSys, std.s
 }
 
 /// The window, from its opening until the app is to quit.
-priv fn show(mut p: Program, render: bool, data: str, bitmaps: Vec<IconBitmap>, mark: Vec<u8>, orders: std.sync.Channel<JobOrder>, ended: std.sync.Channel<JobNews>, loads: std.sync.Channel<LoadOrder>, loaded: std.sync.Channel<Loaded>, lines: Lines, cancel: std.sync.Shared<std.sync.Atomic<u64>>) -> u8 needs { ui.WindowHost, bloodtray.host.HostSys, bloodtray.online.OnlineSys, bloodtray.files.FilesSys, bloodtray.desk.DeskSys, bloodtray.record.RecordSys, bloodtray.sound.SoundSys, std.sys.Clock, std.sys.Fs, std.sys.Random } {
+priv fn show(mut p: Program, render: bool, data: str, bitmaps: Vec<IconBitmap>, mark: Vec<u8>, orders: std.sync.Channel<JobOrder>, ended: std.sync.Channel<JobNews>, loads: std.sync.Channel<LoadOrder>, loaded: std.sync.Channel<Loaded>, kits: Vec<std.sync.Channel<bloodtray.kit.Order>>, news_of_kits: std.sync.Channel<(str, bloodtray.kit.News)>, cancel: std.sync.Shared<std.sync.Atomic<u64>>) -> u8 needs { ui.WindowHost, bloodtray.host.HostSys, std.sys.Clock, std.sys.Fs, std.sys.Random, std.sys.Process } {
     let runner = ui.app.Runner.open<ui.app.Main, Msg>()
     defer runner.close()
     runner.set_quit_policy(.Explicit)
@@ -340,7 +250,7 @@ priv fn show(mut p: Program, render: bool, data: str, bitmaps: Vec<IconBitmap>, 
     let dressed = false
     while runner.next(mut p, declare, { _, p, mut v => draw(p.state, mut v) }, { mut p, move msg, mut commands =>
         if !p.still || heard_still(msg) {
-            hear(mut p, move msg, mut commands, orders, loads, lines, cancel)
+            hear(mut p, move msg, mut commands, orders, loads, kits, cancel)
         }
     }) {
         let .Some(info) = runner.window(ui.app.MAIN) else { return NO_WINDOW }
@@ -360,7 +270,7 @@ priv fn show(mut p: Program, render: bool, data: str, bitmaps: Vec<IconBitmap>, 
             if p.still && !p.given.is_empty() {
                 let given: Msg = if takes_file(p.state) { .Host(.Drop { paths: [p.given.clone()] }) } else { .Pasted(.Input, p.given.clone()) }
                 let window = p.window
-                serve(mut p.driver, mut p.state, move given, { act => outside(act, window, orders, loads, lines, cancel) })
+                serve(mut p.driver, mut p.state, move given, { act => outside(act, window, orders, loads, kits, cancel) })
                 runner.invalidate(ui.app.MAIN)
             }
         }
@@ -385,7 +295,7 @@ priv fn show(mut p: Program, render: bool, data: str, bitmaps: Vec<IconBitmap>, 
             let window = p.window
             let changed = match move came {
                 .Thumb { key, picture } => show_thumb(mut p, mut runner, key, picture),
-                other => hear_loaded(mut p.driver, mut p.state, move other, { act => outside(act, window, orders, loads, lines, cancel) }),
+                other => hear_loaded(mut p.driver, mut p.state, move other, { act => outside(act, window, orders, loads, kits, cancel) }),
             }
             if changed {
                 runner.invalidate(ui.app.MAIN)
@@ -422,7 +332,11 @@ priv fn show(mut p: Program, render: bool, data: str, bitmaps: Vec<IconBitmap>, 
             let .Ok(outcome) = outcome else { break }
             news.push(told_by(outcome))
         }
-        news.append_move(area_news(mut p.state, lines))
+        loop {
+            let came = news_of_kits.try_recv()
+            let .Ok(came) = came else { break }
+            news.push(.KitNews(came.0.clone(), came.1.clone()))
+        }
         news.append_move(watch_window(mut p.watched, mut p.state, bloodtray.host.window_shape(), std.sys.Clock.now()))
         if !render {
             if watch_corner(mut p.cornered, bloodtray.host.window_corner(), std.sys.Clock.now()) is .Some(moved) {
@@ -430,9 +344,12 @@ priv fn show(mut p: Program, render: bool, data: str, bitmaps: Vec<IconBitmap>, 
             }
             // The icon can come after the start.
             p.state.tray = bloodtray.host.has_tray()
-            if record_tray(mut p.state) is .Some((tip, items)) {
+            if fresh_tray(mut p.state) is .Some((tip, items)) {
                 let _ = bloodtray.host.set_tip(tip)
                 bloodtray.host.tray_menu(items)
+            }
+            if update_due(mut p.driver, p.state, std.sys.Clock.now()) {
+                news.push(.CheckUpdate(false))
             }
             if write_prefs(mut p.driver, p.state.prefs, data, std.sys.Clock.now()) is .Some(failure) {
                 news.push(failure.clone())
@@ -440,12 +357,12 @@ priv fn show(mut p: Program, render: bool, data: str, bitmaps: Vec<IconBitmap>, 
         }
         for msg in news {
             let _ = runner.send(mut p, ui.app.MAIN, msg.clone(), { mut p, move msg, mut commands =>
-                hear(mut p, move msg, mut commands, orders, loads, lines, cancel)
+                hear(mut p, move msg, mut commands, orders, loads, kits, cancel)
             })
         }
         if !p.driver.quit {
             let window = p.window
-            let ran_out = watch_countdown(mut p.driver, mut p.state, { act => outside(act, window, orders, loads, lines, cancel) })
+            let ran_out = watch_countdown(mut p.driver, mut p.state, { act => outside(act, window, orders, loads, kits, cancel) })
             // A window out of sight shows how things stand when it comes back.
             if ran_out && in_sight(p.state) {
                 runner.invalidate(ui.app.MAIN)
@@ -540,10 +457,10 @@ priv fn declare(p: Program, mut sh: ui.app.Shell<ui.app.Main, Msg>) {
 }
 
 /// Handles one message, and what it leaves for the window's commands.
-priv fn hear(mut p: Program, move msg: Msg, mut commands: ui.Cmds<Msg>, orders: std.sync.Channel<JobOrder>, loads: std.sync.Channel<LoadOrder>, lines: Lines, cancel: std.sync.Shared<std.sync.Atomic<u64>>) needs { ui.WindowHost, bloodtray.host.HostSys, std.sys.Clock, std.sys.Fs, std.sys.Random } {
+priv fn hear(mut p: Program, move msg: Msg, mut commands: ui.Cmds<Msg>, orders: std.sync.Channel<JobOrder>, loads: std.sync.Channel<LoadOrder>, kits: Vec<std.sync.Channel<bloodtray.kit.Order>>, cancel: std.sync.Shared<std.sync.Atomic<u64>>) needs { ui.WindowHost, bloodtray.host.HostSys, std.sys.Clock, std.sys.Fs, std.sys.Random, std.sys.Process } {
     let window = p.window
     p.state.held = bloodtray.host.held_keys()
-    serve(mut p.driver, mut p.state, move msg, { act => outside(act, window, orders, loads, lines, cancel) })
+    serve(mut p.driver, mut p.state, move msg, { act => outside(act, window, orders, loads, kits, cancel) })
     let _ = show_look(mut p)
     show_page_icon(mut p)
     if p.driver.quit {
@@ -562,7 +479,7 @@ priv fn hear(mut p: Program, move msg: Msg, mut commands: ui.Cmds<Msg>, orders: 
 }
 
 /// Does what `serve` asks of the outside.
-priv fn outside(act: Act, window: u64, orders: std.sync.Channel<JobOrder>, loads: std.sync.Channel<LoadOrder>, lines: Lines, cancel: std.sync.Shared<std.sync.Atomic<u64>>) -> Answer needs { ui.WindowHost, bloodtray.host.HostSys } {
+priv fn outside(act: Act, window: u64, orders: std.sync.Channel<JobOrder>, loads: std.sync.Channel<LoadOrder>, kits: Vec<std.sync.Channel<bloodtray.kit.Order>>, cancel: std.sync.Shared<std.sync.Atomic<u64>>) -> Answer needs { ui.WindowHost, bloodtray.host.HostSys, std.sys.Process } {
     match act {
         .Copy(text) => answered(bloodtray.host.copy_text(text)),
         // What `ui.Window.clipboard_read` calls; a message handler has no `ui.Window`.
@@ -583,19 +500,24 @@ priv fn outside(act: Act, window: u64, orders: std.sync.Channel<JobOrder>, loads
         .Load(order) => answered(loads.try_send(order.clone()) is .Ok(_)),
         .CopyFiles(paths) => answered(bloodtray.host.copy_files(paths)),
         .OpenFile(path) => answered(bloodtray.host.open_file(path)),
+        .RunSetup(setup) => answered(bloodtray.engine.start_setup(setup, program_folder())),
+        .Kit(id, order) => {
+            let at = bloodtray.kit.kit_tools().find_index({ name => name == id })
+            answered(at is .Some(i) && kits[i].try_send(order.clone()) is .Ok(_))
+        }
         .CancelJob => {
             ask_to_stop(cancel)
             .Done
         }
         .Notify(title, text) => answered(bloodtray.host.notify(title, text)),
         .Autostart(line) => answered(bloodtray.host.set_autostart_line(bloodtray.host.RUN_KEY, line)),
-        .Online(order) => answered(lines.online.try_send(order.clone()) is .Ok(_)),
-        .Files(order) => answered(lines.files.try_send(order.clone()) is .Ok(_)),
-        .Desk(order) => answered(lines.desk.try_send(order.clone()) is .Ok(_)),
-        .Record(order) => answered(lines.record.try_send(order.clone()) is .Ok(_)),
-        .Sound(order) => answered(lines.sound.try_send(order.clone()) is .Ok(_)),
-        .Link(order) => answered(lines.link.try_send(order.clone()) is .Ok(_)),
     }
+}
+
+/// The folder that this program is in.
+priv fn program_folder() -> str needs { std.sys.Process } {
+    let path = (try std.sys.Process.self_path()).ok() ?? ""
+    (try std.path.parent_in(std.path.host_flavor(), path)).ok() ?? ""
 }
 
 priv fn answered(ok: bool) -> Answer {

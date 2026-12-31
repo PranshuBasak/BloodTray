@@ -25,17 +25,14 @@ priv enum Act {
     Load(LoadOrder),
     CopyFiles(Vec<str>),
     OpenFile(str),
+    /// Start this setup.
+    RunSetup(str),
     CancelJob,
+    Kit(str, bloodtray.kit.Order),
     /// Show a notification with this title and text.
     Notify(str, str),
     /// Have Windows run this line at sign-in, or nothing for `""`.
     Autostart(str),
-    Online(OnlineOrder),
-    Files(FilesOrder),
-    Desk(DeskOrder),
-    Record(RecordOrder),
-    Sound(SoundOrder),
-    Link(LinkOrder),
 }
 
 /// How an `Act` went.
@@ -67,6 +64,8 @@ priv struct Driver {
     priv resize_due: Option<(f32, f32)> = .None,
     /// Whether the window is to stay on top, if that is to change.
     priv pin: Option<bool> = .None,
+    /// When the app is to look for updates again by itself.
+    priv check_ns: u64 = 0,
     /// The language the tray menu is in.
     priv menu_en: bool = false,
 }
@@ -167,10 +166,24 @@ priv fn carry_out(mut d: Driver, s: State, ask: Ask, outside: |Act| -> Answer) -
             let _ = outside(.Load(.Recycle { folder: results_folder(s), entries: entries.clone() }))
             .None
         }
+        .LookFor(id) => {
+            let _ = outside(.Load(.LookFor(id.clone())))
+            .None
+        }
+        .FindUpdate(repo, current) => {
+            let _ = outside(.Load(.Update { repo: repo.clone(), current: current.clone() }))
+            .None
+        }
+        .RunSetup(setup) => if outside(.RunSetup(setup.clone())) == .Refused { .Some(.InstallFailed) } else { .None },
         .CopyFiles(paths) => if outside(.CopyFiles(paths.clone())) == .Refused { .Some(.CopyFailed(.None)) } else { .None },
         .OpenFile(path) => if outside(.OpenFile(path.clone())) == .Refused { .Some(.OpenFailed) } else { .None },
         .CancelJob => {
             let _ = outside(.CancelJob)
+            .None
+        }
+        .Kit(id, order) => {
+            // Refused only once the window is gone.
+            let _ = outside(.Kit(id.clone(), order.clone()))
             .None
         }
         .Copy(text) => if outside(.Copy(text.clone())) == .Refused {
@@ -190,7 +203,7 @@ priv fn carry_out(mut d: Driver, s: State, ask: Ask, outside: |Act| -> Answer) -
         }
         .PickFiles => {
             let all_files = tr(s.prefs.en, "Všechny soubory", "All files")
-            if outside(.PickFiles(all_files, takes_many(open_id(s)))) == .Refused { .Some(.Picked([])) } else { .None }
+            if outside(.PickFiles(all_files, takes_many(open_id(s)) || kit_drop(s) == .Some(true))) == .Refused { .Some(.Picked([])) } else { .None }
         }
         .PickFolder => if outside(.PickFolder(results_folder(s))) == .Refused {
             .Some(.FolderPicked(""))
@@ -246,30 +259,6 @@ priv fn carry_out(mut d: Driver, s: State, ask: Ask, outside: |Act| -> Answer) -
             if outside(.Autostart(line)) == .Refused { .Some(.AutostartFailed(!on)) } else { .None }
         }
         // Refused only once the window is gone.
-        .Online(order) => {
-            let _ = outside(.Online(order.clone()))
-            .None
-        }
-        .Files(order) => {
-            let _ = outside(.Files(order.clone()))
-            .None
-        }
-        .Desk(order) => {
-            let _ = outside(.Desk(order.clone()))
-            .None
-        }
-        .Record(order) => {
-            let _ = outside(.Record(order.clone()))
-            .None
-        }
-        .Sound(order) => {
-            let _ = outside(.Sound(order.clone()))
-            .None
-        }
-        .Link(order) => {
-            let _ = outside(.Link(order.clone()))
-            .None
-        }
         .RunText { id, tool, input, mode, n, en } => {
             .Some(.TextDone(id, bloodtray.core.transform_live(tool, input, mode, n, en)))
         }

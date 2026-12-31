@@ -33,6 +33,10 @@ function Invoke-Setup([string]$Program, [string]$Arguments) {
     if (-not $run.WaitForExit(60000)) { $run.Kill(); throw "$Program did not end." }
     $run.ExitCode
 }
+# A file that is just being deleted refuses even to be looked for, and is still there.
+function Test-Gone([string]$Path) {
+    try { -not (Test-Path -LiteralPath $Path -ErrorAction Stop) } catch { $false }
+}
 # The uninstaller goes on from a copy of itself, so its end is seen by what it leaves.
 function Wait-Until([scriptblock]$Test, [int]$Seconds = 20) {
     for ($i = 0; $i -lt $Seconds * 5; $i++) { if (& $Test) { return $true }; Start-Sleep -Milliseconds 200 }
@@ -52,6 +56,8 @@ $folder = Join-Path $base 'BloodTray'
 $had = Test-Path $settings
 # Only a folder that this test has seen move is moved back.
 $moves = (Test-Path $settingsBefore) -and -not $had
+# An app that has never been used has no settings to keep.
+if (-not $had -and -not $moves) { [void](New-Item -ItemType Directory $settings) }
 try {
     Confirm-That 'it installs without a question' ((Invoke-Setup $setup "/S /D=$folder") -eq 0)
     Confirm-That 'every file is there and whole' (Test-Same $folder)
@@ -77,11 +83,18 @@ try {
 
     $app = Start-Process (Join-Path $folder 'BloodTray.exe') -PassThru
     Start-Sleep 4
+    # As BloodTray starts it for an update: the new version opens by itself, in the same folder.
+    Confirm-That 'an update that BloodTray starts works' ((Invoke-Setup $setup "/S /UPDATE /D=$folder") -eq 0)
+    Confirm-That 'the app was closed for it, too' ($app.WaitForExit(5000))
+    $again = { Get-Process BloodTray -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq (Join-Path $folder 'BloodTray.exe') } }
+    Confirm-That 'the new version opened by itself' (Wait-Until { & $again })
+    Start-Sleep 4
+    $app = & $again
     # What a user added must outlive the app.
     Set-Content -LiteralPath (Join-Path $folder 'tools\ffmpeg.exe') 'mine'
     Set-Content -LiteralPath (Join-Path $folder 'my notes.txt') 'mine'
     [void](Invoke-Setup (Join-Path $folder 'uninstall.exe') '/S')
-    Confirm-That 'it is removed, also while it runs' (Wait-Until { -not (Test-Path (Join-Path $folder 'BloodTray.exe')) -and -not (Test-Path $key) })
+    Confirm-That 'it is removed, also while it runs' (Wait-Until { (Test-Gone (Join-Path $folder 'BloodTray.exe')) -and -not (Test-Path $key) })
     Confirm-That 'the app was closed for it' ($app.WaitForExit(5000))
     Confirm-That 'Windows no longer lists it, and the shortcut is gone' (-not (Test-Path $key) -and -not (Test-Path $start))
     $left = @(Get-ChildItem $folder -Recurse -File | ForEach-Object { $_.FullName.Substring($folder.Length + 1) } | Sort-Object)

@@ -1,0 +1,71 @@
+namespace bloodtray.win
+
+// How vivid the colours of a monitor on an NVIDIA card are, through the interface of its driver, as the
+// NVIDIA Control Panel does it. The functions are looked up in the driver by their numbers.
+
+pub shareable extern service NvidiaSys {
+    @indirect fn query(fp: u64, id: u32) -> u64
+    @indirect fn start(fp: u64) -> i32
+    @indirect fn enumerate(fp: u64, index: u32, mut handle: u64) -> i32
+    @indirect fn name(fp: u64, handle: u64, @ptr mut out: [u8]) -> i32
+    @indirect fn get(fp: u64, handle: u64, output: u32, @ptr mut info: [i32]) -> i32
+    @indirect fn set(fp: u64, handle: u64, output: u32, level: i32) -> i32
+}
+
+/// The function with this number, or 0.
+priv fn nvidia(id: u32) -> u64 needs { NvidiaSys, ScreenSys } {
+    let module = ScreenSys.load_library(wide("nvapi64.dll").view_of())
+    if module == 0 {
+        return 0
+    }
+    let query = ScreenSys.procedure(module, std.bytes.of_str("nvapi_QueryInterface\0").view_of())
+    if query == 0 { 0 } else { NvidiaSys.query(query, id) }
+}
+
+/// The handle of the monitor, and its level now with the least and the most.
+priv fn vivid_level(monitor: str) -> Option<(u64, i32, i32, i32)> needs { NvidiaSys, ScreenSys } {
+    let start = nvidia(0x0150_E828)
+    if start == 0 || NvidiaSys.start(start) != 0 {
+        return .None
+    }
+    let (enumerate, name, get) = (nvidia(0x9ABD_D40D), nvidia(0x22A7_8B05), nvidia(0x4085_DE45))
+    if enumerate == 0 || name == 0 || get == 0 {
+        return .None
+    }
+    for i in 0u32..16 {
+        let handle: u64 = 0
+        if NvidiaSys.enumerate(enumerate, i, mut handle) != 0 {
+            return .None
+        }
+        let called = Vec.filled<u8>(64, 0)
+        if NvidiaSys.name(name, handle, mut called) != 0 {
+            continue
+        }
+        let end = called.find_index({ byte => byte == 0 }) ?? 64
+        if std.text.from_utf8_lossy(called[..end]) == monitor {
+            // The version of this structure of 16 bytes, then the level, the least and the most.
+            let info: Vec<i32> = [16 | 1 << 16, 0, 0, 0]
+            if NvidiaSys.get(get, handle, 0, mut info) != 0 || info[3] <= info[2] {
+                return .None
+            }
+            return .Some((handle, info[1], info[2], info[3]))
+        }
+    }
+    .None
+}
+
+/// From 50, which is how the driver comes, to 100. None if the monitor is on another card.
+pub fn vibrance(monitor: str) -> Option<i64> needs { NvidiaSys, ScreenSys } {
+    let .Some(found) = vivid_level(monitor) else { return .None }
+    let (now, least, most) = (found.1.to_f64(), found.2.to_f64(), found.3.to_f64())
+    .Some(50 + std.f64.round((now - least) * 50.0 / (most - least)).to_i64())
+}
+
+pub fn set_vibrance(monitor: str, percent: i64) -> bool needs { NvidiaSys, ScreenSys } {
+    let .Some(found) = vivid_level(monitor) else { return false }
+    let (handle, now, least, most) = found
+    let part = (std.num.clamp(percent, 50, 100) - 50).to_f64() / 50.0
+    let level = least + std.f64.round((most - least).to_f64() * part).to_i64().to_i32()
+    let set = nvidia(0x1724_09B4)
+    level == now || set != 0 && NvidiaSys.set(set, handle, 0, level) == 0
+}

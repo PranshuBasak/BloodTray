@@ -45,7 +45,7 @@ pub fn needs_ticks(s: State) -> bool {
     let clock_moves = s.page == .Tool && match open_id(s) {
         "watch" => s.watch.since_ns.is_some(),
         "countdown" => s.countdown.since_ns.is_some(),
-        id => area_ticks(s, id),
+        _ => false,
     }
     clock_moves || s.copied.is_some() || banner_goes || s.form.frame_due_ns.is_some()
 }

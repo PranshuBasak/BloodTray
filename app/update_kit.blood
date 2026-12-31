@@ -1,0 +1,97 @@
+namespace bloodtray.app
+
+// What `update` does with the pages of the tools of `bloodtray.kit`. Each of those runs in a task of its
+// own; the app shows the page it was last told and passes on what is done there.
+
+/// Whether the tool is one of those.
+priv fn is_kit_tool(id: str) -> bool {
+    bloodtray.kit.kit_tools().contains(id) && bloodtray.core.is_ported(id)
+}
+
+priv fn open_kit_tool(s: State) -> bool {
+    s.page == .Tool && s.tool < s.tools.len() && is_kit_tool(s.tools[s.tool].id)
+}
+
+/// The rows of the open tool's page.
+priv fn kit_rows(s: State) -> Vec<bloodtray.kit.Row> {
+    if !open_kit_tool(s) {
+        return []
+    }
+    if s.panels.get_view(open_id(s)) is .Some(panel) { panel.rows.clone() } else { [] }
+}
+
+/// Whether the open page takes files, and several.
+priv fn kit_drop(s: State) -> Option<bool> {
+    for row in kit_rows(s) {
+        if row is .Drop { label: _, many } {
+            return .Some(many)
+        }
+    }
+    .None
+}
+
+/// Tells the tools which of them is on screen, and in which language, once that has changed.
+priv fn follow_kit(mut s: State) -> Vec<Ask> {
+    let now = if open_kit_tool(s) && s.visible && !s.minimized { "${if s.prefs.en { "en" } else { "cs" }}${open_id(s)}" } else { "" }
+    if now == s.kit_open {
+        return []
+    }
+    let asks: Vec<Ask> = []
+    let before = std.mem.replace(mut s.kit_open, now.clone())
+    if before.len() > 2 && (now.len() <= 2 || before[2..] != now[2..]) {
+        asks.push(.Kit(before[2..].clone(), bloodtray.kit.Order { key: "shut" }))
+    }
+    if now.len() > 2 {
+        asks.push(.Kit(now[2..].clone(), bloodtray.kit.Order { key: "results", value: results_folder(s) }))
+        asks.push(.Kit(now[2..].clone(), bloodtray.kit.Order { key: "open", value: now[..2].clone() }))
+    }
+    asks
+}
+
+/// Passes an order on to the open tool.
+priv fn order_kit(s: State, key: str, value: str) -> Vec<Ask> {
+    if open_kit_tool(s) { [.Kit(open_id(s), bloodtray.kit.Order { key: key.clone(), value: value.clone() })] } else { [] }
+}
+
+priv fn type_in_kit(mut s: State, key: str, turn: u64, text: str) -> Vec<Ask> {
+    s.kit_typed.insert("${open_id(s)} $key", (turn, text.clone()))
+    order_kit(s, key, text)
+}
+
+/// What the field `key` of the open page holds: what was typed since the tool gave it `value`.
+priv fn kit_text(s: State, key: str, value: str, turn: u64) -> str {
+    if s.kit_typed.get_view("${open_id(s)} $key") is .Some(typed) && typed.0 == turn { typed.1.clone() } else { value.clone() }
+}
+
+priv fn pick_kit_folder(mut s: State, key: str) -> Vec<Ask> {
+    if !open_kit_tool(s) || s.dialog.is_some() {
+        return []
+    }
+    s.dialog = .Some(.KitFolder(open_id(s), key.clone()))
+    [.PickFolder]
+}
+
+/// What the tool `id` wants. Only what it shows can be old by now, and that is replaced.
+priv fn hear_kit(mut s: State, id: str, news: bloodtray.kit.News) -> Vec<Ask> {
+    match news {
+        .Show(panel) => {
+            s.panels.insert(id.clone(), panel.clone())
+            []
+        }
+        .Tell(words) => {
+            let title = title_of(s, id)
+            if in_sight(s) {
+                let until_ns: Option<u64> = .Some(std.u64.saturating_add(s.now_ns, 2 * DONE_BANNER_NS))
+                s.notice = .Some(Notice { text: "$title: $words", tone: .Neutral, until_ns })
+                forget_cards(mut s)
+                []
+            } else {
+                [.Notify(title, words.clone())]
+            }
+        }
+        .Copy(text) => copy_value(mut s, text.clone(), COPIED_VALUE_NS),
+        .Reveal(path) => [.Reveal(path.clone())],
+        .Open(what) => [.OpenFile(what.clone())],
+        .Window(on) => if on { show_window(mut s) } else { hide_window(mut s) },
+    }
+}

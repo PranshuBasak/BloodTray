@@ -1,0 +1,74 @@
+namespace bloodtray.kit
+
+/// A tree with the folders `a` (30) and `b`, which holds `c` (50) and `d` (5).
+priv fn small_tree() -> Tree {
+    let tree = Tree { nodes: [
+        Node { name: "", parent: 0, is_folder: true, size: 0, inside: [1, 2] },
+        Node { name: "a", parent: 0, is_folder: false, size: 30 },
+        Node { name: "b", parent: 0, is_folder: true, size: 0, inside: [4, 3] },
+        Node { name: "c", parent: 2, is_folder: false, size: 50 },
+        Node { name: "d", parent: 2, is_folder: false, size: 5 },
+    ] }
+    finish_tree(mut tree)
+    tree
+}
+
+test "sizes add up, and what is recycled leaves the map" {
+    let tree = small_tree()
+    assert tree.nodes[0].size == 85 && tree.nodes[0].inside == [2, 1] && tree.nodes[2].inside == [3, 4]
+    assert largest_files(tree) == [3, 1, 4]
+    let s = Disk { root: r"C:\", tree, here: 2 }
+    assert node_path(s, 3) == r"C:\b\c"
+    prune(mut s.tree, 3)
+    assert s.tree.nodes[0].size == 35 && s.tree.nodes[2].inside == [4] && largest_files(s.tree) == [1, 4]
+}
+
+test "a map shows each thing as large as it is" {
+    let out: Vec<(f32, f32, f32, f32)> = []
+    lay_out([50u64, 25, 25], (0.0, 0.0, 1.0, 1.0), 2.0, mut out)
+    assert out == [(0.0, 0.0, 0.5, 1.0), (0.5, 0.0, 0.25, 1.0), (0.75, 0.0, 0.25, 1.0)]
+    let s = Disk { root: r"C:\", tree: small_tree() }
+    let tiles = disk_tiles(s, [2, 1])
+    assert [one.name.clone() for one in tiles] == ["b", "a"] && tiles[0].value == "2"
+}
+
+priv fn some_places() -> Places {
+    let folders: Map<str, str> = Map.new()
+    for (name, path) in [("SystemRoot", r"C:\Windows"), ("SystemDrive", "C:"), ("ProgramFiles", r"C:\Program Files"), ("ProgramData", r"C:\ProgramData"), ("USERPROFILE", r"C:\Users\me"), ("APPDATA", r"C:\Users\me\AppData\Roaming"), ("LOCALAPPDATA", r"C:\Users\me\AppData\Local")] {
+        folders.insert(name.clone(), path.clone())
+    }
+    Places { folders, beside: r"D:\apps\BloodTray", data: r"C:\Users\me\AppData\Local\BloodTray" }
+}
+
+test "only what is the user's own can be recycled" {
+    for path in [r"C:\Users\me\Downloads\a.iso", r"D:\games\old", r"C:\Users\me\AppData\Local\Old App"] {
+        assert could_recycle(path, some_places())
+    }
+    for path in [r"C:\", r"C:\Users", r"C:\Users\ME", r"C:\Windows\a", r"C:\Program Files\x", r"C:\ProgramData\x", r"D:\apps", r"D:\apps\bloodtray\tools", r"C:\Users\me\AppData", r"D:\Windows\x", r"D:\$RECYCLE.BIN\x", "relative"] {
+        assert !could_recycle(path, some_places())
+    }
+}
+
+priv fn a_program(name: str, location: str, command: str) -> bloodtray.win.Installed {
+    bloodtray.win.Installed { id: "0:$name", name: name.clone(), publisher: "P", version: "1", location: location.clone(), icon: "", command: command.clone(), kilobytes: 2048, msi: "" }
+}
+
+test "a program's folder and uninstaller are found in what the registry says" {
+    let one = a_program("Old App", "", r#""C:\Program Files\Old App\unins000.exe" /x"#)
+    assert program_folder(one) == r"C:\Program Files\Old App"
+    assert own_uninstaller(one) == r"C:\Program Files\Old App\unins000.exe"
+    assert own_uninstaller(a_program("x", r"C:\Other", r"C:\Program Files\Old App\unins000.exe")) == ""
+    assert own_uninstaller(a_program("x", "", r"C:\Program Files\Old App\setup.exe")) == ""
+    assert clean_path(r"C:\a\..\b") == "" && clean_path("rundll32 x") == ""
+}
+
+test "only folders with exactly the name of a program that is gone are leftovers" {
+    let gone = a_program("Old App", r"C:\Program Files\Old App", "x")
+    let other = a_program("Other", r"C:\Other", "x")
+    let paths = possible_leftovers(gone, [other], some_places())
+    assert paths == [r"C:\Users\me\AppData\Local\Old App", r"C:\Users\me\AppData\Roaming\Old App", r"C:\Program Files\Old App"]
+    assert possible_leftovers(gone, [gone.clone()], some_places()).is_empty()
+    assert possible_leftovers(a_program("Google", "", "x"), [], some_places()).is_empty()
+    let inside = a_program("Plug", r"C:\Users\me\AppData\Local\Old App\plug", "x")
+    assert possible_leftovers(gone, [inside], some_places()).len() == 2
+}

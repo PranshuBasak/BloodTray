@@ -142,6 +142,16 @@ Section "BloodTray"
   DeleteRegValue HKCU "${RUN}" "BloodTray"
 SectionEnd
 
+; Started by BloodTray itself to bring in a new version: it was open, so it comes back.
+Function .onInstSuccess
+  ${GetParameters} $0
+  ClearErrors
+  ${GetOptions} $0 "/UPDATE" $1
+  ${IfNot} ${Errors}
+    Exec '"$INSTDIR\BloodTray.exe"'
+  ${EndIf}
+FunctionEnd
+
 Section "$(STARTS)" AUTOSTART
   WriteRegStr HKCU "${RUN}" "BloodTray" '"$INSTDIR\BloodTray.exe" --autostart'
 SectionEnd

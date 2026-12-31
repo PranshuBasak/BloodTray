@@ -5,6 +5,7 @@ pub fn update(mut s: State, move msg: Msg) -> Vec<Ask> {
     let asks = apply(mut s, move msg)
     follow_list(mut s)
     asks.append_move(follow_frame(mut s))
+    asks.append_move(follow_kit(mut s))
     asks
 }
 
@@ -45,6 +46,10 @@ priv fn apply(mut s: State, move msg: Msg) -> Vec<Ask> {
             s.hover = tool
             []
         }
+        .Kit(key, value) => order_kit(s, key, value),
+        .KitText(key, turn, text) => type_in_kit(mut s, key, turn, text),
+        .KitFolder(key) => pick_kit_folder(mut s, key),
+        .KitNews(id, news) => hear_kit(mut s, id, news),
         .SaveFailed => {
             save_failed(mut s)
             []
@@ -189,11 +194,18 @@ priv fn apply(mut s: State, move msg: Msg) -> Vec<Ask> {
             [.SavePrefs]
         },
         .Online(news) => update_online(mut s, move news),
-        .Files(news) => update_files(mut s, move news),
-        .Desk(news) => update_desk(mut s, move news),
-        .Record(news) => update_record(mut s, move news),
-        .Sound(news) => update_sound(mut s, move news),
-        .Link(news) => update_link(mut s, move news),
+        .Missing(id, helpers) => {
+            s.online.missing = .Some((id, helpers))
+            []
+        }
+        .RepoText(text) => type_repo(mut s, text),
+        .SetAutoUpdate(on) => set_auto_update(mut s, on),
+        .CheckUpdate(asked) => check_update(mut s, asked),
+        .InstallUpdate => install_update(mut s),
+        .InstallFailed => {
+            s.update = .Failed(.UpdateFailed)
+            []
+        }
     }
 }
 
@@ -272,6 +284,7 @@ priv fn go(mut s: State, page: Page) {
     // Nor is anything more awaited for it, or to be confirmed on it.
     s.form.awaiting = 0
     s.copied = .None
+    s.repo_typed = .None
     forget_cards(mut s)
 }
 
@@ -289,7 +302,7 @@ priv fn open_tool(mut s: State, tool: u64) -> Vec<Ask> {
     asks.append_move(set_up_tool(mut s))
     set_up_file_tool(mut s)
     let opened = open_id(s)
-    asks.append_move(area_opened(mut s, opened))
+    asks.append_move(online_opened(mut s, opened))
     asks
 }
 

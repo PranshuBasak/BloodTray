@@ -1,0 +1,72 @@
+namespace bloodtray.kit
+
+test "the numbers of curl are read" {
+    assert std.f64.round(ping_in("0.300\n0.040\n0.032\n") ?? 0.0) == 32.0
+    assert ping_in("0.300\n").is_none() && ping_in("").is_none()
+    let list = servers("206 0.10 0.15 https://a\n000 0 0 https://b\n206 0.30 0.32 https://c\n")
+    assert [one.1.clone() for one in list] == ["https://c", "https://a"]
+}
+
+test "the closest server of each company is mixed" {
+    let near = mixed([(1.0, "a.hetzner"), (2.0, "b.hetzner"), (3.0, "c.ovh")])
+    assert near == ["c.ovh", "a.hetzner", "c.ovh", "a.hetzner"]
+    assert mixed([(1.0, "a.ovh")]).len() == 4 && mixed([]).is_empty()
+}
+
+test "the speed is that after the first second" {
+    let marks: Vec<(f64, u64)> = [(i.to_f64() / 10.0, if i < 10 { i * 100_000 } else { (i - 9) * 1_000_000 }) for i in 0u64..=40]
+    assert std.f64.round(average(marks.view_of()) ?? 0.0) == 80.0
+    assert average([(0.0, 5u64)]).is_none() && average([]).is_none()
+}
+
+/// The rows a page last showed.
+priv fn last_rows(script: std.sync.Shared<std.sync.Mutex<Script>>) -> Vec<Row> {
+    std.sync.Shared.with_mutex(script, { mut s =>
+        let rows: Vec<Row> = []
+        for one in s.news {
+            if one is .Show(panel) {
+                rows = panel.rows.clone()
+            }
+        }
+        rows
+    })
+}
+
+priv fn scripted(orders: Vec<(str, str)>) -> std.sync.Shared<std.sync.Mutex<Script>> {
+    let list: Vec<Order> = [Order { key: key.clone(), value: value.clone() } for (key, value) in orders]
+    std.sync.Shared.new_mutex<Script>(Script { orders: list, news: [] })
+}
+
+priv fn says(rows: Vec<Row>, words: str) -> bool {
+    for row in rows {
+        if row is .Say { words: said, tone: _ } && said.contains(words) {
+            return true
+        }
+    }
+    false
+}
+
+test "the page of the speed test says what it takes, in both languages" {
+    let script = scripted([("open", "en"), ("open", "cs")])
+    defer std.sync.Shared.release_mutex(move script)
+    provide { std.sys.Host, ScriptDesk(script) } {
+        run_netcheck(Places {})
+    }
+    assert says(last_rows(script), "Jeden test přenese až 200 MB.")
+}
+
+test "the connection is measured" {
+    provide { std.sys.Host } {
+        if std.sys.Env.var("BLOODTRAY_ONLINE").is_none() {
+            return
+        }
+    }
+    let script = scripted([("open", "en"), ("start", "")])
+    defer std.sync.Shared.release_mutex(move script)
+    provide { std.sys.Host, ScriptDesk(script) } {
+        let windows = std.sys.Env.var("SystemRoot") ?? r"C:\Windows"
+        run_netcheck(Places { programs: bloodtray.engine.Programs { system_dir: join(windows, "System32") } })
+    }
+    let rows = last_rows(script)
+    assert says(rows, "A 10 GB game takes")
+}

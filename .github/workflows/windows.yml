@@ -1,0 +1,114 @@
+# Builds BloodTray on Windows and runs its tests, as nothing else can link the Windows parts.
+name: Windows
+
+on:
+  push:
+    branches: ["**"]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  BLOOD_VERSION: "0.0.28"
+
+jobs:
+  test:
+    runs-on: windows-2022
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [core, pictures, vision, engine, host, win, kit, app]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/toolchain
+      # A sound card made of software, whose output is heard by its input. Without it the tests of the
+      # sound only check that nothing is there.
+      - name: Sound card
+        if: matrix.part == 'win' || matrix.part == 'kit'
+        continue-on-error: true
+        uses: LABSN/sound-ci-helpers@19599c3a177e6420c061a473b5aa63d1bc73c925 # v1.0.6
+      - name: Sound of Windows
+        if: matrix.part == 'win' || matrix.part == 'kit'
+        shell: pwsh
+        run: |
+          # A server leaves these off.
+          Set-Service Audiosrv -StartupType Manual
+          Start-Service AudioEndpointBuilder, Audiosrv
+          Get-Service AudioEndpointBuilder, Audiosrv
+          Get-PnpDevice -Class AudioEndpoint -ErrorAction SilentlyContinue | Format-Table Status, FriendlyName
+      - name: Test ${{ matrix.part }}
+        shell: cmd
+        env:
+          BLOODTRAY_ONLINE: 1
+        # The tools of the screen, the sound and the network are tried one after the other in one test.
+        run: tools\b.cmd blood test ${{ matrix.part }} --timeout=300
+      - name: What went wrong
+        if: failure() && matrix.part == 'kit'
+        shell: pwsh
+        run: Get-Content "$env:RUNNER_TEMP/bloodtray-faults.txt"
+
+  # The zip and the setup of a release, and the setup tried out: it installs, updates and removes.
+  # For a tag they go to the releases of the repository that the tag is in, as a preview if the tag has
+  # a stage after a dash. That repository is where the app then looks for updates.
+  package:
+    runs-on: windows-2022
+    timeout-minutes: 45
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/toolchain
+      - name: NSIS
+        shell: pwsh
+        run: if (-not (Test-Path "${env:ProgramFiles(x86)}\NSIS\makensis.exe")) { choco install nsis --no-progress -y }
+      - name: Version
+        id: version
+        shell: bash
+        run: |
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then echo "version=${GITHUB_REF_NAME#v}"; else echo "version=0.0.${GITHUB_RUN_NUMBER}-build"; fi >> "$GITHUB_OUTPUT"
+      - name: Package
+        shell: pwsh
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+          # Without a short name in it, which the setup would write out.
+          TEMP: ${{ runner.temp }}
+          TMP: ${{ runner.temp }}
+        run: |
+          foreach ($step in 'package', 'installer', 'installer_test') {
+            if ($step -eq 'package') { & powershell -ExecutionPolicy Bypass -File tools\package.ps1 $env:VERSION -Repository $env:GITHUB_REPOSITORY }
+            else { & powershell -ExecutionPolicy Bypass -File "tools\$step.ps1" $env:VERSION }
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: BloodTray
+          path: |
+            out/release/*.zip
+            out/release/*.exe
+          if-no-files-found: error
+      - name: Release
+        if: startsWith(github.ref, 'refs/tags/v') && github.event_name == 'push'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          notes="docs/releases/$VERSION.md"
+          args=(--title "BloodTray $VERSION" --verify-tag)
+          if [[ "$VERSION" == *-* ]]; then args+=(--prerelease); fi
+          if [[ -f "$notes" ]]; then args+=(--notes-file "$notes"); elif ! gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1; then args+=(--generate-notes); fi
+          # A tag that was made on the website has its release already, still without the files.
+          if gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1; then
+            gh release edit "$GITHUB_REF_NAME" "${args[@]}"
+            gh release upload "$GITHUB_REF_NAME" out/release/*.zip out/release/*-setup.exe --clobber
+          else
+            gh release create "$GITHUB_REF_NAME" out/release/*.zip out/release/*-setup.exe "${args[@]}"
+          fi

@@ -1,0 +1,409 @@
+namespace bloodtray.kit
+
+// What takes the room on a drive: a map in which each folder and file is as large as its size.
+
+priv struct Node {
+    name: str,
+    parent: u64,
+    is_folder: bool,
+    size: u64,
+    /// The things in it, the largest first.
+    inside: Vec<u64> = [],
+}
+
+/// Everything that was found under a folder. The first node is that folder itself.
+priv struct Tree {
+    nodes: Vec<Node>,
+    /// Folders that could not be read, and links that were not followed.
+    skipped: u64 = 0,
+}
+
+@derive(Copy, Eq)
+priv enum DiskView {
+    Map,
+    List,
+    Largest,
+}
+
+priv struct Disk {
+    en: bool = true,
+    root: str = "",
+    tree: Tree = Tree { nodes: [] },
+    here: u64 = 0,
+    view_as: DiskView = .Map,
+    chosen: Option<u64> = .None,
+    /// The user asked to put the chosen one into the Recycle Bin, and has to say so again.
+    sure: bool = false,
+    running: bool = false,
+    bytes: u64 = 0,
+    note: str = "",
+}
+
+/// How many pieces a map has at most, and how many things a list.
+priv const PIECES: u64 = 60
+priv const LISTED: u64 = 100
+
+priv fn node_path(s: Disk, id: u64) -> str {
+    let names: Vec<str> = []
+    let at = id
+    while at != 0 {
+        names.push(s.tree.nodes[at].name.clone())
+        at = s.tree.nodes[at].parent
+    }
+    let path = s.root.clone()
+    for i in 0..names.len() {
+        path = std.path.join_in(.Windows, path, names[names.len() - 1 - i])
+    }
+    path
+}
+
+/// Counts the sizes of the folders and puts the largest things first.
+priv fn finish_tree(mut tree: Tree) {
+    // What is in a folder was found after it.
+    let i = tree.nodes.len()
+    while i > 1 {
+        i -= 1
+        let (size, parent) = (tree.nodes[i].size, tree.nodes[i].parent)
+        tree.nodes[parent].size += size
+    }
+    for n in 0..tree.nodes.len() {
+        if tree.nodes[n].inside.len() > 1 {
+            let order: Vec<(u64, u64)> = [(tree.nodes[id].size, id) for id in tree.nodes[n].inside]
+            order.sort_by_key { one => std.u64.MAX - one.0 }
+            tree.nodes[n].inside = [one.1 for one in order]
+        }
+    }
+}
+
+/// The largest files, the largest first.
+priv fn largest_files(tree: Tree) -> Vec<u64> {
+    let order: Vec<(u64, u64)> = []
+    let least: u64 = 0
+    for id in 0..tree.nodes.len() {
+        if !tree.nodes[id].is_folder && tree.nodes[id].size > least {
+            order.push((tree.nodes[id].size, id))
+            // Now and then the small ones go, so that few are sorted.
+            if order.len() >= 8 * LISTED {
+                order.sort_by_key { one => std.u64.MAX - one.0 }
+                order.truncate(LISTED)
+                least = order[LISTED - 1].0
+            }
+        }
+    }
+    order.sort_by_key { one => std.u64.MAX - one.0 }
+    order.truncate(LISTED)
+    [one.1 for one in order]
+}
+
+/// Takes a node, and all in it, out of the map.
+priv fn prune(mut tree: Tree, id: u64) {
+    let size = tree.nodes[id].size
+    let parent = tree.nodes[id].parent
+    let left: Vec<u64> = [one for one in tree.nodes[parent].inside if one != id]
+    tree.nodes[parent].inside = left
+    let at = parent
+    loop {
+        tree.nodes[at].size = std.u64.saturating_sub(tree.nodes[at].size, size)
+        if at == 0 {
+            break
+        }
+        at = tree.nodes[at].parent
+    }
+    let todo: Vec<u64> = [id]
+    while todo.try_pop() is .Some(one) {
+        tree.nodes[one].size = 0
+        todo.append_move(tree.nodes[one].inside.clone())
+    }
+}
+
+/// Places pieces with these sizes, the largest first, into a rectangle: each half of the sum gets its
+/// part, along the longer side. The rectangles are x, y, width and height.
+priv fn lay_out(sizes: [u64], area: (f32, f32, f32, f32), ratio: f32, mut out: Vec<(f32, f32, f32, f32)>) {
+    if sizes.len() == 0 {
+        return
+    }
+    if sizes.len() == 1 {
+        out.push(area)
+        return
+    }
+    let total: u64 = 0
+    for size in sizes {
+        total += size
+    }
+    let (cut, sum) = (0u64, 0u64)
+    while cut < sizes.len() - 1 && (cut == 0 || (sum + sizes[cut]) * 2 <= total) {
+        sum += sizes[cut]
+        cut += 1
+    }
+    let part = if total == 0 { 0.5f32 } else { (sum.to_f64() / total.to_f64()).to_f32() }
+    let (x, y, w, h) = area
+    if w * ratio >= h {
+        lay_out(sizes[..cut], (x, y, w * part, h), ratio, mut out)
+        lay_out(sizes[cut..], (x + w * part, y, w * (1.0 - part), h), ratio, mut out)
+    } else {
+        lay_out(sizes[..cut], (x, y, w, h * part), ratio, mut out)
+        lay_out(sizes[cut..], (x, y + h * part, w, h * (1.0 - part)), ratio, mut out)
+    }
+}
+
+/// Reads all under `s.root`. Whether that came to its end.
+priv fn scan_disk(mut s: Disk) -> bool needs { Desk, std.sys.Clock, bloodtray.win.WinSys } {
+    s.tree = Tree { nodes: [Node { name: "", parent: 0, is_folder: true, size: 0 }] }
+    s.bytes = 0
+    let todo: Vec<u64> = [0]
+    let shown = std.sys.Clock.now()
+    while todo.try_pop() is .Some(folder) {
+        let id = folder.clone()
+        let found = bloodtray.win.look_in(node_path(s, id))
+        if found is .Some(list) {
+            for one in list {
+                if one.is_link {
+                    s.tree.skipped += 1
+                    continue
+                }
+                let next = s.tree.nodes.len()
+                s.tree.nodes.push(Node { name: one.name.clone(), parent: id, is_folder: one.is_folder, size: one.size })
+                s.tree.nodes[id].inside.push(next)
+                s.bytes += one.size
+                if one.is_folder {
+                    todo.push(next)
+                }
+            }
+        } else {
+            s.tree.skipped += 1
+        }
+        let now = std.sys.Clock.now()
+        if now - shown > 2 * SHOW_NS {
+            shown = now
+            show(disk_rows(s, []), true)
+            if Desk.stopped() {
+                return false
+            }
+        }
+    }
+    finish_tree(mut s.tree)
+    true
+}
+
+pub fn run_disk(places: Places) needs { Desk, std.sys.Clock, std.sys.Fs, bloodtray.vision.VisionSys, bloodtray.win.WinSys } {
+    let s = Disk {}
+    loop {
+        match Desk.next(3600 * SECOND) {
+            .Over => return,
+            .Quiet => {}
+            .Order(order) => {
+                let was_sure = s.sure
+                s.sure = false
+                s.note = ""
+                let id = (try std.num.parse_u64(order.value)).ok() ?? 0
+                match order.key.clone() {
+                    "open" => s.en = order.value == "en",
+                    "shut" => continue,
+                    "root" => if !order.value.is_empty() {
+                        s = Disk { en: s.en, root: order.value.clone(), view_as: s.view_as, running: true }
+                        if !scan_disk(mut s) {
+                            s = Disk { en: s.en, view_as: s.view_as }
+                        } else if s.tree.nodes.len() == 1 && s.tree.skipped > 0 {
+                            s = Disk { en: s.en, view_as: s.view_as, note: tr(s.en, "Složka není přístupná.", "Cannot access this folder.") }
+                        }
+                        s.running = false
+                    },
+                    "other" => s = Disk { en: s.en, view_as: s.view_as },
+                    "view" => {
+                        s.view_as = match order.value.clone() { "list" => .List, "largest" => .Largest, _ => .Map }
+                        s.chosen = .None
+                    }
+                    "up" => {
+                        if s.chosen.is_some() {
+                            s.chosen = .None
+                        } else if s.here != 0 {
+                            s.here = s.tree.nodes[s.here].parent
+                        }
+                    }
+                    "tile" => if id < s.tree.nodes.len() {
+                        if s.tree.nodes[id].is_folder && !s.tree.nodes[id].inside.is_empty() {
+                            s.here = id
+                            s.chosen = .None
+                        } else {
+                            s.chosen = .Some(id)
+                        }
+                    },
+                    "details" => s.chosen = .Some(id),
+                    "reveal" => if s.chosen is .Some(at) {
+                        Desk.send(.Reveal(node_path(s, at)))
+                    },
+                    "copy" => if s.chosen is .Some(at) {
+                        Desk.send(.Copy(node_path(s, at)))
+                    },
+                    "recycle" => if s.chosen is .Some(chosen) && chosen != 0 {
+                        let at = chosen.clone()
+                        let path = node_path(s, at)
+                        if !may_recycle(path, places) {
+                            s.note = tr(s.en, "Chráněná nebo nedostupná cesta.", "Protected or unavailable path.")
+                        } else if !was_sure {
+                            s.sure = true
+                        } else if bloodtray.vision.trash(path) {
+                            prune(mut s.tree, at)
+                            s.chosen = .None
+                            // A folder in which one was looking goes with it.
+                            let up = s.here
+                            while up != 0 && up != at {
+                                up = s.tree.nodes[up].parent
+                            }
+                            if up == at {
+                                s.here = s.tree.nodes[at].parent
+                            }
+                        } else {
+                            s.note = tr(s.en, "Přesun se nezdařil. Obnov mapu.", "Could not recycle. Refresh the map.")
+                        }
+                    },
+                    _ => {}
+                }
+                show(disk_rows(s, if s.root.is_empty() { bloodtray.win.drives() } else { [] }), false)
+            }
+        }
+    }
+}
+
+/// Whether the user may put this path into the Recycle Bin from here: nothing of Windows, of installed
+/// programs, of this app, no folder that holds such things, and nothing that is reached through a link.
+priv fn may_recycle(path: str, places: Places) -> bool needs { std.sys.Fs } {
+    if !could_recycle(path, places) {
+        return false
+    }
+    let at = path.clone()
+    loop {
+        let info = (try std.sys.Fs.lstat(at)).ok()
+        if !(info is .Some(known) && (known.kind is .File || known.kind is .Dir)) {
+            return false
+        }
+        let up = std.path.parent_view_in(.Windows, at) ?? ""
+        if up.is_empty() || up == at || std.path.is_root_in(.Windows, at) {
+            return true
+        }
+        at = "$up"
+    }
+    true
+}
+
+priv fn could_recycle(path: str, places: Places) -> bool {
+    let low = path.lower()
+    if !std.path.is_fully_qualified_win(low) || std.path.is_root_in(.Windows, low) {
+        return false
+    }
+    for (name, folder) in places.folders.entries() {
+        let base = folder.lower()
+        if base.is_empty() || name == "SystemDrive" || name == "TEMP" {
+            continue
+        }
+        let own = name == "USERPROFILE" || name == "APPDATA" || name == "LOCALAPPDATA"
+        if std.path.is_under_in(.Windows, base, low) || base == low || !own && std.path.is_under_in(.Windows, low, base) {
+            return false
+        }
+    }
+    for folder in [places.beside.lower(), places.data.lower()] {
+        if !folder.is_empty() && (folder == low || std.path.is_under_in(.Windows, folder, low) || std.path.is_under_in(.Windows, low, folder)) {
+            return false
+        }
+    }
+    let closed: Vec<str> = [r"$recycle.bin", "system volume information", "windows", "windowsapps", "program files", "program files (x86)"]
+    for part in std.text.split(low, "\\") {
+        if closed.contains(part) {
+            return false
+        }
+    }
+    true
+}
+
+priv fn disk_rows(s: Disk, drives: Vec<str>) -> Vec<Row> {
+    let en = s.en
+    let rows: Vec<Row> = []
+    if s.running {
+        rows.push(say(tr(en, "Procházím disk", "Scanning disk"), .Strong))
+        rows.push(.Facts([(tr(en, "Položky", "Entries"), "${s.tree.nodes.len()}", ""), (tr(en, "Velikost", "Size"), size_words(s.bytes), "")]))
+        rows.push(say(tr(en, "Klidně přepni nástroj. Ke skenu se vrátíš z přehledu nástrojů.", "You can switch tools. Return to this scan from Tools."), .Muted))
+        rows.push(.Presses([press("stop", tr(en, "Zastavit", "Cancel"))]))
+        return rows
+    }
+    if !s.note.is_empty() {
+        rows.push(say(s.note, .Bad))
+    }
+    if s.root.is_empty() {
+        for drive in drives {
+            rows.push(.Item { title: drive.clone(), detail: "", share: -1.0, presses: [Press { key: "root", value: "$drive\\", label: tr(en, "Zmapovat", "Map it"), main: true }] })
+        }
+        rows.push(.Folder { key: "root", label: tr(en, "Jen jednu složku", "Only one folder"), value: "" })
+        return rows
+    }
+    if s.chosen is .Some(id) {
+        let node = s.tree.nodes[id].clone()
+        rows.push(.Item { title: node.name.clone(), detail: node_path(s, id), share: -1.0, presses: [] })
+        rows.push(.Facts([(tr(en, "Logická velikost", "Logical size"), size_words(node.size), "")]))
+        rows.push(.Presses([press("up", tr(en, "Zpět", "Back")), press("reveal", tr(en, "Průzkumník", "Show in folder")), press("copy", tr(en, "Kopírovat cestu", "Copy path"))]))
+        if s.sure {
+            rows.push(say(tr(en, "Opravdu to přesunout do koše?", "Really move this to the Recycle Bin?"), .Strong))
+        }
+        rows.push(.Presses([if s.sure { main_press("recycle", tr(en, "Ano, do koše", "Yes, recycle it"), true) } else { press("recycle", tr(en, "Přesunout do koše", "Move to Recycle Bin")) }]))
+        return rows
+    }
+    let kind = match s.view_as { .Map => "map", .List => "list", .Largest => "largest" }
+    rows.push(.Choice { key: "view", label: "", options: [("map", tr(en, "Mapa", "Map")), ("list", tr(en, "Seznam", "List")), ("largest", tr(en, "Největší soubory", "Largest files"))], value: kind })
+    let here = s.tree.nodes[s.here].clone()
+    let more: Vec<Press> = [press("other", tr(en, "Jiný disk", "Another drive")), Press { key: "root", value: s.root.clone(), label: tr(en, "Obnovit", "Refresh") }]
+    if s.here != 0 {
+        more = [press("up", tr(en, "O složku výš", "Up")), Press { key: "details", value: "${s.here}", label: tr(en, "O složce", "This folder") }]
+    }
+    rows.push(.Item { title: if s.view_as == .Largest { s.root.clone() } else { node_path(s, s.here) }, detail: size_words(if s.view_as == .Largest { s.tree.nodes[0].size } else { here.size }), share: -1.0, presses: more })
+    let list = if s.view_as == .Largest { largest_files(s.tree) } else { here.inside.clone() }
+    if list.is_empty() {
+        rows.push(say(tr(en, "Nic tu není.", "No entries."), .Muted))
+    } else if s.view_as == .Map {
+        rows.push(.Tiles(disk_tiles(s, list)))
+        rows.push(say(tr(en, "Kliknutím otevři složku nebo podrobnosti souboru.", "Click to open a folder, or the details of a file."), .Muted))
+    } else {
+        let most = std.num.max(s.tree.nodes[list[0]].size, 1)
+        for i in 0..std.num.min(list.len(), LISTED) {
+            let node = s.tree.nodes[list[i]].clone()
+            let detail = if s.view_as == .Largest { "${size_words(node.size)} · ${node_path(s, node.parent)}" } else { size_words(node.size) }
+            let open = Press { key: "tile", value: "${list[i]}", label: if node.is_folder { tr(en, "Otevřít", "Open") } else { tr(en, "Podrobnosti", "Details") } }
+            rows.push(.Item { title: node.name.clone(), detail, share: (node.size.to_f64() / most.to_f64()).to_f32(), presses: [open] })
+        }
+    }
+    if s.tree.skipped > 0 {
+        rows.push(say(tr(en, "Přeskočené odkazy a nedostupné složky: ${s.tree.skipped}", "Links and inaccessible folders skipped: ${s.tree.skipped}"), .Muted))
+    }
+    rows
+}
+
+/// The pieces of the map. Those too small to press are one piece together.
+priv fn disk_tiles(s: Disk, list: Vec<u64>) -> Vec<Tile> {
+    let kept: Vec<u64> = []
+    let whole = std.num.max(s.tree.nodes[s.here].size, 1)
+    let shown: u64 = 0
+    for id in list {
+        let size = s.tree.nodes[id].size
+        if kept.len() < PIECES && size * 400 >= whole {
+            kept.push(id)
+            shown += size
+        }
+    }
+    let sizes: Vec<u64> = [s.tree.nodes[id].size for id in kept]
+    let rest = whole - std.num.min(shown, whole)
+    if rest * 400 >= whole {
+        sizes.push(rest)
+    }
+    let spots: Vec<(f32, f32, f32, f32)> = []
+    // A page is about twice as wide as the map is high.
+    lay_out(sizes.view_of(), (0.0, 0.0, 1.0, 1.0), 2.0, mut spots)
+    let tiles: Vec<Tile> = []
+    for i in 0..spots.len() {
+        let (x, y, w, h) = spots[i]
+        if i < kept.len() {
+            let node = s.tree.nodes[kept[i]].clone()
+            tiles.push(Tile { x, y, w, h, name: node.name.clone(), detail: size_words(node.size), shade: if node.is_folder { (i % 5).to_u8() } else { 5 }, value: "${kept[i]}" })
+        } else {
+            tiles.push(Tile { x, y, w, h, name: tr(s.en, "Drobnosti", "Small things"), detail: size_words(rest), shade: 5, value: "" })
+        }
+    }
+    tiles
+}

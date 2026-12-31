@@ -1,0 +1,607 @@
+namespace bloodtray.win
+
+// Sound: the devices, what they and single programs play, microphones, and the volumes of all of them.
+// Windows offers this as COM objects. An object is an address here; at that address lies the address of
+// a table with those of its functions, which are called by their place in the table.
+
+pub shareable extern service SoundSys {
+    fn com_start(reserved: u64, how: u32) -> i32 = "CoInitializeEx"
+    fn com_create(@ptr class: [u32], outer: u64, context: u32, @ptr id: [u32], mut out: u64) -> i32 = "CoCreateInstance"
+    fn com_free(memory: u64) = "CoTaskMemFree"
+    fn com_clear(@ptr mut value: [u64]) -> i32 = "PropVariantClear"
+    fn activate_program(@ptr path: [u16], @ptr id: [u32], params: u64, handler: u64, mut out: u64) -> i32 = "ActivateAudioInterfaceAsync"
+    fn read_words(@ptr mut to: [u64], from: u64, n: u64) -> u64 = "memmove"
+    fn read_text(@ptr mut to: [u16], from: u64, n: u64) -> u64 = "memmove"
+    fn read_sound(@ptr mut to: [f32], from: u64, n: u64) -> u64 = "memmove"
+    fn write_sound(to: u64, @ptr from: [f32], n: u64) -> u64 = "memmove"
+    fn write_words(to: u64, @ptr from: [u64], n: u64) -> u64 = "memmove"
+    fn text_length(text: u64) -> i32 = "lstrlenW"
+    fn take_fixed(how: u32, bytes: u64) -> u64 = "GlobalAlloc"
+    fn free_fixed(memory: u64) -> u64 = "GlobalFree"
+    /// The address of a function of this app, and back.
+    fn hide_question(f: std.ffi.CFn<fn(u64, u64, u64) -> i32>) -> u64 = "EncodePointer"
+    fn hide_count(f: std.ffi.CFn<fn(u64) -> u32>) -> u64 = "EncodePointer"
+    fn hide_done(f: std.ffi.CFn<fn(u64, u64) -> i32>) -> u64 = "EncodePointer"
+    fn shown(hidden: u64) -> u64 = "DecodePointer"
+    @c_symbol("bloodtray_win_question")
+    fn question() -> std.ffi.CFn<fn(u64, u64, u64) -> i32>
+    @c_symbol("bloodtray_win_count")
+    fn count() -> std.ffi.CFn<fn(u64) -> u32>
+    @c_symbol("bloodtray_win_done")
+    fn done() -> std.ffi.CFn<fn(u64, u64) -> i32>
+    fn pause(milliseconds: u32) = "Sleep"
+    fn snapshot(what: u32, process: u32) -> u64 = "CreateToolhelp32Snapshot"
+    fn first_process(list: u64, @ptr mut entry: [u16]) -> i32 = "Process32FirstW"
+    fn next_process(list: u64, @ptr mut entry: [u16]) -> i32 = "Process32NextW"
+    fn close_handle(handle: u64) -> i32 = "CloseHandle"
+}
+
+/// The functions of the objects, by what they take. `fp` is the function and `me` the object.
+pub shareable extern service ComSys {
+    @indirect fn plain(fp: u64, me: u64) -> i32
+    @indirect fn give(fp: u64, me: u64, value: u64) -> i32
+    @indirect fn give_two(fp: u64, me: u64, a: u64, b: u64) -> i32
+    @indirect fn take(fp: u64, me: u64, mut out: u64) -> i32
+    @indirect fn take_two(fp: u64, me: u64, mut a: u64, mut b: u64) -> i32
+    @indirect fn take_at(fp: u64, me: u64, at: u64, mut out: u64) -> i32
+    @indirect fn take_at_two(fp: u64, me: u64, a: u64, b: u64, mut out: u64) -> i32
+    @indirect fn take_named(fp: u64, me: u64, @ptr name: [u16], mut out: u64) -> i32
+    @indirect fn cast(fp: u64, me: u64, @ptr id: [u32], mut out: u64) -> i32
+    @indirect fn activate(fp: u64, me: u64, @ptr id: [u32], context: u64, params: u64, mut out: u64) -> i32
+    @indirect fn activate_part(fp: u64, me: u64, context: u64, @ptr id: [u32], mut out: u64) -> i32
+    @indirect fn property(fp: u64, me: u64, @ptr key: [u32], @ptr mut value: [u64]) -> i32
+    @indirect fn kind(fp: u64, me: u64, @ptr mut id: [u32]) -> i32
+    @indirect fn start_stream(fp: u64, me: u64, shared: u64, flags: u64, length: i64, period: i64, @ptr format: [u16], session: u64) -> i32
+    @indirect fn next_packet(fp: u64, me: u64, mut data: u64, mut frames: u64, mut flags: u64, place: u64, time: u64) -> i32
+    @indirect fn set_part(fp: u64, me: u64, x: f32, context: u64) -> i32
+    @indirect fn get_part(fp: u64, me: u64, @ptr mut x: [f32]) -> i32
+    @indirect fn get_part_at(fp: u64, me: u64, at: u64, @ptr mut x: [f32]) -> i32
+    @indirect fn get_range(fp: u64, me: u64, @ptr mut least: [f32], @ptr mut most: [f32], @ptr mut step: [f32]) -> i32
+    @indirect fn get_range_at(fp: u64, me: u64, at: u64, @ptr mut least: [f32], @ptr mut most: [f32], @ptr mut step: [f32]) -> i32
+}
+
+/// The number of an interface as Windows keeps it, from its usual spelling.
+priv fn guid(text: str) -> Vec<u32> {
+    let digits = std.text.replace(text, "-", "")
+    let bytes: Vec<u8> = []
+    for i in 0..digits.len() / 2 {
+        bytes.push((try std.num.parse_u64_radix("${std.text.from_utf8_lossy(std.bytes.of_str(digits)[i * 2..i * 2 + 2])}", 16)).ok().unwrap_or(0).to_u8())
+    }
+    let place: [u64; 16] = [3, 2, 1, 0, 5, 4, 7, 6, 8, 9, 10, 11, 12, 13, 14, 15]
+    let out: Vec<u32> = []
+    for i in 0u64..4 {
+        out.push(bytes[place[i * 4]].to_u32() | bytes[place[i * 4 + 1]].to_u32() << 8 | bytes[place[i * 4 + 2]].to_u32() << 16 | bytes[place[i * 4 + 3]].to_u32() << 24)
+    }
+    out
+}
+
+/// The function at this place of the object's table.
+priv fn entry(object: u64, at: u64) -> u64 needs { SoundSys } {
+    let word: Vec<u64> = [0]
+    let _ = SoundSys.read_words(mut word, object, 8)
+    let table = word[0]
+    let _ = SoundSys.read_words(mut word, table + at * 8, 8)
+    word[0]
+}
+
+priv fn let_go(object: u64) needs { ComSys, SoundSys } {
+    if object != 0 {
+        let _ = ComSys.plain(entry(object, 2), object)
+    }
+}
+
+/// What the function at this place gives, or 0.
+priv fn taken(object: u64, at: u64) -> u64 needs { ComSys, SoundSys } {
+    let out: u64 = 0
+    if object != 0 && ComSys.take(entry(object, at), object, mut out) < 0 { 0 } else { out }
+}
+
+/// The same object as this other interface, or 0.
+priv fn cast(object: u64, id: str) -> u64 needs { ComSys, SoundSys } {
+    let out: u64 = 0
+    if object != 0 && ComSys.cast(entry(object, 0), object, guid(id).view_of(), mut out) < 0 { 0 } else { out }
+}
+
+/// Text that Windows made at this address, which is freed.
+priv fn taken_text(at: u64) -> str needs { SoundSys } {
+    if at == 0 {
+        return ""
+    }
+    let length = SoundSys.text_length(at).to_u64()
+    let units = Vec.filled<u16>(length + 1, 0)
+    let _ = SoundSys.read_text(mut units, at, length * 2)
+    SoundSys.com_free(at)
+    narrow(units.view_of())
+}
+
+/// The object that knows all devices of sound, or 0.
+priv fn sound_root() -> u64 needs { SoundSys } {
+    // A second time on the same thread this only counts.
+    let _ = SoundSys.com_start(0, 0)
+    let out: u64 = 0
+    let _ = SoundSys.com_create(guid("bcde0395-e52f-467c-8e3d-c4579291692e").view_of(), 0, 23, guid("a95664d2-9614-4f35-a746-de8db63617e6").view_of(), mut out)
+    out
+}
+
+/// The device with this name, or for `""` the usual one. Let it go afterwards.
+priv fn sound_device(id: str, input: bool) -> u64 needs { ComSys, SoundSys } {
+    let root = sound_root()
+    if root == 0 {
+        return 0
+    }
+    let out: u64 = 0
+    let _ = if id.is_empty() {
+        ComSys.take_at_two(entry(root, 4), root, if input { 1 } else { 0 }, 0, mut out)
+    } else {
+        ComSys.take_named(entry(root, 5), root, wide(id).view_of(), mut out)
+    }
+    let_go(root)
+    out
+}
+
+/// A part of what the device can do, or 0.
+priv fn activated(device: u64, id: str) -> u64 needs { ComSys, SoundSys } {
+    let out: u64 = 0
+    if device != 0 && ComSys.activate(entry(device, 3), device, guid(id).view_of(), 23, 0, mut out) < 0 { 0 } else { out }
+}
+
+@derive(Eq)
+pub struct SoundDevice {
+    pub id: str,
+    pub name: str,
+    pub usual: bool,
+}
+
+/// The microphones and other inputs, or the speakers and other outputs, the usual one first.
+pub fn sound_devices(input: bool) -> Vec<SoundDevice> needs { ComSys, SoundSys } {
+    let root = sound_root()
+    if root == 0 {
+        return []
+    }
+    let list: u64 = 0
+    let _ = ComSys.take_at_two(entry(root, 3), root, if input { 1 } else { 0 }, 1, mut list)
+    let_go(root)
+    let usual = sound_device("", input)
+    let usual_id = taken_text(taken(usual, 5))
+    let_go(usual)
+    let found: Vec<SoundDevice> = []
+    for i in 0..taken(list, 3) & 0xFFFF {
+        let device: u64 = 0
+        if ComSys.take_at(entry(list, 4), list, i, mut device) < 0 {
+            continue
+        }
+        let id = taken_text(taken(device, 5))
+        let name = ""
+        let store: u64 = 0
+        if ComSys.take_at(entry(device, 4), device, 0, mut store) >= 0 && store != 0 {
+            let key = guid("a45c254e-df1c-4efd-8020-67d146a850e0")
+            key.push(14)
+            let value = Vec.filled<u64>(3, 0)
+            if ComSys.property(entry(store, 5), store, key.view_of(), mut value) >= 0 && value[0] & 0xFFFF == 31 {
+                let length = SoundSys.text_length(value[1]).to_u64()
+                let units = Vec.filled<u16>(length + 1, 0)
+                let _ = SoundSys.read_text(mut units, value[1], length * 2)
+                name = narrow(units.view_of())
+            }
+            let _ = SoundSys.com_clear(mut value)
+            let_go(store)
+        }
+        let_go(device)
+        found.push(SoundDevice { usual: id == usual_id, name: if name.is_empty() { id.clone() } else { name }, id })
+    }
+    let_go(list)
+    found.sort_by_key { one => if one.usual { 0u8 } else { 1 } }
+    found
+}
+
+// Streams. All of them carry two channels of 48 000 samples a second, whatever the device has.
+
+pub const SOUND_RATE: u64 = 48_000
+
+priv fn sound_format() -> Vec<u16> {
+    [3, 2, 48_000, 0, 0xDC00, 5, 8, 32, 0]
+}
+
+/// Sound that comes in. Close it with `Tap.close`.
+@derive(Eq)
+pub struct Tap {
+    priv client: u64,
+    priv reader: u64,
+}
+
+@derive(Eq)
+pub enum TapOf {
+    /// The microphone with this id, `""` for the usual one.
+    Microphone(str),
+    /// All that this output plays.
+    Output(str),
+    /// What this program and those it started play.
+    Program(u32),
+}
+
+pub fn open_tap(what: TapOf) -> Option<Tap> needs { ComSys, SoundSys } {
+    let (client, flags) = match what {
+        .Microphone(id) => {
+            let device = sound_device(id, true)
+            let client = activated(device, AUDIO_CLIENT)
+            let_go(device)
+            (client, 0u64)
+        }
+        .Output(id) => {
+            let device = sound_device(id, false)
+            let client = activated(device, AUDIO_CLIENT)
+            let_go(device)
+            (client, 0x2_0000u64)
+        }
+        .Program(process) => (program_client(process), 0x2_0000u64),
+    }
+    if client == 0 {
+        return .None
+    }
+    // Windows converts to the format that is asked for. The buffer holds two seconds.
+    let reader: u64 = 0
+    if ComSys.start_stream(entry(client, 3), client, 0, flags | 0x8800_0000, 20_000_000, 0, sound_format().view_of(), 0) >= 0 {
+        let _ = ComSys.cast(entry(client, 14), client, guid("c8adbd64-e71e-48a0-a4de-185c395cd317").view_of(), mut reader)
+    }
+    if reader == 0 || ComSys.plain(entry(client, 10), client) < 0 {
+        let_go(reader)
+        let_go(client)
+        return .None
+    }
+    .Some(Tap { client, reader })
+}
+
+/// Adds what has come since to `out`, left and right in turn. An output that plays nothing sends nothing.
+/// False if the device is gone.
+pub fn Tap.read(t: Tap, mut out: Vec<f32>) -> bool needs { ComSys, SoundSys } {
+    for _ in 0u64..1000 {
+        let waiting: u64 = 0
+        if ComSys.take(entry(t.reader, 5), t.reader, mut waiting) < 0 {
+            return false
+        }
+        if waiting & 0xFFFF_FFFF == 0 {
+            return true
+        }
+        let (data, frames, flags) = (0u64, 0u64, 0u64)
+        if ComSys.next_packet(entry(t.reader, 3), t.reader, mut data, mut frames, mut flags, 0, 0) < 0 {
+            return false
+        }
+        let count = frames & 0xFFFF_FFFF
+        let part = Vec.filled<f32>(count * 2, 0.0)
+        // Windows marks silence, and then what lies there means nothing.
+        if flags & 2 == 0 && count > 0 {
+            let _ = SoundSys.read_sound(mut part, data, count * 8)
+        }
+        out.append_move(part)
+        if ComSys.give(entry(t.reader, 4), t.reader, count) < 0 {
+            return false
+        }
+    }
+    true
+}
+
+pub fn Tap.close(move t: Tap) needs { ComSys, SoundSys } {
+    let Tap { client, reader } = move t
+    let _ = ComSys.plain(entry(client, 11), client)
+    let_go(reader)
+    let_go(client)
+}
+
+/// Sound that goes out. Close it with `Player.close`.
+@derive(Eq)
+pub struct Player {
+    priv client: u64,
+    priv writer: u64,
+    priv room: u64,
+    priv playing: bool,
+}
+
+pub fn open_player(id: str) -> Option<Player> needs { ComSys, SoundSys } {
+    let device = sound_device(id, false)
+    let client = activated(device, AUDIO_CLIENT)
+    let_go(device)
+    if client == 0 {
+        return .None
+    }
+    let writer: u64 = 0
+    if ComSys.start_stream(entry(client, 3), client, 0, 0x8800_0000, 1_000_000, 0, sound_format().view_of(), 0) >= 0 {
+        let _ = ComSys.cast(entry(client, 14), client, guid("f294acfc-3146-4483-a7bf-addca7c260e2").view_of(), mut writer)
+    }
+    let room = taken(client, 4) & 0xFFFF_FFFF
+    if writer == 0 || room == 0 {
+        let_go(writer)
+        let_go(client)
+        return .None
+    }
+    .Some(Player { client, writer, room, playing: false })
+}
+
+/// How many more pairs of samples fit now. None if the device is gone.
+pub fn Player.space(p: Player) -> Option<u64> needs { ComSys, SoundSys } {
+    let waiting: u64 = 0
+    if ComSys.take(entry(p.client, 6), p.client, mut waiting) < 0 { .None } else { .Some(p.room - std.num.min(waiting & 0xFFFF_FFFF, p.room)) }
+}
+
+/// Whether nothing waits to be played, so that a gap can be heard.
+pub fn Player.dry(p: Player) -> bool needs { ComSys, SoundSys } {
+    p.space() == .Some(p.room)
+}
+
+/// Plays the samples, left and right in turn, which have to fit. False if the device is gone.
+pub fn Player.write(mut p: Player, samples: [f32]) -> bool needs { ComSys, SoundSys } {
+    let frames = samples.len() / 2
+    if frames == 0 {
+        return true
+    }
+    let data: u64 = 0
+    if ComSys.take_at(entry(p.writer, 3), p.writer, frames, mut data) < 0 || data == 0 {
+        return false
+    }
+    let _ = SoundSys.write_sound(data, samples, frames * 8)
+    if ComSys.give_two(entry(p.writer, 4), p.writer, frames, 0) < 0 {
+        return false
+    }
+    if !p.playing {
+        p.playing = ComSys.plain(entry(p.client, 10), p.client) >= 0
+    }
+    p.playing
+}
+
+pub fn Player.close(move p: Player) needs { ComSys, SoundSys } {
+    let Player { client, writer, room: _, playing: _ } = move p
+    let _ = ComSys.plain(entry(client, 11), client)
+    let_go(writer)
+    let_go(client)
+}
+
+priv const AUDIO_CLIENT: str = "1cb9ad4c-dbfa-4c32-b178-c2f568a703b2"
+
+// Windows gives the sound of a single program only to an object that it can tell when it is ready.
+// This one answers every question with itself, counts nothing, and does nothing when it is told: the
+// one who asked looks by itself.
+
+@c_fn("bloodtray_win_question")
+pub fn on_question(me: u64, _id: u64, out: u64) -> i32 {
+    provide { SoundSys } {
+        let _ = SoundSys.write_words(out, [me], 8)
+    }
+    0
+}
+
+@c_fn("bloodtray_win_count")
+pub fn on_count(_me: u64) -> u32 {
+    1
+}
+
+@c_fn("bloodtray_win_done")
+pub fn on_done(_me: u64, _operation: u64) -> i32 {
+    0
+}
+
+/// The stream of what a program plays, or 0. It takes Windows 10 of 2020 or later.
+priv fn program_client(process: u32) -> u64 needs { ComSys, SoundSys } {
+    let _ = SoundSys.com_start(0, 0)
+    // The object, its table, and after them what is asked for: a blob of 12 bytes.
+    let block = SoundSys.take_fixed(0x40, 128)
+    if block == 0 {
+        return 0
+    }
+    let question = SoundSys.shown(SoundSys.hide_question(SoundSys.question()))
+    let count = SoundSys.shown(SoundSys.hide_count(SoundSys.count()))
+    let done = SoundSys.shown(SoundSys.hide_done(SoundSys.done()))
+    let words: [u64; 12] = [block + 8, question, count, count, done, 0, 65, 12, block + 80, 0, 1 | process.to_u64() << 32, 0]
+    let _ = SoundSys.write_words(block, words, 96)
+    let operation: u64 = 0
+    let client: u64 = 0
+    if SoundSys.activate_program(wide(r"VAD\Process_Loopback").view_of(), guid(AUDIO_CLIENT).view_of(), block + 48, block, mut operation) >= 0 && operation != 0 {
+        // Usually it takes a few milliseconds.
+        for _ in 0u64..200 {
+            let result: u64 = 0
+            if ComSys.take_two(entry(operation, 3), operation, mut result, mut client) >= 0 {
+                if result & 0x8000_0000 != 0 {
+                    client = 0
+                }
+                break
+            }
+            SoundSys.pause(5)
+        }
+        let_go(operation)
+    }
+    // Windows may still hold the object for a moment, so its few bytes are left to it.
+    client
+}
+
+// Volumes.
+
+@derive(Copy, Eq)
+pub struct Volume {
+    /// From 0 to 100.
+    pub level: i64,
+    pub muted: bool,
+}
+
+priv fn percent(x: f32) -> i64 {
+    std.f64.round(std.f64.clamp(x.to_f64(), 0.0, 1.0) * 100.0).to_i64()
+}
+
+/// The volume of a device.
+pub fn device_volume(id: str, input: bool) -> Option<Volume> needs { ComSys, SoundSys } {
+    let device = sound_device(id, input)
+    let volume = activated(device, "5cdf2c82-841e-4546-9722-0cf74078229a")
+    let_go(device)
+    if volume == 0 {
+        return .None
+    }
+    let level: Vec<f32> = [0.0]
+    let good = ComSys.get_part(entry(volume, 9), volume, mut level) >= 0
+    let muted = taken(volume, 15) & 0xFFFF_FFFF != 0
+    let_go(volume)
+    if good { .Some(Volume { level: percent(level[0]), muted }) } else { .None }
+}
+
+pub fn set_device_volume(id: str, input: bool, to: Volume) -> bool needs { ComSys, SoundSys } {
+    let device = sound_device(id, input)
+    let volume = activated(device, "5cdf2c82-841e-4546-9722-0cf74078229a")
+    let_go(device)
+    if volume == 0 {
+        return false
+    }
+    let good = ComSys.set_part(entry(volume, 7), volume, to.level.to_f32() / 100.0, 0) >= 0 && ComSys.give_two(entry(volume, 14), volume, if to.muted { 1 } else { 0 }, 0) >= 0
+    let_go(volume)
+    good
+}
+
+/// The boost of a microphone that its hardware has, in decibels: now, the least, the most and a step.
+@derive(Copy, Eq)
+pub struct Boost {
+    pub now: f32,
+    pub least: f32,
+    pub most: f32,
+    pub step: f32,
+}
+
+/// The control for the boost, or 0. It follows the way of the sound from the plug on, for as long as
+/// that has no branches.
+priv fn boost_control(id: str) -> u64 needs { ComSys, SoundSys } {
+    let device = sound_device(id, true)
+    let ways = activated(device, "2a07407e-6497-4a18-9787-32f79bd0d98f")
+    let_go(device)
+    let plug: u64 = 0
+    if ways != 0 {
+        let _ = ComSys.take_at(entry(ways, 4), ways, 0, mut plug)
+        let_go(ways)
+    }
+    let other = taken(plug, 8)
+    let_go(plug)
+    let part = cast(other, PART)
+    let_go(other)
+    for _ in 0u64..32 {
+        let next = taken(part, 11)
+        let_go(part)
+        part = 0
+        if taken(next, 3) & 0xFFFF_FFFF != 1 {
+            let_go(next)
+            return 0
+        }
+        let _ = ComSys.take_at(entry(next, 4), next, 0, mut part)
+        let_go(next)
+        if part == 0 {
+            return 0
+        }
+        let kind = Vec.filled<u32>(4, 0)
+        let _ = ComSys.kind(entry(part, 7), part, mut kind)
+        if kind == guid("3a5acc00-c557-11d0-8a2b-00a0c9255ac1") {
+            let control: u64 = 0
+            let _ = ComSys.activate_part(entry(part, 13), part, 23, guid("7fb7b48f-531d-44a2-bcb3-5ad5a134b3dc").view_of(), mut control)
+            if control != 0 && boost_of(control) is .Some(range) && range.least >= 0.0 {
+                let_go(part)
+                return control
+            }
+            let_go(control)
+        }
+    }
+    let_go(part)
+    0
+}
+
+priv const PART: str = "ae2de0e4-5bca-4f2d-aa46-5d13f8fdb3a9"
+
+priv fn boost_of(control: u64) -> Option<Boost> needs { ComSys, SoundSys } {
+    let (now, least): (Vec<f32>, Vec<f32>) = ([0.0], [0.0])
+    let (most, step): (Vec<f32>, Vec<f32>) = ([0.0], [0.0])
+    if ComSys.get_range_at(entry(control, 4), control, 0, mut least, mut most, mut step) < 0 || ComSys.get_part_at(entry(control, 5), control, 0, mut now) < 0 {
+        return .None
+    }
+    if most[0] > least[0] && step[0] > 0.0 { .Some(Boost { now: now[0], least: least[0], most: most[0], step: step[0] }) } else { .None }
+}
+
+pub fn microphone_boost(id: str) -> Option<Boost> needs { ComSys, SoundSys } {
+    let control = boost_control(id)
+    if control == 0 {
+        return .None
+    }
+    let found = boost_of(control)
+    let_go(control)
+    found
+}
+
+pub fn set_microphone_boost(id: str, decibels: f32) -> bool needs { ComSys, SoundSys } {
+    let control = boost_control(id)
+    if control == 0 {
+        return false
+    }
+    let good = ComSys.set_part(entry(control, 7), control, decibels, 0) >= 0
+    let_go(control)
+    good
+}
+
+/// A program that plays, or can play, on an output.
+@derive(Copy, Eq)
+pub struct Playing {
+    pub process: u32,
+    pub volume: Volume,
+    pub active: bool,
+    /// The sounds of Windows itself.
+    pub system: bool,
+}
+
+/// The programs on an output. With `set`, that of this process gets that volume first.
+pub fn playing(id: str, set: Option<(u32, Volume)>) -> Vec<Playing> needs { ComSys, SoundSys, ScreenSys } {
+    let device = sound_device(id, false)
+    let manager = activated(device, "77aa99a0-1bd6-484f-8bc7-2c654c9a9b6f")
+    let_go(device)
+    let list = taken(manager, 5)
+    let_go(manager)
+    let own = ScreenSys.current_process()
+    let found: Vec<Playing> = []
+    for i in 0..taken(list, 3) & 0xFFFF {
+        let session: u64 = 0
+        if ComSys.take_at(entry(list, 4), list, i, mut session) < 0 || session == 0 {
+            continue
+        }
+        let info = cast(session, "bfb7ff88-7239-4fc9-8fa2-07c950be9c6d")
+        let volume = cast(session, "87ce5498-68d6-44e5-9215-6da47ef883d8")
+        let state = taken(session, 3) & 0xFFFF_FFFF
+        let_go(session)
+        if info != 0 && volume != 0 && state != 2 {
+            let process = (taken(info, 14) & 0xFFFF_FFFF).to_u32()
+            if process != own {
+                if set is .Some(change) && change.0 == process {
+                    let _ = ComSys.set_part(entry(volume, 3), volume, change.1.level.to_f32() / 100.0, 0)
+                    let _ = ComSys.give_two(entry(volume, 5), volume, if change.1.muted { 1 } else { 0 }, 0)
+                }
+                let level: Vec<f32> = [0.0]
+                let _ = ComSys.get_part(entry(volume, 4), volume, mut level)
+                found.push(Playing {
+                    process,
+                    volume: Volume { level: percent(level[0]), muted: taken(volume, 6) & 0xFFFF_FFFF != 0 },
+                    active: state == 1,
+                    system: ComSys.plain(entry(info, 15), info) == 0,
+                })
+            }
+        }
+        let_go(info)
+        let_go(volume)
+    }
+    let_go(list)
+    found
+}
+
+/// The programs that run: the number of each, that of the one that started it, and its name.
+pub fn processes() -> Vec<(u32, u32, str)> needs { SoundSys } {
+    let found: Vec<(u32, u32, str)> = []
+    let list = SoundSys.snapshot(2, 0)
+    if list == 0xFFFF_FFFF_FFFF_FFFF {
+        return found
+    }
+    // PROCESSENTRY32W, of 568 bytes: the number at 8, the parent at 32 and the name at 44.
+    let one = Vec.filled<u16>(284, 0)
+    one[0] = 568
+    let more = SoundSys.first_process(list, mut one) != 0
+    while more {
+        found.push((long_at(one.view_of(), 4), long_at(one.view_of(), 16), narrow(one[22..282])))
+        more = SoundSys.next_process(list, mut one) != 0
+    }
+    let _ = SoundSys.close_handle(list)
+    found
+}
