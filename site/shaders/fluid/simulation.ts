@@ -198,7 +198,7 @@ function inputUniforms(fluid: Fluid, stir: Stir) {
     pointer_from: stir.from,
     pointer_to: stir.to,
     pointer_velocity: stir.velocity,
-    pointer_color: [0.95, 0.16, 0.24, 1],
+    pointer_color: [0.92, 0.04, 0.12, 1],
     idle_a: [x, y + 0.015, ramp, 0.005],
     idle_b: [x - 0.07 / fluid.aspect, y + 0.01, ramp, 0.011],
     wind_a: [-1.6 + 4 * sway, 14],

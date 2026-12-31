@@ -16,7 +16,7 @@ export function Doc({ title, intro, updated, sections }: { title: string; intro:
           <ul className="space-y-1 text-[0.9375rem]">
             {sections.map(({ id, title: name }) => (
               <li key={id}>
-                <a href={`#${id}`} className="block py-1.5 text-muted-foreground hover:text-primary">
+                <a href={`#${id}`} className="block py-1.5 text-muted-foreground hover:text-primary-ink">
                   {name}
                 </a>
               </li>

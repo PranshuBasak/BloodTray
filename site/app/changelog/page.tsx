@@ -12,7 +12,7 @@ export default function Changelog() {
       title="What is new"
       intro={
         <p>
-          Every version of Traylit. The downloads are <a className="underline decoration-primary underline-offset-4" href={`${site.source}/releases`}>on GitHub</a>.
+          Every version of Traylit. The downloads are <a className="underline decoration-primary-ink underline-offset-4" href={`${site.source}/releases`}>on GitHub</a>.
         </p>
       }
       sections={[

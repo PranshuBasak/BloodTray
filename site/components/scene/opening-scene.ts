@@ -104,10 +104,10 @@ export async function openingScene(canvas: HTMLCanvasElement, box: HTMLElement, 
   });
   arrow.translate(0, 0, -4);
   const metal = new MeshStandardMaterial({
-    color: "#ff4258",
+    color: "#d20a22",
     metalness: 0.1,
     roughness: 0.42,
-    emissive: "#0f7a4a",
+    emissive: "#7a0612",
     emissiveIntensity: 0.35,
   });
   const arrows = MARK_TURNS.map((degrees) => {

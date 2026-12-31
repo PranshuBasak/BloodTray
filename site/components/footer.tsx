@@ -51,7 +51,7 @@ const COLUMNS: { title: string; links: [name: string, href: string][] }[] = [
 ];
 
 const Out = ({ href, children }: { href: string; children: ReactNode }) => (
-  <a href={href} className="text-foreground underline underline-offset-4 hover:text-primary">
+  <a href={href} className="text-foreground underline underline-offset-4 hover:text-primary-ink">
     {children}
   </a>
 );
@@ -79,7 +79,7 @@ export function Footer() {
               <ul className="mt-4 text-[0.9375rem]">
                 {links.map(([name, href]) => (
                   <li key={href}>
-                    <a href={href} className="inline-block py-1.5 text-muted-foreground transition-colors duration-250 hover:text-primary">
+                    <a href={href} className="inline-block py-1.5 text-muted-foreground transition-colors duration-250 hover:text-primary-ink">
                       {name}
                     </a>
                   </li>

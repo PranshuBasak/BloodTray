@@ -10,7 +10,7 @@ import { downloadState, megabytes, release } from "@/lib/release";
 const never = () => () => {};
 
 const Other = ({ href, children }: { href: string; children: string }) => (
-  <a href={href} data-track="download_click" className="text-foreground underline decoration-primary underline-offset-4 hover:text-primary">
+  <a href={href} data-track="download_click" className="text-foreground underline decoration-primary-ink underline-offset-4 hover:text-primary-ink">
     {children}
   </a>
 );

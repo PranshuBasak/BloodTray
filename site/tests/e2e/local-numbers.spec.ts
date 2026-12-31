@@ -64,6 +64,6 @@ test("the chart is a table too, and its numbers add up", async ({ page }) => {
 test("the page around the numbers turns red, and dark again", async ({ page }) => {
   await page.goto("/");
   await page.locator("#numbers").evaluate(top);
-  await expect(page.locator("#numbers")).toHaveCSS("background-color", "rgb(255, 66, 88)");
-  await expect(page.locator("#numbers h2")).toHaveCSS("color", "rgb(11, 11, 14)");
+  await expect(page.locator("#numbers")).toHaveCSS("background-color", "rgb(210, 10, 34)");
+  await expect(page.locator("#numbers h2")).toHaveCSS("color", "rgb(247, 247, 250)");
 });
