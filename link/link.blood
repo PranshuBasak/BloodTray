@@ -30,6 +30,7 @@ pub shareable extern service LinkNative {
     fn own_pid() -> u32 = "traylit_link_own_pid"
     fn screens(mut out: [u8]) -> u64 = "traylit_link_screens"
     fn picture(window: u64, left: i32, top: i32, width: i32, height: i32, most: u32, quality: u32, mut seen: u64, mut out: [u8]) -> i64 = "traylit_link_picture"
+    fn mark(path: [u8]) -> u32 = "traylit_link_mark"
     fn trial_window(window: u64, words: [u8], width: i32, height: i32) -> u64 = "traylit_link_trial_window"
 }
 
@@ -57,6 +58,7 @@ pub shareable service LinkSys default LinkSys.Live {
     fn sound_read(sound: u64, mut out: [u8]) -> u64;
     fn sound_write(sound: u64, samples: [u8], per_cent: u32);
     fn sound_close(sound: u64);
+    fn mark(path: [u8]) -> u32;
     fn screens(mut out: [u8]) -> u64;
     fn picture(left: i32, top: i32, width: i32, height: i32, most: u32, quality: u32, mut seen: u64, mut out: [u8]) -> i64;
 }
@@ -142,6 +144,10 @@ pub layer LinkSys.Live: LinkSys needs { LinkNative } {
         LinkNative.sound_close(sound)
     }
 
+    fn mark(path: [u8]) -> u32 {
+        LinkNative.mark(path)
+    }
+
     fn screens(mut out: [u8]) -> u64 {
         LinkNative.screens(mut out)
     }
@@ -171,6 +177,12 @@ priv fn text_from(room: u64, write: (mut [u8]) -> u64) -> str {
 pub fn secret(bytes: u64) -> str needs { LinkSys } {
     let all = Vec.filled<u8>(bytes, 0)
     if LinkSys.random(mut all) == 0 { "" } else { std.enc.hex_str(all) }
+}
+
+/// Marks the file at `path` as one that came from elsewhere, so that Windows asks before it starts a
+/// program among them. A drive that is not NTFS has no place for the mark.
+pub fn mark_from_elsewhere(path: str) -> bool needs { LinkSys } {
+    LinkSys.mark(std.bytes.of_str(path)) != 0
 }
 
 /// A certificate for `ip` with its key, both as PEM, or nothing.

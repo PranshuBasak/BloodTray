@@ -1,6 +1,6 @@
 namespace traylit.engine
 
-test "a file from a phone gets a free name, a mark that it came from elsewhere, and leaves nothing behind" {
+test "a file from a phone gets a free name and leaves nothing behind" {
     provide { std.sys.Host } {
         let temp = std.r#test.TempDir.with_prefix("traylit-receive")?
         defer std.r#test.TempDir.close_quiet(move temp)
@@ -12,7 +12,7 @@ test "a file from a phone gets a free name, a mark that it came from elsewhere, 
             std.sys.write_text(join(work, "$id"), text)?
             let path = keep_received(work, id, "Fotka č. 1.jpg", folder)?
             assert path == join(folder, if id == 1 { "Fotka č. 1.jpg" } else { "Fotka č. 1 (2).jpg" })
-            assert std.sys.Fs.read_text(path)? == text && std.sys.Fs.read_text("$path:Zone.Identifier")?.contains("ZoneId=3")
+            assert std.sys.Fs.read_text(path)? == text
         }
         assert std.sys.Fs.list(join(work, "made"))?.is_empty() && !std.sys.Fs.exists(join(work, "1"))?
         // Names that lead elsewhere are refused also when nobody has made them safe, and the file stays.

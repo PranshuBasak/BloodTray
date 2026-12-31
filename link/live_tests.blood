@@ -102,6 +102,19 @@ test "a phone is let in, gets its file and sends one, with the few rights that t
     }
 }
 
+test "a file from elsewhere is marked as one" {
+    provide { LinkNative, LinkSys.Live, std.sys.Host } {
+        let folder = std.r#test.TempDir.with_prefix("traylit-mark")?
+        defer std.r#test.TempDir.close_quiet(move folder)
+        let path = std.path.join_in(std.path.host_flavor(), std.path.normalize(folder.path()), "soubor.txt")
+        std.sys.write_text(path, "hello")?
+        assert mark_from_elsewhere(path)
+        let (good, said) = node_says(["-e", "process.stdout.write(require('fs').readFileSync(process.argv[1]+':Zone.Identifier','utf8'))", path.clone()])?
+        assert good && said == "[ZoneTransfer]\r\nZoneId=3\r\n" && std.sys.Fs.read_text(path)? == "hello"
+        assert !mark_from_elsewhere("${path}x\\y")
+    }
+}
+
 test "a helper is gone when it is stopped, and a missing one does not start" {
     provide { LinkNative, LinkSys.Live, std.sys.Host } {
         let node = node_here()?

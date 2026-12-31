@@ -156,6 +156,11 @@ priv layer Pretending(move side: std.sync.Shared<std.sync.Mutex<Pretend>>): Link
         std.sync.Shared.with_mutex<Pretend, ()>(side) { mut p => p.sounds.push("closed") }
     }
 
+    fn mark(path: [u8]) -> u32 {
+        let _ = path.len()
+        1
+    }
+
     fn screens(mut out: [u8]) -> u64 {
         let text = std.sync.Shared.with_mutex<Pretend, str>(side) { mut p => p.displays.clone() }
         put_all(mut out, std.bytes.of_str(text))

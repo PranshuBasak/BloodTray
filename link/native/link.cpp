@@ -16,6 +16,14 @@ extern "C" uint32_t traylit_link_random(uint8_t* out, size_t length) {
     return BCRYPT_SUCCESS(BCryptGenRandom(nullptr, out, static_cast<ULONG>(length), BCRYPT_USE_SYSTEM_PREFERRED_RNG));
 }
 
+// Marks a file as one from the internet, as browsers do with what they fetch.
+extern "C" uint32_t traylit_link_mark(const uint8_t* path, size_t length) {
+    const Handle file(CreateFileW((wide(path, length) + L":Zone.Identifier").c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr));
+    const char text[] = "[ZoneTransfer]\r\nZoneId=3\r\n";
+    DWORD went = 0;
+    return file && WriteFile(file.h, text, sizeof(text) - 1, &went, nullptr) && went == sizeof(text) - 1;
+}
+
 // The IPv4 addresses of the networks that are up: address, name, and 1 if the network leads further.
 extern "C" uint64_t traylit_link_networks(uint8_t* out, size_t room) {
     ULONG size = 1 << 15;

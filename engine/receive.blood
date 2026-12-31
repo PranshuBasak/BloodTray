@@ -6,9 +6,6 @@ namespace traylit.engine
 /// Where a file waits with its name. `app/leftovers.blood` knows this folder.
 priv const NAMED_FOLDER: str = "made"
 
-/// How Windows marks a file that came from elsewhere, so that it asks before a program is started.
-priv const FROM_ELSEWHERE: str = "[ZoneTransfer]\r\nZoneId=3\r\n"
-
 /// Makes a folder in the output folder `root` where files can wait. After a crash the next start finds it
 /// and takes it away, as it does those of jobs.
 pub fn open_receiving(root: str) -> str needs { std.sys.Fs } fails { Error } {
@@ -45,8 +42,6 @@ pub fn keep_received(work: str, id: u64, name: str, folder: str) -> str needs { 
     } catch {
         std.sys.IoError { kind, path } => fail io_failed(kind, path),
     }
-    // A drive that is not NTFS has no place for the mark.
-    let _ = try std.sys.Fs.write("$waiting:Zone.Identifier", std.bytes.of_str(FROM_ELSEWHERE))
     let kept = try publish(waiting, folder)
     let _ = try std.sys.Fs.remove(waiting)
     kept?

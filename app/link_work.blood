@@ -266,6 +266,8 @@ priv fn open_link_picture(bytes: Vec<u8>) -> Photo fails { traylit.pictures.Erro
 /// Gives the file with the number `id`, which the phone calls `name`, its place in the output folder.
 priv fn keep_link_file(mut h: LinkHands, id: u64, name: str, news: std.sync.Channel<LinkMsg>) needs { traylit.link.LinkSys, std.sys.Fs } {
     let safe = traylit.link.safe_name(name)
+    // The mark stays with the file when it gets its name.
+    let _ = traylit.link.mark_from_elsewhere(std.path.join_in(std.path.host_flavor(), h.work, "$id"))
     let kept = try traylit.engine.keep_received(h.work, id, safe, inside(h.folder, "Phone"))
     match kept {
         .Ok(path) => {

@@ -217,9 +217,9 @@ priv fn draw_link_texts(s: State, mut v: ui.View<Msg>, compact: bool, width: f32
     if !p.note.is_empty() {
         v.row("note", ui.Box { h: .Fixed(height), align: .Center, gap: CHOICE_GAP }) { mut v =>
             v.col("words", ui.Box {}) { mut v =>
-                cut_line(mut v, Line { key: "words", text: "${tr(en, "V telefonu", "On the phone")}: ${p.note.replace("\n", " ")}", full: p.note.clone(), size: body_size(compact), color: good(), room: width - 100.0 })
+                cut_line(mut v, Line { key: "words", text: "${tr(en, "V telefonu", "On the phone")}: ${p.note.replace("\n", " ")}", full: p.note.clone(), size: body_size(compact), color: good(), room: width - 126.0 })
             }
-            v.col("remove", ui.Box { w: .Fixed(if compact { 74.0 } else { 90.0 }) }) { mut v =>
+            v.col("remove", ui.Box { w: .Fixed(if compact { 96.0 } else { 116.0 }) }) { mut v =>
                 action(mut v, "button", tr(en, "Odebrat text", "Remove text"), .Plain, true, height, compact, link_files_edit(.RemoveNote))
             }
         }

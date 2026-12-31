@@ -1,0 +1,79 @@
+namespace traylit.app
+
+// How the pages of the area "link" look in each of their states: that everything has a name and a place, in
+// both sizes and both languages.
+
+const LINK_IDS: [str; 8] = ["phone", "filelink", "wifimic", "wificam", "touchpad", "clipboard", "second", "speaker"]
+
+/// Shows the page of `id` in each of its states.
+priv fn each_link_state(id: str, en: bool, width: f32, height: f32, check: (Rig) -> ()) needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed, std.json.Bad } {
+    let rig = open_rig(state_in(en, true)?, width, height)
+    open_page(mut rig, id)
+    for view in 0..LINK_VIEWS {
+        demo_link(mut rig.app.state, view)
+        frame(mut rig)
+        check(rig)
+    }
+}
+
+test "the layout check finds nothing on the pages of the area link" {
+    provide { std.sys.SystemFs } {
+        for (width, height) in [(476.0f32, 300.0f32), (980.0, 660.0)] {
+            for en in [true, false] {
+                for id in LINK_IDS {
+                    each_link_state(id, en, width, height, { r => expect_clean(r) })?
+                }
+            }
+        }
+    }
+}
+
+test "nothing on the pages of the area link sticks out, and every control has a name" {
+    provide { std.sys.SystemFs } {
+        for width in [476.0f32, 580.0, 980.0, 1600.0] {
+            for id in LINK_IDS {
+                each_link_state(id, false, width, 1500.0, { r =>
+                    expect_names(r)
+                    assert sideways(r, width) == 0
+                })?
+            }
+        }
+    }
+}
+
+test "the pages of the area link are in the language of the app" {
+    provide { std.sys.SystemFs } {
+        let words: [(u64, str, str); 5] = [(0, "Obnovit seznam", "Refresh list"), (1, "Obnovit seznam", "Refresh list"), (2, "Kopírovat adresu", "Copy address"), (4, "Povolit připojení", "Allow connection"), (5, "Ukončit", "Stop")]
+        for en in [true, false] {
+            let rig = open_rig(state_in(en, true)?, 476.0, 1500.0)
+            open_page(mut rig, "phone")
+            for (view, czech, english) in words {
+                demo_link(mut rig.app.state, view)
+                frame(mut rig)
+                assert shows(rig, if en { english } else { czech }) && !shows(rig, if en { czech } else { english })
+            }
+        }
+    }
+}
+
+test "the pages of the area link can be used with the keyboard" {
+    provide { std.sys.SystemFs } {
+        for (id, view, wanted) in [
+            ("phone", 0u64, "+ Add files from PC|Remove all|Remove Lake at dawn.jpg|10.0.0.7 · Ethernet|Refresh list|Reuse the link for all phone tools|Create pairing QR"),
+            ("phone", 2, "Stop|Copy address"),
+            ("touchpad", 4, "Stop|Allow connection|Refuse"),
+            ("phone", 6, "Stop|Received files|Reset to 15 minutes|Keep sharing on other pages|Copy text|Text or link for the phone|Remove text"),
+            ("wifimic", 0, "Speakers (Demo Audio)|Volume|Create pairing QR"),
+            ("second", 0, "Display 2 · 1920 × 1080|Create pairing QR"),
+            ("wificam", 6, "Copy address for OBS|Stop"),
+            ("filelink", 1, "Family trip to the mountains.mp4"),
+            ("filelink", 3, "Copy link|Stop sharing"),
+        ] {
+            let rig = open_rig(state_in(true, true)?, 980.0, 1700.0)
+            open_page(mut rig, id)
+            demo_link(mut rig.app.state, view)
+            frame(mut rig)
+            expect_reached(mut rig, wanted.split("|"))
+        }
+    }
+}

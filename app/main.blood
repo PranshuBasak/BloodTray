@@ -175,6 +175,7 @@ priv fn launch(render: bool, args: Vec<str>) -> u8 needs { ui.WindowHost, trayli
         .Some(.Tool(tool)) => {
             let _ = open_tool(mut state, tool)
             files_pictured(mut state)
+            link_pictured(mut state, args)
         }
         .Some(.Images) => { state.category = IMAGES }
         .None => {}
