@@ -1,0 +1,32 @@
+namespace traylit.kit
+
+priv fn port(process: u32, port: u16) -> traylit.win.Port {
+    traylit.win.Port { process, port, tcp: true }
+}
+
+test "the ports of a program become ranges without those of others" {
+    let all = [port(1, 500), port(1, 100), port(2, 300), port(1, 101), port(1, 100), port(1, 5000), port(1, 200), port(2, 200)].to_vec()
+    assert port_ranges(all, [1], true) == [(100u16, 101u16), (500, 500), (5000, 5000)]
+    assert port_ranges(all, [1], false).is_empty() && port_ranges(all, [], true).is_empty()
+}
+
+test "the filter names the packets of a program" {
+    let running: Vec<(u32, u32, str)> = [(7, 1, "Game.exe"), (8, 1, "other.exe")]
+    let all: Vec<traylit.win.Port> = [port(7, 100), port(7, 140), port(8, 900), traylit.win.Port { process: 7, port: 53, tcp: false }]
+    assert packet_filter("game.EXE", all, running) == "inbound and !loopback and ((tcp.PayloadLength > 0 and ((tcp.DstPort >= 100 and tcp.DstPort <= 140))) or (udp.PayloadLength > 0 and (udp.DstPort == 53)))"
+    assert packet_filter("none.exe", all, running) == "" && packet_filter("", [], []).contains("tcp.PayloadLength > 0 or udp")
+}
+
+test "packets go on at their time" {
+    let second = SECOND
+    // A megabyte in a second, after a long pause: almost nothing of the pause is made up for.
+    assert paced(0, 10 * second, 1_000_000, 1_000_000) == 11 * second - 15_000_000
+    // The next one waits for the first.
+    assert paced(11 * second, 10 * second, 500_000, 1_000_000) == 11 * second + second / 2
+}
+
+test "what came in over the fastest adapter" {
+    assert came_in([(1, 100), (2, 4_294_967_290)], [(1, 150), (2, 94), (3, 9999)]) == 100
+    assert limit_rate(Limiter { amount: 8 }) == 1_000_000 && limit_rate(Limiter { amount: 8, bytes: true }) == 8_000_000
+    assert is_shaper(["--limiter", "80"]) && !is_shaper(["--limiter"]) && !is_shaper([])
+}

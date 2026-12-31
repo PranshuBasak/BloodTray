@@ -47,11 +47,14 @@ priv struct Program {
 
 pub fn main() -> u8 {
     // The driver of NVIDIA is called through addresses that it gives itself, which only `Unsafe` allows.
-    provide { std.Unsafe } { provide { ui.WindowHost, traylit.host.HostSys, traylit.vision.VisionSys, traylit.win.ComSys, traylit.win.NvidiaSys, traylit.win.SoundSys, traylit.win.ScreenSys, traylit.win.WinSys, std.sys.Host, std.tasks.PoolTasks } {
+    provide { std.Unsafe } { provide { ui.WindowHost, traylit.host.HostSys, traylit.vision.VisionSys, traylit.win.ComSys, traylit.win.DivertSys, traylit.win.NvidiaSys, traylit.win.SoundSys, traylit.win.ScreenSys, traylit.win.WinSys, std.sys.Host, std.tasks.PoolTasks } {
         let args = std.os.args()
         if traylit.engine.is_work(args) {
             // A child of this app that works on one file, and has no window.
             traylit.engine.work(args)
+        } else if traylit.kit.is_shaper(args) {
+            // A child as an administrator that slows the network down, without a window too.
+            traylit.kit.shape(args)
         } else {
             launch(render_only(args), args)
         }

@@ -57,7 +57,7 @@ test "what this program plays is heard on the output, on the other end of the ca
     provide { std.Unsafe } { provide { ComSys, SoundSys, ScreenSys, std.sys.Host } {
         // Only on a virtual cable, so that nobody's speakers make a sound in a test.
         let (outputs, inputs) = (sound_devices(false), sound_devices(true))
-        let (out, back) = (outputs.find_index({ one => one.name.contains("CABLE Input") }), inputs.find_index({ one => one.name.contains("CABLE Output") }))
+        let (out, back) = (outputs.find_index({ one => one.name.contains("VB-Audio Virtual Cable") && !one.name.contains("16 Ch") }), inputs.find_index({ one => one.name.contains("CABLE Output") }))
         // The machine that builds this has one.
         assert std.sys.Env.var("TRAYLIT_ONLINE").is_none() || out.is_some() && back.is_some()
         let (.Some(o), .Some(i)) = (out, back) else { return }

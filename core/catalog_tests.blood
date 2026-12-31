@@ -9,7 +9,7 @@ priv const PORTED_IDS: str = r"count case lines json b64 urlencode password uuid
     twitteraudio netcheck
     duplicate restore filelink disk uninstall sorter
     display clicker antiscreenshare screenshot ocr translate capture clipping mixer microphone narration voice
-    phone touchpad clipboard second speaker wifimic wificam"
+    phone touchpad clipboard second speaker wifimic wificam limiter"
 
 /// The shipped catalogue of one language. Tests run in the workspace's folder.
 priv fn asset_catalog(language: str) -> Vec<Tool> needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed, std.json.Bad } {

@@ -48,7 +48,8 @@ jobs:
         shell: cmd
         env:
           TRAYLIT_ONLINE: 1
-        run: tools\b.cmd blood test ${{ matrix.part }}
+        # The tools of the screen, the sound and the network are tried one after the other in one test.
+        run: tools\b.cmd blood test ${{ matrix.part }} --timeout=300
 
   # The zip and the setup of a release, and the setup tried out: it installs, updates and removes.
   # For a tag they go to the releases of the repository that the tag is in, as a preview if the tag has

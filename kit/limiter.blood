@@ -1,0 +1,329 @@
+namespace traylit.kit
+
+// The speed limiter: downloads of one program, or of the whole computer, come in no faster than this.
+// The page starts a helper as an administrator, which does it with the driver WinDivert.
+
+priv const DRIVER_FROM: str = "https://github.com/basil00/WinDivert/releases/download/v2.2.2/WinDivert-2.2.2-A.zip"
+priv const DRIVER_DIGEST: str = "63cb41763bb4b20f600b6de04e991a9c2be73279e317d4d82f237b150c5f3f15"
+
+@derive(Copy, Eq)
+priv enum LimitFault {
+    /// WinDivert could not be fetched, or is not what it should be.
+    Fetch,
+    Refused,
+    Driver,
+}
+
+priv struct Limiter {
+    en: bool = true,
+    open: bool = false,
+    program: str = "",
+    /// The limit in the unit of the page.
+    amount: i64 = 25,
+    bytes: bool = false,
+    /// Programs that have connections now.
+    programs: Vec<str> = [],
+    /// While it is on: whether the program has connections, and bytes in a second.
+    on: bool = false,
+    idle: bool = false,
+    preparing: bool = false,
+    speed: u64 = 0,
+    graph: Vec<f32> = [],
+    fault: Option<LimitFault> = .None,
+}
+
+/// Bytes in a second.
+priv fn limit_rate(s: Limiter) -> u64 {
+    within(s.amount, 1, 10_000).to_u64() * if s.bytes { 1_000_000 } else { 125_000 }
+}
+
+/// Where the files of the driver are, fetched if they are not there.
+priv fn driver_folder(places: Places) -> Option<str> needs { Desk, std.sys.Fs, std.sys.Process } {
+    let folder = join(places.programs.downloads_dir, "WinDivert-2.2.2")
+    let whole = true
+    for (name, digest) in driver_files() {
+        whole = whole && checked_file(join(folder, name), digest).is_some()
+    }
+    if whole {
+        return .Some(folder)
+    }
+    if (try std.sys.Fs.make_dir_all(folder)).is_err() {
+        return .None
+    }
+    let packed = join(folder, "driver.zip")
+    defer { let _ = try std.sys.Fs.remove(packed) }
+    let _ = said([curl_for(places, ["--fail", "--location", "--max-time", "60", "--max-filesize", "20000000", "-o", packed.clone(), DRIVER_FROM])])
+    if checked_file(packed, DRIVER_DIGEST).is_none() {
+        return .None
+    }
+    let unpack = std.sys.command(join(places.programs.system_dir, "tar.exe"))
+    let args: Vec<str> = ["-xf", packed.clone(), "-C", folder.clone(), "--strip-components", "2", "WinDivert-2.2.2-A/x64/WinDivert.dll", "WinDivert-2.2.2-A/x64/WinDivert64.sys"]
+    unpack.args = args
+    let _ = said([unpack])
+    for (name, digest) in driver_files() {
+        if checked_file(join(folder, name), digest).is_none() {
+            return .None
+        }
+    }
+    .Some(folder)
+}
+
+/// The programs with connections, by name.
+priv fn online_programs() -> Vec<str> needs { traylit.win.SoundSys, traylit.win.WinSys } {
+    let owners: Map<u32, bool> = Map.new()
+    for one in traylit.win.ports() {
+        if one.tcp {
+            owners.insert(one.process, true)
+        }
+    }
+    let names: Vec<str> = []
+    for (id, _, name) in traylit.win.processes() {
+        // System and its like are no programs that download.
+        if owners.contains(id) && name.lower().ends_with(".exe") && !names.contains(name) {
+            names.push(name.clone())
+        }
+    }
+    names.sort_by_key { name => name.lower() }
+    names
+}
+
+/// The fastest adapter's bytes since `old`. Several can stand for one card, so they are not added up.
+priv fn came_in(old: Vec<(u32, u32)>, new: Vec<(u32, u32)>) -> u64 {
+    let most = 0u64
+    for (id, count) in new {
+        if old.find_index({ one => one.0 == id }) is .Some(i) {
+            // The counter begins again after 4 GB.
+            let more = (count.to_u64() + 0x1_0000_0000 - old[i].1.to_u64()) & 0xFFFF_FFFF
+            most = std.num.max(most, more)
+        }
+    }
+    most
+}
+
+priv fn add_speed(mut s: Limiter, bytes: u64, ns: u64) {
+    s.speed = bytes * 1000 / std.num.max(ns / 1_000_000, 1)
+    s.graph.push(s.speed.to_f32())
+    if s.graph.len() > 90 {
+        let _ = s.graph.try_remove(0)
+    }
+}
+
+/// An order that means the same whether the limit is on or not. True if it changes what is kept.
+priv fn hear_limiter(mut s: Limiter, order: Order) -> bool {
+    match order.key.clone() {
+        "open" => {
+            s.en = order.value == "en"
+            s.open = true
+            return false
+        }
+        "shut" => {
+            s.open = false
+            return false
+        }
+        "program" => if !s.on {
+            s.program = order.value.clone()
+            s.fault = .None
+        },
+        "amount" => s.amount = whole(order.value, 1, 10_000),
+        "unit" => s.bytes = order.value == "bytes",
+        _ => return false,
+    }
+    true
+}
+
+priv fn keep_limiter(s: Limiter, places: Places) needs { std.sys.Fs } {
+    let kept: Map<str, str> = Map.new()
+    kept.insert("program", s.program.clone())
+    kept.insert("amount", "${s.amount}")
+    kept.insert("unit", if s.bytes { "bytes" } else { "bits" })
+    save_notes(places, "limiter", kept)
+}
+
+pub fn run_limiter(places: Places) needs { Desk, std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Process, std.sys.Random, traylit.win.SoundSys, traylit.win.WinSys } {
+    let notes = load_notes(places, "limiter")
+    let s = Limiter { program: notes.lookup("program") ?? "", amount: whole(notes.lookup("amount") ?? "25", 1, 10_000), bytes: notes.lookup("unit") == .Some("bytes") }
+    let (counts, counted): (Vec<(u32, u32)>, u64) = ([], 0)
+    loop {
+        match Desk.next(if s.open && !places.still { SECOND } else { 3600 * SECOND }) {
+            .Over => return,
+            .Quiet => {}
+            .Order(order) => if order.key == "start" {
+                if !limit_now(mut s, places) {
+                    return
+                }
+                counts = []
+                s.graph = []
+            } else if hear_limiter(mut s, order) {
+                keep_limiter(s, places)
+            },
+        }
+        if s.open {
+            let now = std.sys.Clock.now()
+            if now > counted + SECOND * 9 / 10 {
+                let next = traylit.win.received()
+                if !counts.is_empty() {
+                    add_speed(mut s, came_in(counts, next), now - counted)
+                }
+                counts = next
+                counted = now
+                s.programs = online_programs()
+            }
+            show(limiter_rows(s), false)
+        }
+    }
+}
+
+/// Limits until the user, the helper or the app ends it. False if the app does.
+priv fn limit_now(mut s: Limiter, places: Places) -> bool needs { Desk, std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Process, std.sys.Random, traylit.win.WinSys } {
+    s.fault = .Some(.Fetch)
+    s.preparing = true
+    s.graph = []
+    s.speed = 0
+    show(limiter_rows(s), true)
+    let folder = driver_folder(places)
+    s.preparing = false
+    let .Some(files) = folder else { return true }
+    s.fault = .Some(.Refused)
+    let token = random_text(20)
+    let more = true
+    let opened = listen_at("127.0.0.1")
+    if move opened is .Some(pair) {
+        let (listener, port) = move pair
+        // The question of Windows is answered here, and this waits for it.
+        if !token.is_empty() && traylit.win.shell_as_admin(places.programs.worker, "$SHAPER_FLAG $port") {
+            let helper = helper_line(listener, Task { token, program: s.program.clone(), files, rate: limit_rate(s) })
+            if move helper is .Some(fd) {
+                s.fault = .None
+                s.on = true
+                more = follow_helper(mut s, places, fd)
+                s.on = false
+                std.sys.Net.close_quiet(move fd)
+            }
+        }
+        std.sys.Net.close_quiet(move listener)
+    }
+    more
+}
+
+/// The helper, once it has called and has its task.
+priv fn helper_line(listener: std.os.Fd, task: Task) -> Option<std.os.Fd> needs { std.sys.Clock, std.sys.Net } {
+    let since = std.sys.Clock.now()
+    while std.sys.Clock.now() < since + 15 * SECOND {
+        let came = try std.sys.Net.accept_nonblocking(listener)
+        if move came is .Ok(fd) {
+            if tell_page(fd, std.json.encode(task)) {
+                return .Some(fd)
+            }
+            std.sys.Net.close_quiet(move fd)
+        }
+        std.sys.Clock.sleep(std.time.millis(30))
+    }
+    .None
+}
+
+/// Listens to what the helper says, and tells it when the limit changes.
+priv fn follow_helper(mut s: Limiter, places: Places, fd: std.os.Fd) -> bool needs { Desk, std.sys.Clock, std.sys.Fs, std.sys.Net } {
+    let inbox = std.bytes.Bytes.new()
+    let _ = try std.sys.Net.set_nonblocking(fd, true)
+    let (last, at) = (0u64, std.sys.Clock.now())
+    let rate = limit_rate(s)
+    loop {
+        match Desk.next(200_000_000) {
+            .Over => return false,
+            .Quiet => {}
+            .Order(order) => {
+                if order.key == "stop" {
+                    return true
+                }
+                if hear_limiter(mut s, order) {
+                    keep_limiter(s, places)
+                }
+                if s.open {
+                    show(limiter_rows(s), true)
+                }
+            }
+        }
+        if limit_rate(s) != rate {
+            rate = limit_rate(s)
+            let _ = tell_page(fd, "$rate")
+        }
+        let got = try std.sys.Net.recv_upto(fd, mut inbox, 16_384)
+        let gone = match got {
+            .Ok(n) => n == 0,
+            .Err(fault) => !(fault.kind is .WouldBlock),
+        }
+        let text = std.text.from_utf8_lossy(inbox.view_of())
+        let lines = std.text.split(text, "\n")
+        inbox.consume(text.len() - lines[lines.len() - 1].len())
+        let fresh = false
+        for i in 0..lines.len() - 1 {
+            let words = std.text.split(lines[i], " ")
+            if words[0] == "files" {
+                s.fault = .Some(.Fetch)
+            }
+            if words[0] == "driver" {
+                s.fault = .Some(.Driver)
+            }
+            if words.len() == 2 && (try std.num.parse_u64(words[1])).ok() is .Some(total) {
+                s.idle = words[0] == "2"
+                let now = std.sys.Clock.now()
+                if now > at + SECOND * 9 / 10 {
+                    add_speed(mut s, if total > last { total - last } else { 0 }, now - at)
+                    last = total
+                    at = now
+                    fresh = true
+                }
+            }
+        }
+        if gone {
+            if s.fault.is_none() {
+                s.fault = .Some(.Driver)
+            }
+            if !s.open {
+                Desk.send(.Tell(tr(s.en, "Omezení rychlosti skončilo", "The speed limit ended")))
+            }
+            return true
+        }
+        if fresh && s.open {
+            show(limiter_rows(s), true)
+        }
+    }
+}
+
+priv fn limiter_rows(s: Limiter) -> Vec<Row> {
+    let en = s.en
+    let unit = if s.bytes { "MB/s" } else { "Mb/s" }
+    let all = tr(en, "Celý počítač", "The whole computer")
+    let rows: Vec<Row> = [
+        .Facts([(tr(en, if s.on { "Rychlost s limitem" } else { "Stahuje se teď" }, if s.on { "Speed with the limit" } else { "Coming in now" }), speed_text(.Some(s.speed.to_f64() / if s.bytes { 1_000_000.0 } else { 125_000.0 }), 1), unit.clone())]),
+        .Graph([s.graph.clone()]),
+    ]
+    if s.on {
+        rows.push(say(if s.program.is_empty() { all.clone() } else { s.program.clone() }, .Strong))
+        if s.idle {
+            rows.push(say(tr(en, "Program teď nemá žádné spojení. Limit začne, jakmile nějaké bude mít.", "The program has no connection now. The limit begins as soon as it has one."), .Muted))
+        }
+    } else {
+        let options: Vec<(str, str)> = [("", all)]
+        for name in s.programs {
+            options.push((name.clone(), name.clone()))
+        }
+        if !s.program.is_empty() && !s.programs.contains(s.program) {
+            options.push((s.program.clone(), s.program.clone()))
+        }
+        rows.push(.Choice { key: "program", label: tr(en, "Co omezit", "What to limit"), options, value: s.program.clone() })
+    }
+    rows.push(number("amount", tr(en, "Nejvyšší rychlost stahování", "Fastest download"), s.amount, 1, 10_000))
+    rows.push(.Choice { key: "unit", label: "", options: [("bits", "Mb/s"), ("bytes", "MB/s")], value: if s.bytes { "bytes" } else { "bits" } })
+    rows.push(.Presses([Press { key: "amount", value: "$x", label: "$x $unit" } for x in [5i64, 10, 25, 50, 100]]))
+    if s.fault is .Some(fault) && !s.preparing {
+        rows.push(say(match fault {
+            .Fetch => tr(en, "Ovladač WinDivert nejde stáhnout nebo ověřit.", "The driver WinDivert could not be fetched or verified."),
+            .Refused => tr(en, "Spuštění nebylo povoleno.", "The start was not allowed."),
+            .Driver => tr(en, "Omezení skončilo, protože ovladač WinDivert neběží. Může ho blokovat antivirus nebo Integrita paměti.", "The limit ended, as the driver WinDivert does not run. An antivirus or Memory integrity may block it."),
+        }, .Bad))
+    }
+    rows.push(.Presses([if s.on { press("stop", tr(en, "Vypnout limit", "Stop limiting")) } else { main_press("start", if s.preparing { tr(en, "Připravuji WinDivert…", "Preparing WinDivert…") } else { tr(en, "Zapnout limit", "Start limiting") }, !s.preparing) }]))
+    rows.push(say(if s.on { tr(en, "Limit skončí s Traylitem.", "The limit ends with Traylit.") } else { tr(en, "Poprvé stáhne ovladač WinDivert z GitHubu. Pokaždé se Windows zeptají na souhlas správce. Obsah dat se nečte.", "The first time it fetches the driver WinDivert from GitHub. Windows asks for an administrator's consent every time. What is in the data is not read.") }, .Muted))
+    rows
+}

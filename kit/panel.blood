@@ -76,7 +76,7 @@ pub struct Panel {
 
 /// The tools that are here.
 pub fn kit_tools() -> Vec<str> {
-    ["netcheck", "duplicate", "restore", "filelink", "disk", "uninstall", "sorter", "display", "clicker", "antiscreenshare", "screenshot", "ocr", "translate", "capture", "clipping", "mixer", "microphone", "narration", "voice", "phone", "touchpad", "clipboard", "second", "speaker", "wifimic", "wificam"]
+    ["netcheck", "duplicate", "restore", "filelink", "disk", "uninstall", "sorter", "display", "clicker", "antiscreenshare", "screenshot", "ocr", "translate", "capture", "clipping", "mixer", "microphone", "narration", "voice", "phone", "touchpad", "clipboard", "second", "speaker", "wifimic", "wificam", "limiter"]
 }
 
 /// What was done on the page. The app itself sends `open`, with the language `en` or `cs`, when the page

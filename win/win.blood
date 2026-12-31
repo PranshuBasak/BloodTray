@@ -18,6 +18,9 @@ pub shareable extern service WinSys {
     fn enum_key(key: u64, index: u32, @ptr mut name: [u16], mut len: u32, reserved: u64, class: u64, class_len: u64, time: u64) -> i32 = "RegEnumKeyExW"
     fn get_text(key: u64, sub: u64, @ptr name: [u16], flags: u32, kind: u64, @ptr mut out: [u16], mut bytes: u32) -> i32 = "RegGetValueW"
     fn close_key(key: u64) -> i32 = "RegCloseKey"
+    fn tcp_table(@ptr mut table: [u32], mut bytes: u32, sorted: i32, family: u32, class: i32, reserved: u32) -> u32 = "GetExtendedTcpTable"
+    fn udp_table(@ptr mut table: [u32], mut bytes: u32, sorted: i32, family: u32, class: i32, reserved: u32) -> u32 = "GetExtendedUdpTable"
+    fn adapter_table(@ptr mut table: [u32], mut bytes: u32, sorted: i32) -> u32 = "GetIfTable"
 }
 
 /// `text` as Windows takes it.
