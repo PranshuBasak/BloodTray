@@ -1,0 +1,33 @@
+/// A server for a phone that is left behind when this program is killed, or not. Build it with
+/// `blood build traylit.probe.link.main -o out\link-trial.exe` and give it Node.js and the folder `assets`.
+/// It listens on 127.0.0.1 only, prints the address once it does, and waits for a minute. End it in the Task
+/// Manager: no `node.exe` of its own may stay, and nobody may answer at the address.
+namespace traylit.probe.link
+
+pub fn main() -> u8 {
+    provide { traylit.link.LinkNative, traylit.link.LinkSys.Live, std.sys.Host } {
+        let args = std.os.args()
+        if args.len() < 2 {
+            std.sys.Stdio.eprintln("link-trial.exe <node.exe> <assets>")
+            return 2
+        }
+        let made = traylit.link.certificate("127.0.0.1")
+        let .Some((cert, key)) = made else { return 1 }
+        let tools = traylit.link.Tools { node: args[0].clone(), scripts: args[1].clone(), env: ["SystemRoot=${std.sys.Env.var("SystemRoot") ?? ""}"] }
+        let started = traylit.link.start_session(traylit.link.Setup { mode: "clipboard", ip: "127.0.0.1", en: true }, tools, cert, key)
+        let .Some(session) = move started else { return 1 }
+        for _ in 0..1200 {
+            for news in session.turn(std.sys.Clock.now()) {
+                if news is .Address { url, .. } {
+                    std.sys.Stdio.eprintln("$url")
+                }
+                if news is .Ended(_) {
+                    return 1
+                }
+            }
+            std.sys.Clock.sleep(std.time.millis(50))
+        }
+        session.stop()
+        0
+    }
+}
