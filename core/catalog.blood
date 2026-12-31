@@ -64,7 +64,7 @@ pub const FILES_PORTED: [str; 5] = ["disk", "uninstall", "duplicate", "restore",
 pub const DESK_PORTED: [str; 6] = ["display", "clicker", "antiscreenshare", "screenshot", "ocr", "translate"]
 pub const RECORD_PORTED: [str; 0] = []
 pub const SOUND_PORTED: [str; 4] = ["mixer", "microphone", "voice", "narration"]
-pub const LINK_PORTED: [str; 0] = []
+pub const LINK_PORTED: [str; 8] = ["phone", "filelink", "wifimic", "wificam", "touchpad", "clipboard", "second", "speaker"]
 
 pub fn is_ported(id: str) -> bool {
     one_of(id, PORTED) || in_online(id) || in_files(id) || in_desk(id) || in_record(id) || in_sound(id) || in_link(id)

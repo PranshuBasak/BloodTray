@@ -1,0 +1,130 @@
+namespace traylit.link
+
+// What the phone that is a touchpad may do on the PC: move the pointer, press its buttons, turn the wheel,
+// type text and press the few keys below. Anything else is passed over.
+
+/// The numbers of Windows for the mouse and for keys.
+priv const MOVE: i32 = 0x1
+priv const LEFT_DOWN: i32 = 0x2
+priv const LEFT_UP: i32 = 0x4
+priv const RIGHT_DOWN: i32 = 0x8
+priv const RIGHT_UP: i32 = 0x10
+priv const WHEEL: i32 = 0x800
+priv const EXTENDED: i32 = 0x1
+priv const KEY_UP: i32 = 0x2
+priv const UNICODE: i32 = 0x4
+
+/// How far one message moves the pointer at most, and how many characters it types.
+priv const MOST_WAY: i64 = 300
+priv const MOST_TYPED: u64 = 400
+
+/// One thing that the mouse or a key does, in the numbers of Windows.
+@derive(Copy, Eq, Show)
+pub struct Step {
+    pub key: bool,
+    pub flags: i32,
+    /// The key and its scan code, or the way to the right and down.
+    pub a: i32 = 0,
+    pub b: i32 = 0,
+    pub wheel: i32 = 0,
+}
+
+priv fn mouse(flags: i32) -> Step {
+    Step { key: false, flags }
+}
+
+priv fn pressed(mut steps: Vec<Step>, key: i32, scan: i32, flags: i32) {
+    steps.push(Step { key: true, flags, a: key, b: scan })
+    steps.push(Step { key: true, flags: flags | KEY_UP, a: key, b: scan })
+}
+
+/// The key that a button of the page stands for, and whether it is one of the extended ones.
+priv fn key_of(name: str) -> Option<(i32, bool)> {
+    match name.clone() {
+        "erase" => .Some((0x08, false)),
+        "space" => .Some((0x20, false)),
+        "delete" => .Some((0x2E, true)),
+        "cursorLeft" => .Some((0x25, true)),
+        "cursorRight" => .Some((0x27, true)),
+        "back" => .Some((0x21, true)),
+        "forward" => .Some((0x22, true)),
+        "play" => .Some((0xB3, true)),
+        "prev" => .Some((0xB1, true)),
+        "next" => .Some((0xB0, true)),
+        "less" => .Some((0xAE, true)),
+        "more" => .Some((0xAF, true)),
+        _ => .None,
+    }
+}
+
+/// What the message `said` of the phone does, or nothing.
+pub fn steps_of(said: std.json.Cursor) -> Vec<Step> {
+    let name = (try said.str_or("k", "")).ok() ?? ""
+    let steps: Vec<Step> = []
+    match name.clone() {
+        "move" => {
+            let step = mouse(MOVE)
+            step.a = way(said, "x")
+            step.b = way(said, "y")
+            if step.a != 0 || step.b != 0 {
+                steps.push(step)
+            }
+        }
+        "left" => steps.append_move([mouse(LEFT_DOWN), mouse(LEFT_UP)]),
+        "right" => steps.append_move([mouse(RIGHT_DOWN), mouse(RIGHT_UP)]),
+        "up" => steps.push(Step { key: false, flags: WHEEL, wheel: 120 }),
+        "down" => steps.push(Step { key: false, flags: WHEEL, wheel: -120 }),
+        "text" => type_text(mut steps, (try said.str_or("text", "")).ok() ?? ""),
+        _ => if key_of(name) is .Some((key, extended)) {
+            pressed(mut steps, key, 0, if extended { EXTENDED } else { 0 })
+        },
+    }
+    steps
+}
+
+priv fn way(said: std.json.Cursor, name: str) -> i32 {
+    let far = (try said.f64_or(name, 0.0)).ok() ?? 0.0
+    std.num.clamp(far.to_i64(), -MOST_WAY, MOST_WAY).to_i32()
+}
+
+/// Types `text` as the signs themselves, so that the keyboard's language does not matter. A line break or
+/// a tab could press a button in another window, so they are left out.
+priv fn type_text(mut steps: Vec<Step>, text: str) {
+    let count: u64 = 0
+    for c in text.chars() {
+        let code: u32 = c
+        if code < 32 || (code >= 0x7F && code < 0xA0) {
+            continue
+        }
+        if count == MOST_TYPED {
+            return
+        }
+        count += 1
+        if code >= 0x10000 {
+            let rest = code - 0x10000
+            pressed(mut steps, 0, (0xD800 + (rest >> 10)).to_i32(), UNICODE)
+            pressed(mut steps, 0, (0xDC00 + (rest & 0x3FF)).to_i32(), UNICODE)
+        } else {
+            pressed(mut steps, 0, code.to_i32(), UNICODE)
+        }
+    }
+}
+
+/// `steps` as the shim takes them.
+priv fn packed(steps: Vec<Step>) -> Vec<u8> {
+    let out = std.bytes.Bytes.new()
+    for step in steps {
+        for n in [if step.key { 1i32 } else { 0 }, step.flags, step.a, step.b, step.wheel] {
+            out.push_u32_le(n.to_u32())
+        }
+    }
+    std.bytes.Bytes.into_vec(move out)
+}
+
+/// Does what the message `said` of the phone stands for.
+priv fn press(said: std.json.Cursor) needs { LinkSys } {
+    let steps = steps_of(said)
+    if !steps.is_empty() {
+        let _ = LinkSys.input(packed(steps))
+    }
+}

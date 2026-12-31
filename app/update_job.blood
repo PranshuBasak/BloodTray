@@ -31,7 +31,7 @@ priv fn open_address_job(s: State) -> bool {
 
 /// Whether the tool works on several files at once.
 priv fn takes_many(id: str) -> bool {
-    id == "mega" || id == "paper"
+    id == "mega" || id == "paper" || id == "phone"
 }
 
 /// What can be made of the files of a tool for several, or done with them, as far as it is the same

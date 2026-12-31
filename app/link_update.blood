@@ -1,0 +1,281 @@
+namespace traylit.app
+
+// What `update` does on the pages of the area "link".
+
+/// The settings of these tools in `prefs.options`.
+priv const LINK_IP: str = "link.ip"
+priv const LINK_BOOKMARK: str = "link.bookmark"
+priv const LINK_BROWSER: str = "link.browser"
+priv const LINK_OUTPUT: str = "wifimic.output"
+priv const LINK_LOUD: str = "wifimic.loud"
+
+/// How loud the phone's microphone is played at first, in per cent, as in the original.
+priv const LINK_LOUD_FIRST: u32 = 45
+
+priv fn link_option(s: State, name: str) -> str {
+    s.prefs.options.lookup(name) ?? ""
+}
+
+/// Keeps the setting `name`, or forgets it for `""`.
+priv fn keep_link_option(mut s: State, name: str, value: str) -> Vec<Ask> {
+    if link_option(s, name) == value {
+        return []
+    }
+    if value.is_empty() {
+        let _ = s.prefs.options.remove(name)
+    } else {
+        s.prefs.options.insert(name.clone(), value.clone())
+    }
+    [.SavePrefs]
+}
+
+/// The network that is chosen: the one of last time if it is still there, or the first.
+priv fn link_place(s: State) -> Option<traylit.link.Place> {
+    let kept = link_option(s, LINK_IP)
+    let at = s.link.places.find_index({ one => one.ip == kept }) ?? 0
+    s.link.places.get_cloned(at)
+}
+
+/// The device that plays the microphone. At first a virtual cable, as only that makes a microphone of it,
+/// and else none: nobody wants to hear themselves from the speakers without having chosen that.
+priv fn link_output(s: State) -> Option<(str, str)> {
+    let kept = link_option(s, LINK_OUTPUT)
+    let at = s.link.outputs.find_index({ one => one.0 == kept })
+    if at is .Some(i) {
+        return s.link.outputs.get_cloned(i)
+    }
+    let cable = s.link.outputs.find_index({ one => std.text.ascii_lower_str(one.1).contains("cable input") })
+    if cable is .Some(i) { s.link.outputs.get_cloned(i) } else { .None }
+}
+
+priv fn link_loud(s: State) -> u32 {
+    let kept = (try std.num.parse_u64(link_option(s, LINK_LOUD))).ok() ?? LINK_LOUD_FIRST.to_u64()
+    std.num.min<u64>(kept, 100).to_u32()
+}
+
+/// The secret of the link that stays the same, or `""`.
+priv fn link_bookmark(s: State) -> str {
+    let kept = link_option(s, LINK_BOOKMARK)
+    if kept.len() != 32 {
+        return ""
+    }
+    for i in 0u64..32 {
+        let c = kept.byte(i)
+        if !(std.text.is_ascii_digit(c) || (c >= 'a' && c <= 'f')) {
+            return ""
+        }
+    }
+    kept
+}
+
+/// Whether the session shows on the open page.
+priv fn link_shows(s: State) -> bool {
+    s.page == .Tool && s.link.session is .Some(session) && session.mode == open_id(s)
+}
+
+/// Whether the open tool has all that it needs to start.
+priv fn link_ready(s: State) -> bool {
+    let id = open_id(s)
+    s.page == .Tool && traylit.core.in_link(id) && id != "filelink" && s.link.session.is_none() && link_helpers_known(s, id)
+        && link_place(s).is_some() && (id != "wifimic" || link_output(s).is_some()) && (id != "second" || s.link.screen < s.link.screens.len())
+}
+
+/// Whether it is known that the tool `id` has its helper programs.
+priv fn link_helpers_known(s: State, id: str) -> bool {
+    s.online.missing is .Some((tool, helpers)) && tool == id && helpers.is_empty()
+}
+
+/// Something else is shown as a picture now.
+priv fn show_link_anew(mut s: State) {
+    s.link.shown += 1
+}
+
+priv fn update_link(mut s: State, move msg: LinkMsg) -> Vec<Ask> {
+    match move msg {
+        .Edit(edit) => edit_link(mut s, move edit),
+        .Found(places, screens, outputs) => {
+            s.link.looked = true
+            s.link.places = move places
+            s.link.outputs = move outputs
+            if s.link.screen >= screens.len() {
+                s.link.screen = 0
+            }
+            s.link.screens = move screens
+            []
+        }
+        .News(number, news) => if is_link_session(s, number) { hear_link(mut s, news) } else { [] },
+        .Blocked(number, blocked) => {
+            if is_link_session(s, number) {
+                change_link_session(mut s) { mut one => one.blocked = blocked }
+            }
+            []
+        }
+        .Preview(number, photo, fps) => {
+            if is_link_session(s, number) {
+                change_link_session(mut s) { mut one => one.fps = fps }
+                s.link.preview = .Some(move photo)
+                show_link_anew(mut s)
+            }
+            []
+        }
+        .Kept(number, path) => if is_link_session(s, number) { link_file_kept(mut s, path) } else { [] },
+        .NotKept(number, name, error) => {
+            if is_link_session(s, number) {
+                s.link.phone.trouble = .Some((name, error))
+            }
+            []
+        }
+        .Bookmark(secret) => if secret.is_empty() { [] } else { keep_link_option(mut s, LINK_BOOKMARK, secret) },
+        .Checked(tool, files, refused) => if tool == "phone" { add_link_files(mut s, files, refused) } else { take_link_file(mut s, files) },
+        .Stand(number, link, stand) => link_stands(mut s, number, link, stand),
+    }
+}
+
+priv fn is_link_session(s: State, number: u64) -> bool {
+    s.link.session is .Some(session) && session.number == number
+}
+
+priv fn change_link_session(mut s: State, change: (mut LinkSession) -> ()) {
+    let .Some(session) = std.mem.replace(mut s.link.session, .None) else { return }
+    let one = session.clone()
+    change(mut one)
+    s.link.session = .Some(move one)
+}
+
+/// What the server or the phone has to tell.
+priv fn hear_link(mut s: State, news: traylit.link.News) -> Vec<Ask> {
+    match news {
+        .Address { url, view, fingerprint } => {
+            change_link_session(mut s) { mut one =>
+                one.stage = .Shows
+                one.url = url.clone()
+                one.view = view.clone()
+                one.fingerprint = fingerprint.clone()
+            }
+            show_link_anew(mut s)
+        }
+        .Asks { code, ip, browser } => {
+            change_link_session(mut s) { mut one =>
+                one.stage = .Asks
+                one.code = code.clone()
+                one.ip = ip.clone()
+                one.browser = browser.clone()
+            }
+            show_link_anew(mut s)
+        }
+        .Ready => {
+            let browser = if s.link.session is .Some(session) { session.browser.clone() } else { "" }
+            change_link_session(mut s) { mut one => one.stage = .Here }
+            show_link_anew(mut s)
+            if !browser.is_empty() {
+                return keep_link_option(mut s, LINK_BROWSER, browser)
+            }
+        }
+        .Cleared => {
+            s.link.preview = .None
+            change_link_session(mut s) { mut one => one.fps = 0 }
+            show_link_anew(mut s)
+        }
+        .Note(text) => s.link.phone.incoming = text.clone(),
+        .Counts(counts, last) => {
+            s.link.phone.counts = counts
+            s.link.phone.last = last.clone()
+        }
+        .Ended(end) => end_link(mut s, end),
+        // The worker keeps these and tells of them itself.
+        .Received { .. } | .Picture(_, _) => {}
+    }
+    []
+}
+
+/// The session is over.
+priv fn end_link(mut s: State, end: traylit.link.End) {
+    let .Some(session) = std.mem.replace(mut s.link.session, .None) else { return }
+    s.link.ended = .Some((session.mode.clone(), end))
+    s.link.preview = .None
+    s.link.phone.counts = traylit.link.Counts {}
+    // Who comes next decides anew whether files may come while nobody looks.
+    s.link.phone.keep = false
+    show_link_anew(mut s)
+}
+
+priv fn edit_link(mut s: State, move edit: LinkEdit) -> Vec<Ask> {
+    match move edit {
+        .Refresh => {
+            s.link.ended = .None
+            [.Link(.Look)]
+        }
+        .Place(ip) => keep_link_option(mut s, LINK_IP, ip),
+        .Screen(at) => {
+            if at < s.link.screens.len() {
+                s.link.screen = at
+            }
+            []
+        }
+        .Output(id) => keep_link_option(mut s, LINK_OUTPUT, id),
+        .Loud(per_cent) => {
+            let loud = std.num.min<u32>(per_cent, 100)
+            let asks = keep_link_option(mut s, LINK_LOUD, "$loud")
+            asks.push(.Link(.Loud(loud)))
+            asks
+        }
+        .Reuse(on) => if on {
+            if link_bookmark(s).is_empty() { [.Link(.MakeBookmark)] } else { [] }
+        } else {
+            let asks = keep_link_option(mut s, LINK_BOOKMARK, "")
+            asks.append_move(keep_link_option(mut s, LINK_BROWSER, ""))
+            asks
+        },
+        .Start => start_link(mut s),
+        .Stop => stop_link(mut s, .Bye),
+        .Left => stop_link(mut s, .Bye),
+        .Allow => {
+            let .Some(session) = s.link.session else { return [] }
+            if session.stage != .Asks || session.allowed {
+                return []
+            }
+            let code = session.code.clone()
+            change_link_session(mut s) { mut one => one.allowed = true }
+            [.Link(.Allow(code))]
+        }
+        .Phone(one) => edit_link_phone(mut s, move one),
+        .Share(one) => edit_link_share(mut s, move one),
+    }
+}
+
+priv fn start_link(mut s: State) -> Vec<Ask> {
+    if !link_ready(s) {
+        return []
+    }
+    let .Some(place) = link_place(s) else { return [] }
+    let id = open_id(s)
+    s.link.sessions += 1
+    s.link.session = .Some(LinkSession { number: s.link.sessions, mode: id.clone() })
+    s.link.ended = .None
+    s.link.preview = .None
+    s.link.phone.begin()
+    let setup = traylit.link.Setup {
+        mode: id,
+        ip: place.ip.clone(),
+        en: s.prefs.en,
+        bookmark: link_bookmark(s),
+        files: s.link.phone.files.clone(),
+        note: s.link.phone.note.clone(),
+        screen: s.link.screens.get_cloned(s.link.screen),
+        output: if link_output(s) is .Some((device, _)) { device.clone() } else { "" },
+        loud: link_loud(s),
+    }
+    let asks = keep_link_option(mut s, LINK_IP, place.ip)
+    asks.push(.Link(.Start(s.link.sessions, move setup, results_folder(s))))
+    asks
+}
+
+/// The user ends the session, or has left its page.
+priv fn stop_link(mut s: State, end: traylit.link.End) -> Vec<Ask> {
+    if s.link.session.is_none() {
+        return []
+    }
+    end_link(mut s, end)
+    s.link.ended = .None
+    [.Link(.Stop)]
+}

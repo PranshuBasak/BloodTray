@@ -1,0 +1,133 @@
+namespace traylit.link
+
+// The networks that a phone can reach this PC in, and whether Windows' firewall lets it.
+
+/// An address of this PC in a network at home or at work.
+@derive(Eq)
+pub struct Place {
+    pub ip: str,
+    /// What Windows calls the network's adapter.
+    pub name: str,
+}
+
+/// Whether `ip` is an address of a private network, which the internet does not reach.
+pub fn is_private(ip: str) -> bool {
+    let parts = ip.split(".")
+    if parts.len() != 4 {
+        return false
+    }
+    let numbers: Vec<u64> = []
+    for part in parts {
+        let n = (try std.num.parse_u64(part)).ok() ?? 256
+        if n > 255 || part.len() > 3 {
+            return false
+        }
+        numbers.push(n)
+    }
+    numbers[0] == 10 || (numbers[0] == 172 && numbers[1] >= 16 && numbers[1] <= 31) || (numbers[0] == 192 && numbers[1] == 168)
+}
+
+/// The adapters that programs make up, which no phone is in.
+priv const MADE_UP: [str; 9] = ["virtual", "vethernet", "vpn", "vmware", "wsl", "hyper-v", "tailscale", "zerotier", "docker"]
+
+/// The places in the shim's `lines`, the one that a phone is most likely in first.
+priv fn read_places(lines: str) -> Vec<Place> {
+    let found: Vec<(u64, Place)> = []
+    for line in lines.lines() {
+        let parts = line.split("\t")
+        if parts.len() != 3 || !is_private(parts[0]) {
+            continue
+        }
+        let low = std.text.ascii_lower_str(parts[1])
+        let rank: u64 = if parts[2] == "1" { 0 } else { 2 }
+        for word in MADE_UP {
+            if low.contains(word) {
+                rank += 4
+                break
+            }
+        }
+        if !parts[0].starts_with("192.168.") {
+            rank += 1
+        }
+        found.push((rank, Place { ip: parts[0].clone(), name: parts[1].clone() }))
+    }
+    let places: Vec<Place> = []
+    // Those of one rank stay as Windows has them.
+    for rank in 0u64..12 {
+        for (its, place) in found {
+            if its == rank && places.find_index({ one => one.ip == place.ip }).is_none() {
+                places.push(place.clone())
+            }
+        }
+    }
+    places
+}
+
+pub fn places() -> Vec<Place> needs { LinkSys } {
+    read_places(text_from(4096, { mut out => LinkSys.networks(mut out) }))
+}
+
+/// Whether the rule `rule` of the firewall lets others reach `program` in a network of the kind `profile`,
+/// or none if it does not decide about that.
+priv fn verdict(rule: str, program: str, profile: str) -> Option<bool> {
+    let ours = false
+    let (active, comes, ports) = (false, false, false)
+    let (kinds, right_kind): (bool, bool) = (false, false)
+    let tcp = true
+    let allows = false
+    for part in rule.split("|") {
+        let .Ok(cut) = (try part.find("=")) else { continue }
+        let (key, value) = (part[..cut].clone(), part[cut + 1..].clone())
+        match key {
+            "App" => ours = ours || std.text.eq_ignore_ascii_case(value, program),
+            "Active" => active = std.text.eq_ignore_ascii_case(value, "TRUE"),
+            "Dir" => comes = std.text.eq_ignore_ascii_case(value, "In"),
+            "Protocol" => tcp = value == "6",
+            "Action" => allows = std.text.eq_ignore_ascii_case(value, "Allow"),
+            // A rule for some ports says nothing about the free one that is used here.
+            "LPort" | "LPort2_10" => ports = true,
+            "Profile" => {
+                kinds = true
+                right_kind = right_kind || std.text.eq_ignore_ascii_case(value, profile)
+            }
+            _ => {}
+        }
+    }
+    if ours && active && comes && tcp && !ports && (!kinds || right_kind) { .Some(allows) } else { .None }
+}
+
+/// Whether the firewall with these `rules` stops a phone in one of the networks of `profiles`, in bits as
+/// the shim has them. A rule that blocks wins over one that allows, and without any the phone is stopped.
+priv fn stops(rules: str, program: str, profiles: u32) -> bool {
+    if profiles >= 8 {
+        // Windows does not say: nobody is frightened for nothing.
+        return false
+    }
+    for (bit, name) in [(1u32, "Domain"), (2, "Private"), (4, "Public")] {
+        if profiles & bit == 0 {
+            continue
+        }
+        let allowed = false
+        let blocked = false
+        for rule in rules.lines() {
+            match verdict(rule, program, name) {
+                .Some(true) => allowed = true,
+                .Some(false) => blocked = true,
+                .None => {}
+            }
+        }
+        if blocked || !allowed {
+            return true
+        }
+    }
+    false
+}
+
+/// Whether Windows' firewall would stop a phone that wants to reach `program`. It is only read.
+pub fn firewall_stops(program: str) -> bool needs { LinkSys } {
+    let profiles = LinkSys.firewall_profiles()
+    if profiles == 0 {
+        return false
+    }
+    stops(text_from(16384, { mut out => LinkSys.firewall_rules(std.bytes.of_str(program), mut out) }), program, profiles)
+}

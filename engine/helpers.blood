@@ -81,10 +81,25 @@ priv fn windivert() -> Helper {
     }
 }
 
-/// What the tool `kind` needs from the internet before it can work. Only YouTube needs Node.js.
+/// The tools that join the PC and a phone, or a file and somebody elsewhere: Node.js runs their servers.
+priv const LINKED: [str; 8] = ["phone", "filelink", "wifimic", "wificam", "touchpad", "clipboard", "second", "speaker"]
+
+priv fn is_linked(kind: str) -> bool {
+    for one in LINKED {
+        if one == kind {
+            return true
+        }
+    }
+    false
+}
+
+/// What the tool `kind` needs from the internet before it can work. Of the downloads only YouTube's need
+/// Node.js.
 pub fn helpers_for(kind: str) -> Vec<Helper> {
     if kind == "limiter" {
         [windivert()]
+    } else if is_linked(kind) {
+        [node()]
     } else if kind.starts_with("yt") && is_download(kind) {
         [ytdlp(), node()]
     } else if is_download(kind) {
@@ -184,6 +199,11 @@ priv fn fetch_helper(helper: Helper, programs: Programs, cancel: std.sync.Shared
     for (name, _) in kept {
         std.sys.Fs.rename(join(unpacked, name), join(home, name))?
     }
+}
+
+/// Where Node.js is once it has been fetched.
+pub fn node_program(programs: Programs) -> str {
+    join(home_of(node(), programs), NODE)
 }
 
 /// Where the driver of the limiter is once it has been fetched.

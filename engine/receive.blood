@@ -1,0 +1,49 @@
+namespace traylit.engine
+
+// Files that come from a phone. Each waits under a number in a work folder until it is whole, and only then
+// gets a name in the output folder, one that nothing has yet.
+
+/// Where a file waits with its name. `app/leftovers.blood` knows this folder.
+priv const NAMED_FOLDER: str = "made"
+
+/// Makes a folder in the output folder `root` where files can wait. After a crash the next start finds it
+/// and takes it away, as it does those of jobs.
+pub fn open_receiving(root: str) -> str needs { std.sys.Fs } fails { Error } {
+    try {
+        std.sys.Fs.make_dir_all(root)?
+        let work = make_work_folder(root)?
+        std.sys.Fs.make_dir_all(join(work, NAMED_FOLDER))?
+        // Every work folder of a job has this file, and only such ones are cleared away later.
+        std.sys.write_text(join(work, LOG_NAME), "")?
+        work
+    } catch {
+        std.sys.IoError { kind, path } => fail io_failed(kind, path),
+    }
+}
+
+/// Takes such a folder away, with what is still in it.
+pub fn close_receiving(work: str) needs { std.sys.Fs } {
+    remove_work_folder(work)
+}
+
+/// Gives the file with the number `id`, which waits in `work`, the name `name` in `folder`, or that name
+/// with a number if it is taken. Returns where it is. `name` has to be a safe one already.
+pub fn keep_received(work: str, id: u64, name: str, folder: str) -> str needs { std.sys.Fs } fails { Error } {
+    // Whoever calls this makes the name safe. This only makes sure that nobody has forgotten to.
+    if name.is_empty() || name.contains("/") || name.contains("\\") || name.contains(":") || name.starts_with(".") {
+        fail .Io { detail: name.clone() }
+    }
+    let waiting = join(join(work, NAMED_FOLDER), name)
+    try {
+        std.sys.Fs.rename(join(work, "$id"), waiting)?
+        let fd = std.sys.Fs.open(waiting, .ReadWrite)?
+        defer std.sys.close_quiet(move fd)
+        std.sys.Fs.sync(fd, .Stable)?
+    } catch {
+        std.sys.IoError { kind, path } => fail io_failed(kind, path),
+    }
+    let kept = try publish(waiting, folder)
+    // What cannot be removed now goes with the folder when the session ends.
+    let _ = (try std.sys.Fs.remove(waiting)).is_ok()
+    kept?
+}

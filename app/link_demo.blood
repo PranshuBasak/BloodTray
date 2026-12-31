@@ -1,0 +1,116 @@
+namespace traylit.app
+
+// Made-up phones, networks and files for pictures of these pages, and for the tests that look at each state
+// of them. Nothing of the PC is shown, and no server is started. `--compact` and `--czech` picture the other
+// layout and language, `--view` another state of the page, and `--tall` more of it than fits the window.
+
+/// How many states each page has.
+priv const LINK_VIEWS: u64 = 7
+
+/// Fills the page of the open tool for its picture.
+priv fn link_pictured(mut s: State, args: Vec<str>) {
+    if s.page != .Tool || !traylit.core.in_link(open_id(s)) {
+        return
+    }
+    if args.contains("--compact") {
+        s.prefs.compact = true
+    }
+    // High enough for the whole page.
+    if args.contains("--tall") {
+        s.prefs.free_size = true
+        s.prefs.compact = false
+        s.prefs.size = (if args.contains("--compact") { 476.0 } else { 980.0 }, 1000.0)
+    }
+    if args.contains("--czech") {
+        let _ = set_language(mut s, false)
+    }
+    demo_link(mut s, (try std.num.parse_u64(option_of(args, "--view"))).ok() ?? 0)
+}
+
+/// Puts the page of the open tool into its state `view`: 0 before a session, 1 without a helper or after a
+/// trouble, 2 with the code, 3 with the code while the firewall blocks, 4 with the question, 5 and 6 in the
+/// session.
+priv fn demo_link(mut s: State, view: u64) {
+    let id = open_id(s)
+    s.online.missing = .Some((id.clone(), if view == 1 && id != "phone" { traylit.engine.helpers_for(id) } else { [] }))
+    s.link.looked = true
+    s.link.places = [traylit.link.Place { ip: "192.168.1.40", name: "Wi-Fi" }, traylit.link.Place { ip: "10.0.0.7", name: "Ethernet" }]
+    s.link.screens = [traylit.link.Screen { left: 0, top: 0, width: 2560, height: 1440, main: true }, traylit.link.Screen { left: 2560, top: 0, width: 1920, height: 1080 }]
+    s.link.outputs = [("speakers", "Speakers (Demo Audio)"), ("cable", "CABLE Input (VB-Audio Virtual Cable)")]
+    s.link.session = .None
+    s.link.ended = .None
+    if id == "filelink" {
+        demo_link_share(mut s, view)
+        return
+    }
+    if id == "phone" {
+        let _ = add_link_files(mut s, [("C:\\Users\\Demo\\Pictures\\Lake at dawn.jpg", 3_412_000), ("C:\\Users\\Demo\\Documents\\Offer 2026 for the new kitchen, second version with changes.pdf", 812_345)], 0)
+    }
+    if view == 1 {
+        s.link.ended = .Some((id, .Silence))
+        s.link.phone.refused = 2
+        return
+    }
+    if view < 2 {
+        return
+    }
+    let stage: LinkStage = if view < 4 { .Shows } else if view == 4 { .Asks } else { .Here }
+    s.link.session = .Some(LinkSession {
+        number: s.link.sessions, mode: id.clone(), stage, blocked: view == 3, ip: "192.168.1.23", code: "482913",
+        url: "https://192.168.1.40:35444/3xQ9vTn0hJcW1mRz5bKfYpLsA2g/", view: "http://127.0.0.1:35448/demo", fps: if view == 6 { 29 } else { 0 },
+        fingerprint: "5F:0A:9C:44:E1:7B:23:D8:6E:90:B1:FA:0D:37:C2:58:A4:6B:19:EE:72:05:CD:8F:31:B6:4A:D3:97:2C:60:1E",
+        browser: "demo",
+    })
+    s.prefs.options.insert(LINK_BROWSER.clone(), "demo")
+    if view == 6 && id == "wificam" {
+        let picture = demo_link_picture()
+        s.link.preview = .Some(Photo { small: image.Image { w: picture.w, h: picture.h, pixels: picture.pixels.clone() }, img: move picture, colors: [] })
+    }
+    if view >= 5 && id == "phone" {
+        s.link.phone.counts = traylit.link.Counts { seconds: 754, received: 3, sent: 1, busy: view - 5, done: 31_457_280, total: 73_400_320, failed: false }
+        s.link.phone.last = "IMG_2041.jpg"
+        s.link.phone.kept = ["C:\\Users\\Demo\\Downloads\\Traylit\\Phone\\IMG_2041.jpg"]
+        s.link.phone.note = "https://example.org/recipe"
+        s.link.phone.keep = view == 6
+        if view == 6 {
+            s.link.phone.incoming = "Buy bread, milk and the small screws.\nCall Eva."
+            s.link.phone.trouble = .Some(("holiday.mov", .DiskFull))
+        }
+    }
+    show_link_anew(mut s)
+}
+
+priv fn demo_link_share(mut s: State, view: u64) {
+    let file: Option<(str, u64)> = .Some(("C:\\Users\\Demo\\Videos\\Family trip to the mountains.mp4", 184_549_376))
+    s.link.share = LinkShareState { file: if view == 0 { .None } else { file }, link: "https://ppng.io/3f9a1c07d25e48b6a0c4e7f1928b5d63" }
+    match view {
+        2 => s.link.share.stand = .Some(.Connects),
+        3 => s.link.share.stand = .Some(.Waits),
+        4 => s.link.share.stand = .Some(.Sends(79_691_776)),
+        5 => s.link.share.stand = .Some(.Done),
+        6 => s.link.share.stand = .Some(.Failed(.Network)),
+        _ => {}
+    }
+}
+
+/// A made-up picture of a camera: a wall, a table and a cup.
+priv fn demo_link_picture() -> image.Image {
+    let (w, h) = (640u64, 360u64)
+    let pixels = Vec.with_capacity<u8>(w * h * 4)
+    for y in 0..h {
+        for x in 0..w {
+            let light = (x / 8 + y / 12).to_u8()
+            let cup = x > 260 && x < 380 && y > 130 && y < 270
+            let handle = x >= 380 && x < 415 && y > 160 && y < 225 && !(x < 402 && y > 174 && y < 211)
+            let (r, g, b): (u8, u8, u8) = if cup || handle {
+                (226, 68 + light / 4, 82 + light / 4)
+            } else if y > 250 {
+                (112 + light / 3, 78 + light / 3, 54 + light / 4)
+            } else {
+                (58 + light, 66 + light, 84 + light)
+            }
+            pixels.append_move([r, g, b, 255])
+        }
+    }
+    image.Image { w: w.to_u32(), h: h.to_u32(), pixels }
+}

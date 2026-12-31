@@ -1,0 +1,272 @@
+namespace traylit.link
+
+// The C++ side and the scripts for real, but only on 127.0.0.1, with files in temporary folders, a window
+// that is never shown, and a tone of this process that nobody hears.
+
+/// The Node.js of this PC: the one that Traylit has fetched, or else one on `PATH`, which has to be at least
+/// version 25, as older ones do not know `--allow-net`.
+priv fn node_here() -> str needs { std.sys.Env, std.sys.Fs } fails { std.NotFound } {
+    let own = "${std.sys.Env.var("APPDATA") ?? ""}\\Traylit\\Tools\\node-v26.15.1-win-x64"
+    for folder in "$own;${std.sys.Env.var("PATH") ?? ""}".split(";") {
+        let path = std.path.join_in(std.path.host_flavor(), folder.trim(), "node.exe")
+        if std.path.is_fully_qualified_win(path) && ((try std.sys.Fs.exists(path)).ok() ?? false) {
+            return path
+        }
+    }
+    fail std.NotFound {}
+}
+
+/// The folder of the repository.
+priv fn root_here() -> str needs { std.sys.Fs } fails { std.sys.IoError, std.NotFound } {
+    let here = std.path.normalize(std.path.resolve(".")?)
+    if (try std.sys.Fs.exists("$here/assets/bridge.cjs")).ok() ?? false { here } else { std.path.parent_in(std.path.host_flavor(), here)? }
+}
+
+priv fn env_here() -> Vec<str> needs { std.sys.Env } {
+    ["SystemRoot=${std.sys.Env.var("SystemRoot") ?? ""}", "TEMP=${std.sys.Env.var("TEMP") ?? ""}"]
+}
+
+/// Lets the others work for a moment. Every loop that rests has an end by the clock.
+priv fn rest(ms: i64) needs { std.sys.Clock } {
+    std.sys.Clock.sleep(std.time.millis(ms))
+}
+
+/// Runs Node.js with `args` to its end, and gives whether that was a good one and what it said.
+priv fn node_says(args: Vec<str>) -> (bool, str) needs { std.sys.Env, std.sys.Fs, std.sys.Process } fails { std.sys.IoError, std.NotFound } {
+    let command = std.sys.command(node_here()?)
+    command.args = args.clone()
+    let done = std.sys.spawn_io(command, std.sys.SpawnOptions.piped())?.close()?
+    (done.status is .Code { code } && code == 0, "${done.stdout}${done.stderr}")
+}
+
+test "the scripts pass their own tests" {
+    provide { LinkNative, LinkSys.Live, std.sys.Host } {
+        let root = root_here()?
+        let folder = std.r#test.TempDir.with_prefix("traylit-bridge")?
+        defer std.r#test.TempDir.close_quiet(move folder)
+        let .Some((cert, key)) = certificate("127.0.0.1") else { fail std.NotFound {} }
+        let work = std.path.normalize(folder.path())
+        let flags = "[\"--disable-warning=ExperimentalWarning\"]"
+        let config = "{\"cert\":${quoted(cert)},\"key\":${quoted(key)},\"script\":${quoted("$root/assets/bridge.cjs")},\"folder\":${quoted(work)},\"port\":47999,\"jpeg\":\"/9j/2Q==\",\"flags\":$flags}"
+        std.sys.write_text("$work/config.json", config)?
+        let (good, said) = node_says(["$root/link/scripts/bridge.test.cjs", "$work/config.json"])?
+        assert good && said.trim() == "ok"
+        let (sends, words) = node_says(["--test", "$root/link/scripts/phone.test.cjs", "$root/link/scripts/send.test.cjs"])?
+        assert sends && words.contains("fail 0")
+    }
+}
+
+test "a phone is let in, gets its file and sends one, with the few rights that the server has" {
+    provide { LinkNative, LinkSys.Live, std.sys.Host } {
+        let root = root_here()?
+        let folder = std.r#test.TempDir.with_prefix("traylit-session")?
+        defer std.r#test.TempDir.close_quiet(move folder)
+        let home = std.path.normalize(folder.path())
+        std.sys.Fs.make_dir_all("$home/work")?
+        std.sys.write_text("$home/příloha.txt", "from the PC")?
+        let .Some((cert, key)) = certificate("127.0.0.1") else { fail std.NotFound {} }
+        let setup = Setup { mode: "phone", ip: "127.0.0.1", en: true, work: "$home/work".replace("/", "\\"), note: "hello", files: [Offer { id: 1, path: "$home/příloha.txt", name: "příloha.txt", size: 11 }] }
+        let tools = Tools { node: node_here()?, scripts: "$root/assets".replace("/", "\\"), env: env_here() }
+        let started = start_session(setup, tools, cert, key)
+        let .Some(s) = move started else { fail std.NotFound {} }
+        let guest: Option<Helper> = .None
+        let said: Vec<str> = []
+        let notes: Vec<str> = []
+        let files: Vec<str> = []
+        let last: Option<End> = .None
+        let until = std.sys.Clock.now() + 20_000_000_000
+        while last.is_none() && std.sys.Clock.now() < until {
+            for one in s.turn(std.sys.Clock.now()) {
+                match one {
+                    .Address { url, .. } => {
+                        std.sys.write_text("$home/guest.json", "{\"url\":${quoted(url)},\"ca\":${quoted(cert)},\"name\":\"C:x\\u202Etxt.exe\"}")?
+                        let line = command_line([node_here()?, "$root/link/scripts/guest.cjs", "$home/guest.json"])
+                        guest = .Some(Helper { id: LinkSys.helper_start(std.bytes.of_str(node_here()?), std.bytes.of_str(line), environment_of(env_here())), left: std.bytes.Bytes.new() })
+                    }
+                    .Asks { code, ip, .. } => assert ip == "127.0.0.1" && s.allow(code),
+                    .Received { id, name, size } => {
+                        assert size == 14 && std.sys.Fs.read_text("$home/work/$id")? == "from the phone"
+                        files.push(name.clone())
+                        s.named(id, .Some(safe_name(name)))
+                    }
+                    .Note(text) => notes.push(text.clone()),
+                    .Ended(end) => last = .Some(end),
+                    _ => {}
+                }
+            }
+            rest(5)
+        }
+        s.stop()
+        let .Some(phone) = move guest else { fail std.NotFound {} }
+        while !phone.gone && std.sys.Clock.now() < until {
+            said.append_move(lines_of(mut phone))
+        }
+        LinkSys.helper_stop(phone.id)
+        assert said.len() == 1 && said[0] == "{\"note\":\"hello\",\"name\":\"příloha.txt\",\"file\":\"from the PC\",\"status\":201,\"saved\":\"C_x_txt.exe\"}"
+        assert files == ["C:x\u{202e}txt.exe"] && notes == ["a note"] && last == .Some(End.Bye)
+    }
+}
+
+test "a file goes to whoever opens the link first, over a relay of this test, and to nobody after" {
+    provide { LinkNative, LinkSys.Live, std.sys.Host } {
+        let root = root_here()?
+        let folder = std.r#test.TempDir.with_prefix("traylit-relay")?
+        defer std.r#test.TempDir.close_quiet(move folder)
+        let path = std.path.join_in(std.path.host_flavor(), std.path.normalize(folder.path()), "Příběh #1.dat")
+        std.sys.write_text(path, "x".repeat(700_000))?
+        let node = node_here()?
+        let run = "$root/link/scripts/relay.cjs"
+        let relay = Helper { id: LinkSys.helper_start(std.bytes.of_str(node), std.bytes.of_str(command_line([node.clone(), run])), environment_of(env_here())), left: std.bytes.Bytes.new() }
+        let until = std.sys.Clock.now() + 15_000_000_000
+        let said: Vec<str> = []
+        while said.is_empty() && std.sys.Clock.now() < until {
+            said.append_move(lines_of(mut relay))
+            rest(5)
+        }
+        let tools = Tools { node: node.clone(), scripts: "$root/assets".replace("/", "\\"), env: env_here() }
+        let started = start_upload(path, 700_000, tools, "http://127.0.0.1:${said[0]}/")
+        let .Some(upload) = move started else { fail std.NotFound {} }
+        while upload.stand == .Connects && std.sys.Clock.now() < until {
+            let _ = upload.turn()
+            rest(5)
+        }
+        assert upload.stand == .Waits
+        // Somebody opens the link, and somebody else a moment later.
+        assert tell(relay, upload.link)
+        while !upload.over() && std.sys.Clock.now() < until {
+            let _ = upload.turn()
+            rest(5)
+        }
+        assert upload.stand == .Done
+        said = []
+        while said.len() < 2 && std.sys.Clock.now() < until {
+            said.append_move(lines_of(mut relay))
+            rest(5)
+        }
+        assert said == ["200 700000 P%C5%99%C3%ADb%C4%9Bh%20%231.dat", "404 0 "]
+        LinkSys.helper_stop(relay.id)
+        // Without a relay the link fails.
+        let lost = start_upload(path, 700_000, tools, "http://127.0.0.1:9/")
+        let .Some(none) = move lost else { fail std.NotFound {} }
+        while !none.over() && std.sys.Clock.now() < until {
+            let _ = none.turn()
+            rest(5)
+        }
+        assert none.stand == .Failed(.Network)
+    }
+}
+
+test "a file from elsewhere is marked as one" {
+    provide { LinkNative, LinkSys.Live, std.sys.Host } {
+        let folder = std.r#test.TempDir.with_prefix("traylit-mark")?
+        defer std.r#test.TempDir.close_quiet(move folder)
+        let path = std.path.join_in(std.path.host_flavor(), std.path.normalize(folder.path()), "soubor.txt")
+        std.sys.write_text(path, "hello")?
+        assert mark_from_elsewhere(path)
+        let (good, said) = node_says(["-e", "process.stdout.write(require('fs').readFileSync(process.argv[1]+':Zone.Identifier','utf8'))", path.clone()])?
+        assert good && said == "[ZoneTransfer]\r\nZoneId=3\r\n" && std.sys.Fs.read_text(path)? == "hello"
+        assert !mark_from_elsewhere("${path}x\\y")
+    }
+}
+
+test "a helper is gone when it is stopped, and a missing one does not start" {
+    provide { LinkNative, LinkSys.Live, std.sys.Host } {
+        let node = node_here()?
+        let line = command_line([node.clone(), "-e", "process.stdin.on('data',d=>process.stdout.write(d));setInterval(()=>{},1000)"])
+        let id = LinkSys.helper_start(std.bytes.of_str(node), std.bytes.of_str(line), environment_of(env_here()))
+        assert id != 0
+        let h = Helper { id, left: std.bytes.Bytes.new() }
+        assert tell(h, "žluť") && tell(h, "x".repeat(300_000))
+        let lines: Vec<str> = []
+        let until = std.sys.Clock.now() + 10_000_000_000
+        while lines.len() < 2 && std.sys.Clock.now() < until {
+            lines.append_move(lines_of(mut h))
+            rest(5)
+        }
+        assert lines.len() == 2 && lines[0] == "žluť" && lines[1].len() == 300_000 && !h.gone
+        let pid = LinkNative.helper_pid(id)
+        assert pid != 0
+        LinkSys.helper_stop(id)
+        assert LinkNative.helper_pid(id) == 0 && !tell(h, "x") && lines_of(mut h).is_empty() && h.gone
+        // It starts no programs of its own.
+        let child = command_line([node.clone(), "-e", "try{require('node:child_process').execFileSync(process.execPath,['-v']);console.log('ran')}catch(e){console.log('refused')}"])
+        let other = Helper { id: LinkSys.helper_start(std.bytes.of_str(node), std.bytes.of_str(child), environment_of(env_here())), left: std.bytes.Bytes.new() }
+        let said: Vec<str> = []
+        while said.is_empty() && !other.gone && std.sys.Clock.now() < until {
+            said.append_move(lines_of(mut other))
+            rest(5)
+        }
+        assert said == ["refused"]
+        LinkSys.helper_stop(other.id)
+        assert LinkSys.helper_start(std.bytes.of_str(r"C:\nowhere\node.exe"), std.bytes.of_str("x"), []) == 0
+    }
+}
+
+test "a picture of a window of this test becomes a JPEG, once for each change" {
+    provide { LinkNative, LinkSys.Live } {
+        let window = LinkNative.trial_window(0, std.bytes.of_str("Traylit"), 640, 360)
+        assert window != 0
+        let room = Vec.filled<u8>(1 << 20, 0)
+        let seen: u64 = 0
+        let length = LinkNative.picture(window, 0, 0, 640, 360, 320, 72, mut seen, mut room)
+        assert length > 300 && room[0] == 0xFF && room[1] == 0xD8 && room[length.to_u64() - 1] == 0xD9 && seen != 0
+        assert LinkNative.picture(window, 0, 0, 640, 360, 320, 72, mut seen, mut room) == 0
+        let mark = seen
+        assert LinkNative.picture(window, 0, 0, 640, 360, 200, 72, mut seen, mut room) > 0 && seen != mark
+        // Without room, without size and without a window there is none.
+        let tiny = Vec.filled<u8>(10, 0)
+        assert LinkNative.picture(window, 0, 0, 640, 360, 300, 72, mut seen, mut tiny) == -1
+        assert LinkNative.picture(window, 0, 0, 0, 360, 300, 72, mut seen, mut room) == -1
+        let _ = LinkNative.trial_window(window, [], 0, 0)
+        assert LinkNative.picture(window, 0, 0, 640, 360, 300, 72, mut seen, mut room) == -1
+        assert !screens().is_empty()
+    }
+}
+
+test "what this process plays is heard again, and only that" {
+    provide { LinkNative, LinkSys.Live, std.sys.Host } {
+        if outputs().is_empty() {
+            // A PC without a device for sound has nothing to try this with.
+            assert LinkSys.sound_open(1, [], 0) != 0
+            return
+        }
+        let hears = LinkSys.sound_open(0, [], LinkNative.own_pid())
+        let plays = LinkSys.sound_open(1, [], 0)
+        // A tone of 440 Hz, a few hundredths of a per cent as loud as it could be.
+        let tone = std.bytes.Bytes.new()
+        for i in 0u64..960 {
+            let level = std.f32.sin(i.to_f32() * std.f32.TAU * 440.0 / 48000.0) * 40.0
+            tone.push_u16_le(level.to_i32().to_u16())
+        }
+        let loudest: i64 = 0
+        let bytes: u64 = 0
+        let piece = Vec.filled<u8>(3840, 0)
+        let until = std.sys.Clock.now() + 5_000_000_000
+        while loudest < 15 && std.sys.Clock.now() < until {
+            LinkSys.sound_write(plays, tone.view_of(), 100)
+            rest(20)
+            loop {
+                let count = LinkSys.sound_read(hears, mut piece)
+                if count == 0 {
+                    break
+                }
+                bytes += count
+                for i in 0..count / 2 {
+                    let sample = (piece[2 * i].to_u16() | (piece[2 * i + 1].to_u16() << 8)).to_i16().to_i64()
+                    loudest = std.num.max(loudest, sample)
+                }
+            }
+        }
+        assert LinkSys.sound_state(hears) == 1 && LinkSys.sound_state(plays) == 1 && bytes > 0 && loudest >= 15 && loudest < 80
+        LinkSys.sound_close(hears)
+        LinkSys.sound_close(plays)
+        assert LinkSys.sound_state(plays) == -1 && LinkSys.sound_read(hears, mut piece) == 0
+        // A device that is not there says so.
+        let none = LinkSys.sound_open(1, std.bytes.of_str("no such device"), 0)
+        while LinkSys.sound_state(none) == 0 && std.sys.Clock.now() < until {
+            rest(5)
+        }
+        assert LinkSys.sound_state(none) < 0
+        LinkSys.sound_close(none)
+    }
+}

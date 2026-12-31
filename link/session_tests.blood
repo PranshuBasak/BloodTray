@@ -1,0 +1,240 @@
+namespace traylit.link
+
+priv const ASKS: str = "{\"pair\":\"123456\",\"ip\":\"192.168.1.9\",\"browser\":\"\"}\n"
+priv const READY: str = "{\"ready\":true}\n"
+
+priv fn some_tools() -> Tools {
+    Tools { node: r"C:\T\node.exe", scripts: r"C:\T\assets", env: ["SystemRoot=C:\\Windows", "NODE_OPTIONS=--require evil.js", "Path=C:\\", "TEMP=C:\\T", "HTTPS_PROXY=x"] }
+}
+
+priv fn setup_of(mode: str) -> Setup {
+    Setup { mode: mode.clone(), ip: "192.168.1.40", en: true }
+}
+
+/// A session of `mode` whose phone has been let in.
+priv fn joined(setup: Setup, side: std.sync.Shared<std.sync.Mutex<Pretend>>) -> Session needs { LinkSys } fails { std.NotFound } {
+    let started = start_session(setup.clone(), some_tools(), "CERT", "KEY")
+    let .Some(s) = move started else { fail std.NotFound {} }
+    say(side, [ASKS, READY])
+    let _ = s.turn(0)
+    s
+}
+
+priv fn say(side: std.sync.Shared<std.sync.Mutex<Pretend>>, lines: Vec<str>) {
+    std.sync.Shared.with_mutex<Pretend, ()>(side) { mut p => p.says.append_move(lines.clone()) }
+}
+
+/// What the helper has been told since the last time.
+priv fn told(side: std.sync.Shared<std.sync.Mutex<Pretend>>) -> Vec<str> {
+    std.sync.Shared.with_mutex<Pretend, Vec<str>>(side) { mut p => std.mem.replace(mut p.told, []) }
+}
+
+/// Something is copied on the PC, or is there but not to be had, for the reason `why`.
+priv fn put_clip(side: std.sync.Shared<std.sync.Mutex<Pretend>>, text: str, why: i64) {
+    std.sync.Shared.with_mutex<Pretend, ()>(side) { mut p =>
+        p.clip = text.clone()
+        p.clip_why = why
+        p.stamp += 1
+    }
+}
+
+test "a command line comes apart again as it was" {
+    assert command_line(["a b", "c"]) == "\"a b\" \"c\""
+    assert command_line([r"C:\x\", "say \"hi\"", r"a\\b", r#"a\"b"#]) == r#""C:\x\\" "say \"hi\"" "a\\b" "a\\\"b""#
+}
+
+test "the server gets few rights, and nothing of the environment that could change it" {
+    let side = new_pretend()
+    defer std.sync.Shared.release_mutex(move side)
+    provide { Pretending(side.share()) } {
+        let first = start_session(setup_of("touchpad"), some_tools(), "CE\"RT\n", "KEY")
+        assert first.is_some()
+        let (program, line, env) = std.sync.Shared.with_mutex<Pretend, (str, str, str)>(side) { mut p => (p.started[0].clone(), p.started[1].clone(), p.started[2].clone()) }
+        assert program == r"C:\T\node.exe" && line.contains("\"--permission\" \"--allow-net\"") && line.ends_with(r#""C:\T\assets\bridge.cjs""#)
+        assert line.contains(r#""--allow-fs-read=C:\T\assets""#) && !line.contains("fs-write") && !line.contains("KEY")
+        assert env == "SystemRoot=C:\\Windows\u{0}TEMP=C:\\T\u{0}"
+        assert told(side) == ["{\"mode\":\"touchpad\",\"ip\":\"192.168.1.40\",\"en\":true,\"cert\":\"CE\\\"RT\\n\",\"key\":\"KEY\"}\n"]
+        let setup = setup_of("phone")
+        setup.work = r"D:\out\w"
+        setup.note = "hi"
+        setup.bookmark = "ab"
+        setup.files = [Offer { id: 3, path: r"C:\a.txt", name: "a.txt", size: 5 }]
+        let second = start_session(setup, some_tools(), "C", "K")
+        assert second.is_some()
+        let line = std.sync.Shared.with_mutex<Pretend, str>(side) { mut p => p.started[1].clone() }
+        assert line.contains(r#""--allow-fs-read=*" "--allow-fs-write=D:\out\w""#)
+        assert told(side)[0].ends_with(",\"bookmark\":\"ab\",\"folder\":\"D:\\\\out\\\\w\",\"note\":\"hi\",\"files\":[{\"id\":3,\"name\":\"a.txt\",\"size\":5,\"path\":\"C:\\\\a.txt\"}]}\n")
+        std.sync.Shared.with_mutex<Pretend, ()>(side) { mut p => p.dead = true }
+        assert start_session(setup_of("touchpad"), some_tools(), "C", "K").is_none()
+    }
+}
+
+test "a phone is let in with its own code only, and nothing it sends counts before" {
+    let side = new_pretend()
+    defer std.sync.Shared.release_mutex(move side)
+    provide { Pretending(side.share()) } {
+        let started = start_session(setup_of("touchpad"), some_tools(), "C", "K")
+        let .Some(s) = move started else { fail std.NotFound {} }
+        let _ = told(side)
+        say(side, ["{\"url\":\"https://192.168.1.40:5/x/\",\"view\":\"\",\"finger", "print\":\"AB\"}\n{\"input\":{\"k\":\"left\"}}\n", ASKS])
+        assert s.turn(0) == [News.Address { url: "https://192.168.1.40:5/x/", view: "", fingerprint: "AB" }, News.Asks { code: "123456", ip: "192.168.1.9", browser: "" }]
+        assert !s.allow("123457") && !s.allow("") && told(side).is_empty()
+        assert s.allow("123456") && told(side) == ["{\"allow\":\"123456\"}\n"]
+        assert std.sync.Shared.with_mutex<Pretend, u64>(side) { mut p => p.pressed.len() } == 0
+        say(side, [READY, "{\"input\":{\"k\":\"left\"}}\n", "junk\n{}\n[1]\n"])
+        assert s.turn(1) == [News.Ready] && s.ready && !s.allow("123456")
+        assert std.sync.Shared.with_mutex<Pretend, u64>(side) { mut p => p.pressed.len() } == 40
+        s.stop()
+        assert s.turn(2).is_empty()
+        assert std.sync.Shared.with_mutex<Pretend, u64>(side) { mut p => p.stopped } == 1
+    }
+}
+
+test "only what is copied while the phone is there goes to it, and no secrets" {
+    let side = new_pretend()
+    defer std.sync.Shared.release_mutex(move side)
+    provide { Pretending(side.share()) } {
+        std.sync.Shared.with_mutex<Pretend, ()>(side) { mut p => p.clip = "old password" }
+        let s = joined(setup_of("clipboard"), side)?
+        let _ = told(side)
+        let second: u64 = 1_000_000_000
+        let _ = s.turn(second)
+        assert told(side).is_empty()
+        put_clip(side, "new \"text\"", 0)
+        let _ = s.turn(second + 1)
+        assert told(side).is_empty()
+        let _ = s.turn(2 * second)
+        assert told(side) == ["{\"text\":\"new \\\"text\\\"\"}\n"]
+        // A keeper of passwords says that it is not to be passed on; another program has the clipboard open.
+        put_clip(side, "secret", -2)
+        let _ = s.turn(3 * second)
+        assert told(side) == ["{\"text\":\"\"}\n"]
+        put_clip(side, "later", -3)
+        let _ = s.turn(4 * second)
+        assert told(side).is_empty()
+        std.sync.Shared.with_mutex<Pretend, ()>(side) { mut p => p.clip_why = 0 }
+        let _ = s.turn(5 * second)
+        assert told(side) == ["{\"text\":\"later\"}\n"]
+        // From the phone, which does not get it back.
+        say(side, ["{\"copy\":\"žluť\"}\n", "{\"copy\":\"${"x".repeat(MOST_CLIP + 1)}\"}\n", "{\"copy\":\"\"}\n"])
+        let _ = s.turn(6 * second)
+        assert std.sync.Shared.with_mutex<Pretend, str>(side) { mut p => p.clip.clone() } == "žluť" && told(side).is_empty()
+        s.stop()
+    }
+}
+
+test "the display goes to the phone in its own time, until it is gone" {
+    let side = new_pretend()
+    defer std.sync.Shared.release_mutex(move side)
+    provide { Pretending(side.share()) } {
+        let all = screens()
+        assert all.len() == 2 && all[0].main && all[1] == Screen { left: 1920, top: 0, width: 1280, height: 720 }
+        let setup = setup_of("second")
+        setup.screen = .Some(all[1])
+        let s = joined(setup, side)?
+        assert told(side)[1] == "{\"frame\":\"YWJj\"}\n"
+        let _ = s.turn(PICTURE_NS - 1)
+        assert told(side).is_empty()
+        // The picture before is still on its way.
+        std.sync.Shared.with_mutex<Pretend, ()>(side) { mut p => p.waiting = 5 }
+        let _ = s.turn(PICTURE_NS)
+        assert told(side).is_empty()
+        std.sync.Shared.with_mutex<Pretend, ()>(side) { mut p =>
+            p.waiting = 0
+            p.shot = 0
+        }
+        // Nothing has changed on it.
+        assert s.turn(PICTURE_NS).is_empty() && told(side).is_empty()
+        std.sync.Shared.with_mutex<Pretend, ()>(side) { mut p => p.displays = "0\t0\t1920\t1080\t1\tA\n" }
+        assert s.turn(3 * PICTURE_NS) == [News.Ended(.Picture)]
+        assert std.sync.Shared.with_mutex<Pretend, u64>(side) { mut p => p.stopped } == 1
+    }
+}
+
+test "sound goes both ways, and a device that is unplugged ends it" {
+    let side = new_pretend()
+    defer std.sync.Shared.release_mutex(move side)
+    provide { Pretending(side.share()) } {
+        assert outputs()[1] == ("id 2", "CABLE Input")
+        let s = joined(setup_of("speaker"), side)?
+        std.sync.Shared.with_mutex<Pretend, ()>(side) { mut p => p.heard = [97, 98, 99] }
+        let _ = told(side)
+        let _ = s.turn(1)
+        assert told(side) == ["{\"sound\":\"YWJj\"}\n"]
+        s.stop()
+        let setup = setup_of("wifimic")
+        setup.output = "id 2"
+        let m = joined(setup, side)?
+        say(side, ["{\"pcm\":\"AQACAA==\"}\n{\"pcm\":\"?\"}\n"])
+        let _ = m.turn(1)
+        m.set_loud(10)
+        say(side, ["{\"pcm\":\"AQACAA==\"}\n"])
+        let _ = m.turn(2)
+        assert std.sync.Shared.with_mutex<Pretend, u64>(side) { mut p => p.played } == 4 * 45 + 4 * 10
+        std.sync.Shared.with_mutex<Pretend, ()>(side) { mut p => p.sound_state = -5 }
+        assert m.turn(3) == [News.Ended(.Sound)]
+        assert std.sync.Shared.with_mutex<Pretend, Vec<str>>(side) { mut p => p.sounds.clone() } == ["0||0", "closed", "1|id 2|0", "closed"]
+    }
+}
+
+test "how a session ends is told once" {
+    let ends: [(str, End); 8] = [("bye", .Bye), ("silence", .Silence), ("nobody", .Nobody), ("time", .Time), ("port", .Port), ("network", .Network), ("other", .Broken), ("", .Broken)]
+    for (why, end) in ends {
+        let side = new_pretend()
+        defer std.sync.Shared.release_mutex(move side)
+        provide { Pretending(side.share()) } {
+            let s = joined(setup_of("wificam"), side)?
+            if !why.is_empty() {
+                say(side, ["{\"ended\":\"$why\"}\n"])
+            }
+            std.sync.Shared.with_mutex<Pretend, ()>(side) { mut p => p.dead = true }
+            assert s.turn(1) == [News.Ended(end)] && s.turn(2).is_empty()
+        }
+    }
+}
+
+test "files, notes and pictures are news" {
+    let side = new_pretend()
+    defer std.sync.Shared.release_mutex(move side)
+    provide { Pretending(side.share()) } {
+        let s = joined(setup_of("phone"), side)?
+        let _ = told(side)
+        say(side, ["{\"received\":{\"id\":4,\"name\":\"../a\",\"size\":9}}\n{\"note\":\"hello\"}\n{\"jpeg\":\"YWJj\",\"fps\":12}\n{\"clear\":true}\n{\"status\":{\"seconds\":800,\"received\":1,\"sent\":2,\"busy\":1,\"done\":5,\"total\":9,\"last\":\"b\",\"failed\":true}}\n"])
+        let counts = Counts { seconds: 800, received: 1, sent: 2, busy: 1, done: 5, total: 9, failed: true }
+        assert s.turn(1) == [News.Received { id: 4, name: "../a", size: 9 }, News.Note("hello"), News.Picture([97, 98, 99], 12), News.Cleared, News.Counts(counts, "b")]
+        s.named(4, .Some("a (1)"))
+        s.named(5, .None)
+        s.offer([])
+        s.show_note("x")
+        s.extend()
+        assert told(side) == ["{\"saved\":{\"id\":4,\"name\":\"a (1)\"}}\n", "{\"saved\":{\"id\":5,\"name\":null}}\n", "{\"files\":[]}\n", "{\"note\":\"x\"}\n", "{\"extend\":true}\n"]
+        s.stop()
+    }
+}
+
+test "a link for a file stands as its script says" {
+    let side = new_pretend()
+    defer std.sync.Shared.release_mutex(move side)
+    provide { Pretending(side.share()) } {
+        assert start_upload(r"C:\a.bin", 0, some_tools(), RELAY_ADDRESS).is_none()
+        let started = start_upload(r"C:\a b.bin", 12, some_tools(), RELAY_ADDRESS)
+        let .Some(u) = move started else { fail std.NotFound {} }
+        assert u.link == "https://ppng.io/${"ab".repeat(16)}" && u.stand == .Connects
+        assert told(side) == ["{\"url\":\"${u.link}\",\"file\":\"C:\\\\a b.bin\",\"size\":12}\n"]
+        let line = std.sync.Shared.with_mutex<Pretend, str>(side) { mut p => p.started[1].clone() }
+        // The link is a secret, and every program can see a command line.
+        assert !line.contains("abab") && line.contains(r#""--allow-fs-read=C:\a b.bin""#) && !line.contains("fs-write")
+        assert !u.turn()
+        say(side, ["{\"step\":\"waiting\"}\n"])
+        assert u.turn() && u.stand == .Waits
+        say(side, ["{\"step\":\"sending\"}\n{\"sent\":7}\n"])
+        assert u.turn() && u.stand == .Sends(7) && !u.over()
+        say(side, ["{\"step\":\"done\"}\n{\"error\":\"x\"}\n"])
+        assert u.turn() && u.stand == .Done && u.over() && !u.turn()
+        u.stop()
+        assert std.sync.Shared.with_mutex<Pretend, u64>(side) { mut p => p.stopped } == 1
+    }
+    for (words, fault) in [("expired", Fault.Expired), ("changed", Fault.Changed), ("timeout", Fault.Network), ("ENOENT: C:\\\\a", Fault.Network)] {
+        assert stand_after(.Waits, "{\"error\":\"$words\"}") == Stand.Failed(fault)
+    }
+}

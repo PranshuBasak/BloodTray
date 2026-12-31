@@ -1,0 +1,396 @@
+namespace traylit.app
+
+// The pages of the tools that a phone works with: what is chosen before, the code to scan, the question
+// whether this phone may, and the session.
+
+/// What the tool does, and what a user has to know before it starts.
+priv fn link_about(id: str, en: bool) -> str {
+    match id.clone() {
+        "phone" => tr(en, "Pošli soubory a text do telefonu, nebo je z něj přijmi. Telefon uvidí jen to, co mu tady vybereš.", "Send files and text to your phone, or receive them from it. The phone only sees what you choose here."),
+        "speaker" => tr(en, "Telefon přehraje všechno, co hraje výchozí výstup PC. V telefonu klepni na Přehrát.", "Your phone plays everything that the default output of the PC plays. Tap Play on the phone."),
+        "second" => tr(en, "Telefon nebo tablet ukáže vybranou obrazovku. Plochu rozšíří jen tehdy, když druhou obrazovku přidáš ve Windows, a k tomu je potřeba kabel, HDMI maketa nebo ovladač virtuální obrazovky. Traylit žádný neinstaluje.", "Your phone or tablet shows the chosen display. It only extends the desktop if Windows has a second display to show, which takes a cable, an HDMI dummy plug or a virtual display driver. Traylit installs none."),
+        "wifimic" => tr(en, "Zvuk mikrofonu telefonu hraje na vybraném výstupu PC. Aby ho Discord nebo hra viděly jako mikrofon, musíš si nainstalovat virtuální kabel VB-CABLE (vb-audio.com): zde vyber CABLE Input a v druhém programu CABLE Output. Windows žádný takový nemají.", "The sound of your phone's microphone plays on the chosen output of the PC. For Discord or a game to see it as a microphone, you have to install the virtual cable VB-CABLE (vb-audio.com): choose CABLE Input here and CABLE Output in the other program. Windows has none of its own."),
+        "wificam" => tr(en, "Obraz telefonu uvidíš tady a v programu OBS Studio (obsproject.com), který si musíš nainstalovat: přidej zdroj Prohlížeč s místní adresou z této stránky a zapni virtuální kameru. Teprve OBS udělá z obrazu kameru pro ostatní programy.", "You see the phone's picture here and in OBS Studio (obsproject.com), which you have to install: add a Browser source with the local address from this page and start its virtual camera. Only OBS makes it a camera for other programs."),
+        "touchpad" => tr(en, "Telefon bude hýbat kurzorem, klikat, psát do aktivního okna a ovládat hudbu. Povol jen vlastní telefon.", "Your phone will move the pointer, click, type into the active window and control music. Only allow your own phone."),
+        _ => tr(en, "Text, který zkopíruješ na PC, uvidí telefon, a naopak. To platí i pro hesla, pokud je správce hesel neoznačí jako soukromá. Co je ve schránce už teď, zůstane na PC.", "Text that you copy on the PC shows on the phone, and the other way round. That includes passwords, unless your password manager marks them as private. What is in the clipboard now stays on the PC."),
+    }
+}
+
+/// How the session of a tool ended, and what to do next.
+priv fn link_end_words(end: traylit.link.End, en: bool) -> (str, bool) {
+    match end {
+        .Bye => (tr(en, "Telefon se odpojil.", "The phone has disconnected."), false),
+        .Time => (tr(en, "Čas vypršel. Spusť párování znovu.", "The time is up. Start pairing again."), false),
+        .Silence => (tr(en, "Telefon se přestal ozývat. Nech v něm stránku otevřenou a spusť párování znovu.", "The phone went silent. Keep its page open and start pairing again."), true),
+        .Nobody => (tr(en, "Tři minuty se nikdo nepřipojil. Spusť párování znovu.", "Nobody connected for three minutes. Start pairing again."), true),
+        .Port => (tr(en, "Port pro stejný odkaz používá jiný program. Vypni stejný odkaz a zkus nový QR kód.", "Another program uses the port of the reused link. Turn off link reuse and try a fresh QR code."), true),
+        .Network => (tr(en, "Síť není dostupná. Zkontroluj připojení a obnov seznam sítí.", "The network is unavailable. Check the connection and refresh the networks."), true),
+        .Sound => (tr(en, "Zvukové zařízení není dostupné. Vyber jiné a zkus to znovu.", "The sound device is unavailable. Choose another one and try again."), true),
+        .Picture => (tr(en, "Obrazovka byla odpojena nebo se změnila. Obnov seznam a vyber ji znovu.", "The display was disconnected or has changed. Refresh the list and choose it again."), true),
+        .Broken => (tr(en, "Spojení se nepodařilo spustit nebo skončilo. Zkus to znovu.", "The connection could not be started or has ended. Try again."), true),
+    }
+}
+
+priv fn link_edit(move edit: LinkEdit) -> Msg {
+    .Link(.Edit(move edit))
+}
+
+/// The offer to fetch Node.js, if it is missing. True if that is so.
+priv fn draw_link_helpers(s: State, mut v: ui.View<Msg>, compact: bool, width: f32) -> bool {
+    if missing_now(s).is_empty() {
+        return false
+    }
+    draw_helpers(s, mut v, compact, width, tr(s.prefs.en, "Spojení obstará program Node.js. Traylit ho stáhne jednou od jeho autorů, ověří a uloží do své složky. Nic se neinstaluje.", "The connection is run by the program Node.js. Traylit gets it once from its makers, checks it and keeps it in its own folder. Nothing is installed."))
+    true
+}
+
+priv fn draw_link_tool(s: State, mut v: ui.View<Msg>, id: str, compact: bool, width: f32) {
+    let .Some(session) = s.link.session else {
+        draw_link_before(s, mut v, id, compact, width)
+        return
+    }
+    if session.mode != id {
+        let other = title_of(s, session.mode)
+        say(mut v, "other", "${tr(s.prefs.en, "S telefonem teď pracuje", "Your phone is in use by")}: $other.", ink(), compact)
+        action(mut v, "stop", "${tr(s.prefs.en, "Ukončit", "Stop")} · $other", .Plain, true, button_height(compact), compact, link_edit(.Stop))
+        return
+    }
+    draw_link_status(s, mut v, session, compact)
+    match session.stage {
+        .Starts => {}
+        .Shows => draw_link_code(s, mut v, session, compact, width),
+        .Asks => draw_link_question(s, mut v, session, compact),
+        .Here => draw_link_session(s, mut v, session, compact, width),
+    }
+}
+
+/// What the session does now, and the button that ends it.
+priv fn draw_link_status(s: State, mut v: ui.View<Msg>, session: LinkSession, compact: bool) {
+    let en = s.prefs.en
+    let words = match session.stage {
+        .Starts => tr(en, "Spouštím…", "Starting…"),
+        .Shows | .Asks => tr(en, "Párování", "Pairing"),
+        .Here => "${tr(en, "Připojeno", "Connected")} · ${session.ip}",
+    }
+    let st = text_style(mut v, bold(if compact { 13.0 } else { 15.0 }), if session.stage == .Here { good() } else { ink() })
+    let height: f32 = if compact { 31.0 } else { 40.0 }
+    v.row("status", ui.Box { h: .Fixed(height), align: .Center, gap: CHOICE_GAP }) { mut v =>
+        v.col("words", ui.Box {}) { mut v =>
+            v.text("words", words, st)
+        }
+        v.col("stop", ui.Box { w: .Fixed(if compact { 90.0 } else { 116.0 }) }) { mut v =>
+            action(mut v, "button", tr(en, "Ukončit", "Stop"), .Plain, true, height, compact, link_edit(.Stop))
+        }
+    }
+}
+
+/// Choices one under another, each as wide as the page.
+priv fn draw_link_list(mut v: ui.View<Msg>, key: str, names: Vec<str>, chosen: Option<u64>, compact: bool, width: f32, pick: |u64| -> Msg) {
+    let font = bold(choice_size(compact))
+    v.col(key, ui.Box { gap: 5.0 }) { mut v =>
+        for i in 0..names.len() {
+            let words = fit(mut v, names[i], font, width - 24.0)
+            choice(mut v, "$i", words, chosen == .Some(i), compact, pick(i))
+        }
+    }
+}
+
+/// The page before a session: what is chosen, and the button that starts it.
+priv fn draw_link_before(s: State, mut v: ui.View<Msg>, id: str, compact: bool, width: f32) {
+    let en = s.prefs.en
+    let l = s.link
+    if l.ended is .Some((tool, end)) && tool == id {
+        let (words, bad) = link_end_words(end, en)
+        say(mut v, "ended", words, if bad { alarm() } else { muted() }, compact)
+    }
+    say(mut v, "about", link_about(id, en), if compact { muted() } else { ink() }, compact)
+    if draw_link_helpers(s, mut v, compact, width) {
+        return
+    }
+    if id == "phone" {
+        section(mut v, "files label", tr(en, "Pro telefon", "For the phone"), compact)
+        draw_link_files(s, mut v, compact, width)
+        if l.phone.files.is_empty() {
+            remark(mut v, "receive", tr(en, "Pro příjem z telefonu stačí spustit párování.", "To receive from your phone, just start pairing."), compact)
+        }
+    }
+    if id == "second" {
+        section(mut v, "screen label", tr(en, "Obrazovka", "Display"), compact)
+        let names: Vec<str> = []
+        for i in 0..l.screens.len() {
+            names.push("${tr(en, "Obrazovka", "Display")} ${i + 1} · ${l.screens[i].width} × ${l.screens[i].height}")
+        }
+        draw_link_list(mut v, "screens", names, .Some(l.screen), compact, width, { i => link_edit(.Screen(i)) })
+    }
+    if id == "wifimic" {
+        draw_link_output(s, mut v, compact, width)
+    }
+    draw_link_places(s, mut v, compact, width)
+    let reuse = !link_bookmark(s).is_empty()
+    let reuses = tr(en, "Stránku si v telefonu uložíš do záložek a příště ji jen otevřeš. Kód potvrzuješ vždy. Vypnutím odkaz zrušíš.", "Bookmark the page on your phone and just open it next time. You always confirm the code. Turning this off revokes the link.")
+    draw_switch(mut v, "reuse", tr(en, "Stejný odkaz pro všechny nástroje s telefonem", "Reuse the link for all phone tools"), if compact { "" } else { reuses }, reuse, compact, link_edit(.Reuse(!reuse)))
+    action(mut v, "start", if reuse { tr(en, "Spustit párování", "Start pairing") } else { tr(en, "Vytvořit QR kód", "Create pairing QR") }, .Primary, link_ready(s), button_height(compact), compact, link_edit(.Start))
+    draw_link_steps(mut v, id, en, compact)
+}
+
+/// The network that the phone is in too.
+priv fn draw_link_places(s: State, mut v: ui.View<Msg>, compact: bool, width: f32) {
+    let en = s.prefs.en
+    let l = s.link
+    section(mut v, "place label", tr(en, "Síť", "Network"), compact)
+    if l.looked && l.places.is_empty() {
+        say(mut v, "no place", tr(en, "Chybí místní síť. Připoj PC k Wi-Fi nebo kabelem ke stejné síti jako telefon.", "No local network. Connect the PC to the same network as your phone, by Wi-Fi or cable."), alarm(), compact)
+    }
+    let chosen: Option<u64> = if link_place(s) is .Some(place) { l.places.find_index({ one => one == place }) } else { .None }
+    let names: Vec<str> = ["${one.ip} · ${one.name}" for one in l.places]
+    let height: f32 = if compact { 31.0 } else { 40.0 }
+    let side: f32 = if compact { 108.0 } else { 140.0 }
+    let list = width - side - CHOICE_GAP
+    v.row("network", ui.Box { gap: CHOICE_GAP }) { mut v =>
+        if !names.is_empty() {
+            v.col("list", ui.Box { w: .Fixed(list) }) { mut v =>
+                draw_link_list(mut v, "places", names, chosen, compact, list, { i => link_edit(.Place(l.places[i].ip.clone())) })
+            }
+        }
+        v.col("side", ui.Box { w: .Fixed(side) }) { mut v =>
+            action(mut v, "refresh", tr(en, "Obnovit seznam", "Refresh list"), .Plain, true, height, compact, link_edit(.Refresh))
+        }
+    }
+}
+
+/// Where the microphone plays, and how loud.
+priv fn draw_link_output(s: State, mut v: ui.View<Msg>, compact: bool, width: f32) {
+    let en = s.prefs.en
+    let l = s.link
+    section(mut v, "output label", tr(en, "Výstup na PC", "Output on the PC"), compact)
+    if l.looked && l.outputs.is_empty() {
+        say(mut v, "no output", tr(en, "PC nemá žádný zvukový výstup.", "The PC has no sound output."), alarm(), compact)
+    }
+    let device = link_output(s)
+    let chosen: Option<u64> = if device is .Some((id, _)) { l.outputs.find_index({ one => one.0 == id }) } else { .None }
+    let names: Vec<str> = [one.1.clone() for one in l.outputs]
+    draw_link_list(mut v, "outputs", names, chosen, compact, width, { i => link_edit(.Output(l.outputs[i].0.clone())) })
+    if device is .Some((_, name)) && !std.text.ascii_lower_str(name).contains("cable") {
+        remark(mut v, "speakers", tr(en, "Tohle nejsou virtuální kabel, ale reproduktory nebo sluchátka: uslyšíš sebe. Použij sluchátka, ať zvuk nepíská.", "This is no virtual cable but speakers or headphones: you will hear yourself. Use headphones to avoid feedback."), compact)
+    }
+    draw_link_loud(s, mut v, compact, width)
+}
+
+priv fn draw_link_loud(s: State, mut v: ui.View<Msg>, compact: bool, width: f32) {
+    let loud = link_loud(s)
+    let name = tr(s.prefs.en, "Hlasitost", "Volume")
+    let words = text_style(mut v, regular(body_size(compact)), ink())
+    v.row("loud", ui.Box { h: .Fixed(32.0), align: .Center, gap: 10.0 }) { mut v =>
+        v.col("name", ui.Box { w: .Fixed(110.0) }) { mut v =>
+            v.text("words", "$name  $loud %", words)
+        }
+        slider(mut v, "slider", name, loud.to_f32(), 0.0, 100.0, width - 120.0, .Filled, { x => link_edit(.Loud(x.to_u32())) })
+    }
+}
+
+/// How it goes, step by step.
+priv fn draw_link_steps(mut v: ui.View<Msg>, id: str, en: bool, compact: bool) {
+    if compact {
+        remark(mut v, "steps", tr(en, "Stejná Wi-Fi • Otevři QR v telefonu a potvrď kód na PC.", "Same Wi-Fi • Open the QR on your phone and confirm the code on your PC."), compact)
+        return
+    }
+    let use_words = match id.clone() {
+        "phone" => tr(en, "V telefonu vyber soubory k odeslání, nebo stáhni ty z PC. Výběr se obnovuje sám.", "Choose files to send on the phone, or download those from the PC. The list refreshes by itself."),
+        "wifimic" | "wificam" => tr(en, "Klepni na Spustit a povol přístup v telefonu.", "Tap Start and grant access on your phone."),
+        "touchpad" => tr(en, "Klepnutí je levé tlačítko, podržení pravé. Page Up a Page Down ovládají prezentaci.", "Tap to left click, hold to right click. Page Up and Page Down present slides."),
+        "clipboard" => tr(en, "Po zkopírování na PC klepni v telefonu na Kopírovat. Opačně použij spodní pole.", "After copying on the PC, tap Copy on the phone. Use the lower field for the other direction."),
+        "second" => tr(en, "Otoč zařízení na šířku a klepni na Celá obrazovka.", "Turn the device sideways and tap Full screen."),
+        _ => tr(en, "Nech stránku otevřenou. Hlasitost ovládej v telefonu.", "Keep the page open. Set the volume on the phone."),
+    }
+    let steps: [(str, str); 3] = [
+        (tr(en, "Připojení", "Connect"), tr(en, "Na stejné Wi-Fi otevři QR kód fotoaparátem telefonu. Prohlížeč varuje, protože certifikát vydal tvůj PC a ne úřad. Zvol Pokračovat.", "On the same Wi-Fi, scan the QR code with the phone's camera. The browser warns you, as the certificate is made by your PC and not by an authority. Choose to continue.")),
+        (tr(en, "Ověření", "Verify"), tr(en, "Porovnej šestimístný kód na obou obrazovkách a povol jen svůj telefon.", "Compare the six-digit code on both screens and allow only your own phone.")),
+        (tr(en, "Použití", "Use"), use_words),
+    ]
+    rule(mut v)
+    let number = text_style(mut v, bold(13.0), accent())
+    let head = text_style(mut v, bold(14.0), ink())
+    for i in 0u64..3 {
+        v.row("step $i", ui.Box { gap: 12.0 }) { mut v =>
+            v.col("number", ui.Box { w: .Fixed(22.0) }) { mut v =>
+                v.text("words", "0${i + 1}", number)
+            }
+            v.col("text", ui.Box { gap: 3.0 }) { mut v =>
+                v.text("head", steps[i].0, head)
+                remark(mut v, "words", steps[i].1, compact)
+            }
+        }
+    }
+}
+
+/// How wide the code for the phone's camera is.
+priv fn link_code_side(compact: bool, width: f32) -> f32 {
+    if compact { std.f32.min(width * 0.46, 146.0) } else { std.f32.min(width * 0.43, 236.0) }
+}
+
+/// The address without its secret part.
+priv fn link_host(url: str) -> str {
+    let parts = url.split("/")
+    if parts.len() > 2 { parts[2].clone() } else { "" }
+}
+
+/// The code to scan, and the address for those who cannot.
+priv fn draw_link_code(s: State, mut v: ui.View<Msg>, session: LinkSession, compact: bool, width: f32) {
+    let en = s.prefs.en
+    let side = link_code_side(compact, width)
+    let gap: f32 = if compact { 10.0 } else { 20.0 }
+    let paper = v.style(ui.Style { bg: .Some(rgb(255, 255, 255)), radius: 5.0 })
+    let host = text_style(mut v, bold(body_size(compact)), ink())
+    if session.blocked {
+        draw_link_blocked(mut v, en, compact)
+    }
+    v.row("pairing", ui.Box { gap }) { mut v =>
+        v.col("code", ui.Box { w: .Fixed(side), h: .Fixed(side), align: .Center, justify: .Center, style: paper }) { mut v =>
+            if s.look_image.is_none() {
+                v.spacer("none", .Fixed(1.0), .Fixed(1.0))
+            } else {
+                v.image("picture", ui.Size { w: side, h: side }, s.look_image)
+            }
+            v.describe(0, tr(en, "QR kód s adresou pro telefon", "QR code with the address for the phone"))
+        }
+        v.col("words", ui.Box { gap: if compact { 5.0 } else { 9.0 } }) { mut v =>
+            say(mut v, "scan", if link_bookmark(s).is_empty() { tr(en, "Na stejné Wi-Fi načti QR kód.", "Scan the QR code on the same Wi-Fi.") } else { tr(en, "Otevři uloženou záložku nebo načti QR kód.", "Open your bookmark or scan the QR code.") }, ink(), compact)
+            v.text("host", link_host(session.url), host)
+            let copied = s.copied is .Some(copied) && copied.text == session.url
+            action(mut v, "copy", if copied { tr(en, "Zkopírováno", "Copied") } else { tr(en, "Kopírovat adresu", "Copy address") }, .Plain, true, if compact { 30.0 } else { 40.0 }, compact, .CopyValue(session.url.clone()))
+            if !compact {
+                remark(mut v, "trust", tr(en, "Použij jen síť, které věříš. Prohlížeč varuje před certifikátem, protože ho vydal tvůj PC.", "Only use a network you trust. The browser warns about the certificate because your PC made it."), compact)
+            }
+        }
+    }
+    remark(mut v, "print", "${tr(en, "Otisk certifikátu", "Certificate fingerprint")} (SHA-256): ${session.fingerprint.replace(":", " ")}", true)
+}
+
+/// What to do when Windows' firewall stops the phone. Traylit does not change it.
+priv fn draw_link_blocked(mut v: ui.View<Msg>, en: bool, compact: bool) {
+    let look = v.style(ui.Style { bg: .Some(field_fill()), border_w: 1.0, border: .Some(alarm()), radius: WIDGET_RADIUS })
+    v.col("blocked", ui.Box { gap: 5.0, pad: ui.Insets.all(10.0), style: look }) { mut v =>
+        say(mut v, "what", tr(en, "Firewall Windows teď telefon nepustí. Stránka by se jen načítala.", "Windows Firewall is blocking phones now. The page would load forever."), alarm(), compact)
+        remark(mut v, "how", tr(en, "Pokud se Windows ptá na Node.js, zvol Povolit. Jinak otevři Nastavení › Soukromí a zabezpečení › Zabezpečení Windows › Firewall a ochrana sítě › Povolit aplikaci v bráně firewall a povol Node.js pro svůj druh sítě. Traylit bránu firewall sám nemění.", "If Windows asks about Node.js, choose Allow. Otherwise open Settings › Privacy & security › Windows Security › Firewall & network protection › Allow an app through firewall, and allow Node.js for your kind of network. Traylit does not change the firewall itself."), compact)
+    }
+}
+
+/// Whether this phone may come in.
+priv fn draw_link_question(s: State, mut v: ui.View<Msg>, session: LinkSession, compact: bool) {
+    let en = s.prefs.en
+    let code = text_style(mut v, bold(if compact { 26.0 } else { 38.0 }), ink())
+    let known = !session.browser.is_empty() && session.browser == link_option(s, LINK_BROWSER)
+    v.text("code", "${session.code[..3]} ${session.code[3..]}", code)
+    say(mut v, "match", "${tr(en, "Ukazuje telefon stejný kód?", "Does your phone show the same code?")}  ·  ${session.ip}", ink(), compact)
+    if known {
+        say(mut v, "known", tr(en, "Tento prohlížeč už tu byl.", "This browser has been here before."), good(), compact)
+    }
+    remark(mut v, "about", link_about(session.mode, en), compact)
+    let height = button_height(compact)
+    v.row("answers", ui.Box { gap: BUTTON_GAP }) { mut v =>
+        v.col("yes", ui.Box {}) { mut v =>
+            action(mut v, "button", tr(en, "Povolit připojení", "Allow connection"), .Primary, !session.allowed, height, compact, link_edit(.Allow))
+        }
+        v.col("no", ui.Box {}) { mut v =>
+            action(mut v, "button", tr(en, "Odmítnout", "Refuse"), .Plain, true, height, compact, link_edit(.Stop))
+        }
+    }
+}
+
+/// The size of the camera's picture on a page of this width.
+priv fn link_preview_room(s: State, compact: bool, width: f32) -> (f32, f32) {
+    let most: f32 = if compact { 160.0 } else { 320.0 }
+    let .Some(photo) = s.link.preview else { return (width, most) }
+    let (w, h) = (photo.img.w.to_f32(), photo.img.h.to_f32())
+    let scale = std.f32.min(width / w, most / h)
+    (std.f32.floor(w * scale), std.f32.floor(h * scale))
+}
+
+/// The page while the phone is there.
+priv fn draw_link_session(s: State, mut v: ui.View<Msg>, session: LinkSession, compact: bool, width: f32) {
+    let en = s.prefs.en
+    match session.mode.clone() {
+        "phone" => {
+            draw_link_transfers(s, mut v, compact, width)
+            section(mut v, "files label", tr(en, "Pro telefon", "For the phone"), compact)
+            draw_link_files(s, mut v, compact, width)
+            draw_link_texts(s, mut v, compact, width)
+            return
+        }
+        "wificam" => {
+            let (w, h) = link_preview_room(s, compact, width)
+            let frame = v.style(ui.Style { bg: .Some(field_fill()) })
+            v.col("preview", ui.Box { h: .Fixed(h), align: .Center, justify: .Center, style: frame }) { mut v =>
+                if s.link.preview.is_some() && !s.look_image.is_none() {
+                    v.image("picture", ui.Size { w, h }, s.look_image)
+                    v.describe(0, tr(en, "Obraz z telefonu", "Picture from the phone"))
+                } else {
+                    say(mut v, "none", tr(en, "V telefonu klepni na Spustit.", "Tap Start on the phone."), muted(), compact)
+                }
+            }
+            if session.fps > 0 {
+                say(mut v, "fps", "${session.fps} FPS", good(), compact)
+            }
+            let copied = s.copied is .Some(copied) && copied.text == session.view
+            action(mut v, "copy view", if copied { tr(en, "Zkopírováno", "Copied") } else { tr(en, "Kopírovat adresu pro OBS", "Copy address for OBS") }, .Primary, true, button_height(compact), compact, .CopyValue(session.view.clone()))
+        }
+        "wifimic" => draw_link_loud(s, mut v, compact, width),
+        _ => {}
+    }
+    say(mut v, "about", link_about(session.mode, en), muted(), compact)
+    remark(mut v, "leaving", tr(en, "Odchod z nástroje spojení ukončí. Nejdéle trvá 2 hodiny.", "Leaving the tool ends the session. It lasts at most 2 hours."), compact)
+}
+
+/// What there is to show as a picture on these pages: the code, or the camera.
+priv fn link_look_key(s: State, width: f32, dots: f32) -> Option<LookKey> {
+    let .Some(session) = s.link.session else { return .None }
+    if !link_shows(s) {
+        return .None
+    }
+    let compact = is_compact(s.prefs, width)
+    let content = page_content(compact, page_room(s.prefs, width))
+    let (w, h) = if session.stage == .Shows {
+        let side = link_code_side(compact, content)
+        (side, side)
+    } else if session.stage == .Here && session.mode == "wificam" && s.link.preview.is_some() {
+        link_preview_room(s, compact, content)
+    } else {
+        return .None
+    }
+    let across = if s.link.preview is .Some(photo) && session.stage == .Here { (photo.img.w.to_f64(), photo.img.h.to_f64()) } else { (1.0f64, 1.0f64) }
+    let room = traylit.pictures.Room { across: across.0, down: across.1, w: w.to_f64(), h: h.to_f64() }
+    .Some(LookKey { turn: s.link.shown, lens: traylit.pictures.fitted(room), room, dots: dots.to_f64(), aim: .None })
+}
+
+/// The picture that `key` stands for.
+priv fn link_look_picture(s: State, key: LookKey) -> Option<image.Image> {
+    let .Some(session) = s.link.session else { return .None }
+    if session.stage == .Shows {
+        return link_code_picture(session.url, (key.room.w * key.dots).to_u64())
+    }
+    let .Some(photo) = s.link.preview else { return .None }
+    let ground = FIELD_RGB
+    .Some(traylit.pictures.render_view(photo.img, photo.small, key.lens, key.room, key.dots, (ground.r, ground.g, ground.b), .None))
+}
+
+/// The QR code of `text`, `side` dots wide with its white edge. Each module is a whole number of dots, so
+/// that a camera reads it well; what is left over goes to the edge.
+priv fn link_code_picture(text: str, side: u64) -> Option<image.Image> {
+    let .Ok(modules) = (try traylit.pictures.qr_modules(text)) else { return .None }
+    let count = modules.len()
+    let scale = std.num.max<u64>(side / (count + 8), 1)
+    let whole = std.num.max(side, scale * (count + 8))
+    let edge = (whole - scale * count) / 2
+    let pixels = Vec.filled<u8>(whole * whole * 4, 255)
+    for y in 0..count * scale {
+        for x in 0..count * scale {
+            if modules[y / scale][x / scale] {
+                let at = ((y + edge) * whole + x + edge) * 4
+                pixels[at] = 0
+                pixels[at + 1] = 0
+                pixels[at + 2] = 0
+            }
+        }
+    }
+    .Some(image.Image { w: whole.to_u32(), h: whole.to_u32(), pixels })
+}

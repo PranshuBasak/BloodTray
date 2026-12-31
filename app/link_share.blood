@@ -1,0 +1,180 @@
+namespace traylit.app
+
+// File link: one file for somebody elsewhere, through a relay on the internet, by a link that works once.
+
+pub struct LinkShareState {
+    /// The file, and how long it is.
+    pub file: Option<(str, u64)> = .None,
+    /// Which link it is, so that what an earlier one still says can be told.
+    pub number: u64 = 0,
+    pub link: str = "",
+    /// How the link stands, once there is one.
+    pub stand: Option<traylit.link.Stand> = .None,
+    /// The user has taken the link back.
+    pub stopped: bool = false,
+    /// The chosen file is empty or cannot be read.
+    pub unfit: bool = false,
+}
+
+@derive(Copy, Eq)
+pub enum LinkShareEdit {
+    Pick,
+    Start,
+    Stop,
+}
+
+/// Whether a link waits or a file is on its way.
+pub fn LinkShareState.running(p: LinkShareState) -> bool {
+    p.stand is .Some(.Connects | .Waits | .Sends(_))
+}
+
+/// The file that was chosen, if it can be sent.
+priv fn take_link_file(mut s: State, files: Vec<(str, u64)>) -> Vec<Ask> {
+    if s.link.share.running() {
+        return []
+    }
+    let one = files.get_cloned(0)
+    s.link.share.unfit = !(one is .Some((_, size)) && size > 0)
+    s.link.share.file = if s.link.share.unfit { .None } else { one }
+    s.link.share.stand = .None
+    s.link.share.stopped = false
+    []
+}
+
+priv fn edit_link_share(mut s: State, move edit: LinkShareEdit) -> Vec<Ask> {
+    match move edit {
+        .Pick => if s.link.share.running() { [] } else { pick_link_files(mut s, "filelink") },
+        .Start => {
+            if s.page != .Tool || open_id(s) != "filelink" || s.link.share.running() || !link_helpers_known(s, "filelink") {
+                return []
+            }
+            let .Some((path, size)) = s.link.share.file else { return [] }
+            let send: Ask = .Link(.Send(s.link.share.number + 1, path.clone(), size))
+            s.link.share.number += 1
+            s.link.share.link = ""
+            s.link.share.stand = .Some(.Connects)
+            s.link.share.stopped = false
+            [send]
+        }
+        .Stop => {
+            if !s.link.share.running() {
+                return []
+            }
+            s.link.share.stand = .None
+            s.link.share.link = ""
+            s.link.share.stopped = true
+            // What the old one still says does not count.
+            s.link.share.number += 1
+            [.Link(.StopSending)]
+        }
+    }
+}
+
+/// The link with this number stands so now.
+priv fn link_stands(mut s: State, number: u64, link: str, stand: traylit.link.Stand) -> Vec<Ask> {
+    if number != s.link.share.number || !s.link.share.running() {
+        return []
+    }
+    s.link.share.link = link.clone()
+    s.link.share.stand = .Some(stand)
+    let over = stand is .Done | .Failed(_)
+    if over && !(s.page == .Tool && open_id(s) == "filelink" && in_sight(s)) {
+        return [.Notify(title_of(s, "filelink"), link_stand_words(s, stand))]
+    }
+    []
+}
+
+priv fn link_stand_words(s: State, stand: traylit.link.Stand) -> str {
+    let en = s.prefs.en
+    match stand {
+        .Connects => "${tr(en, "Připojuji se k", "Connecting to")} ${traylit.link.RELAY}…",
+        .Waits => tr(en, "Čekám na stažení", "Waiting for download"),
+        .Sends(_) => tr(en, "Odesílám", "Sending"),
+        .Done => tr(en, "Přenos dokončen. Odkaz už neplatí.", "Transfer complete. The link no longer works."),
+        .Failed(.Expired) => tr(en, "Odkaz po 30 minutách vypršel.", "The link expired after 30 minutes."),
+        .Failed(.Changed) => tr(en, "Soubor se změnil. Vyber ho znovu.", "The file has changed. Choose it again."),
+        .Failed(.Network) => tr(en, "Přenos se nezdařil. Zkontroluj připojení a vytvoř nový odkaz.", "The transfer failed. Check your connection and create a new link."),
+    }
+}
+
+priv fn draw_link_share(s: State, mut v: ui.View<Msg>, compact: bool, width: f32) {
+    let en = s.prefs.en
+    let p = s.link.share
+    if p.running() {
+        draw_link_sending(s, mut v, compact, width)
+        return
+    }
+    draw_link_drop(s, mut v, compact, width)
+    say(mut v, "what", tr(en, "Jednorázový odkaz · bez účtu", "One-time link · no account"), ink(), compact)
+    remark(mut v, "relay", tr(en, "Soubor jde přes internet, přes veřejnou službu ${traylit.link.RELAY}. Stáhne ho první, kdo odkaz otevře. Služba vidí obsah i název souboru. Nesdílej nic citlivého.", "The file goes over the internet, through the public service ${traylit.link.RELAY}. The first to open the link gets it. The service can see the file and its name. Don't share anything sensitive."), compact)
+    if p.unfit {
+        say(mut v, "unfit", tr(en, "Vyber neprázdný soubor, který jde přečíst.", "Choose a file that is not empty and can be read."), alarm(), compact)
+    }
+    if p.stopped {
+        say(mut v, "stopped", tr(en, "Sdílení ukončeno.", "Sharing stopped."), muted(), compact)
+    }
+    if p.stand is .Some(stand) {
+        say(mut v, "over", link_stand_words(s, stand), if stand is .Done { good() } else { alarm() }, compact)
+    }
+    if draw_link_helpers(s, mut v, compact, width) {
+        return
+    }
+    action(mut v, "start", tr(en, "Vytvořit odkaz", "Create link"), .Primary, p.file.is_some() && link_helpers_known(s, "filelink"), button_height(compact), compact, .Link(.Edit(.Share(.Start))))
+    remark(mut v, "stay", tr(en, "Nech Traylit spuštěný. Příjemce má 30 minut na zahájení stahování.", "Keep Traylit running. The recipient has 30 minutes to start the download."), compact)
+}
+
+/// Where a file is dropped or asked for, or the one there is.
+priv fn draw_link_drop(s: State, mut v: ui.View<Msg>, compact: bool, width: f32) {
+    let en = s.prefs.en
+    let (title, about) = if s.link.share.file is .Some((path, size)) {
+        (file_name(path), "${size_in_words(size)}  ·  ${tr(en, "Změnit soubor", "Change file")}")
+    } else {
+        (tr(en, "Vybrat nebo přetáhnout soubor", "Select or drop a file"), tr(en, "Jeden soubor, jakýkoli druh", "One file of any kind"))
+    }
+    let font = bold(if compact { 13.0 } else { 17.0 })
+    let title_style = text_style(mut v, font, ink())
+    let about_style = text_style(mut v, regular(if compact { 12.0 } else { 14.0 }), muted())
+    let words = fit(mut v, title, font, width - 40.0)
+    let look = framed(field_fill(), hover_fill(), rgb(62, 63, 72))
+    v.stack("drop", ui.Box { h: .Fixed(if compact { 66.0 } else { 120.0 }) }) { mut v =>
+        hit_area(mut v, title, look, .Link(.Edit(.Share(.Pick))))
+        v.describe(0, about)
+        v.col("face", ui.Box { h: .Fill, align: .Center, justify: .Center, gap: 5.0 }) { mut v =>
+            v.decorative()
+            v.text("title", words, title_style)
+            v.text("about", about, about_style)
+        }
+    }
+}
+
+/// The link while it waits, or how far the file is.
+priv fn draw_link_sending(s: State, mut v: ui.View<Msg>, compact: bool, width: f32) {
+    let en = s.prefs.en
+    let p = s.link.share
+    let .Some(stand) = p.stand else { return }
+    let (path, size) = if p.file is .Some(file) { file.clone() } else { ("", 1u64) }
+    cut_line(mut v, Line { key: "file", text: file_name(path), full: path, size: if compact { 14.0 } else { 17.0 }, strong: true, color: ink(), room: width })
+    say(mut v, "stand", link_stand_words(s, stand), good(), compact)
+    if stand is .Waits {
+        let look = v.style(ui.Style { bg: .Some(field_fill()), border_w: 1.0, border: .Some(line()), radius: WIDGET_RADIUS })
+        v.col("link", ui.Box { pad: ui.Insets.all(10.0), style: look }) { mut v =>
+            cut_line(mut v, Line { key: "words", text: p.link.clone(), full: p.link.clone(), size: body_size(compact), color: ink(), room: width - 22.0, middle: true })
+        }
+        let copied = s.copied is .Some(copied) && copied.text == p.link
+        action(mut v, "copy", if copied { tr(en, "Zkopírováno", "Copied") } else { tr(en, "Kopírovat odkaz", "Copy link") }, .Primary, true, button_height(compact), compact, .CopyValue(p.link.clone()))
+        remark(mut v, "once", tr(en, "Odkaz funguje jednou. Automatický náhled v chatu ho může spotřebovat, pošli ho bez náhledu.", "The link works once. A preview in a chat can use it up, so send it without one."), compact)
+    }
+    if stand is .Sends(sent) {
+        let share = std.f32.clamp((sent.to_f64() / size.to_f64()).to_f32(), 0.0, 1.0)
+        let done = v.style(ui.Style { bg: .Some(accent()), radius: 4.0 })
+        let ahead = v.style(ui.Style { bg: .Some(line()), radius: 4.0 })
+        v.row("progress", ui.Box { h: .Fixed(8.0) }) { mut v =>
+            v.describe(0, "${(share * 100.0).to_u64()} %")
+            v.rect("done", ui.Box { w: .Fixed(width * share), h: .Fixed(8.0), style: done })
+            v.rect("ahead", ui.Box { w: .Fixed(width * (1.0 - share)), h: .Fixed(8.0), style: ahead })
+        }
+        remark(mut v, "amount", "${size_in_words(sent)} / ${size_in_words(size)}", compact)
+    }
+    action(mut v, "stop", tr(en, "Ukončit sdílení", "Stop sharing"), .Plain, true, button_height(compact), compact, .Link(.Edit(.Share(.Stop))))
+    remark(mut v, "stay", tr(en, "Sdílení běží i na jiných stránkách a skončí s Traylitem.", "Sharing goes on while other pages show, and ends with Traylit."), compact)
+}

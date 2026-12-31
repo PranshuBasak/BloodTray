@@ -1,0 +1,290 @@
+namespace traylit.app
+
+// The thread of the area "link". It has the session with a phone and the link for a file, looks at both
+// again and again while there is one, and waits for orders while there is none.
+
+/// How long it rests between two looks. Sound has to go on without gaps.
+priv const LINK_REST_MS: i64 = 4
+
+/// How often it looks whether the firewall lets phones in, while the code shows.
+priv const LINK_WALL_NS: u64 = 2_000_000_000
+
+/// The largest picture of a camera that is opened.
+priv const MOST_LINK_PIXELS: u64 = 1_700_000
+
+/// How old a certificate gets before there is a new one. They are made for a year.
+priv const LINK_CERT_NS: i64 = 300 * 86_400_000_000_000
+
+/// What the thread has in hand.
+priv struct LinkHands {
+    /// The session, if there is one.
+    sessions: Vec<traylit.link.Session> = [],
+    number: u64 = 0,
+    /// Where files of the phone wait for their name, and the folder they go to.
+    work: str = "",
+    folder: str = "",
+    /// Whether the code shows, when the firewall is looked at next, and what was found.
+    shows: bool = false,
+    wall_due: u64 = 0,
+    blocked: bool = false,
+    /// The link for a file, if there is one.
+    uploads: Vec<traylit.link.Upload> = [],
+    upload: u64 = 0,
+}
+
+/// The worker of this area: does one order after another until `orders` is closed. It gives up what
+/// it is doing once `quit` is set. `news` go to `update_link`.
+priv fn link_work(orders: std.sync.Channel<LinkOrder>, news: std.sync.Channel<LinkMsg>, programs: traylit.engine.Programs, quit: std.sync.Shared<std.sync.Atomic<u64>>) needs { traylit.link.LinkSys, std.sys.Clock, std.sys.Fs } {
+    let hands = LinkHands {}
+    let relay = traylit.link.RELAY_ADDRESS
+    loop {
+        let busy = !hands.sessions.is_empty() || !hands.uploads.is_empty()
+        if busy {
+            let next = orders.try_recv()
+            match next {
+                .Ok(order) => {
+                    if !asked_to_stop(quit) {
+                        do_link_order(mut hands, order, news, programs, relay)
+                    }
+                }
+                .Err(.Closed) => break,
+                .Err(_) => {}
+            }
+        } else {
+            let next = try orders.recv()
+            let .Ok(order) = next else { break }
+            if !asked_to_stop(quit) {
+                do_link_order(mut hands, order, news, programs, relay)
+            }
+        }
+        if asked_to_stop(quit) {
+            break
+        }
+        look_at_links(mut hands, news, programs)
+        if !hands.sessions.is_empty() || !hands.uploads.is_empty() {
+            std.sys.Clock.sleep(std.time.millis(LINK_REST_MS))
+        }
+    }
+    end_link_session(mut hands)
+    end_link_upload(mut hands)
+}
+
+/// Ends the session, and takes the folder away where its files waited.
+priv fn end_link_session(mut h: LinkHands) needs { traylit.link.LinkSys, std.sys.Fs } {
+    for session in mut h.sessions {
+        session.stop()
+    }
+    h.sessions = []
+    h.shows = false
+    if !h.work.is_empty() {
+        traylit.engine.close_receiving(h.work)
+        h.work = ""
+    }
+}
+
+priv fn end_link_upload(mut h: LinkHands) needs { traylit.link.LinkSys } {
+    for upload in h.uploads {
+        upload.stop()
+    }
+    h.uploads = []
+}
+
+/// Where Node.js and the scripts are.
+priv fn link_tools(programs: traylit.engine.Programs) -> traylit.link.Tools {
+    let beside = (try std.path.parent_in(std.path.host_flavor(), programs.tools_dir)).ok() ?? ""
+    traylit.link.Tools { node: traylit.engine.node_program(programs), scripts: inside(beside, "assets"), env: programs.env.clone() }
+}
+
+/// `news` has no limit, so telling fails only once the window is gone.
+priv fn tell_link(news: std.sync.Channel<LinkMsg>, move msg: LinkMsg) {
+    let _ = news.try_send(move msg)
+}
+
+/// `relay` is where files are offered, which only a test sets to another one than `RELAY_ADDRESS`.
+priv fn do_link_order(mut h: LinkHands, order: LinkOrder, news: std.sync.Channel<LinkMsg>, programs: traylit.engine.Programs, relay: str) needs { traylit.link.LinkSys, std.sys.Clock, std.sys.Fs } {
+    match order {
+        .Look => tell_link(news, .Found(traylit.link.places(), traylit.link.screens(), traylit.link.outputs())),
+        .Start(number, setup, folder) => {
+            end_link_session(mut h)
+            h.number = number
+            h.folder = folder.clone()
+            // The program is run only while it is byte for byte the one that was fetched.
+            let whole = traylit.engine.missing_helpers(setup.mode, programs).is_empty()
+            let failed: Option<traylit.link.End> = if whole { begin_link(mut h, setup, programs) } else { .Some(.Broken) }
+            if failed is .Some(end) {
+                end_link_session(mut h)
+                tell_link(news, .News(number, .Ended(end)))
+            }
+        }
+        .Allow(code) => for session in h.sessions {
+            let _ = session.allow(code)
+        },
+        .Stop => end_link_session(mut h),
+        .Offer(files) => for session in mut h.sessions {
+            session.offer(files.clone())
+        },
+        .Note(text) => for session in h.sessions {
+            session.show_note(text)
+        },
+        .Extend => for session in h.sessions {
+            session.extend()
+        },
+        .Loud(loud) => for session in mut h.sessions {
+            session.set_loud(loud)
+        },
+        .MakeBookmark => tell_link(news, .Bookmark(traylit.link.secret(16))),
+        .Check(tool, paths) => {
+            let files: Vec<(str, u64)> = []
+            for path in paths {
+                if (try std.sys.Fs.stat(path)).ok() is .Some(info) && info.kind is .File {
+                    files.push((path.clone(), info.len))
+                }
+            }
+            let refused = paths.len() - files.len()
+            tell_link(news, .Checked(tool.clone(), files, refused))
+        }
+        .Send(number, path, size) => {
+            end_link_upload(mut h)
+            h.upload = number
+            let whole = traylit.engine.missing_helpers("filelink", programs).is_empty()
+            let started: Option<traylit.link.Upload> = if whole { traylit.link.start_upload(path, size, link_tools(programs), relay) } else { .None }
+            if move started is .Some(upload) {
+                h.uploads.push(move upload)
+            } else {
+                tell_link(news, .Stand(number, "", .Failed(.Network)))
+            }
+        }
+        .StopSending => end_link_upload(mut h),
+    }
+}
+
+/// Starts the session `setup`, or says why there is none.
+priv fn begin_link(mut h: LinkHands, setup: traylit.link.Setup, programs: traylit.engine.Programs) -> Option<traylit.link.End> needs { traylit.link.LinkSys, std.sys.Clock, std.sys.Fs } {
+    let .Some((cert, key)) = link_certificate(programs, setup.ip) else { return .Some(.Broken) }
+    let ours = setup.clone()
+    if setup.mode == "phone" {
+        // An empty output folder would mean the current one.
+        let made: Option<str> = if h.folder.is_empty() { .None } else { (try traylit.engine.open_receiving(h.folder)).ok() }
+        let .Some(work) = made else { return .Some(.Broken) }
+        h.work = work.clone()
+        ours.work = work
+    }
+    let started = traylit.link.start_session(move ours, link_tools(programs), cert, key)
+    let .Some(session) = move started else { return .Some(.Broken) }
+    h.sessions.push(move session)
+    .None
+}
+
+/// The certificate for `ip` with its key. It is kept beside the settings, where only this user can read it,
+/// so that a phone that has agreed to it once need not be asked each time.
+priv fn link_certificate(programs: traylit.engine.Programs, ip: str) -> Option<(str, str)> needs { traylit.link.LinkSys, std.sys.Clock, std.sys.Fs } {
+    let data = (try std.path.parent_in(std.path.host_flavor(), programs.downloads_dir)).ok() ?? ""
+    let folder = inside(data, "Phone")
+    let path = inside(folder, "$ip.pem")
+    let start = "-----BEGIN PRIVATE KEY-----"
+    if !data.is_empty() && (try std.sys.Fs.stat(path)).ok() is .Some(info) && info.modified.ns > std.sys.Clock.wall().ns - LINK_CERT_NS {
+        let text = (try std.sys.Fs.read_text(path)).ok() ?? ""
+        if (try text.find(start)).ok() is .Some(at) && at > 0 && text.trim().ends_with("-----END PRIVATE KEY-----") {
+            return .Some((text[..at].clone(), text[at..].clone()))
+        }
+    }
+    let made = traylit.link.certificate(ip)
+    if made is .Some((cert, key)) && !data.is_empty() {
+        // Without the file the phone only asks again the next time.
+        let _ = keep_link_certificate(folder, path, "$cert$key")
+    }
+    made
+}
+
+priv fn keep_link_certificate(folder: str, path: str, text: str) -> bool needs { std.sys.Fs } {
+    (try std.sys.Fs.make_dir_all(folder)).is_ok() && (try std.sys.Fs.write_atomic(path, std.bytes.of_str(text))).is_ok()
+}
+
+/// Moves the session and the link on, and tells what is new.
+priv fn look_at_links(mut h: LinkHands, news: std.sync.Channel<LinkMsg>, programs: traylit.engine.Programs) needs { traylit.link.LinkSys, std.sys.Clock, std.sys.Fs } {
+    let now = std.sys.Clock.now()
+    let heard: Vec<traylit.link.News> = []
+    for session in mut h.sessions {
+        heard = session.turn(now)
+    }
+    let over = false
+    let picture: Option<(Vec<u8>, u64)> = .None
+    for one in heard {
+        match one {
+            .Address { .. } => {
+                h.shows = true
+                h.wall_due = now
+                h.blocked = false
+            }
+            .Asks { .. } | .Ready => h.shows = false,
+            // Only the last one is worth opening.
+            .Picture(bytes, fps) => {
+                picture = .Some((bytes.clone(), fps))
+                continue
+            }
+            .Cleared => picture = .None,
+            .Received { id, name, .. } => {
+                keep_link_file(mut h, id, name, news)
+                continue
+            }
+            .Ended(_) => over = true,
+            _ => {}
+        }
+        tell_link(news, .News(h.number, one.clone()))
+    }
+    if picture is .Some((bytes, fps)) && !over {
+        if (try open_link_picture(bytes)).ok() is .Some(photo) {
+            tell_link(news, .Preview(h.number, photo, fps))
+        }
+    }
+    if over {
+        end_link_session(mut h)
+    }
+    if h.shows && now >= h.wall_due {
+        h.wall_due = now + LINK_WALL_NS
+        let blocked = traylit.link.firewall_stops(traylit.engine.node_program(programs))
+        if blocked != h.blocked {
+            h.blocked = blocked
+            tell_link(news, .Blocked(h.number, blocked))
+        }
+    }
+    let gone = false
+    for upload in mut h.uploads {
+        if upload.turn() {
+            tell_link(news, .Stand(h.upload, upload.link.clone(), upload.stand))
+        }
+        gone = upload.over()
+    }
+    if gone {
+        h.uploads = []
+    }
+}
+
+/// Opens a picture of the camera. What a phone sends need not be one, and need not be small.
+priv fn open_link_picture(bytes: Vec<u8>) -> Photo fails { traylit.pictures.Error } {
+    let img = traylit.pictures.read(bytes, MOST_LINK_PIXELS)?
+    let small = traylit.pictures.small_copy(img)?
+    Photo { img: move img, small: move small, colors: [] }
+}
+
+/// Gives the file with the number `id`, which the phone calls `name`, its place in the output folder.
+priv fn keep_link_file(mut h: LinkHands, id: u64, name: str, news: std.sync.Channel<LinkMsg>) needs { traylit.link.LinkSys, std.sys.Fs } {
+    let safe = traylit.link.safe_name(name)
+    // The mark stays with the file when it gets its name.
+    let _ = traylit.link.mark_from_elsewhere(std.path.join_in(std.path.host_flavor(), h.work, "$id"))
+    let kept = try traylit.engine.keep_received(h.work, id, safe, inside(h.folder, "Phone"))
+    match kept {
+        .Ok(path) => {
+            for session in h.sessions {
+                session.named(id, .Some(file_name(path)))
+            }
+            tell_link(news, .Kept(h.number, path.clone()))
+        }
+        .Err(error) => {
+            for session in h.sessions {
+                session.named(id, .None)
+            }
+            tell_link(news, .NotKept(h.number, safe, error.clone()))
+        }
+    }
+}
