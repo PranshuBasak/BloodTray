@@ -238,7 +238,8 @@ priv fn launch(render: bool, args: Vec<str>) -> u8 needs { ui.WindowHost, bloodt
     }
     let places_of_loader = LoadPlaces {
         programs: bloodtray.engine.Programs { tools_dir: programs.tools_dir.clone() },
-        thumbs: inside(if places.data.is_empty() { programs.temp.clone() } else { places.data.clone() }, "thumbs"),
+        // A run that only pictures a page leaves the folder of the settings alone.
+        thumbs: if render { inside(programs.temp, "bloodtray-picture") } else { inside(if places.data.is_empty() { programs.temp.clone() } else { places.data.clone() }, "thumbs") },
     }
     let now = std.sys.Clock.wall().ns
     let status = scope {
