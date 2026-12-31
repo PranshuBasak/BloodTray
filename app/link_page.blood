@@ -182,13 +182,13 @@ priv fn link_stays(s: State, session: LinkSession) -> bool {
 }
 
 /// On the window's thread, on every turn of the loop (20 times a second), so it has to be quick.
-priv fn link_turn(mut s: State) -> Vec<Msg> needs { traylit.link.LinkSys } {
+priv fn link_turn(mut s: State) -> Vec<Msg> {
     if s.link.session is .Some(session) && !link_stays(s, session) { [.Link(.Edit(.Left))] } else { [] }
 }
 
 /// The app ends. The worker has ended the session and the link before it is joined; here only the pages
 /// forget them.
-priv fn link_closed(mut s: State) needs { traylit.link.LinkSys } {
+priv fn link_closed(mut s: State) {
     s.link.session = .None
     s.link.share.stand = .None
 }

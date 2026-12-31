@@ -34,7 +34,7 @@ priv struct LinkHands {
 
 /// The worker of this area: does one order after another until `orders` is closed. It gives up what
 /// it is doing once `quit` is set. `news` go to `update_link`.
-priv fn link_work(orders: std.sync.Channel<LinkOrder>, news: std.sync.Channel<LinkMsg>, programs: traylit.engine.Programs, quit: std.sync.Shared<std.sync.Atomic<u64>>) needs { traylit.link.LinkSys, std.sys.Clock, std.sys.Fs, std.sys.Process } {
+priv fn link_work(orders: std.sync.Channel<LinkOrder>, news: std.sync.Channel<LinkMsg>, programs: traylit.engine.Programs, quit: std.sync.Shared<std.sync.Atomic<u64>>) needs { traylit.link.LinkSys, std.sys.Clock, std.sys.Fs } {
     let hands = LinkHands {}
     let relay = traylit.link.RELAY_ADDRESS
     loop {
@@ -191,10 +191,13 @@ priv fn link_certificate(programs: traylit.engine.Programs, ip: str) -> Option<(
     let made = traylit.link.certificate(ip)
     if made is .Some((cert, key)) && !data.is_empty() {
         // Without the file the phone only asks again the next time.
-        let _ = try std.sys.Fs.make_dir_all(folder)
-        let _ = try std.sys.Fs.write_atomic(path, std.bytes.of_str("$cert$key"))
+        let _ = keep_link_certificate(folder, path, "$cert$key")
     }
     made
+}
+
+priv fn keep_link_certificate(folder: str, path: str, text: str) -> bool needs { std.sys.Fs } {
+    (try std.sys.Fs.make_dir_all(folder)).is_ok() && (try std.sys.Fs.write_atomic(path, std.bytes.of_str(text))).is_ok()
 }
 
 /// Moves the session and the link on, and tells what is new.

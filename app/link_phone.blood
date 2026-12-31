@@ -139,7 +139,8 @@ priv fn pick_link_files(mut s: State, id: str) -> Vec<Ask> {
 priv fn link_file_kept(mut s: State, path: str) -> Vec<Ask> {
     s.link.phone.kept.push(path.clone())
     if s.link.phone.kept.len() > MOST_LINK_KEPT {
-        let _ = try s.link.phone.kept.remove(0)
+        let from = s.link.phone.kept.len() - MOST_LINK_KEPT
+        s.link.phone.kept = [s.link.phone.kept[i].clone() for i in from..s.link.phone.kept.len()]
     }
     s.link.phone.trouble = .None
     // Who looks at something else hears of it.

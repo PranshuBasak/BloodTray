@@ -51,7 +51,7 @@ priv fn close_lines(lines: Lines) {
 }
 
 /// What the areas have to tell the pages, from their workers and from Windows.
-priv fn area_news(mut s: State, lines: Lines) -> Vec<Msg> needs { traylit.online.OnlineSys, traylit.files.FilesSys, traylit.desk.DeskSys, traylit.record.RecordSys, traylit.sound.SoundSys, traylit.link.LinkSys } {
+priv fn area_news(mut s: State, lines: Lines) -> Vec<Msg> needs { traylit.online.OnlineSys, traylit.files.FilesSys, traylit.desk.DeskSys, traylit.record.RecordSys, traylit.sound.SoundSys } {
     let news: Vec<Msg> = []
     news.append_move(online_turn(mut s))
     loop {
@@ -319,7 +319,7 @@ priv fn complain(words: str, render: bool) needs { traylit.host.HostSys, std.sys
 }
 
 /// The window, from its opening until the app is to quit.
-priv fn show(mut p: Program, render: bool, data: str, bitmaps: Vec<IconBitmap>, mark: Vec<u8>, orders: std.sync.Channel<JobOrder>, ended: std.sync.Channel<JobNews>, loads: std.sync.Channel<LoadOrder>, loaded: std.sync.Channel<Loaded>, lines: Lines, cancel: std.sync.Shared<std.sync.Atomic<u64>>) -> u8 needs { ui.WindowHost, traylit.host.HostSys, traylit.online.OnlineSys, traylit.files.FilesSys, traylit.desk.DeskSys, traylit.record.RecordSys, traylit.sound.SoundSys, traylit.link.LinkSys, std.sys.Clock, std.sys.Fs, std.sys.Random } {
+priv fn show(mut p: Program, render: bool, data: str, bitmaps: Vec<IconBitmap>, mark: Vec<u8>, orders: std.sync.Channel<JobOrder>, ended: std.sync.Channel<JobNews>, loads: std.sync.Channel<LoadOrder>, loaded: std.sync.Channel<Loaded>, lines: Lines, cancel: std.sync.Shared<std.sync.Atomic<u64>>) -> u8 needs { ui.WindowHost, traylit.host.HostSys, traylit.online.OnlineSys, traylit.files.FilesSys, traylit.desk.DeskSys, traylit.record.RecordSys, traylit.sound.SoundSys, std.sys.Clock, std.sys.Fs, std.sys.Random } {
     let runner = ui.app.Runner.open<ui.app.Main, Msg>()
     defer runner.close()
     runner.set_quit_policy(.Explicit)

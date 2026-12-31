@@ -43,6 +43,7 @@ pub fn keep_received(work: str, id: u64, name: str, folder: str) -> str needs { 
         std.sys.IoError { kind, path } => fail io_failed(kind, path),
     }
     let kept = try publish(waiting, folder)
-    let _ = try std.sys.Fs.remove(waiting)
+    // What cannot be removed now goes with the folder when the session ends.
+    let _ = (try std.sys.Fs.remove(waiting)).is_ok()
     kept?
 }

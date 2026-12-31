@@ -76,12 +76,12 @@ priv fn link_shows(s: State) -> bool {
 /// Whether the open tool has all that it needs to start.
 priv fn link_ready(s: State) -> bool {
     let id = open_id(s)
-    s.page == .Tool && traylit.core.in_link(id) && id != "filelink" && s.link.session.is_none() && helpers_known(s, id)
+    s.page == .Tool && traylit.core.in_link(id) && id != "filelink" && s.link.session.is_none() && link_helpers_known(s, id)
         && link_place(s).is_some() && (id != "wifimic" || link_output(s).is_some()) && (id != "second" || s.link.screen < s.link.screens.len())
 }
 
 /// Whether it is known that the tool `id` has its helper programs.
-priv fn helpers_known(s: State, id: str) -> bool {
+priv fn link_helpers_known(s: State, id: str) -> bool {
     s.online.missing is .Some((tool, helpers)) && tool == id && helpers.is_empty()
 }
 
@@ -238,8 +238,8 @@ priv fn edit_link(mut s: State, move edit: LinkEdit) -> Vec<Ask> {
             change_link_session(mut s) { mut one => one.allowed = true }
             [.Link(.Allow(code))]
         }
-        .Phone(edit) => edit_link_phone(mut s, move edit),
-        .Share(edit) => edit_link_share(mut s, move edit),
+        .Phone(one) => edit_link_phone(mut s, move one),
+        .Share(one) => edit_link_share(mut s, move one),
     }
 }
 

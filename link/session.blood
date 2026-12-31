@@ -130,7 +130,7 @@ pub fn Session.extend(s: Session) needs { LinkSys } {
 
 /// Tells the phone what its file with this number is called now, or that it could not be kept.
 pub fn Session.named(s: Session, id: u64, name: Option<str>) needs { LinkSys } {
-    let words = if name is .Some(name) { quoted(name) } else { "null" }
+    let words = if name is .Some(given) { quoted(given) } else { "null" }
     let _ = tell(s.helper, "{\"saved\":{\"id\":$id,\"name\":$words}}")
 }
 

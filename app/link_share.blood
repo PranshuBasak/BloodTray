@@ -16,7 +16,7 @@ pub struct LinkShareState {
     pub unfit: bool = false,
 }
 
-@derive(Eq)
+@derive(Copy, Eq)
 pub enum LinkShareEdit {
     Pick,
     Start,
@@ -45,7 +45,7 @@ priv fn edit_link_share(mut s: State, move edit: LinkShareEdit) -> Vec<Ask> {
     match move edit {
         .Pick => if s.link.share.running() { [] } else { pick_link_files(mut s, "filelink") },
         .Start => {
-            if s.page != .Tool || open_id(s) != "filelink" || s.link.share.running() || !helpers_known(s, "filelink") {
+            if s.page != .Tool || open_id(s) != "filelink" || s.link.share.running() || !link_helpers_known(s, "filelink") {
                 return []
             }
             let .Some((path, size)) = s.link.share.file else { return [] }
@@ -119,7 +119,7 @@ priv fn draw_link_share(s: State, mut v: ui.View<Msg>, compact: bool, width: f32
     if draw_link_helpers(s, mut v, compact, width) {
         return
     }
-    action(mut v, "start", tr(en, "Vytvořit odkaz", "Create link"), .Primary, p.file.is_some() && helpers_known(s, "filelink"), button_height(compact), compact, .Link(.Edit(.Share(.Start))))
+    action(mut v, "start", tr(en, "Vytvořit odkaz", "Create link"), .Primary, p.file.is_some() && link_helpers_known(s, "filelink"), button_height(compact), compact, .Link(.Edit(.Share(.Start))))
     remark(mut v, "stay", tr(en, "Nech Traylit spuštěný. Příjemce má 30 minut na zahájení stahování.", "Keep Traylit running. The recipient has 30 minutes to start the download."), compact)
 }
 
