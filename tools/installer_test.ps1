@@ -24,6 +24,11 @@ function Invoke-Setup([string]$Program, [string]$Arguments) {
     $run.ExitCode
 }
 # The uninstaller goes on from a copy of itself, so its end is seen by what it leaves.
+# A file that is just being deleted refuses even to be looked for, and is still there.
+function Test-Gone([string] $path) {
+    try { -not (Test-Path -LiteralPath $path -ErrorAction Stop) } catch { $false }
+}
+
 function Wait-Until([scriptblock]$Test, [int]$Seconds = 20) {
     for ($i = 0; $i -lt $Seconds * 5; $i++) { if (& $Test) { return $true }; Start-Sleep -Milliseconds 200 }
     $false
@@ -73,7 +78,7 @@ try {
     Set-Content -LiteralPath (Join-Path $folder 'tools\ffmpeg.exe') 'mine'
     Set-Content -LiteralPath (Join-Path $folder 'my notes.txt') 'mine'
     [void](Invoke-Setup (Join-Path $folder 'uninstall.exe') '/S')
-    Confirm-That 'it is removed, also while it runs' (Wait-Until { -not (Test-Path (Join-Path $folder 'Traylit.exe')) -and -not (Test-Path $key) })
+    Confirm-That 'it is removed, also while it runs' (Wait-Until { (Test-Gone (Join-Path $folder 'Traylit.exe')) -and -not (Test-Path $key) })
     Confirm-That 'the app was closed for it' ($app.WaitForExit(5000))
     Confirm-That 'Windows no longer lists it, and the shortcut is gone' (-not (Test-Path $key) -and -not (Test-Path $start))
     $left = @(Get-ChildItem $folder -Recurse -File | ForEach-Object { $_.FullName.Substring($folder.Length + 1) } | Sort-Object)
