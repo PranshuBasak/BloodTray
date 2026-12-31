@@ -1,7 +1,15 @@
 namespace traylit.link
 
-test "the C++ side answers" {
-    provide { LinkSys } {
-        assert ready()
+/// The Node.js that this PC has for its tests.
+priv const NODE: str = "node"
+
+test "random bytes and a certificate come from Windows" {
+    provide { LinkNative, LinkSys.Live } {
+        let (one, other) = (secret(16), secret(16))
+        assert one.len() == 32 && other.len() == 32 && one != other
+        let .Some((cert, key)) = certificate("127.0.0.1") else { fail std.NotFound {} }
+        assert cert.starts_with("-----BEGIN CERTIFICATE-----\n") && cert.trim().ends_with("-----END CERTIFICATE-----")
+        assert key.starts_with("-----BEGIN PRIVATE KEY-----\n") && key.trim().ends_with("-----END PRIVATE KEY-----")
+        assert certificate("not an address").is_none() && certificate("").is_none()
     }
 }
