@@ -324,17 +324,29 @@ priv fn tries_limiter() needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.
     std.sys.Fs.remove_tree(folder)?
 }
 
+/// Keeps what went wrong with these tools, so that the others are tried too.
+priv fn note(mut bad: Vec<str>, name: str, done: Result<(), std.sys.IoError>) {
+    if done is .Err(fault) {
+        bad.push("$name: ${fault.path}")
+    }
+}
+
 // One after the other, because they share one screen and one mouse.
 test "the tools of the screen do their work" {
     provide { std.Unsafe } { provide { std.sys.Host, std.tasks.PoolTasks, traylit.vision.VisionSys, traylit.win.WinSys, traylit.win.ScreenSys, traylit.win.NvidiaSys, traylit.win.ComSys, traylit.win.DivertSys, traylit.win.SoundSys } {
+        let bad: Vec<str> = []
         tries_display()
-        tries_screenshot()?
+        note(mut bad, "screenshot", try tries_screenshot())
         tries_clicker()
         tries_cover()
-        tries_phone()?
-        tries_capture()?
-        tries_clips()?
-        tries_sound()?
-        tries_limiter()?
+        note(mut bad, "phone", try tries_phone())
+        note(mut bad, "capture", try tries_capture())
+        note(mut bad, "clips", try tries_clips())
+        note(mut bad, "sound", try tries_sound())
+        note(mut bad, "limiter", try tries_limiter())
+        if !bad.is_empty() {
+            let _ = try std.sys.Fs.write(join(std.sys.Env.var("RUNNER_TEMP") ?? "/tmp", "traylit-faults.txt"), std.bytes.of_str(std.text.join(bad, "\n")))
+        }
+        assert bad.is_empty()
     } }
 }

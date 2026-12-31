@@ -50,6 +50,10 @@ jobs:
           TRAYLIT_ONLINE: 1
         # The tools of the screen, the sound and the network are tried one after the other in one test.
         run: tools\b.cmd blood test ${{ matrix.part }} --timeout=300
+      - name: What went wrong
+        if: failure() && matrix.part == 'kit'
+        shell: pwsh
+        run: Get-Content "$env:RUNNER_TEMP/traylit-faults.txt"
 
   # The zip and the setup of a release, and the setup tried out: it installs, updates and removes.
   # For a tag they go to the releases of the repository that the tag is in, as a preview if the tag has

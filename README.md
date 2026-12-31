@@ -6,7 +6,7 @@
 [![Traylit on Product Hunt](https://api.producthunt.com/widgets/embed-image/v1/featured.svg?post_id=1384097&theme=light)](https://www.producthunt.com/products/traylit)
 [![Traylit on BloodBank](https://bank.bloodpkgs.org/badge/apps/traylit.svg)](https://bank.bloodpkgs.org/)
 
-A Windows tray app with many small tools, 60 of 103 so far.
+A Windows tray app with many small tools, all 103 tools of QUANT's catalogue.
 [traylit.pranshubasak.site](https://traylit.pranshubasak.site)
 
 **Inspired by and rewritten from [QUANT](https://github.com/noqter/QUANT) by
@@ -39,7 +39,12 @@ Blood is pre-alpha and changes often, so the version is pinned in `workspace.blo
 | Images | Crop, effects, blur, JPEG size, pixelate, sharpen, avatar, border, rotate, convert and resize an image, Remove background, QR code |
 | Video | Video speed, Frame rate, Video size, Rotate video, Video crop, Loop video, Convert to MP4, Video frame, Video to GIF, Mute video, Compress video, Fit, Reframe |
 | Audio | Normalize audio, Reduce noise, Mono audio, Audio speed, Bass boost, Fade in, Shorten pauses, Audio volume, Extract audio, Voice Split |
-| Files | Mega Converter (34 formats), Documents & PDF |
+| Files | Mega Converter (34 formats), Documents & PDF, Duplicate finder, File recovery, One-time link, Disk map, Uninstaller, Sorter |
+| Downloads | Video or audio from YouTube, TikTok, Twitch, Kick, Instagram, Streamable, Dailymotion and X |
+| Screen | Recording, Clipping, Screenshot, Text off the screen, Translation, Display color, Hide from recordings, Auto clicker |
+| Sound | App mixer, Microphone, Voice recording, Voice changer |
+| Phone | Phone files, Remote Touchpad, Universal Clipboard, Virtual Display, Wi-Fi Speaker, Virtual Microphone, Virtual Camera |
+| Network | Internet speed, Speed limiter |
 
 The video and audio tools need [ffmpeg](https://ffmpeg.org): a `tools\` folder beside
 `Traylit.exe` holding `ffmpeg.exe` and `ffprobe.exe` is used if there is one, else they are looked
@@ -53,10 +58,42 @@ What else some tools need:
 - Remove background and Voice Split use the ONNX Runtime of Windows (`System32\onnxruntime.dll`); a
   newer `onnxruntime.dll` in `tools\` goes before it.
 - Voice Split downloads the Spleeter models (49 MB) from GitHub the first time, checks them, and
-  keeps them in `%APPDATA%\Traylit\Models`. Nothing else goes online.
+  keeps them in `%APPDATA%\Traylit\Models`.
+- The downloads use [yt-dlp](https://github.com/yt-dlp/yt-dlp), and for YouTube
+  [Deno](https://github.com/denoland/deno). Traylit fetches both from their GitHub releases the first
+  time and checks them. Download only what you have the right to.
+- The speed limiter fetches the signed driver [WinDivert](https://github.com/basil00/WinDivert) 2.2.2,
+  checks it, and asks for an administrator's consent at every start. An antivirus or Memory integrity
+  may block it.
+- Recording and Clipping need ffmpeg too.
+- The virtual microphone and the voice changer play into a virtual cable, such as
+  [VB-CABLE](https://vb-audio.com/Cable/), that other programs then see as a microphone. The virtual camera
+  is a page for [OBS](https://obsproject.com). The voice models are those of
+  [w-okada](https://github.com/w-okada/voice-changer), if you run it.
+- The phone needs only its browser and the same Wi-Fi. Nobody vouches for the certificate of a computer at
+  home, so the browser warns once; Traylit shows its fingerprint to compare. The encryption comes from
+  Blood's own `tls` package, which is young and was not audited: use the phone tools at home, not on a
+  network of strangers. Phone files goes without encryption, under a secret address that ends by itself.
 - Word, Excel and PowerPoint files become PDF through [LibreOffice](https://www.libreoffice.org), and
   PDFs get smaller through [Ghostscript](https://ghostscript.com), if you have them installed.
 - Text in PDFs is read with the languages that Windows has for it (Settings > Time & language).
+
+## What goes online
+
+Traylit has no account and sends no statistics. It goes online only for these, when you use them:
+
+- the update check and the downloads of the parts above, from GitHub,
+- the downloads, from the site of the link,
+- Internet speed, with test servers of OVH, Hetzner and Cloudflare,
+- One-time link, which passes your file through [ppng.io](https://ppng.io),
+- Translation, which sends the text to Google Translate.
+
+## Updates
+
+Under Settings, Traylit looks for a newer release in a GitHub repository. It is the one that the release was
+built in, and you can enter any other as `owner/name`. The setup it downloads is checked against the SHA-256
+that GitHub gives for it before it runs. An update from another repository runs that author's program, so enter
+only one you trust.
 
 ## Set up
 
@@ -110,10 +147,18 @@ tools\b.cmd blood test vision
 tools\b.cmd blood test engine
 tools\b.cmd blood test host
 tools\b.cmd blood test app
+tools\b.cmd blood test win
+tools\b.cmd blood test kit --timeout=300
 ```
 
 `tools\b.cmd` runs a command with the compiler and SDK paths set, so run every `blood` command
-through it. The `engine` and `app` tests run the ffmpeg on `PATH`.
+through it. The `engine`, `app` and `kit` tests run the ffmpeg on
+`PATH`. The `kit` tests move the mouse and record the screen. With `TRAYLIT_ONLINE=1` some tests use the internet, a
+virtual sound cable and, as an administrator, the driver of the speed limiter.
+
+`.github/workflows/windows.yml` runs all of this on every push. A tag such as `v0.2.0-preview` also builds the zip and
+the setup, tries the setup out, and publishes both as a release of the repository that the tag is in, with the notes
+from `docs/releases`.
 
 ## License
 
