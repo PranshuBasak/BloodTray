@@ -111,3 +111,21 @@ test "a curve that a driver has rounded is still the same" {
     let rounded: Vec<u16> = [(x / 256) * 256 for x in r]
     assert same_ramp(r, rounded) && !same_ramp(r, ramp(Color {})) && !same_ramp(r, [])
 }
+
+// site/lib/learn/viz/curve.ts draws this curve in the course. Its test has the same numbers.
+test "the curve is the one that the course draws" {
+    let cases: Vec<(Channel, i64, Vec<u16>)> = [
+        (Channel { gamma: 145, contrast: 50, brightness: 52 }, 60, [655, 10376, 22623, 42588, 56190, 65535]),
+        (Channel { gamma: 30, contrast: 0, brightness: 100 }, -100, [32768, 32768, 32775, 33904, 45103, 65535]),
+        (Channel { gamma: 280, contrast: 100, brightness: 0 }, 100, [0, 7114, 23136, 44804, 57412, 65535]),
+        (Channel { gamma: 100, contrast: 85, brightness: 50 }, 0, [0, 0, 2409, 32941, 57921, 65535]),
+    ]
+    let levels: Vec<u64> = [0, 10, 40, 128, 200, 255]
+    for (channel, shadows, wanted) in cases {
+        let curve = ramp(Color { red: channel, shadows })
+        for i in 0..levels.len() {
+            let (is_now, was) = (curve[levels[i]].to_i64(), wanted[i].to_i64())
+            assert is_now - was <= 1 && was - is_now <= 1
+        }
+    }
+}

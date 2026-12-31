@@ -196,14 +196,14 @@ priv fn all_files(root: str, stop: () -> bool, tell: (TwinProgress) -> ()) -> (V
                 skipped += 1
             }
             for one in listed.entries {
-                if one.name.is_empty() || one.attributes & (LINK | OFFLINE | FETCHED) != 0 {
+                if one.from == one.to || one.attributes & (LINK | OFFLINE | FETCHED) != 0 {
                     skipped += 1
                 } else if one.attributes & DIRECTORY != 0 {
-                    let path = within(home, one.name)
+                    let path = within(home, name_in(listed, one).to_owned())
                     next.push((folders.len(), path.clone()))
                     folders.push(path)
                 } else if one.size > 0 {
-                    files.push(Copy { path: within(home, one.name), size: one.size })
+                    files.push(Copy { path: within(home, name_in(listed, one).to_owned()), size: one.size })
                 }
             }
             .Some(next)

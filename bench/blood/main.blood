@@ -40,6 +40,9 @@ priv fn run(args: Vec<str>) needs { bloodtray.vision.VisionSys, bloodtray.files.
     let text = if group == "text" { std.sys.Fs.read_text(source)? } else { "" }
     let off: std.sync.Shared<std.sync.Atomic<u64>> = std.sync.Shared.new_atomic<u64>(0)
     defer std.sync.Shared.release_atomic(move off)
+    if group == "scan" && option == "small first" {
+        let _ = (try bloodtray.files.scan(args[4], { => false }, { _ => () })).is_ok()
+    }
     for _ in 0..times {
         let since = std.sys.Clock.now()
         let came: str = match group {
