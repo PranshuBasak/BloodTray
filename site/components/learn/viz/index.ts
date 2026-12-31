@@ -1,6 +1,7 @@
 // Every drawing that the course can use, by the name of its tag.
 import type { ComponentType } from "react";
 import { AddressCheck } from "./address-check";
+import { Amdahl } from "./amdahl";
 import { CacheWalk } from "./cache-walk";
 import { ClipRing } from "./clip-ring";
 import { CopyFunnel } from "./copy-funnel";
@@ -24,6 +25,6 @@ import { WordTrace } from "./word-trace";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- each has props of its own
 export const visuals: Record<string, ComponentType<any>> = {
-  AddressCheck, AppTable, CacheWalk, ClipRing, CopyFunnel, Deadline, DiskTiles, DisplayCurve, EventQueue, Fits, Flow, Lanes,
+  AddressCheck, Amdahl, AppTable, CacheWalk, ClipRing, CopyFunnel, Deadline, DiskTiles, DisplayCurve, EventQueue, Fits, Flow, Lanes,
   OwnershipLab, PacketPacer, Race, RandomTest, SpeedTable, Strips, ToolTable, TwoPasses, Wake, WordTrace,
 };

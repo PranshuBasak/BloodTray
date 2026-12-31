@@ -4,7 +4,7 @@ import { useId, useState } from "react";
 import { PLAIN, table, tone, type Look } from "@/lib/learn/viz/curve";
 import { Range, VizButton, VizFrame } from "./frame";
 
-const LOOKS: [string, Look][] = [["Straight", PLAIN], ["Dark corners", { gamma: 145, contrast: 50, brightness: 52, shadows: 60 }], ["Hard", { gamma: 100, contrast: 85, brightness: 50, shadows: 0 }]];
+const LOOKS: [string, Look][] = [["Straight", PLAIN], ["Dark corners", { gamma: 145, contrast: 50, brightness: 50, shadows: 60 }], ["Hard", { gamma: 100, contrast: 85, brightness: 50, shadows: 0 }]];
 
 /** Bend the table of the graphics chip and see it work on a picture. */
 export function DisplayCurve() {

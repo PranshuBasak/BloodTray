@@ -194,8 +194,8 @@ priv fn eight_at(line: [u8], at: u64) -> (simd<f32, 8>, simd<f32, 8>, simd<f32, 
 
 @inline
 priv fn put_eight(mut line: [u8], at: u64, r: simd<f32, 8>, g: simd<f32, 8>, b: simd<f32, 8>, alpha: simd<u32, 8>) {
-    let (r, g, b) = (std.simd.f32x8.to_u32(r), std.simd.f32x8.to_u32(g), std.simd.f32x8.to_u32(b))
-    let all = r | (g << std.simd.u32x8.splat(8)) | (b << std.simd.u32x8.splat(16)) | alpha
+    let (red, green, blue) = (std.simd.f32x8.to_u32(r), std.simd.f32x8.to_u32(g), std.simd.f32x8.to_u32(b))
+    let all = red | (green << std.simd.u32x8.splat(8)) | (blue << std.simd.u32x8.splat(16)) | alpha
     std.simd.u32x8.store(all, mut line, at)
 }
 

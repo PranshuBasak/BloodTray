@@ -70,12 +70,12 @@ Blood remembers what it has done. A small change in one package is built in some
 Blood is not finished. There is a new version every few days, and new versions may break old code. So the version is written down in [workspace.blood](gh:workspace.blood):
 
 ```blood
-Workspace { members: ["core", "pictures", …], toolchain: "0.0.28" }
+Workspace { members: ["core", "pictures", …], toolchain: "0.0.29" }
 ```
 
 `package.lock` does the same for the libraries, with a checksum of each. So the app can be built in a year just as today.
 
-Changing the version is a job of its own: read the notes, let `blood rewrite` do what it can, run all tests, and look at the pages. From 0.0.23 to 0.0.28 that was mostly an hour each.
+Changing the version is a job of its own: read the notes, let the compiler show what no longer fits, run all tests, and look at the pages. Most of them took an hour. From 0.0.28 to 0.0.29 not a single line had to change.
 
 <Check
   q="Why is the version of the compiler written into the project?"
@@ -115,7 +115,7 @@ Fork the repository, make a branch, and open a pull request. Say what you change
 <Step title="Quiz">
 <Quiz questions={[
   { q: "What does a page test need?", type: "multi", options: ["A real window", "The state", "`update` and `draw`", "A mouse"], answer: [1, 2], explain: "Everything else is left out." },
-  { q: "Which file pins the version of Blood?", type: "input", answer: ["workspace.blood"], placeholder: "a file name", explain: "`toolchain: \"0.0.28\"`" },
+  { q: "Which file pins the version of Blood?", type: "input", answer: ["workspace.blood"], placeholder: "a file name", explain: "`toolchain: \"0.0.29\"`" },
   { q: "Why does BloodTray compare a fast function with a slow one?", options: ["To measure the difference", "The slow one is so simple that it is easy to trust", "Out of habit"], answer: 1, explain: "The simple way is the definition, and the fast one must agree with it." },
   { q: "What does installer_test.ps1 look at after removing the app?", options: ["Whether anything was left, or too much taken", "The speed", "The version"], answer: 0, explain: "Both would be bad manners." }
 ]} />

@@ -143,7 +143,7 @@ What does the loop do when nothing happens? It sleeps. But not everything can wa
 
 In BloodTray keys, clicks, the tray icon and dropped files wake it at once, whatever the table says. When it goes into hiding it also gives the memory it doesn't use back to Windows.
 
-Before this was added, the loop always looked 20 times a second and used about 0.9 % of a processor core for nothing. Now it is 0.04 %. The code is `poll_for` in [main.blood](gh:app/main.blood).
+Before this was added, the loop always looked 20 times a second and used about 0.9 % of a processor core for nothing. Now it is less than 0.2 %, about as much as one run differs from the next. The code is `poll_for` in [main.blood](gh:app/main.blood).
 
 <Check
   q="The window is hidden and you press the global shortcut. How long until the app notices?"

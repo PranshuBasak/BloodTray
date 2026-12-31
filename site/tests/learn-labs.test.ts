@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { readAddress } from "@/lib/learn/viz/address";
+import { floor, timeLeft } from "@/lib/learn/viz/amdahl";
 import { turn } from "@/lib/learn/viz/cache";
 import { PLAIN, rises, table, tone } from "@/lib/learn/viz/curve";
 import { average, play } from "@/lib/learn/viz/deadline";
@@ -167,6 +168,16 @@ describe("random input", () => {
     expect(steps.at(-1)).toBe("   ");
     expect(search(tidyRight, 500).every((r) => r.ok)).toBe(true);
     expect(randomText(7)).toBe(randomText(7));
+  });
+});
+
+describe("sharing work", () => {
+  it("never gets below what can't be shared", () => {
+    expect(timeLeft(0.8, 1)).toBe(1);
+    expect(timeLeft(0.8, 1000)).toBeGreaterThan(floor(0.8));
+    expect(1 / timeLeft(0.8, 1000)).toBeLessThan(5);
+    // The question of the lesson: 100 ms that can be shared and 50 that can't.
+    expect(150 * floor(100 / 150)).toBeCloseTo(50, 9);
   });
 });
 

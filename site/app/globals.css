@@ -570,3 +570,13 @@
     transition: none;
   }
 }
+
+/* Without JavaScript nobody turns the steps, so all of them show. In the layer of the rule that hides them. */
+@layer base {
+  @media (scripting: none) {
+    .learn-step[hidden] {
+      display: block !important;
+      margin-top: 4rem;
+    }
+  }
+}

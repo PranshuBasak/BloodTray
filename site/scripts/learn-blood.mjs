@@ -23,7 +23,7 @@ for (const file of readdirSync(course).filter((f) => f.endsWith(".mdx"))) {
     count++;
   }
 }
-writeFileSync(join(folder, "workspace.blood"), `Workspace { members: [${members.map((m) => `"${m}"`).join(", ")}], toolchain: "0.0.28" }\n`);
+writeFileSync(join(folder, "workspace.blood"), `Workspace { members: [${members.map((m) => `"${m}"`).join(", ")}], toolchain: "0.0.29" }\n`);
 try {
   const said = execFileSync("cmd", ["/c", join(repo, "tools", "b.cmd"), "blood", "check", "--all-errors"], { cwd: folder, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
   console.log(said.trim().split("\n").at(-1));

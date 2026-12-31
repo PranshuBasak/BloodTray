@@ -58,7 +58,7 @@ priv fn close_lines(lines: Lines) {
 }
 
 /// What the areas have to tell the pages, from their workers and from Windows.
-priv fn area_news(mut s: State, lines: Lines) -> Vec<Msg> needs { bloodtray.online.OnlineSys, bloodtray.files.FilesSys, bloodtray.desk.DeskSys, bloodtray.record.RecordSys, bloodtray.sound.SoundSys } {
+priv fn area_news(mut s: State, lines: Lines) -> Vec<Msg> needs { bloodtray.online.OnlineSys, bloodtray.files.FilesSys, bloodtray.desk.DeskSys, bloodtray.record.RecordSys } {
     let news: Vec<Msg> = []
     news.append_move(online_turn(mut s))
     loop {

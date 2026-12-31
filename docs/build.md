@@ -6,7 +6,7 @@ Windows 10 or 11 on x64, and about 5 GB of space.
 
 | Tool | Version | How to get it |
 |---|---|---|
-| Blood | exactly 0.0.28 | `tools\setup.ps1` prints the commands |
+| Blood | exactly 0.0.29 | `tools\setup.ps1` prints the commands |
 | LLVM with Clang | 19 or newer | `winget install LLVM.LLVM` |
 | MSVC build tools | 2019 or newer | `winget install Microsoft.VisualStudio.2022.BuildTools` with the C++ workload |
 | git | any | `winget install Git.Git` |
@@ -52,12 +52,12 @@ tools\b.cmd blood test app -k "library"
 |---|---|---|
 | core | 91 | |
 | pictures | 38 | ffmpeg |
-| vision | a few, with real PDFs | |
+| vision | 4 | |
 | engine | 118 | ffmpeg |
 | host | 23 | |
 | online | 24 | |
-| files | 52 | ffmpeg |
-| desk | 52 | |
+| files | 53 | ffmpeg |
+| desk | 53 | |
 | record | 37 | ffmpeg |
 | sound | 35 | |
 | link | 28 | Node.js 25 or newer |

@@ -1,6 +1,10 @@
 import { expect, test } from "@playwright/test";
 
 const PAGES = {
+  "/compare": "Beside QUANT",
+  "/learn": "Learn how BloodTray is built",
+  "/learn/review": "Review",
+  "/learn/07-pictures": "The picture tools",
   "/about": "About BloodTray",
   "/creator": "Pranshu Basak",
   "/changelog": "What is new",
@@ -35,7 +39,7 @@ test("the footer leads everywhere, and every inner link arrives", async ({ page,
   test.skip(info.project.name !== "desktop", "the same links everywhere");
   await page.goto("/");
   const footer = page.locator("footer");
-  for (const path of Object.keys(PAGES)) await expect(footer.locator(`a[href="${path}"]`)).toHaveCount(1);
+  for (const path of Object.keys(PAGES).filter((p) => !p.startsWith("/learn/"))) await expect(footer.locator(`a[href="${path}"]`)).toHaveCount(1);
   for (const link of await footer.getByRole("link", { name: "QUANT", exact: true }).all()) await expect(link).toHaveAttribute("href", "https://github.com/noqter/QUANT");
   const seen = new Set<string>();
   for (const path of ["/", ...Object.keys(PAGES)]) {

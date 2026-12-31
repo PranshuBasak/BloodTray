@@ -97,6 +97,17 @@ A PC of today has 8 to 16 of them, and most programs use one.
 
 Why not twelve times as fast with twelve? Some of the PC's processors are small and slow ones, all share the way to the memory, and reading and writing the file stays the work of one.
 
+<Predict
+  q="80 % of a job can be shared out. How much faster can it get with a thousand threads?"
+  options={["About 800 times", "About 80 times", "Not even 5 times"]}
+  answer={2}
+  explain="A fifth of the work remains with one thread, and a fifth of the time with it."
+>
+
+<Amdahl />
+
+</Predict>
+
 <Check
   q="A job has 100 ms that can be shared and 50 ms that can't. How fast can it get with endlessly many threads?"
   options={["0 ms", "50 ms", "75 ms"]}

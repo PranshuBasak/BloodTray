@@ -8,7 +8,8 @@
   "rounds": 5,
   "quant": "1.27.0",
   "note": "Median of all runs. times = QUANT's time / BloodTray's time.",
-  "bloodtray": "1.1.0"
+  "bloodtray": "1.1.0",
+  "blood": "0.0.29"
  },
  "results": [
   {
@@ -17,18 +18,18 @@
    "option": "",
    "file": "text.txt",
    "bloodtray": {
-    "ms": 0.3451,
-    "least": 0.2233,
-    "most": 1.211,
+    "ms": 0.3206,
+    "least": 0.2334,
+    "most": 0.462,
     "came": "49 e7adda12297a46be"
    },
    "quant": {
-    "ms": 13.4,
-    "least": 12.7,
-    "most": 14.27,
+    "ms": 12.88,
+    "least": 11.7,
+    "most": 13.97,
     "came": "49 e7adda12297a46be"
    },
-   "times": 38.83
+   "times": 40.17
   },
   {
    "group": "text",
@@ -36,18 +37,18 @@
    "option": "ABC",
    "file": "text.txt",
    "bloodtray": {
-    "ms": 8.419,
-    "least": 7.797,
-    "most": 9.844,
+    "ms": 8.204,
+    "least": 7.742,
+    "most": 8.661,
     "came": "3732524 22f55a11e8a38f8e"
    },
    "quant": {
-    "ms": 15.03,
-    "least": 14.61,
-    "most": 15.97,
+    "ms": 15.4,
+    "least": 14.19,
+    "most": 17.26,
     "came": "3732524 22f55a11e8a38f8e"
    },
-   "times": 1.785
+   "times": 1.877
   },
   {
    "group": "text",
@@ -55,18 +56,18 @@
    "option": "abc",
    "file": "text.txt",
    "bloodtray": {
-    "ms": 8.425,
-    "least": 7.925,
-    "most": 9.41,
+    "ms": 8.416,
+    "least": 7.548,
+    "most": 10.64,
     "came": "3732524 00cd1b4e20fd9254"
    },
    "quant": {
-    "ms": 17.23,
-    "least": 15.86,
-    "most": 19.46,
+    "ms": 17.41,
+    "least": 16.17,
+    "most": 19.81,
     "came": "3732524 00cd1b4e20fd9254"
    },
-   "times": 2.045
+   "times": 2.069
   },
   {
    "group": "text",
@@ -74,18 +75,18 @@
    "option": "Abc",
    "file": "text.txt",
    "bloodtray": {
-    "ms": 27.29,
-    "least": 24.86,
-    "most": 30.63,
+    "ms": 24.72,
+    "least": 22.77,
+    "most": 27.14,
     "came": "3732524 b60ada215c52d489"
    },
    "quant": {
-    "ms": 168.2,
-    "least": 161.3,
-    "most": 179.5,
+    "ms": 172.4,
+    "least": 165.3,
+    "most": 184.2,
     "came": "3732524 b60ada215c52d489"
    },
-   "times": 6.163
+   "times": 6.974
   },
   {
    "group": "text",
@@ -93,18 +94,18 @@
    "option": "Sort",
    "file": "text.txt",
    "bloodtray": {
-    "ms": 13.9,
-    "least": 12.02,
-    "most": 15.59,
+    "ms": 13.78,
+    "least": 12.49,
+    "most": 15.29,
     "came": "3732524 c819aaeae9e45ee4"
    },
    "quant": {
-    "ms": 15.4,
-    "least": 13.8,
-    "most": 16.48,
+    "ms": 15.04,
+    "least": 14.15,
+    "most": 17.35,
     "came": "3732524 c819aaeae9e45ee4"
    },
-   "times": 1.108
+   "times": 1.091
   },
   {
    "group": "text",
@@ -112,18 +113,18 @@
    "option": "Unique",
    "file": "text.txt",
    "bloodtray": {
-    "ms": 5.824,
-    "least": 5.316,
-    "most": 6.959,
+    "ms": 6.125,
+    "least": 5.564,
+    "most": 7.404,
     "came": "3732524 f7e066814cb6e074"
    },
    "quant": {
-    "ms": 11.2,
-    "least": 10.09,
-    "most": 13.32,
+    "ms": 11.43,
+    "least": 10.05,
+    "most": 13.69,
     "came": "3732524 f7e066814cb6e074"
    },
-   "times": 1.923
+   "times": 1.866
   },
   {
    "group": "text",
@@ -131,18 +132,18 @@
    "option": "Format",
    "file": "rows.json",
    "bloodtray": {
-    "ms": 13.2,
-    "least": 12.2,
-    "most": 14.44,
+    "ms": 11.44,
+    "least": 10.5,
+    "most": 12.76,
     "came": "5668694 185843aeb3ff9bb2"
    },
    "quant": {
-    "ms": 13.21,
-    "least": 12.32,
-    "most": 13.85,
+    "ms": 13.5,
+    "least": 12.21,
+    "most": 15.65,
     "came": "5668694 185843aeb3ff9bb2"
    },
-   "times": 1.001
+   "times": 1.18
   },
   {
    "group": "text",
@@ -150,18 +151,18 @@
    "option": "Minify",
    "file": "rows.json",
    "bloodtray": {
-    "ms": 12.36,
-    "least": 9.65,
-    "most": 19.79,
+    "ms": 8.542,
+    "least": 7.47,
+    "most": 9.655,
     "came": "4018693 6f9f1eb9ae9f81e8"
    },
    "quant": {
-    "ms": 18.28,
-    "least": 11.91,
-    "most": 31.3,
+    "ms": 11.94,
+    "least": 10.95,
+    "most": 13.7,
     "came": "4018693 6f9f1eb9ae9f81e8"
    },
-   "times": 1.479
+   "times": 1.398
   },
   {
    "group": "text",
@@ -169,18 +170,18 @@
    "option": "Encode",
    "file": "text.txt",
    "bloodtray": {
-    "ms": 1.226,
-    "least": 0.84,
-    "most": 1.805,
+    "ms": 1.007,
+    "least": 0.9228,
+    "most": 1.407,
     "came": "4976700 df1a9c7d6bee3a0b"
    },
    "quant": {
-    "ms": 4.752,
-    "least": 4.007,
-    "most": 6.869,
+    "ms": 4.288,
+    "least": 3.919,
+    "most": 4.98,
     "came": "4976700 df1a9c7d6bee3a0b"
    },
-   "times": 3.876
+   "times": 4.258
   },
   {
    "group": "text",
@@ -188,18 +189,18 @@
    "option": "Encode",
    "file": "text.txt",
    "bloodtray": {
-    "ms": 12.67,
-    "least": 11.68,
-    "most": 13.69,
+    "ms": 11.94,
+    "least": 11.05,
+    "most": 13.96,
     "came": "6445302 8c5d49c0ee1b9642"
    },
    "quant": {
-    "ms": 19.23,
-    "least": 16.98,
-    "most": 22.72,
+    "ms": 18.7,
+    "least": 17.47,
+    "most": 20.27,
     "came": "6445302 8c5d49c0ee1b9642"
    },
-   "times": 1.518
+   "times": 1.566
   },
   {
    "group": "job",
@@ -207,18 +208,18 @@
    "option": "jpg",
    "file": "photo.png",
    "bloodtray": {
-    "ms": 170.3,
-    "least": 161,
-    "most": 195.4,
+    "ms": 173,
+    "least": 166,
+    "most": 181.2,
     "came": "4037281 bytes"
    },
    "quant": {
-    "ms": 7654,
-    "least": 7571,
-    "most": 8526,
+    "ms": 7548,
+    "least": 7436,
+    "most": 7679,
     "came": "4037251 bytes"
    },
-   "times": 44.94
+   "times": 43.63
   },
   {
    "group": "job",
@@ -226,18 +227,18 @@
    "option": "png",
    "file": "photo.jpg",
    "bloodtray": {
-    "ms": 156.8,
-    "least": 147.5,
-    "most": 162.7,
+    "ms": 150,
+    "least": 145.4,
+    "most": 2414,
     "came": "18907981 bytes"
    },
    "quant": {
-    "ms": 174.3,
-    "least": 171.3,
-    "most": 230.8,
+    "ms": 243.5,
+    "least": 167.7,
+    "most": 286.4,
     "came": "18634763 bytes"
    },
-   "times": 1.112
+   "times": 1.623
   },
   {
    "group": "job",
@@ -245,18 +246,18 @@
    "option": "webp",
    "file": "photo.jpg",
    "bloodtray": {
-    "ms": 127.8,
-    "least": 126,
-    "most": 131.3,
+    "ms": 144.9,
+    "least": 136.1,
+    "most": 1540,
     "came": "13742534 bytes"
    },
    "quant": {
-    "ms": 164.1,
-    "least": 160.8,
-    "most": 166.6,
+    "ms": 162.3,
+    "least": 154.9,
+    "most": 186.2,
     "came": "14656976 bytes"
    },
-   "times": 1.284
+   "times": 1.12
   },
   {
    "group": "job",
@@ -264,18 +265,18 @@
    "option": "1280",
    "file": "photo.jpg",
    "bloodtray": {
-    "ms": 105,
-    "least": 102.1,
-    "most": 108.8,
+    "ms": 112.7,
+    "least": 107.7,
+    "most": 125.9,
     "came": "2423057 bytes"
    },
    "quant": {
-    "ms": 289.3,
-    "least": 280.8,
-    "most": 318.2,
+    "ms": 290.4,
+    "least": 280.7,
+    "most": 326.1,
     "came": "2650802 bytes"
    },
-   "times": 2.755
+   "times": 2.577
   },
   {
    "group": "job",
@@ -283,18 +284,18 @@
    "option": "75",
    "file": "photo.jpg",
    "bloodtray": {
-    "ms": 135.2,
-    "least": 129.7,
-    "most": 436.9,
+    "ms": 132.5,
+    "least": 126.5,
+    "most": 141.8,
     "came": "1747810 bytes"
    },
    "quant": {
-    "ms": 3476,
-    "least": 3438,
-    "most": 3668,
+    "ms": 3389,
+    "least": 3358,
+    "most": 3504,
     "came": "1752182 bytes"
    },
-   "times": 25.71
+   "times": 25.58
   },
   {
    "group": "job",
@@ -302,18 +303,18 @@
    "option": "square",
    "file": "photo.jpg",
    "bloodtray": {
-    "ms": 144.3,
-    "least": 132,
-    "most": 151.1,
+    "ms": 141.8,
+    "least": 136.6,
+    "most": 158.1,
     "came": "14344045 bytes"
    },
    "quant": {
-    "ms": 156.4,
-    "least": 153.2,
-    "most": 159.4,
+    "ms": 152.5,
+    "least": 149.4,
+    "most": 156.1,
     "came": "14327324 bytes"
    },
-   "times": 1.084
+   "times": 1.075
   },
   {
    "group": "job",
@@ -321,18 +322,18 @@
    "option": "right",
    "file": "photo.jpg",
    "bloodtray": {
-    "ms": 165.4,
-    "least": 164,
-    "most": 171.1,
+    "ms": 170.1,
+    "least": 159.9,
+    "most": 199.6,
     "came": "18922723 bytes"
    },
    "quant": {
-    "ms": 223.2,
-    "least": 217.4,
-    "most": 230.1,
+    "ms": 231.1,
+    "least": 219.1,
+    "most": 342,
     "came": "18673893 bytes"
    },
-   "times": 1.349
+   "times": 1.359
   },
   {
    "group": "job",
@@ -340,18 +341,18 @@
    "option": "gray",
    "file": "photo.jpg",
    "bloodtray": {
-    "ms": 113.6,
-    "least": 104.2,
-    "most": 127.4,
+    "ms": 108.7,
+    "least": 105.9,
+    "most": 115.9,
     "came": "9746550 bytes"
    },
    "quant": {
-    "ms": 130.7,
-    "least": 126.8,
-    "most": 139.3,
+    "ms": 128.6,
+    "least": 125.5,
+    "most": 151.8,
     "came": "6173113 bytes"
    },
-   "times": 1.151
+   "times": 1.183
   },
   {
    "group": "job",
@@ -359,18 +360,18 @@
    "option": "warm",
    "file": "photo.jpg",
    "bloodtray": {
-    "ms": 162.2,
-    "least": 153.4,
-    "most": 164.8,
+    "ms": 164.5,
+    "least": 158.9,
+    "most": 164.6,
     "came": "19236527 bytes"
    },
    "quant": {
-    "ms": 377.5,
-    "least": 370.9,
-    "most": 396.1,
+    "ms": 370.2,
+    "least": 365.4,
+    "most": 374.4,
     "came": "18550776 bytes"
    },
-   "times": 2.327
+   "times": 2.25
   },
   {
    "group": "job",
@@ -378,18 +379,18 @@
    "option": "negative",
    "file": "photo.jpg",
    "bloodtray": {
-    "ms": 153,
-    "least": 149.1,
+    "ms": 155.7,
+    "least": 147.4,
     "most": 163.3,
     "came": "18909075 bytes"
    },
    "quant": {
-    "ms": 185.9,
-    "least": 181.3,
-    "most": 188.8,
+    "ms": 179.7,
+    "least": 177.8,
+    "most": 189,
     "came": "18633302 bytes"
    },
-   "times": 1.215
+   "times": 1.154
   },
   {
    "group": "job",
@@ -397,18 +398,18 @@
    "option": "5",
    "file": "photo.jpg",
    "bloodtray": {
-    "ms": 209.1,
-    "least": 200.2,
-    "most": 483,
+    "ms": 198.1,
+    "least": 194,
+    "most": 204.8,
     "came": "8365430 bytes"
    },
    "quant": {
-    "ms": 653.7,
-    "least": 627.3,
-    "most": 658.9,
+    "ms": 646.8,
+    "least": 623.1,
+    "most": 650.5,
     "came": "8385548 bytes"
    },
-   "times": 3.126
+   "times": 3.265
   },
   {
    "group": "job",
@@ -416,18 +417,18 @@
    "option": "2",
    "file": "photo.jpg",
    "bloodtray": {
-    "ms": 212.9,
-    "least": 206.7,
-    "most": 236,
+    "ms": 204.5,
+    "least": 200.4,
+    "most": 209.1,
     "came": "21812125 bytes"
    },
    "quant": {
-    "ms": 623.9,
-    "least": 593.3,
-    "most": 680.3,
+    "ms": 575.8,
+    "least": 575,
+    "most": 585.7,
     "came": "21750362 bytes"
    },
-   "times": 2.93
+   "times": 2.816
   },
   {
    "group": "job",
@@ -435,18 +436,18 @@
    "option": "12",
    "file": "photo.jpg",
    "bloodtray": {
-    "ms": 94.6,
-    "least": 93.08,
-    "most": 96.85,
+    "ms": 93.03,
+    "least": 91.94,
+    "most": 99.65,
     "came": "324763 bytes"
    },
    "quant": {
-    "ms": 324.4,
-    "least": 320.5,
-    "most": 328.9,
+    "ms": 320.2,
+    "least": 317.8,
+    "most": 350.2,
     "came": "471290 bytes"
    },
-   "times": 3.429
+   "times": 3.442
   },
   {
    "group": "job",
@@ -454,18 +455,18 @@
    "option": "512",
    "file": "photo.jpg",
    "bloodtray": {
-    "ms": 96.62,
-    "least": 92.34,
-    "most": 106,
+    "ms": 94.09,
+    "least": 92.04,
+    "most": 94.99,
     "came": "592869 bytes"
    },
    "quant": {
-    "ms": 208.4,
-    "least": 201,
-    "most": 216.3,
+    "ms": 198.1,
+    "least": 192.1,
+    "most": 214.5,
     "came": "614713 bytes"
    },
-   "times": 2.157
+   "times": 2.105
   },
   {
    "group": "job",
@@ -473,18 +474,18 @@
    "option": "16",
    "file": "photo.jpg",
    "bloodtray": {
-    "ms": 176.1,
-    "least": 172.3,
-    "most": 1175,
+    "ms": 160.8,
+    "least": 156.8,
+    "most": 177.3,
     "came": "18946527 bytes"
    },
    "quant": {
-    "ms": 493.7,
-    "least": 261.3,
-    "most": 559.4,
+    "ms": 259.3,
+    "least": 250.4,
+    "most": 1111,
     "came": "21605009 bytes"
    },
-   "times": 2.804
+   "times": 1.613
   },
   {
    "group": "job",
@@ -492,18 +493,18 @@
    "option": "",
    "file": "https://bloodtray.pranshubasak.site",
    "bloodtray": {
-    "ms": 5.622,
-    "least": 4.684,
-    "most": 50.26,
+    "ms": 5.407,
+    "least": 4.938,
+    "most": 109.3,
     "came": "6405 bytes"
    },
    "quant": {
-    "ms": 6.371,
-    "least": 5.317,
-    "most": 16.51,
+    "ms": 5.938,
+    "least": 5.444,
+    "most": 6.671,
     "came": "7645 bytes"
    },
-   "times": 1.133
+   "times": 1.098
   },
   {
    "group": "job",
@@ -511,18 +512,18 @@
    "option": "fast",
    "file": "clip.mp4",
    "bloodtray": {
-    "ms": 1175,
-    "least": 1150,
-    "most": 1254,
+    "ms": 1143,
+    "least": 1132,
+    "most": 1196,
     "came": "1681760 bytes"
    },
    "quant": {
-    "ms": 1815,
-    "least": 1814,
-    "most": 1968,
+    "ms": 1818,
+    "least": 1815,
+    "most": 1978,
     "came": "1676958 bytes"
    },
-   "times": 1.545
+   "times": 1.591
   },
   {
    "group": "job",
@@ -530,18 +531,18 @@
    "option": "30",
    "file": "clip.mp4",
    "bloodtray": {
-    "ms": 1833,
-    "least": 1794,
-    "most": 1926,
+    "ms": 1766,
+    "least": 1748,
+    "most": 1906,
     "came": "1811429 bytes"
    },
    "quant": {
-    "ms": 3021,
-    "least": 3019,
-    "most": 3320,
+    "ms": 3032,
+    "least": 3022,
+    "most": 3174,
     "came": "1812000 bytes"
    },
-   "times": 1.648
+   "times": 1.717
   },
   {
    "group": "job",
@@ -549,18 +550,18 @@
    "option": "720",
    "file": "clip.mp4",
    "bloodtray": {
-    "ms": 1244,
-    "least": 1175,
-    "most": 1279,
+    "ms": 1223,
+    "least": 1179,
+    "most": 1326,
     "came": "2150014 bytes"
    },
    "quant": {
-    "ms": 1675,
-    "least": 1666,
-    "most": 1974,
+    "ms": 1668,
+    "least": 1665,
+    "most": 1677,
     "came": "2151240 bytes"
    },
-   "times": 1.346
+   "times": 1.364
   },
   {
    "group": "job",
@@ -568,18 +569,18 @@
    "option": "right",
    "file": "clip.mp4",
    "bloodtray": {
-    "ms": 1586,
-    "least": 1554,
-    "most": 1639,
+    "ms": 1552,
+    "least": 1508,
+    "most": 1663,
     "came": "1742203 bytes"
    },
    "quant": {
-    "ms": 2873,
-    "least": 2720,
-    "most": 2877,
+    "ms": 2874,
+    "least": 2719,
+    "most": 2884,
     "came": "1742533 bytes"
    },
-   "times": 1.811
+   "times": 1.852
   },
   {
    "group": "job",
@@ -587,18 +588,18 @@
    "option": "square",
    "file": "clip.mp4",
    "bloodtray": {
-    "ms": 1074,
-    "least": 1049,
-    "most": 1230,
+    "ms": 1166,
+    "least": 1059,
+    "most": 1741,
     "came": "1292313 bytes"
    },
    "quant": {
-    "ms": 1820,
-    "least": 1816,
-    "most": 2120,
+    "ms": 1830,
+    "least": 1815,
+    "most": 2122,
     "came": "1286755 bytes"
    },
-   "times": 1.695
+   "times": 1.569
   },
   {
    "group": "job",
@@ -606,18 +607,18 @@
    "option": "2",
    "file": "clip.mp4",
    "bloodtray": {
-    "ms": 2935,
-    "least": 2828,
-    "most": 3380,
+    "ms": 3141,
+    "least": 2977,
+    "most": 3185,
     "came": "3523875 bytes"
    },
    "quant": {
-    "ms": 5278,
-    "least": 4976,
-    "most": 5282,
+    "ms": 5580,
+    "least": 5430,
+    "most": 6033,
     "came": "3523375 bytes"
    },
-   "times": 1.798
+   "times": 1.777
   },
   {
    "group": "job",
@@ -625,18 +626,18 @@
    "option": "",
    "file": "clip.mp4",
    "bloodtray": {
-    "ms": 1520,
-    "least": 1495,
-    "most": 1629,
+    "ms": 1603,
+    "least": 1599,
+    "most": 1705,
     "came": "1713951 bytes"
    },
    "quant": {
-    "ms": 2572,
-    "least": 2567,
-    "most": 2729,
+    "ms": 2722,
+    "least": 2719,
+    "most": 2875,
     "came": "1714496 bytes"
    },
-   "times": 1.692
+   "times": 1.698
   },
   {
    "group": "job",
@@ -644,18 +645,18 @@
    "option": "",
    "file": "clip.mp4",
    "bloodtray": {
-    "ms": 1515,
-    "least": 1450,
-    "most": 1564,
+    "ms": 1636,
+    "least": 1533,
+    "most": 1703,
     "came": "1578370 bytes"
    },
    "quant": {
-    "ms": 1522,
-    "least": 1518,
-    "most": 1671,
+    "ms": 1675,
+    "least": 1672,
+    "most": 1828,
     "came": "1578370 bytes"
    },
-   "times": 1.005
+   "times": 1.024
   },
   {
    "group": "job",
@@ -663,18 +664,18 @@
    "option": "28",
    "file": "clip.mp4",
    "bloodtray": {
-    "ms": 1471,
-    "least": 1441,
-    "most": 1537,
+    "ms": 1643,
+    "least": 1573,
+    "most": 1686,
     "came": "919243 bytes"
    },
    "quant": {
-    "ms": 1969,
-    "least": 1965,
-    "most": 2127,
+    "ms": 2123,
+    "least": 2119,
+    "most": 2276,
     "came": "917830 bytes"
    },
-   "times": 1.339
+   "times": 1.292
   },
   {
    "group": "job",
@@ -682,18 +683,18 @@
    "option": "3",
    "file": "clip.mp4",
    "bloodtray": {
-    "ms": 1245,
-    "least": 1238,
-    "most": 1262,
+    "ms": 1360,
+    "least": 1341,
+    "most": 1372,
     "came": "6462594 bytes"
    },
    "quant": {
-    "ms": 1365,
-    "least": 1362,
+    "ms": 1364,
+    "least": 1364,
     "most": 1367,
     "came": "6462594 bytes"
    },
-   "times": 1.096
+   "times": 1.003
   },
   {
    "group": "job",
@@ -701,18 +702,18 @@
    "option": "2",
    "file": "clip.mp4",
    "bloodtray": {
-    "ms": 323.3,
-    "least": 318.1,
-    "most": 329.2,
+    "ms": 339.3,
+    "least": 327.4,
+    "most": 343.5,
     "came": "2515454 bytes"
    },
    "quant": {
-    "ms": 462.9,
-    "least": 309.9,
-    "most": 466.8,
+    "ms": 464.9,
+    "least": 461.3,
+    "most": 466.3,
     "came": "2515454 bytes"
    },
-   "times": 1.432
+   "times": 1.37
   },
   {
    "group": "job",
@@ -720,18 +721,18 @@
    "option": "16",
    "file": "speech.wav",
    "bloodtray": {
-    "ms": 1797,
-    "least": 1776,
-    "most": 1832,
+    "ms": 1954,
+    "least": 1922,
+    "most": 2084,
     "came": "582476 bytes"
    },
    "quant": {
-    "ms": 1816,
-    "least": 1814,
-    "most": 1966,
+    "ms": 1967,
+    "least": 1966,
+    "most": 2117,
     "came": "582476 bytes"
    },
-   "times": 1.011
+   "times": 1.007
   },
   {
    "group": "job",
@@ -739,18 +740,18 @@
    "option": "12",
    "file": "speech.wav",
    "bloodtray": {
-    "ms": 481.9,
-    "least": 470.4,
-    "most": 498.9,
+    "ms": 506.4,
+    "least": 496.7,
+    "most": 511.1,
     "came": "240068 bytes"
    },
    "quant": {
-    "ms": 612.1,
-    "least": 611.7,
-    "most": 614.9,
+    "ms": 613.1,
+    "least": 611.1,
+    "most": 614,
     "came": "240068 bytes"
    },
-   "times": 1.27
+   "times": 1.211
   },
   {
    "group": "job",
@@ -758,18 +759,18 @@
    "option": "mix",
    "file": "speech.wav",
    "bloodtray": {
-    "ms": 216.3,
-    "least": 211,
-    "most": 225.5,
+    "ms": 242.2,
+    "least": 230.1,
+    "most": 295.1,
     "came": "255812 bytes"
    },
    "quant": {
-    "ms": 311.2,
-    "least": 309.6,
-    "most": 334.4,
+    "ms": 315,
+    "least": 311.9,
+    "most": 316.9,
     "came": "255812 bytes"
    },
-   "times": 1.439
+   "times": 1.301
   },
   {
    "group": "job",
@@ -777,18 +778,18 @@
    "option": "fast",
    "file": "speech.wav",
    "bloodtray": {
-    "ms": 279.1,
-    "least": 276.7,
-    "most": 280.4,
+    "ms": 289.7,
+    "least": 279.8,
+    "most": 304.2,
     "came": "273476 bytes"
    },
    "quant": {
-    "ms": 311.8,
-    "least": 309.9,
-    "most": 312.9,
+    "ms": 313.8,
+    "least": 311.3,
+    "most": 316.3,
     "came": "273476 bytes"
    },
-   "times": 1.117
+   "times": 1.083
   },
   {
    "group": "job",
@@ -796,18 +797,18 @@
    "option": "6",
    "file": "speech.wav",
    "bloodtray": {
-    "ms": 373.7,
-    "least": 366.8,
-    "most": 399.2,
+    "ms": 384.8,
+    "least": 371.7,
+    "most": 387.3,
     "came": "427412 bytes"
    },
    "quant": {
-    "ms": 461.7,
-    "least": 461.1,
-    "most": 466.1,
+    "ms": 464.4,
+    "least": 462.1,
+    "most": 466.3,
     "came": "427412 bytes"
    },
-   "times": 1.235
+   "times": 1.207
   },
   {
    "group": "job",
@@ -815,18 +816,18 @@
    "option": "2",
    "file": "speech.wav",
    "bloodtray": {
-    "ms": 345.5,
-    "least": 337.1,
-    "most": 394.6,
+    "ms": 350.6,
+    "least": 343.8,
+    "most": 363.8,
     "came": "356204 bytes"
    },
    "quant": {
-    "ms": 462.9,
-    "least": 459.8,
-    "most": 465.1,
+    "ms": 464.4,
+    "least": 463.7,
+    "most": 464.8,
     "came": "356204 bytes"
    },
-   "times": 1.34
+   "times": 1.325
   },
   {
    "group": "job",
@@ -834,18 +835,18 @@
    "option": "40",
    "file": "speech.wav",
    "bloodtray": {
-    "ms": 338.4,
-    "least": 335.2,
-    "most": 339,
+    "ms": 343.5,
+    "least": 341.7,
+    "most": 349.5,
     "came": "357092 bytes"
    },
    "quant": {
-    "ms": 461.1,
-    "least": 460.3,
-    "most": 464.1,
+    "ms": 462.2,
+    "least": 460.9,
+    "most": 467.7,
     "came": "357092 bytes"
    },
-   "times": 1.363
+   "times": 1.346
   },
   {
    "group": "job",
@@ -853,18 +854,18 @@
    "option": "150",
    "file": "speech.wav",
    "bloodtray": {
-    "ms": 370.1,
-    "least": 360.8,
-    "most": 372.5,
+    "ms": 376.8,
+    "least": 371.7,
+    "most": 382,
     "came": "468068 bytes"
    },
    "quant": {
-    "ms": 462.2,
-    "least": 459.9,
+    "ms": 464.1,
+    "least": 460.6,
     "most": 464.3,
     "came": "468068 bytes"
    },
-   "times": 1.249
+   "times": 1.232
   },
   {
    "group": "job",
@@ -872,18 +873,18 @@
    "option": "mp3",
    "file": "clip.mp4",
    "bloodtray": {
-    "ms": 153.2,
-    "least": 147.4,
-    "most": 160.3,
+    "ms": 162.9,
+    "least": 156.7,
+    "most": 169,
     "came": "63075 bytes"
    },
    "quant": {
-    "ms": 161.8,
-    "least": 158.7,
-    "most": 166,
+    "ms": 162.1,
+    "least": 159.9,
+    "most": 313.4,
     "came": "63075 bytes"
    },
-   "times": 1.056
+   "times": 0.9951
   },
   {
    "group": "twins",
@@ -891,18 +892,18 @@
    "option": "",
    "file": "twins",
    "bloodtray": {
-    "ms": 130.3,
-    "least": 122.2,
-    "most": 157.2,
+    "ms": 126,
+    "least": 118.9,
+    "most": 133.2,
     "came": "2000 files 500 groups"
    },
    "quant": {
-    "ms": 217,
-    "least": 192.7,
-    "most": 245.6,
+    "ms": 229.6,
+    "least": 217.1,
+    "most": 252,
     "came": "2000 files 500 groups"
    },
-   "times": 1.665
+   "times": 1.822
   },
   {
    "group": "scan",
@@ -910,18 +911,18 @@
    "option": "",
    "file": "site/node_modules",
    "bloodtray": {
-    "ms": 54.42,
-    "least": 51.11,
-    "most": 64.97,
-    "came": "46806 items 931411947 bytes"
+    "ms": 64.31,
+    "least": 62.11,
+    "most": 68.36,
+    "came": "46834 items 931688821 bytes"
    },
    "quant": {
-    "ms": 77.79,
-    "least": 66.09,
-    "most": 84.89,
-    "came": "46806 items 931411947 bytes"
+    "ms": 87.38,
+    "least": 72.07,
+    "most": 92.75,
+    "came": "46834 items 931688821 bytes"
    },
-   "times": 1.429
+   "times": 1.359
   }
  ]
 }
