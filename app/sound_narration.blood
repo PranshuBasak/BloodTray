@@ -1,0 +1,319 @@
+namespace traylit.app
+
+// The page that records speech for a video: a bar that shows how loud it is, a gain that Traylit can choose,
+// the noise filter and the leveler, and the recording. The microphone is open while the page is in sight, as
+// the bar shows, and as long as a recording goes on.
+
+pub struct NarrationState {
+    pub mic: str = "",
+    /// In half decibels.
+    pub gain: i64 = 0,
+    pub hush: bool = true,
+    pub low_cut: bool = true,
+    pub leveler: bool = true,
+    pub loaded: bool = false,
+    /// The microphone is open.
+    pub open: bool = false,
+    pub level: f32 = 0.0,
+    /// Until this turn of the loop the bar says that it was too loud.
+    pub clipped: u64 = 0,
+    /// How long the recording is, in seconds, while there is one. The first answer has still to come if it is
+    /// `starting`.
+    pub recording: Option<f64> = .None,
+    pub starting: bool = false,
+    /// For how many more seconds the user is to speak, for the gain.
+    pub tuning: Option<u64> = .None,
+    pub last: Option<traylit.engine.Entry> = .None,
+    pub note: Option<NarrationNote> = .None,
+}
+
+/// What the page says about what happened last.
+@derive(Copy)
+pub enum NarrationNote {
+    Tuned(traylit.sound.Tuned),
+    NotHeard,
+    Broken(traylit.sound.Trouble),
+    /// The file could not be written.
+    NoFile,
+    /// The drive was too slow, and a part is missing.
+    Gaps,
+    /// A recording from a run that broke off was saved.
+    Mended,
+    Recycled,
+    NotRecycled,
+}
+
+pub enum NarrationMsg {
+    Hush(bool),
+    LowCut(bool),
+    Leveler(bool),
+    Tune,
+    Record,
+    Stop,
+    Play,
+    Reveal,
+    Recycle,
+    /// The worker: how it stands, the seconds recorded, and those left to speak.
+    Heard { live: SoundLive, recorded: Option<f64>, left: Option<u64> },
+    TuneDone(Option<traylit.sound.Tuned>),
+    /// The recording has ended: where it is, or none if there is no file. With what is to be said about it.
+    Saved(Option<traylit.engine.Entry>, Option<NarrationNote>),
+    RecycleDone(bool),
+}
+
+/// For how many turns of the loop the bar says that it was too loud: two seconds.
+priv const NARRATION_CLIP_TURNS: u64 = 40
+
+priv fn narration_care(s: State) -> traylit.sound.Care {
+    let n = s.sound.narration
+    traylit.sound.Care { gain: n.gain.to_f32() / 2.0, hush: n.hush, low_cut: n.low_cut, leveler: n.leveler }
+}
+
+/// The settings of the recording were changed: they are kept, and hold at once.
+priv fn narration_cared(mut s: State) -> Vec<Ask> {
+    let n = s.sound.narration
+    let kept: Vec<(str, str)> = [("narration.gain", "${n.gain}"), ("narration.denoise", "${n.hush}"), ("narration.lowcut", "${n.low_cut}"), ("narration.leveler", "${n.leveler}")]
+    for (name, value) in kept {
+        s.prefs.options.insert(name.clone(), value.clone())
+    }
+    let asks: Vec<Ask> = [.SavePrefs]
+    if s.sound.narration.open {
+        asks.push(.Sound(.NarrationCare(narration_care(s))))
+    }
+    asks
+}
+
+/// The devices are known. If the page is in sight, the microphone is opened.
+priv fn narration_listed(mut s: State) -> Vec<Ask> {
+    if !s.sound.narration.loaded {
+        s.sound.narration.loaded = true
+        s.sound.narration.mic = s.prefs.options.lookup("narration.microphone") ?? ""
+        s.sound.narration.gain = sound_kept(s, "narration.gain", 0, -40, 60)
+        s.sound.narration.hush = s.prefs.options.lookup("narration.denoise") != .Some("false")
+        s.sound.narration.low_cut = s.prefs.options.lookup("narration.lowcut") != .Some("false")
+        s.sound.narration.leveler = s.prefs.options.lookup("narration.leveler") != .Some("false")
+    }
+    if s.sound.narration.recording.is_some() {
+        return []
+    }
+    let asks: Vec<Ask> = []
+    if !sound_has(s.sound.inputs, s.sound.narration.mic) {
+        asks.append_move(close_narration(mut s))
+        s.sound.narration.mic = if s.sound.inputs.is_empty() { "" } else { s.sound.inputs[0].id.clone() }
+    }
+    asks.append_move(open_narration(mut s))
+    asks
+}
+
+priv fn open_narration(mut s: State) -> Vec<Ask> {
+    if s.sound.here != "narration" || s.sound.narration.open || s.sound.narration.mic.is_empty() {
+        return []
+    }
+    s.sound.narration.open = true
+    s.sound.narration.level = 0.0
+    [.Sound(.Narrate(s.sound.narration.mic.clone(), narration_care(s), results_folder(s)))]
+}
+
+priv fn close_narration(mut s: State) -> Vec<Ask> {
+    s.sound.narration.tuning = .None
+    s.sound.narration.level = 0.0
+    s.sound.narration.recording = .None
+    s.sound.narration.starting = false
+    if std.mem.replace(mut s.sound.narration.open, false) { [.Sound(.StopNarrating)] } else { [] }
+}
+
+/// The page goes out of sight. A recording goes on.
+priv fn leave_narration(mut s: State) -> Vec<Ask> {
+    if s.sound.narration.recording.is_some() { [] } else { close_narration(mut s) }
+}
+
+priv fn pick_narration_mic(mut s: State, id: str) -> Vec<Ask> {
+    if s.sound.narration.recording.is_some() || id == s.sound.narration.mic {
+        return []
+    }
+    let asks = close_narration(mut s)
+    s.sound.narration.mic = id.clone()
+    s.sound.narration.note = .None
+    asks.append_move(sound_keep(mut s, "narration.microphone", id))
+    asks.append_move(open_narration(mut s))
+    asks
+}
+
+priv fn update_narration(mut s: State, move msg: NarrationMsg) -> Vec<Ask> {
+    match move msg {
+        .Hush(yes) => {
+            s.sound.narration.hush = yes
+            narration_cared(mut s)
+        }
+        .LowCut(yes) => {
+            s.sound.narration.low_cut = yes
+            narration_cared(mut s)
+        }
+        .Leveler(yes) => {
+            s.sound.narration.leveler = yes
+            narration_cared(mut s)
+        }
+        .Tune => {
+            let n = s.sound.narration
+            if !n.open || n.recording.is_some() || n.tuning.is_some() {
+                return []
+            }
+            s.sound.narration.tuning = .Some(NARRATION_TUNE_SECONDS)
+            s.sound.narration.note = .None
+            [.Sound(.Tune)]
+        }
+        .Record => {
+            let n = s.sound.narration
+            if !n.open || n.recording.is_some() || n.tuning.is_some() {
+                return []
+            }
+            s.sound.narration.recording = .Some(0.0)
+            s.sound.narration.starting = true
+            s.sound.narration.note = .None
+            [.Sound(.Record)]
+        }
+        .Stop => if s.sound.narration.recording.is_some() { [.Sound(.StopRecording)] } else { [] },
+        .Play => if s.sound.narration.last is .Some(entry) { [.OpenFile(entry.path.clone())] } else { [] },
+        .Reveal => if s.sound.narration.last is .Some(entry) { [.Reveal(entry.path.clone())] } else { [] },
+        .Recycle => if s.sound.narration.last is .Some(entry) { [.Sound(.Recycle(entry.clone(), results_folder(s)))] } else { [] },
+        .Heard { live, recorded, left } => narration_heard(mut s, live, recorded, left),
+        .TuneDone(found) => {
+            s.sound.narration.tuning = .None
+            let .Some(tuned) = found else {
+                s.sound.narration.note = .Some(.NotHeard)
+                return []
+            }
+            s.sound.narration.gain = std.f32.round(tuned.gain * 2.0).to_i64()
+            s.sound.narration.hush = s.sound.narration.hush || tuned.noisy
+            s.sound.narration.low_cut = true
+            s.sound.narration.leveler = true
+            s.sound.narration.note = .Some(.Tuned(tuned))
+            narration_cared(mut s)
+        }
+        .Saved(entry, note) => {
+            s.sound.narration.recording = .None
+            s.sound.narration.starting = false
+            if entry.is_some() {
+                s.sound.narration.last = entry.clone()
+            }
+            if note.is_some() {
+                s.sound.narration.note = note
+            }
+            // It may have gone on only for the recording.
+            if s.sound.here == "narration" { [] } else { close_narration(mut s) }
+        }
+        .RecycleDone(yes) => {
+            if yes {
+                s.sound.narration.last = .None
+            }
+            s.sound.narration.note = .Some(if yes { .Recycled } else { .NotRecycled })
+            []
+        }
+    }
+}
+
+priv fn narration_heard(mut s: State, live: SoundLive, recorded: Option<f64>, left: Option<u64>) -> Vec<Ask> {
+    if !s.sound.narration.open {
+        return []
+    }
+    let before = s.sound.narration.level
+    s.sound.narration.level = if live.peak > before { live.peak } else { before * 0.9 + live.peak * 0.1 }
+    if live.peak > 0.89 {
+        s.sound.narration.clipped = s.sound.turns + NARRATION_CLIP_TURNS
+    }
+    if recorded.is_some() && s.sound.narration.recording.is_some() {
+        s.sound.narration.recording = recorded
+        s.sound.narration.starting = false
+    }
+    if s.sound.narration.tuning.is_some() && left.is_some() {
+        s.sound.narration.tuning = left
+    }
+    match live.standing {
+        .Starts | .Goes => [],
+        .Ended => close_narration(mut s),
+        .Broken(why) => {
+            s.sound.narration.note = .Some(.Broken(why))
+            let went_on = s.sound.narration.recording.is_some()
+            let asks = close_narration(mut s)
+            if went_on && s.sound.here != "narration" {
+                asks.push(.Notify(title_of(s, "narration"), sound_trouble_words(why, s.prefs.en)))
+            }
+            asks
+        }
+    }
+}
+
+/// What the page says about `note`, and whether it is good news.
+priv fn narration_words(note: NarrationNote, en: bool) -> (str, bool) {
+    match note {
+        .Tuned(t) => {
+            let (voice, noise, gain) = (std.f32.round(t.voice).to_i64(), std.f32.round(t.noise).to_i64(), traylit.core.show_f64(t.gain.to_f64()))
+            let sign = if t.gain > 0.0 { "+" } else { "" }
+            let quiet = if t.gain >= 30.0 { tr(en, " Mikrofon je velmi tichý, zvyš ho v nástroji Mikrofon.", " The microphone is very quiet. Raise it in the Microphone tool.") } else { "" }
+            ("${tr(en, "Hlas", "Voice")} $voice dB, ${tr(en, "šum", "noise")} $noise dB. ${tr(en, "Zesílení", "Gain set to")} $sign$gain dB.$quiet", true)
+        }
+        .NotHeard => (tr(en, "Hlas nebyl slyšet. Mluv normálně blíž k mikrofonu a zkus to znovu.", "No clear voice detected. Speak normally closer to the microphone and try again."), false),
+        .Broken(why) => (sound_trouble_words(why, en), false),
+        .NoFile => (tr(en, "Záznam se nepodařilo uložit. Zkontroluj výstupní složku a volné místo na disku.", "The recording could not be saved. Check the output folder and the free space on the drive."), false),
+        .Gaps => (tr(en, "Disk nestíhal a část záznamu chybí. Zkus jinou výstupní složku.", "The drive was too slow and a part of the recording is missing. Try another output folder."), false),
+        .Mended => (tr(en, "Našel se záznam z minula, který se nestihl dokončit. Je uložený.", "A recording from last time that was cut off has been saved."), true),
+        .Recycled => (tr(en, "Záznam je v koši.", "The take is in the Recycle Bin."), true),
+        .NotRecycled => (tr(en, "Záznam se nepodařilo přesunout do koše. Smaž ho v Průzkumníku.", "The take could not be moved to the Recycle Bin. Delete it in Explorer."), false),
+    }
+}
+
+/// Minutes and seconds.
+priv fn narration_time(seconds: f64) -> str {
+    let whole = seconds.to_u64()
+    let rest = whole % 60
+    "${whole / 60}:${if rest < 10 { "0" } else { "" }}$rest"
+}
+
+priv fn draw_narration(s: State, mut v: ui.View<Msg>, compact: bool, width: f32) {
+    let en = s.prefs.en
+    let n = s.sound.narration
+    let recording = n.recording.is_some()
+    if s.sound.listed && s.sound.inputs.is_empty() {
+        sound_note(mut v, "no mic", tr(en, "Mikrofon nenalezen. Připoj ho a zkus to znovu.", "No microphone detected. Connect one and try again."), alarm(), compact)
+        action(mut v, "again", tr(en, "Obnovit", "Refresh"), .Plain, true, if compact { 30.0 } else { 36.0 }, compact, .Sound(.Refresh))
+    } else {
+        draw_sound_device(s, mut v, "narration", tr(en, "Mikrofon", "Microphone"), n.mic, s.sound.inputs, "", compact, width)
+    }
+    draw_sound_meter(s, mut v, n.level, s.sound.turns < n.clipped, compact, width)
+    draw_sound_number(s, mut v, .NarrationGain, tr(en, "Zesílení", "Gain"), compact, width)
+    v.row("care", ui.Box { gap: 6.0 }) { mut v =>
+        sound_switch(s, mut v, "hush", tr(en, "Bez šumu", "Denoise"), n.hush, compact, .Sound(.Narration(.Hush(!n.hush))))
+        sound_switch(s, mut v, "low cut", tr(en, "Bez hučení", "Low cut"), n.low_cut, compact, .Sound(.Narration(.LowCut(!n.low_cut))))
+        sound_switch(s, mut v, "leveler", tr(en, "Vyrovnat", "Leveler"), n.leveler, compact, .Sound(.Narration(.Leveler(!n.leveler))))
+    }
+    let height = button_height(compact)
+    v.row("buttons", ui.Box { gap: BUTTON_GAP }) { mut v =>
+        let tune = if n.tuning is .Some(left) { "${tr(en, "Mluv normálně", "Speak normally")} · $left s" } else { tr(en, "Doladit automaticky", "Auto-tune") }
+        action(mut v, "tune", tune, .Plain, n.open && !recording && n.tuning.is_none(), height, compact, .Sound(.Narration(.Tune)))
+        if n.recording is .Some(seconds) {
+            action(mut v, "stop", "${tr(en, "Zastavit", "Stop")} · ${narration_time(seconds)}", .Primary, !n.starting, height, compact, .Sound(.Narration(.Stop)))
+        } else {
+            action(mut v, "record", tr(en, "Nahrát", "Record"), .Primary, n.open && n.tuning.is_none(), height, compact, .Sound(.Narration(.Record)))
+        }
+    }
+    if n.note is .Some(note) {
+        let (words, fine) = narration_words(note, en)
+        sound_note(mut v, "note", words, if fine { good() } else { alarm() }, compact)
+    }
+    if n.last is .Some(entry) {
+        let font = regular(body_size(compact))
+        let st = text_style(mut v, font, muted())
+        let name = fit(mut v, entry.name, font, width)
+        v.text("take", name, st)
+        v.row("take buttons", ui.Box { gap: CHOICE_GAP }) { mut v =>
+            let small: f32 = if compact { 30.0 } else { 36.0 }
+            action(mut v, "play", tr(en, "Přehrát", "Play"), .Plain, true, small, compact, .Sound(.Narration(.Play)))
+            action(mut v, "show", tr(en, "Ve složce", "Show in folder"), .Plain, true, small, compact, .Sound(.Narration(.Reveal)))
+            action(mut v, "delete", tr(en, "Do koše", "Recycle"), .Plain, true, small, compact, .Sound(.Narration(.Recycle)))
+        }
+    }
+    if recording {
+        sound_hint(mut v, "goes on", tr(en, "Nahrávání pokračuje i na jiných stránkách. Při ukončení Traylitu se záznam uloží.", "Recording goes on while other pages show. If you exit Traylit, the take is saved."), compact)
+    }
+    sound_hint(mut v, "hint", tr(en, "Mluv normálně. Ukazatel má končit v zelené zóně, plný znamená přebuzení. Mikrofon je otevřený, jen když je tahle stránka vidět nebo se nahrává. WAV 48 kHz vlož rovnou do střihu.", "Speak normally. The meter should end in the green zone; a full one means clipping. The microphone is only open while this page is in sight or a recording goes on. Drop the 48 kHz WAV straight into your editor."), compact)
+}

@@ -1,0 +1,268 @@
+namespace traylit.app
+
+// What the pages of the area "sound" share: lists of devices, sliders with a mark, boxes for numbers, switches
+// and the bar that shows how loud it is.
+
+/// What is louder than Windows alone.
+priv fn sound_gold() -> ui.Color {
+    rgb(255, 187, 94)
+}
+
+/// What Traylit adds to a microphone by itself.
+priv fn sound_blue() -> ui.Color {
+    rgb(161, 187, 255)
+}
+
+priv fn sound_note(mut v: ui.View<Msg>, key: str, words: str, color: ui.Color, compact: bool) {
+    let st = text_style(mut v, regular(body_size(compact)), color)
+    v.text(key, words, st)
+}
+
+priv fn sound_hint(mut v: ui.View<Msg>, key: str, words: str, compact: bool) {
+    let st = text_style(mut v, regular(if compact { 12.0 } else { 13.0 }), muted())
+    v.text(key, words, st)
+}
+
+/// Why something did not work, and what to do.
+priv fn sound_trouble_words(why: traylit.sound.Trouble, en: bool) -> str {
+    match why {
+        .DeviceGone => tr(en, "Zvukové zařízení není připojené. Připoj ho nebo vyber jiné.", "The audio device is not connected. Connect it or choose another."),
+        .NotAllowed => tr(en, "Windows nedovoluje aplikacím mikrofon. Povol ho v Nastavení → Soukromí a zabezpečení → Mikrofon.", "Windows keeps apps from the microphone. Allow it in Settings → Privacy & security → Microphone."),
+        .InUse => tr(en, "Zařízení má pro sebe jiný program. Zavři ho a zkus to znovu.", "Another program has the device for itself. Close it and try again."),
+        .NoBoost => tr(en, "Zesílení aplikace selhalo. Zůstává hlasitost Windows.", "App boost unavailable. Windows volume remains active."),
+        .Overlap => tr(en, "Nadřazený nebo podřízený proces už má zesílení.", "A parent or child process is already boosted."),
+        .Changed => tr(en, "Nastavení mikrofonu se změnilo. Zkontroluj hodnotu a potvrď ji znovu.", "Microphone settings changed. Check the value and reapply."),
+        .Failed(code) => "${tr(en, "Zvukové zařízení se nepodařilo použít.", "Could not use the audio device.")} (0x${sound_hex(code.to_u32())})",
+    }
+}
+
+priv fn sound_hex(n: u32) -> str {
+    let digits = "0123456789ABCDEF"
+    let out = ""
+    for i in 0u32..8 {
+        let at = ((n >> (28 - 4 * i)) & 15).to_u64()
+        out.push(digits[at..at + 1])
+    }
+    out
+}
+
+/// The same with a button that tries again.
+priv fn draw_sound_trouble(s: State, mut v: ui.View<Msg>, why: traylit.sound.Trouble, compact: bool) {
+    let en = s.prefs.en
+    sound_note(mut v, "trouble", sound_trouble_words(why, en), alarm(), compact)
+    action(mut v, "again", tr(en, "Obnovit", "Refresh"), .Plain, true, if compact { 30.0 } else { 36.0 }, compact, .Sound(.Refresh))
+}
+
+/// A button that shows the chosen device of `list` and opens the list. `none` is said when none is chosen.
+priv fn draw_sound_device(s: State, mut v: ui.View<Msg>, key: str, label: str, chosen: str, list: Vec<traylit.sound.Device>, none: str, compact: bool, width: f32) {
+    let height: f32 = if compact { 32.0 } else { 40.0 }
+    let open = s.sound.open_list == key
+    let name = none.clone()
+    for one in list {
+        if one.id == chosen {
+            name = one.name.clone()
+        }
+    }
+    let quiet = regular(if compact { 12.0 } else { 13.0 })
+    let font = bold(if compact { 12.0 } else { 14.0 })
+    let side = std.f32.ceil(v.measure_text(label, quiet)) + 2.0
+    let words = fit(mut v, name, font, width - side - 60.0)
+    let (soft, strong) = (text_style(mut v, quiet, muted()), text_style(mut v, font, ink()))
+    v.col("device $key", ui.Box { gap: 5.0 }) { mut v =>
+        v.stack("button", ui.Box { h: .Fixed(height) }) { mut v =>
+            hit_area(mut v, "$label: $name", framed(field_fill(), hover_fill(), line()), .Sound(.OpenList(key.clone())))
+            v.row("face", ui.Box { h: .Fill, align: .Center, gap: 10.0, pad: ui.Insets.xy(12.0, 0.0) }) { mut v =>
+                v.decorative()
+                v.col("label", ui.Box { w: .Fixed(side) }) { mut v => v.text("words", label, soft) }
+                v.col("name", ui.Box {}) { mut v => v.text("words", words, strong) }
+                v.col("arrow", ui.Box { w: .Fixed(14.0) }) { mut v => v.text("words", if open { "▴" } else { "▾" }, soft) }
+            }
+        }
+        if open {
+            draw_sound_list(mut v, list, chosen, none, compact, width)
+        }
+    }
+}
+
+/// The devices to choose from, the one in force marked. With `none` there is one line more, for "".
+priv fn draw_sound_list(mut v: ui.View<Msg>, list: Vec<traylit.sound.Device>, chosen: str, none: str, compact: bool, width: f32) {
+    let all: Vec<(str, str)> = []
+    if !none.is_empty() {
+        all.push(("", none.clone()))
+    }
+    for one in list {
+        all.push((one.id.clone(), one.name.clone()))
+    }
+    let font = regular(body_size(compact))
+    let (plain, dark) = (text_style(mut v, font, ink()), text_style(mut v, font, background()))
+    v.col("list", ui.Box { gap: 4.0 }) { mut v =>
+        for i in 0..all.len() {
+            let on = all[i].0 == chosen
+            let words = fit(mut v, all[i].1, font, width - 28.0)
+            let look = if on { framed(ink(), rgb(227, 227, 233), ink()) } else { framed(panel(), hover_fill(), line()) }
+            v.stack_ix(i, ui.Box { h: .Fixed(if compact { 28.0 } else { 34.0 }) }) { mut v =>
+                hit_area(mut v, all[i].1, look, .Sound(.Pick(all[i].0.clone())))
+                v.describe(if on { ui.SELECTABLE | ui.SELECTED } else { ui.SELECTABLE }, "")
+                v.row("face", ui.Box { h: .Fill, align: .Center, pad: ui.Insets.xy(12.0, 0.0) }) { mut v =>
+                    v.decorative()
+                    v.text("words", words, if on { dark } else { plain })
+                }
+            }
+        }
+    }
+}
+
+/// A small button that is on or off and `width` wide. Screen readers call it `name`.
+priv fn sound_toggle(mut v: ui.View<Msg>, key: str, words: str, name: str, on: bool, width: f32, height: f32, compact: bool, move msg: Msg) {
+    let st = text_style(mut v, bold(if compact { 11.0 } else { 13.0 }), if on { background() } else { ink() })
+    let look = if on { framed(ink(), rgb(227, 227, 233), ink()) } else { framed(field_fill(), hover_fill(), line()) }
+    v.stack(key, ui.Box { w: .Fixed(width), h: .Fixed(height) }) { mut v =>
+        hit_area(mut v, name, look, move msg)
+        v.describe(if on { ui.SELECTABLE | ui.SELECTED } else { ui.SELECTABLE }, "")
+        centred(mut v, words, st)
+    }
+}
+
+/// A line with a box that is ticked or not.
+priv fn sound_switch(s: State, mut v: ui.View<Msg>, key: str, name: str, on: bool, compact: bool, move msg: Msg) {
+    let st = text_style(mut v, regular(body_size(compact)), ink())
+    let look = v.style(ui.Style { bg: .Some(if on { accent() } else { rgb(14, 14, 17) }), border_w: 1.0, border: .Some(if on { accent() } else { rgb(110, 110, 122) }), radius: 5.0 })
+    v.stack(key, ui.Box { h: .Fixed(if compact { 26.0 } else { 30.0 }) }) { mut v =>
+        hit_area(mut v, name, ui.Style { pressed_border: .Some(ink()), border_w: 1.0, border: .Some(ui.Color.clear()), radius: 7.0 }, move msg)
+        v.describe(if on { ui.SELECTABLE | ui.SELECTED } else { ui.SELECTABLE }, "")
+        v.row("face", ui.Box { h: .Fill, align: .Center, gap: 9.0, pad: ui.Insets.xy(4.0, 0.0) }) { mut v =>
+            v.decorative()
+            v.row("box", ui.Box { w: .Fixed(18.0), h: .Fixed(18.0), align: .Center, justify: .Center, style: look }) { mut v =>
+                if on {
+                    draw_icon(mut v, s.icons, "picked", 13.0)
+                }
+            }
+            v.col("words", ui.Box {}) { mut v => v.text("name", name, st) }
+        }
+    }
+}
+
+/// The box of a number, which is left with Tab, Enter or a click elsewhere.
+priv fn sound_box(s: State, mut v: ui.View<Msg>, k: SoundKnob, name: str, width: f32, compact: bool) {
+    let shown = "${sound_shown(k, sound_value(s, k))}${sound_unit(k)}"
+    let bad = false
+    if s.sound.typed is .Some((which, text)) && which == k {
+        shown = text.clone()
+        bad = sound_read(k, text).is_none()
+    }
+    v.col("box", ui.Box { w: .Fixed(width) }) { mut v =>
+        line_field(mut v, "field", name, shown, compact, bad, .Center, { move text => Msg.Sound(.Type(k, move text)) })
+        v.on_input({ move event => match event.kind {
+            .Blur => ui.Reply<Msg>.Send(.Sound(.TypeDone)),
+            _ => ui.Reply<Msg>.Pass,
+        } })
+        v.on_key(.Enter, ui.Mods {}, .Sound(.TypeDone))
+    }
+}
+
+/// A slider for a number, `width` wide. Its rail goes to `end`, which can be more than the number may be now.
+/// From `mark` on it is gold, and the mark itself is white.
+priv fn sound_slider(s: State, mut v: ui.View<Msg>, k: SoundKnob, name: str, end: i64, mark: i64, faded: bool, width: f32) {
+    let (least, most) = sound_range(s, k)
+    let value = std.num.clamp(sound_value(s, k), least, end)
+    let travel = width - 2.0 * KNOB
+    let step = travel / (end - least).to_f32()
+    let along = (value - least).to_f32() * step
+    let to_mark = (std.num.min(mark, end) - least).to_f32() * step
+    v.stack("slider", ui.Box { w: .Fixed(width), h: .Fixed(26.0) }) { mut v =>
+        hit_area(mut v, name, framed(ui.Color.clear(), ui.Color.clear(), ui.Color.clear()), .Sound(.Slide(k, value + 1)))
+        v.describe(0, "${sound_shown(k, value)}${sound_unit(k)}")
+        v.on_drag { event =>
+            let room = event.rect.w - 2.0 * KNOB
+            let part = if room > 0.0 { std.f32.clamp((event.x - event.rect.x - KNOB) / room, 0.0, 1.0) } else { 0.0 }
+            let next = std.num.min(least + std.f32.round(part * (end - least).to_f32()).to_i64(), most)
+            if event.kind == .Cancel || next == value { .None } else { .Some(.Sound(.Slide(k, next))) }
+        }
+        v.on_key(.Left, ui.Mods {}, .Sound(.Slide(k, value - 1)))
+        v.on_key(.Down, ui.Mods {}, .Sound(.Slide(k, value - 1)))
+        v.on_key(.Right, ui.Mods {}, .Sound(.Slide(k, value + 1)))
+        v.on_key(.Up, ui.Mods {}, .Sound(.Slide(k, value + 1)))
+        v.on_key(.PageDown, ui.Mods {}, .Sound(.Slide(k, value - (end - least) / 10)))
+        v.on_key(.PageUp, ui.Mods {}, .Sound(.Slide(k, value + (end - least) / 10)))
+        v.on_key(.Home, ui.Mods {}, .Sound(.Slide(k, least)))
+        v.on_key(.End, ui.Mods {}, .Sound(.Slide(k, most)))
+        let filled = if faded { muted() } else { accent() }
+        let beyond = if most > mark { rgb(78, 56, 32) } else { rgb(35, 35, 41) }
+        let parts: Vec<(f32, ui.Color)> = [
+            (std.f32.min(along, to_mark), filled),
+            (std.f32.max(to_mark - along, 0.0), rgb(55, 55, 62)),
+            (std.f32.max(along - to_mark, 0.0), sound_gold()),
+            (travel - std.f32.max(along, to_mark), beyond),
+        ]
+        draw_sound_rail(mut v, parts, along, if end > mark { .Some(to_mark) } else { .None }, if value > mark { sound_gold() } else { ink() })
+    }
+}
+
+/// The pieces of a rail one after the other, a mark on it, and the knob.
+priv fn draw_sound_rail(mut v: ui.View<Msg>, parts: Vec<(f32, ui.Color)>, along: f32, mark: Option<f32>, knob_ink: ui.Color) {
+    v.stack("face", ui.Box { h: .Fill }) { mut v =>
+        v.decorative()
+        v.row("rail", ui.Box { h: .Fill, align: .Center, pad: ui.Insets.xy(KNOB, 0.0) }) { mut v =>
+            for i in 0..parts.len() {
+                let (long, color) = parts[i]
+                if long > 0.0 {
+                    let st = v.style(ui.Style { bg: .Some(color), radius: 2.0 })
+                    v.rect("part $i", ui.Box { w: .Fixed(long), h: .Fixed(5.0), style: st })
+                }
+            }
+        }
+        if mark is .Some(at) {
+            let st = v.style(ui.Style { bg: .Some(ink()) })
+            v.row("mark row", ui.Box { h: .Fill, align: .Center }) { mut v =>
+                v.spacer("before", .Fixed(KNOB + at - 1.0), .Fill)
+                v.rect("mark", ui.Box { w: .Fixed(2.0), h: .Fixed(16.0), style: st })
+            }
+        }
+        let knob = v.style(ui.Style { bg: .Some(knob_ink), radius: KNOB })
+        v.row("knob row", ui.Box { h: .Fill, align: .Center }) { mut v =>
+            v.spacer("before", .Fixed(along), .Fill)
+            v.rect("knob", ui.Box { w: .Fixed(2.0 * KNOB), h: .Fixed(2.0 * KNOB), style: knob })
+        }
+    }
+}
+
+/// A label, a slider and a box for a number, on one line.
+priv fn draw_sound_number(s: State, mut v: ui.View<Msg>, k: SoundKnob, label: str, compact: bool, width: f32) {
+    let (_, most) = sound_range(s, k)
+    let side: f32 = if compact { 84.0 } else { 150.0 }
+    let small: f32 = if compact { 60.0 } else { 76.0 }
+    let st = text_style(mut v, regular(body_size(compact)), ink())
+    v.row("number $label", ui.Box { min_h: if compact { 32.0 } else { 38.0 }, align: .Center, gap: 8.0 }) { mut v =>
+        v.col("label", ui.Box { w: .Fixed(side) }) { mut v => v.text("words", label, st) }
+        v.col("slide", ui.Box { w: .Fixed(width - side - small - 16.0) }) { mut v =>
+            sound_slider(s, mut v, k, label, most, most, false, width - side - small - 16.0)
+        }
+        sound_box(s, mut v, k, label, small, compact)
+    }
+}
+
+/// How loud it is: `level` with 1 for full scale, on a scale of 60 dB. Between -18 and -6 speech is at its best.
+priv fn draw_sound_meter(s: State, mut v: ui.View<Msg>, level: f32, clipped: bool, compact: bool, width: f32) {
+    let db = std.f32.clamp(traylit.sound.decibels(level), -60.0, 0.0)
+    let high: f32 = if compact { 18.0 } else { 22.0 }
+    let color = if clipped || db > -1.0 { alarm() } else if db > -6.0 { sound_gold() } else { good() }
+    let words = if clipped { tr(s.prefs.en, "Přebuzeno", "Clipping") } else { "${std.f32.round(db).to_i64()} dB" }
+    let st = text_style(mut v, bold(11.0), ink())
+    let back = v.style(ui.Style { bg: .Some(field_fill()), border_w: 1.0, border: .Some(line()), radius: 5.0 })
+    let zone = v.style(ui.Style { bg: .Some(rgb(28, 58, 38)) })
+    let fill = v.style(ui.Style { bg: .Some(color), radius: 4.0 })
+    let side: f32 = 74.0
+    let room = width - side - 8.0
+    v.row("meter", ui.Box { h: .Fixed(high), align: .Center, gap: 8.0 }) { mut v =>
+        v.stack("bar", ui.Box { w: .Fixed(room), h: .Fixed(high), style: back }) { mut v =>
+            v.row("zone row", ui.Box { h: .Fill }) { mut v =>
+                v.spacer("before", .Fixed(room * 42.0 / 60.0), .Fill)
+                v.rect("zone", ui.Box { w: .Fixed(room * 12.0 / 60.0), h: .Fill, style: zone })
+            }
+            if db > -60.0 {
+                v.rect("fill", ui.Box { w: .Fixed(std.f32.max(room * (db + 60.0) / 60.0, 4.0)), h: .Fill, style: fill })
+            }
+        }
+        v.col("words", ui.Box { w: .Fixed(side) }) { mut v => v.text("level", words, st) }
+    }
+}

@@ -1,0 +1,108 @@
+namespace traylit.sound
+
+// The gain of a microphone, first by arithmetic and then against the stand-in for Windows.
+
+priv fn fresh_plan() -> Plan {
+    plan_now(Range { least: 0.0, most: 30.0, step: 10.0, now: 0.0 }, .Some(Range { least: -34.5, most: 12.0, step: 1.5, now: 12.0 }), .None, 0.0)
+}
+
+priv fn planned(p: Plan, db: f32) -> Plan {
+    p.for_total(db) ?? Plan { extra: -1.0, ..p }
+}
+
+test "every gain up to the limit of Windows is met within half a step, and more is Traylit's" {
+    let p = fresh_plan()
+    for i in 0u64..=300 {
+        let wanted = i.to_f32() / 10.0
+        let next = planned(p, wanted)
+        assert std.f32.abs(next.gain() - wanted) <= 0.751 && next.windows <= 12.0 && next.extra == 0.0
+        assert std.f32.fract(next.amplifier / 10.0) == 0.0 && std.f32.fract(next.windows / 1.5) == 0.0
+    }
+    let huge = planned(p, MOST_DB)
+    assert huge.gain() == 30.0 && std.f32.abs(huge.total() - MOST_DB) < 0.1
+    assert planned(p, 40.0).total() == 40.0 && planned(p, 20.0).extra == 0.0
+    assert p.for_total(MOST_DB + 1.0).is_none() && p.for_total(-1.0).is_none() && p.for_total(std.f32.NAN).is_none()
+    let plain = plan_now(NO_AMPLIFIER, .None, .None, 0.0)
+    assert planned(plain, 500.0).extra == 500.0
+    let coarse = plan_now(p.before, .None, .None, 0.0)
+    assert planned(coarse, 8.0).gain() == 10.0 && planned(coarse, 30.0).gain() == 30.0
+}
+
+test "what Windows takes off does not add up from one change to the next" {
+    let p = planned(fresh_plan(), 15.0)
+    assert p.gain() == 15.5
+    let trim = Trim { base: p.base, amplifier: p.amplifier, input: p.windows }
+    let amplifier = Range { now: p.amplifier, ..p.before }
+    let input = Range { least: -34.5, most: 12.0, step: 1.5, now: p.windows }
+    let applied = plan_now(amplifier, .Some(input), .Some(trim), 0.0)
+    assert applied.gain() == 15.5 && !planned(applied, 15.0).changes() && planned(applied, 0.0).windows == 12.0
+    // Whoever moved the level by hand begins anew.
+    let moved = Range { now: input.now - 3.0, ..input }
+    assert plan_now(amplifier, .Some(moved), .Some(trim), 0.0).base == moved.now
+    assert read_trim(trim.write()) is .Some(back) && back == trim
+    for wrong in ["", "1 2", "1 2 3 4", "a b c", "1 2 nan"] {
+        assert read_trim(wrong).is_none()
+    }
+}
+
+test "the quieter step goes first, and the first goes back if the second fails" {
+    for fails in [false, true] {
+        let steps: Vec<Set> = []
+        let result = try planned(fresh_plan(), 8.5).carry_out({ step =>
+            steps.push(step)
+            if fails && step is .Amplifier(_) { .Err(.DeviceGone) } else { .Ok(()) }
+        })
+        assert result.is_err() == fails
+        let wanted: Vec<Set> = [.Windows(10.5), .Amplifier(10.0)]
+        if fails {
+            wanted.push(.Windows(12.0))
+        }
+        assert steps == wanted
+    }
+}
+
+test "a gain is read as it is typed, and shown without needless places" {
+    assert read_gain(" 15,5 ") == .Some(15.5) && read_gain("+7.5") == .Some(7.5) && read_gain("0") == .Some(0.0)
+    for wrong in ["", "+", "-2", "nan", "1e2", "∞", "1.2.3", "12 dB"] {
+        assert read_gain(wrong).is_none()
+    }
+    assert show_gain(0.0) == "0" && show_gain(15.5) == "15.5" && show_gain(30.0) == "30" && show_gain(-0.001) == "0" && show_gain(100.0) == "100"
+}
+
+test "a microphone is set as planned, and not if it has changed since" {
+    let room = new_room()
+    defer std.sync.Shared.release_mutex(move room)
+    provide { Pretend(room.share()) } {
+        let v = mic_turn("", .Look)?
+        assert v.id == "mic-1" && v.level == 80 && !v.muted && v.outputs.len() == 2 && v.applied.is_none()
+        assert mic_turn("mic-1", .Level(55))?.level == 55 && mic_turn("mic-1", .Mute(true))?.muted
+        let now = plan_now(v.amplifier ?? NO_AMPLIFIER, v.input, .None, 0.0)
+        let done = mic_turn("mic-1", .Apply(planned(now, 45.0)))?
+        assert done.applied == .Some((12.0, 15.0)) && done.amplifier is .Some(a) && a.now == 30.0
+        // The plan was made for how it stood before.
+        let late = try mic_turn("mic-1", .Apply(planned(now, 10.0)))
+        assert late is .Err(why) && why == .Changed
+        // Without an amplifier only Traylit can do something, and nothing of Windows is touched.
+        asked(room, { mut r => r.amplifier = .None })
+        let plain = mic_turn("mic-1", .Look)?
+        let own = plan_now(NO_AMPLIFIER, plain.input, .None, 0.0)
+        let level = plain.input
+        let more = mic_turn("mic-1", .Apply(planned(own, 6.0)))?
+        assert more.applied == .Some((12.0, 6.0)) && more.input == level
+    }
+}
+
+test "no microphone, one that is gone and one that Windows keeps to itself" {
+    let room = new_room()
+    defer std.sync.Shared.release_mutex(move room)
+    provide { Pretend(room.share()) } {
+        let gone = try mic_turn("mic-9", .Look)
+        assert gone is .Err(why) && why == .DeviceGone
+        asked(room, { mut r => r.refuses = 0x80070005u32.to_i32() })
+        let kept = try mic_turn("mic-1", .Level(10))
+        assert kept is .Err(why) && why == .NotAllowed
+        asked(room, { mut r => r.inputs = [] })
+        let none = mic_turn("", .Look)?
+        assert none.id.is_empty() && none.devices.is_empty()
+    }
+}

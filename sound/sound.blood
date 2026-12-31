@@ -1,12 +1,244 @@
 namespace traylit.sound
 
-// Without a window: the mixer, the microphone and the voice.
+// Without a window: the mixer, the microphone, the voice changer and the recording of speech.
 
-/// The C++ side, in `native/`, which `main` provides.
-pub shareable extern service SoundSys {
-    fn ready() -> u32 = "traylit_sound_ready"
+/// The C++ side, in `native/`. Only `SoundSys.Live` calls it.
+pub shareable extern service SoundNative {
+    fn devices(recording: u32, mut out: [u8]) -> u64 = "traylit_sound_devices"
+    fn sessions(device: [u8], mut out: [u8]) -> u64 = "traylit_sound_sessions"
+    fn set_session(device: [u8], pid: u32, what: u32, value: u32) -> i32 = "traylit_sound_set_session"
+    fn processes(mut out: [u8]) -> u64 = "traylit_sound_processes"
+    fn own_pid() -> u32 = "traylit_sound_own_pid"
+    fn input(device: [u8], mut out: [u8]) -> u64 = "traylit_sound_input"
+    fn set_input(device: [u8], what: u32, value: f32) -> i32 = "traylit_sound_set_input"
+    fn routed(pid: u32, mut out: [u8]) -> u64 = "traylit_sound_routed"
+    fn route(pid: u32, device: [u8]) -> i32 = "traylit_sound_route"
+    fn line_open(origin: u32, pid: u32, source: [u8], target: [u8], keeps: u32) -> u64 = "traylit_sound_line_open"
+    fn line_start(line: u64) -> u32 = "traylit_sound_line_start"
+    fn line_state(line: u64) -> i32 = "traylit_sound_line_state"
+    fn line_stop(line: u64) = "traylit_sound_line_stop"
+    fn lines_end(ms: u32) -> u32 = "traylit_sound_lines_end"
+    fn line_at(place: u32) -> u64 = "traylit_sound_line_at"
+    fn line_set(line: u64, which: u32, value: f32) = "traylit_sound_line_set"
+    fn line_get(line: u64, which: u32) -> f32 = "traylit_sound_line_get"
+    fn line_meter(line: u64, which: u32) -> f32 = "traylit_sound_line_meter"
+    fn line_raise(line: u64, which: u32, value: f32) = "traylit_sound_line_raise"
+    fn line_wait(ms: u32) = "traylit_sound_line_wait"
+    fn line_read(line: u64, mut out: [f32]) -> u32 = "traylit_sound_line_read"
+    fn line_write(line: u64, block: [f32]) -> u32 = "traylit_sound_line_write"
+    fn line_keep(line: u64, block: [f32]) -> u32 = "traylit_sound_line_keep"
+    fn line_kept(line: u64, mut out: [f32]) -> u64 = "traylit_sound_line_kept"
 }
 
-pub fn ready() -> bool needs { SoundSys } {
-    SoundSys.ready() != 0
+/// What the area asks of Windows. The app has `SoundSys.Live`, and its tests one that only pretends: no test
+/// may touch the sound of the PC it runs on.
+pub shareable service SoundSys default SoundSys.Live {
+    fn devices(recording: u32, mut out: [u8]) -> u64;
+    fn sessions(device: [u8], mut out: [u8]) -> u64;
+    fn set_session(device: [u8], pid: u32, what: u32, value: u32) -> i32;
+    fn processes(mut out: [u8]) -> u64;
+    fn own_pid() -> u32;
+    fn input(device: [u8], mut out: [u8]) -> u64;
+    fn set_input(device: [u8], what: u32, value: f32) -> i32;
+    fn routed(pid: u32, mut out: [u8]) -> u64;
+    fn route(pid: u32, device: [u8]) -> i32;
+    fn line_open(origin: u32, pid: u32, source: [u8], target: [u8], keeps: u32) -> u64;
+    fn line_start(line: u64) -> u32;
+    fn line_state(line: u64) -> i32;
+    fn line_stop(line: u64);
+    fn lines_end(ms: u32) -> u32;
+    fn line_at(place: u32) -> u64;
+    fn line_set(line: u64, which: u32, value: f32);
+    fn line_get(line: u64, which: u32) -> f32;
+    fn line_meter(line: u64, which: u32) -> f32;
+    fn line_raise(line: u64, which: u32, value: f32);
+    fn line_wait(ms: u32);
+    fn line_read(line: u64, mut out: [f32]) -> u32;
+    fn line_write(line: u64, block: [f32]) -> u32;
+    fn line_keep(line: u64, block: [f32]) -> u32;
+    fn line_kept(line: u64, mut out: [f32]) -> u64;
+}
+
+pub layer SoundSys.Live: SoundSys needs { SoundNative } {
+    fn devices(recording: u32, mut out: [u8]) -> u64 {
+        SoundNative.devices(recording, mut out)
+    }
+
+    fn sessions(device: [u8], mut out: [u8]) -> u64 {
+        SoundNative.sessions(device, mut out)
+    }
+
+    fn set_session(device: [u8], pid: u32, what: u32, value: u32) -> i32 {
+        SoundNative.set_session(device, pid, what, value)
+    }
+
+    fn processes(mut out: [u8]) -> u64 {
+        SoundNative.processes(mut out)
+    }
+
+    fn own_pid() -> u32 {
+        SoundNative.own_pid()
+    }
+
+    fn input(device: [u8], mut out: [u8]) -> u64 {
+        SoundNative.input(device, mut out)
+    }
+
+    fn set_input(device: [u8], what: u32, value: f32) -> i32 {
+        SoundNative.set_input(device, what, value)
+    }
+
+    fn routed(pid: u32, mut out: [u8]) -> u64 {
+        SoundNative.routed(pid, mut out)
+    }
+
+    fn route(pid: u32, device: [u8]) -> i32 {
+        SoundNative.route(pid, device)
+    }
+
+    fn line_open(origin: u32, pid: u32, source: [u8], target: [u8], keeps: u32) -> u64 {
+        SoundNative.line_open(origin, pid, source, target, keeps)
+    }
+
+    fn line_start(line: u64) -> u32 {
+        SoundNative.line_start(line)
+    }
+
+    fn line_state(line: u64) -> i32 {
+        SoundNative.line_state(line)
+    }
+
+    fn line_stop(line: u64) {
+        SoundNative.line_stop(line)
+    }
+
+    fn lines_end(ms: u32) -> u32 {
+        SoundNative.lines_end(ms)
+    }
+
+    fn line_at(place: u32) -> u64 {
+        SoundNative.line_at(place)
+    }
+
+    fn line_set(line: u64, which: u32, value: f32) {
+        SoundNative.line_set(line, which, value)
+    }
+
+    fn line_get(line: u64, which: u32) -> f32 {
+        SoundNative.line_get(line, which)
+    }
+
+    fn line_meter(line: u64, which: u32) -> f32 {
+        SoundNative.line_meter(line, which)
+    }
+
+    fn line_raise(line: u64, which: u32, value: f32) {
+        SoundNative.line_raise(line, which, value)
+    }
+
+    fn line_wait(ms: u32) {
+        SoundNative.line_wait(ms)
+    }
+
+    fn line_read(line: u64, mut out: [f32]) -> u32 {
+        SoundNative.line_read(line, mut out)
+    }
+
+    fn line_write(line: u64, block: [f32]) -> u32 {
+        SoundNative.line_write(line, block)
+    }
+
+    fn line_keep(line: u64, block: [f32]) -> u32 {
+        SoundNative.line_keep(line, block)
+    }
+
+    fn line_kept(line: u64, mut out: [f32]) -> u64 {
+        SoundNative.line_kept(line, mut out)
+    }
+}
+
+/// Why Windows did not do it.
+@derive(Copy, Eq, Show)
+pub enum Trouble {
+    /// The device was unplugged or switched off.
+    DeviceGone,
+    /// Windows keeps apps from the microphone.
+    NotAllowed,
+    /// Another program has the device for itself.
+    InUse,
+    /// Louder than Windows allows was not possible for that program.
+    NoBoost,
+    /// A process above or below that one is louder already, and would be heard twice.
+    Overlap,
+    /// The microphone was changed elsewhere in the meantime.
+    Changed,
+    /// Anything else, with the number of the error of Windows.
+    Failed(i32),
+}
+
+/// The trouble that an error of Windows stands for.
+pub fn trouble_of(code: i32) -> Trouble {
+    let bits = code.to_u32()
+    // E_NOTFOUND, AUDCLNT_E_DEVICE_INVALIDATED and AUDCLNT_E_RESOURCES_INVALIDATED
+    if bits == 0x80070490 || bits == 0x88890004 || bits == 0x88890026 {
+        .DeviceGone
+    } else if bits == 0x80070005 {
+        .NotAllowed
+    } else if bits == 0x8889000A || bits == 0x88890017 {
+        // AUDCLNT_E_DEVICE_IN_USE and AUDCLNT_E_CPUUSAGE_EXCEEDED
+        .InUse
+    } else {
+        .Failed(code)
+    }
+}
+
+/// The text that `write` puts into a buffer, which says how long it is and is asked again if it is longer
+/// than the buffer. An answer of "!" and a number is an error.
+priv fn told(room: u64, write: (mut [u8]) -> u64) -> str fails { Trouble } {
+    let size = room
+    for _ in 0..4 {
+        let buffer = Vec.filled<u8>(size, 0)
+        let length = write(mut buffer)
+        if length <= size {
+            let text = std.text.from_utf8_lossy(buffer.view_of()[..length])
+            if text.starts_with("!") {
+                fail trouble_of(((try std.num.parse_i64(text[1..])).ok() ?? 0).to_i32())
+            }
+            return text
+        }
+        // The list can grow in between.
+        size = length * 2
+    }
+    ""
+}
+
+/// What `code` says about a change, which is an error if it is below 0.
+priv fn done(code: i32) fails { Trouble } {
+    if code < 0 {
+        fail trouble_of(code)
+    }
+}
+
+/// A device that plays or records.
+@derive(Eq)
+pub struct Device {
+    /// How Windows calls it.
+    pub id: str,
+    pub name: str,
+}
+
+/// The devices that play, or with `recording` those that record. The default one is the first.
+pub fn devices(recording: bool) -> Vec<Device> needs { SoundSys } fails { Trouble } {
+    let list: Vec<Device> = []
+    for line in told(4096, { mut out => SoundSys.devices(if recording { 1 } else { 0 }, mut out) })?.lines() {
+        let parts = line.split("\t")
+        if parts.len() == 2 && !parts[0].is_empty() {
+            list.push(Device { id: parts[0].clone(), name: parts[1].clone() })
+        }
+    }
+    list
+}
+
+priv fn number_in(text: str) -> u32 {
+    ((try std.num.parse_u64(text)).ok() ?? 0).to_u32()
 }

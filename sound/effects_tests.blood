@@ -1,0 +1,282 @@
+namespace traylit.sound
+
+// The effects on made-up sound, by numbers: how loud, how high and how clean.
+
+/// `seconds` of a tone, `level` high.
+priv fn tone(hertz: f32, level: f32, seconds: f64) -> Vec<f32> {
+    let out: Vec<f32> = []
+    for i in 0..(seconds * RATE.to_f64()).to_u64() {
+        let turn = std.f64.rem_euclid(i.to_f64() * hertz.to_f64() / RATE.to_f64(), 1.0)
+        out.push(level * std.f64.sin(turn * std.f64.TAU).to_f32())
+    }
+    out
+}
+
+/// `seconds` of hiss, `level` as its effective value.
+priv fn hiss(level: f32, seconds: f64) -> Vec<f32> {
+    let out: Vec<f32> = []
+    let seed: u32 = 2463534242
+    for _ in 0..(seconds * RATE.to_f64()).to_u64() {
+        seed ^= seed << 13
+        seed ^= seed >> 17
+        seed ^= seed << 5
+        // An even spread has an effective value of its half width by the root of three.
+        out.push((seed.to_f32() / 2147483648.0 - 1.0) * level * 1.7320508)
+    }
+    out
+}
+
+/// The effective value from the frame `from` on.
+priv fn strength(sound: Vec<f32>, from: u64, to: u64) -> f32 {
+    let sum: f64 = 0.0
+    for i in from..to {
+        sum += sound[i].to_f64() * sound[i].to_f64()
+    }
+    std.f64.sqrt(sum / (to - from).to_f64()).to_f32()
+}
+
+/// How strong the tone `hertz` is in the sound from `from` to `to`, as the height of its wave. Both turning
+/// numbers are carried on by a multiplication, as a sine for each sample would take longer than a test may.
+priv fn part_at(sound: Vec<f32>, hertz: f64, from: u64, to: u64) -> f64 {
+    let count = (to - from).to_f64()
+    let (step, slow) = (std.f64.TAU * hertz / RATE.to_f64(), std.f64.TAU / count)
+    let (step_c, step_s, slow_c, slow_s) = (std.f64.cos(step), std.f64.sin(step), std.f64.cos(slow), std.f64.sin(slow))
+    let (c, d): (f64, f64) = (1.0, 0.0)
+    let (w, z): (f64, f64) = (1.0, 0.0)
+    let (re, im): (f64, f64) = (0.0, 0.0)
+    for i in from..to {
+        // With a window, so that a strong tone does not spill over into the others.
+        let x = sound[i].to_f64() * (1.0 - w)
+        re += x * c
+        im += x * d
+        let (next_c, next_w) = (c * step_c - d * step_s, w * slow_c - z * slow_s)
+        d = d * step_c + c * step_s
+        z = z * slow_c + w * slow_s
+        c = next_c
+        w = next_w
+    }
+    2.0 * std.f64.sqrt(re * re + im * im) / count
+}
+
+/// Where the middle of the power around the strongest tone between 100 and 450 Hz is.
+priv fn pitch_of(sound: Vec<f32>, from: u64, to: u64) -> f64 {
+    let (best, most): (u64, f64) = (0, 0.0)
+    for hertz in 100u64..450 {
+        let now = part_at(sound, hertz.to_f64(), from, to)
+        if now > most {
+            best = hertz
+            most = now
+        }
+    }
+    // The change of the heads puts weaker tones beside it, on both sides.
+    let (sum, all): (f64, f64) = (0.0, 0.0)
+    for hertz in best - 40..best + 41 {
+        let power = part_at(sound, hertz.to_f64(), from, to)
+        sum += power * power * hertz.to_f64()
+        all += power * power
+    }
+    sum / all
+}
+
+/// `sound` through `work`, block by block.
+priv fn through(sound: Vec<f32>, size: u64, work: (mut [f32]) -> ()) -> Vec<f32> {
+    let out = sound.clone()
+    for i in 0..out.len() / size {
+        work(mut out.items.slice_mut(i * size, (i + 1) * size))
+    }
+    out
+}
+
+priv fn both_sides(sound: Vec<f32>) -> Vec<f32> {
+    let out: Vec<f32> = []
+    for x in sound {
+        out.push(x)
+        out.push(-x)
+    }
+    out
+}
+
+test "a boost adds what is missing, and the program with it never passes full scale" {
+    for percent in [101.0f32, 130.0, 150.0, 200.0, 900.0, std.f32.NAN, std.f32.INFINITY] {
+        for level in [0.01f32, 0.3, 0.48, 0.7, 0.97, 1.0, 3.0] {
+            let sound = both_sides(tone(440.0, level, 0.6))
+            // It gets loud from one frame to the next, as a shot does.
+            for i in 24_000..sound.len() {
+                sound[i] = sound[i] * 3.0
+            }
+            sound[30_001] = std.f32.NAN
+            sound[31_000] = std.f32.INFINITY
+            let b = Booster {}
+            let added = through(sound, 2 * BLOCK, { mut block => b.work(mut block, percent) })
+            for i in 0..sound.len() {
+                let x = sane(sound[i])
+                assert added[i].is_finite() && std.f32.abs(added[i]) <= CEILING
+                assert std.f32.abs(x) >= CEILING || std.f32.abs(x + added[i]) <= CEILING + 0.0001
+            }
+        }
+    }
+}
+
+test "a boost is as loud as it says where there is room, and nothing at 100 per cent" {
+    for (percent, sum) in [(100.0f32, 0.2f32), (150.0, 0.3), (200.0, 0.4)] {
+        let sound = both_sides(tone(440.0, 0.2, 2.0))
+        let b = Booster {}
+        let added = through(sound, 2 * BLOCK, { mut block => b.work(mut block, percent) })
+        for i in 0..sound.len() {
+            sound[i] = sound[i] + added[i]
+        }
+        let most: f32 = 0.0
+        for i in 150_000..sound.len() {
+            most = std.f32.max(most, sound[i])
+        }
+        assert std.f32.abs(most - sum) < 0.003
+    }
+}
+
+test "a microphone gets as much louder as is asked, and stays below full scale" {
+    assert louder(0.3, mic_factor(0.0)) == 0.3
+    assert std.f32.abs(louder(0.1, mic_factor(6.0206)) - 0.2) < 0.0001
+    let huge = mic_factor(MOST_DB)
+    assert louder(0.0, huge) == 0.0 && louder(std.f32.NAN, huge) == 0.0 && louder(std.f32.INFINITY, 2.0) == 0.0
+    for x in [std.f32.MIN_POSITIVE, 0.000001f32, 0.5, 1.0] {
+        for db in [0.5f32, 20.0, 60.0, MOST_DB] {
+            assert std.f32.abs(louder(x, mic_factor(db))) <= 1.0 && louder(-x, mic_factor(db)) == -louder(x, mic_factor(db))
+        }
+    }
+}
+
+test "the voice changer moves a tone by the half tones it is told" {
+    for (halftones, wanted) in [(-9.0f32, 131.0f64), (-4.0, 174.6), (0.0, 220.0), (3.0, 261.6), (6.0, 311.1), (9.0, 370.0)] {
+        let c = new_changer()
+        let out = through(tone(220.0, 0.5, 1.2), BLOCK, { mut block => c.work(mut block, halftones, 0.0) })
+        // Where a head takes over from the other, the wave can be off by up to half of itself, so a steady tone
+        // is off by up to half of how often that happens. As in the original.
+        let changes = std.f64.abs(1.0 - wanted / 220.0) * RATE.to_f64() / REACH.to_f64()
+        assert std.f64.abs(pitch_of(out, 9600, 57_600) - wanted) < 0.5 + 0.5 * changes
+        // Nothing is left of the tone it was, and it is about as loud as before.
+        assert halftones == 0.0 || part_at(out, 220.0, 9600, 57_600) < 0.05
+        let level = strength(out, 9600, 57_600)
+        assert level > 0.2 && level < 0.45
+    }
+}
+
+test "the tone makes a voice darker or brighter, and nothing passes full scale" {
+    let loud: Vec<f64> = []
+    for bright in [-0.75f32, 0.0, 0.75] {
+        let c = new_changer()
+        let sound = tone(200.0, 0.2, 0.5)
+        let high = tone(6000.0, 0.2, 0.5)
+        for i in 0..sound.len() {
+            sound[i] = sound[i] + high[i]
+        }
+        let out = through(sound, BLOCK, { mut block => c.work(mut block, 0.0, bright) })
+        loud.push(part_at(out, 6000.0, 4800, 24_000) / part_at(out, 200.0, 4800, 24_000))
+    }
+    assert loud[0] < 0.6 * loud[1] && loud[2] > 1.6 * loud[1]
+    for (halftones, bright) in [(-9.0f32, -0.75f32), (9.0, 0.75), (4.0, std.f32.NAN), (std.f32.INFINITY, 0.75)] {
+        let c = new_changer()
+        let sound = tone(330.0, 1.0, 0.5)
+        sound[1000] = std.f32.NAN
+        for x in through(sound, BLOCK, { mut block => c.work(mut block, halftones, bright) }) {
+            assert x.is_finite() && std.f32.abs(x) < 1.0
+        }
+    }
+}
+
+test "the low cut takes hum away and leaves speech" {
+    let low = LowCut {}
+    let hum = through(tone(25.0, 0.5, 1.0), BLOCK, { mut block => low.work(mut block) })
+    let high = LowCut {}
+    let speech = through(tone(500.0, 0.5, 1.0), BLOCK, { mut block => high.work(mut block) })
+    assert strength(hum, 24_000, 48_000) < 0.32 * 0.3536 && strength(speech, 24_000, 48_000) > 0.97 * 0.3536
+}
+
+test "the leveler brings loud and quiet speech closer together" {
+    let levels: Vec<f32> = []
+    for level in [0.03f32, 0.6] {
+        let l = Leveler {}
+        let out = through(tone(300.0, level, 2.0), BLOCK, { mut block => l.work(mut block) })
+        levels.push(decibels(strength(out, 48_000, 96_000)))
+    }
+    // They came in 26 dB apart.
+    assert levels[1] - levels[0] < 15.0 && levels[1] - levels[0] > 5.0
+    for x in [0.0f32, 0.5, 0.89, 0.95, 1.0, 20.0] {
+        assert soften(x) <= 0.9901 && soften(-x) == -soften(x) && (x > 0.89 || soften(x) == x)
+    }
+}
+
+/// A made-up voice: a tone with overtones that comes and goes four times a second.
+priv fn babble(level: f32, seconds: f64) -> Vec<f32> {
+    let out = Vec.filled<f32>((seconds * RATE.to_f64()).to_u64(), 0.0)
+    for (hertz, part) in [(180.0f32, 1.0f32), (360.0, 0.7), (720.0, 0.5), (1440.0, 0.3)] {
+        let one = tone(hertz, level * part, seconds)
+        for i in 0..out.len() {
+            let swing = std.f32.max(std.f32.sin(std.f32.TAU * 2.0 * i.to_f32() / RATE.to_f32()), 0.0)
+            out[i] = out[i] + one[i] * swing
+        }
+    }
+    out
+}
+
+test "the noise filter takes the hiss out of the pauses and leaves the voice" {
+    let voice = babble(0.2, 6.0)
+    let noise = hiss(0.02, 6.0)
+    let sound = voice.clone()
+    // The first half second is only noise, as before anybody speaks.
+    for i in 0..sound.len() {
+        sound[i] = (if i < 24_000 { 0.0 } else { voice[i] }) + noise[i]
+    }
+    let h = new_hush()
+    let out = through(sound, BLOCK, { mut block => h.work(mut block) })
+    // The voice is silent in the second half of each half second.
+    let (pause, before) = (strength(out, 216_000 + 14_400, 216_000 + 23_000), strength(noise, 216_000 + 14_400, 216_000 + 23_000))
+    assert decibels(before) - decibels(pause) > 12.0
+    // What is spoken comes out a block later and as loud.
+    for hertz in [180.0f64, 360.0, 720.0] {
+        let (was, is_now) = (part_at(voice, hertz, 216_000, 228_000), part_at(out, hertz, 216_480, 228_480))
+        assert is_now > 0.84 * was && is_now < 1.12 * was
+    }
+}
+
+test "without noise the filter gives back what it got, a block later" {
+    let h = new_hush()
+    let sound = babble(0.2, 3.0)
+    let out = through(sound, BLOCK, { mut block => h.work(mut block) })
+    let (wrong, all): (f64, f64) = (0.0, 0.0)
+    for i in 96_000..sound.len() {
+        let off = (out[i] - sound[i - BLOCK]).to_f64()
+        wrong += off * off
+        all += sound[i - BLOCK].to_f64() * sound[i - BLOCK].to_f64()
+    }
+    assert wrong < 0.01 * all
+    // Silence stays silence, and what is no number does no harm for long.
+    let quiet = new_hush()
+    let bad = Vec.filled<f32>(48_000, 0.0)
+    bad[100] = std.f32.NAN
+    bad[700] = std.f32.INFINITY
+    for x in through(bad, BLOCK, { mut block => quiet.work(mut block) }) {
+        assert std.f32.abs(x) < 0.0001
+    }
+}
+
+/// Every effect on one block.
+@budget(max_heap_allocs: 0)
+priv fn all_at_once(mut r: Rack, k: Knobs, mut block: [f32]) -> f32 {
+    work_block(mut r, k, mut block)
+}
+
+test "no effect asks for memory, and each keeps up with the sound" {
+    let r = new_rack()
+    let block = both_sides(hiss(0.1, 0.01))
+    for kind in [BOOST, LISTEN, VOICE, TAKE] {
+        let k = Knobs { kind, level: 150.0, gain: 12.0, halftones: 5.0, tone: 0.3, hush: true, low_cut: true, leveler: true }
+        let begun = std.perf.now_ns()
+        for _ in 0..200 {
+            let peak = all_at_once(mut r, k, mut block)
+            assert peak <= 1.0
+        }
+        let each = (std.perf.now_ns() - begun) / 200
+        // A block lasts 10 ms. The build of the tests is the slow one, and still has most of that left.
+        assert each < 5_000_000
+    }
+}

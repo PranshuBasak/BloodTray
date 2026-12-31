@@ -1,0 +1,261 @@
+namespace traylit.sound
+
+// How a microphone gets louder: first with the amplifier of its input, whose steps are coarse, then with
+// Windows' own level, which takes off what is too much, and beyond both with Traylit, which only those hear
+// who listen through it.
+
+/// What a control of Windows can do, in decibels, and where it stands.
+@derive(Copy, Eq)
+pub struct Range {
+    pub least: f32,
+    pub most: f32,
+    pub step: f32,
+    pub now: f32,
+}
+
+/// A microphone without an amplifier that Windows can set.
+pub const NO_AMPLIFIER: Range = Range { least: 0.0, most: 0.0, step: 1.0, now: 0.0 }
+
+/// What the level of Windows was before some of it was taken off, and how both controls stood after that.
+/// It only counts as long as they still stand so: whoever moves one by hand begins anew.
+@derive(Copy, Eq)
+pub struct Trim {
+    pub base: f32,
+    pub amplifier: f32,
+    pub input: f32,
+}
+
+pub fn Trim.fits(t: Trim, amplifier: Range, input: Range) -> bool {
+    t.amplifier == amplifier.now && t.input == input.now && t.base >= input.now && t.base <= input.most && t.base - input.now <= amplifier.step + 0.001 && amplifier.now + input.now - t.base >= amplifier.least - 0.001
+}
+
+/// As it is kept in the settings.
+pub fn Trim.write(t: Trim) -> str {
+    "${number(t.base)} ${number(t.amplifier)} ${number(t.input)}"
+}
+
+priv fn number(x: f32) -> str {
+    let text = ""
+    text.push_f64(x.to_f64(), 4)
+    text
+}
+
+pub fn read_trim(text: str) -> Option<Trim> {
+    let numbers: Vec<f32> = []
+    for part in std.text.split_whitespace(text) {
+        numbers.push((try std.num.parse_f64(part)).ok()?.to_f32())
+    }
+    if numbers.len() != 3 || !(numbers[0].is_finite() && numbers[1].is_finite() && numbers[2].is_finite()) {
+        return .None
+    }
+    .Some(Trim { base: numbers[0], amplifier: numbers[1], input: numbers[2] })
+}
+
+/// How the controls stand, and how they are to stand.
+@derive(Copy, Eq)
+pub struct Plan {
+    /// As they were when this was made.
+    pub before: Range,
+    pub input: Option<Range>,
+    /// The level of Windows without what the plan takes off.
+    pub base: f32,
+    pub amplifier: f32,
+    pub windows: f32,
+    /// What Traylit adds, and what it added before.
+    pub extra: f32 = 0.0,
+    pub extra_before: f32 = 0.0,
+}
+
+/// The plan that leaves everything as it is.
+pub fn plan_now(amplifier: Range, input: Option<Range>, trim: Option<Trim>, extra: f32) -> Plan {
+    let windows: f32 = if input is .Some(i) { i.now } else { 0.0 }
+    let base = windows
+    if input is .Some(i) && trim is .Some(t) && t.fits(amplifier, i) {
+        base = t.base
+    }
+    let added = if extra.is_finite() { std.f32.clamp(extra, 0.0, MOST_DB) } else { 0.0 }
+    Plan { before: amplifier, input, base, amplifier: amplifier.now, windows, extra: added, extra_before: added }
+}
+
+/// What Windows gives.
+pub fn Plan.gain(p: Plan) -> f32 {
+    p.amplifier + (p.windows - p.base)
+}
+
+pub fn Plan.total(p: Plan) -> f32 {
+    p.gain() + p.extra
+}
+
+/// The plan for `db` in all. None if that is not possible.
+pub fn Plan.for_total(p: Plan, db: f32) -> Option<Plan> {
+    if !(db >= p.before.least && db <= MOST_DB) {
+        return .None
+    }
+    let next = nearest(p, std.f32.min(db, p.before.most))
+    next.extra = if db > p.before.most { db - next.gain() } else { 0.0 }
+    .Some(next)
+}
+
+/// The controls as near to `wanted` as their steps allow.
+priv fn nearest(p: Plan, wanted: f32) -> Plan {
+    let b = p.before
+    let steps = (wanted - b.least) / b.step
+    let best = Plan { amplifier: std.f32.clamp(b.least + std.f32.round(steps) * b.step, b.least, b.most), windows: p.base, ..p }
+    let .Some(input) = p.input else { return best }
+    // One step of the amplifier too much, and Windows takes the rest off: never the whole amplifier for a
+    // small wish.
+    let amplifier = std.f32.min(b.least + std.f32.ceil(steps) * b.step, b.most)
+    let low = std.f32.min(input.least, p.base)
+    let level = std.f32.clamp(p.base + wanted - amplifier, low, p.base)
+    let windows = std.f32.clamp(input.least + std.f32.round((level - input.least) / input.step) * input.step, low, p.base)
+    let fine = Plan { amplifier, windows, ..p }
+    let closer = std.f32.abs(fine.gain() - wanted) + 0.0001 < std.f32.abs(best.gain() - wanted)
+    if p.base - windows <= b.step + 0.001 && fine.gain() >= b.least && closer { fine } else { best }
+}
+
+/// Whether the plan does anything.
+pub fn Plan.changes(p: Plan) -> bool {
+    let moves = p.input is .Some(i) && std.f32.abs(p.windows - i.now) > 0.0001
+    p.extra != p.extra_before || std.f32.abs(p.amplifier - p.before.now) > 0.0001 || moves
+}
+
+/// One control and its new value.
+@derive(Copy, Eq)
+pub enum Set {
+    Amplifier(f32),
+    Windows(f32),
+}
+
+/// Sets the controls with `set`. What makes it quieter goes first, so that nothing is loud in between, and if
+/// the second one fails, the first goes back.
+pub fn Plan.carry_out(p: Plan, set: Set -> Result<(), Trouble>) fails { Trouble } {
+    let old: f32 = if p.input is .Some(i) { i.now } else { 0.0 }
+    let amplifier = (Set.Amplifier(p.amplifier), Set.Amplifier(p.before.now))
+    let windows = (Set.Windows(p.windows), Set.Windows(old))
+    let steps = if p.windows < old { [windows, amplifier] } else { [amplifier, windows] }
+    let back: Option<Set> = .None
+    for (next, was) in steps {
+        if next == was {
+            continue
+        }
+        let result = set(next)
+        if result is .Err(why) {
+            if back is .Some(first) {
+                let undone = set(first)
+                if undone is .Err(worse) {
+                    fail worse
+                }
+            }
+            fail why
+        }
+        back = .Some(was)
+    }
+}
+
+/// A microphone and what can be set of it.
+pub struct MicView {
+    /// The microphone, "" if there is none.
+    pub id: str = "",
+    pub devices: Vec<Device> = [],
+    /// Where its user can listen.
+    pub outputs: Vec<Device> = [],
+    /// In per cent.
+    pub level: u32 = 0,
+    pub muted: bool = false,
+    pub input: Option<Range> = .None,
+    pub amplifier: Option<Range> = .None,
+    /// The base and the extra of the plan that was just carried out.
+    pub applied: Option<(f32, f32)> = .None,
+}
+
+@derive(Copy, Eq)
+pub enum MicChange {
+    Look,
+    Level(u32),
+    Mute(bool),
+    Apply(Plan),
+}
+
+priv fn range_in(line: str) -> Option<Range> {
+    let n: Vec<f32> = []
+    for part in line.split("\t") {
+        n.push((try std.num.parse_f64(part)).ok()?.to_f32())
+    }
+    if n.len() == 4 && n[1] > n[0] && n[2] > 0.0 && n[3] >= n[0] && n[3] <= n[1] {
+        .Some(Range { least: n[0], most: n[1], step: n[2], now: n[3] })
+    } else {
+        .None
+    }
+}
+
+priv fn read_mic(mut v: MicView) needs { SoundSys } fails { Trouble } {
+    let id = v.id.clone()
+    let lines = told(512, { mut out => SoundSys.input(id, mut out) })?.split("\n")
+    let first = lines[0].split("\t")
+    v.level = number_in(first[0])
+    v.muted = first.len() > 1 && first[1] == "1"
+    v.input = if lines.len() > 1 { range_in(lines[1]) } else { .None }
+    v.amplifier = if lines.len() > 2 { range_in(lines[2]) } else { .None }
+}
+
+/// Makes `change` to the microphone `device`, or to the default one if that is "", and tells how it stands.
+/// Nothing of it is listened to.
+pub fn mic_turn(device: str, change: MicChange) -> MicView needs { SoundSys } fails { Trouble } {
+    let v = MicView { devices: devices(true)?, outputs: (try devices(false)).ok() ?? [] }
+    if v.devices.is_empty() {
+        return v
+    }
+    v.id = if device.is_empty() { v.devices[0].id.clone() } else { device.clone() }
+    let id = v.id.clone()
+    match change {
+        .Look => {}
+        .Level(percent) => done(SoundSys.set_input(id, 0, std.num.min(percent, 100).to_f32()))?,
+        .Mute(yes) => done(SoundSys.set_input(id, 1, on(yes)))?,
+        .Apply(plan) => {
+            read_mic(mut v)?
+            // The plan was made for how things stood when it was shown.
+            if plan.before != (v.amplifier ?? NO_AMPLIFIER) || plan.input != v.input {
+                fail .Changed
+            }
+            if v.amplifier.is_some() {
+                plan.carry_out({ step => match step {
+                    .Amplifier(db) => try done(SoundSys.set_input(id, 3, db)),
+                    .Windows(db) => try done(SoundSys.set_input(id, 2, db)),
+                } })?
+            }
+            v.applied = .Some((plan.base, plan.extra))
+        }
+    }
+    read_mic(mut v)?
+    v
+}
+
+/// What was typed as a gain in decibels. None if that is not one.
+pub fn read_gain(text: str) -> Option<f32> {
+    let words = text.trim().replace(",", ".")
+    let digits = if words.starts_with("+") { words[1..].clone() } else { words.clone() }
+    if digits.is_empty() {
+        return .None
+    }
+    for i in 0..digits.len() {
+        if !std.text.is_ascii_digit(digits.byte(i)) && digits.byte(i) != '.' {
+            return .None
+        }
+    }
+    let x = (try std.num.parse_f64(digits)).ok()?
+    if x.is_finite() { .Some(x.to_f32()) } else { .None }
+}
+
+/// `db` with at most two places after the point.
+pub fn show_gain(db: f32) -> str {
+    let n = std.f64.round(db.to_f64() * 100.0) / 100.0
+    if n == 0.0 {
+        return "0"
+    }
+    let text = ""
+    text.push_f64(n, 2)
+    while text.contains(".") && (text.ends_with("0") || text.ends_with(".")) {
+        text = text[..text.len() - 1].clone()
+    }
+    text
+}

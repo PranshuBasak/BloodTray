@@ -715,9 +715,8 @@ test "tools are ordered as the settings ask, grouped only on the Tools page with
         activate(mut rig, "Tools")
         rig.app.state.prefs.look.order = .Name
         frame(mut rig)
-        // "AI Voice Changer" sorts before "Auto clicker".
-        assert card_rect(rig, "voice").x < card_rect(rig, "clicker").x
-        assert card_rect(rig, "voice").y <= card_rect(rig, "clicker").y
+        // "Auto clicker" sorts far before "Voice Changer".
+        assert card_rect(rig, "clicker").y < card_rect(rig, "voice").y
     }
 }
 

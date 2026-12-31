@@ -114,7 +114,7 @@ priv struct Program {
 }
 
 pub fn main() -> u8 {
-    provide { ui.WindowHost, traylit.host.HostSys, traylit.vision.VisionSys, traylit.online.OnlineNative, traylit.online.OnlineSys.Live, traylit.files.FilesSys, traylit.desk.DeskSys, traylit.record.RecordSys, traylit.sound.SoundSys, traylit.link.LinkSys, std.sys.Host, std.tasks.PoolTasks } {
+    provide { ui.WindowHost, traylit.host.HostSys, traylit.vision.VisionSys, traylit.online.OnlineNative, traylit.online.OnlineSys.Live, traylit.files.FilesSys, traylit.desk.DeskSys, traylit.record.RecordSys, traylit.sound.SoundNative, traylit.sound.SoundSys.Live, traylit.link.LinkSys, std.sys.Host, std.tasks.PoolTasks } {
         let args = std.os.args()
         if traylit.engine.is_work(args) {
             // A child of this app that works on one file, and has no window.
@@ -179,6 +179,7 @@ priv fn launch(render: bool, args: Vec<str>) -> u8 needs { ui.WindowHost, trayli
             let _ = open_tool(mut state, tool)
             files_pictured(mut state)
             desk_pictured(mut state, args)
+            sound_pictured(mut state)
         }
         .Some(.Images) => { state.category = IMAGES }
         .None => {}

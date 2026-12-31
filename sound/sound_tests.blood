@@ -1,7 +1,222 @@
 namespace traylit.sound
 
-test "the C++ side answers" {
-    provide { SoundSys } {
-        assert ready()
+// The C++ side with the real Windows, as far as that is allowed: devices and programs are only listed, no
+// microphone is opened, and the only sound is this test's own, 100 dB below full scale, which nobody hears.
+
+/// A tone that cannot be heard.
+priv const UNHEARD: f32 = 0.00001
+
+test "errors of Windows have their meaning" {
+    assert trouble_of(0x88890004u32.to_i32()) == .DeviceGone && trouble_of(0x80070490u32.to_i32()) == .DeviceGone
+    assert trouble_of(0x80070005u32.to_i32()) == .NotAllowed && trouble_of(0x8889000Au32.to_i32()) == .InUse
+    assert trouble_of(-5) == .Failed(-5)
+}
+
+test "an answer of any length is read whole, and an error is one" {
+    let long = Vec.filled<u8>(5000, 'x')
+    let text = told(16, { mut out =>
+        if long.len() <= out.len() {
+            for i in 0..long.len() {
+                out[i] = long[i]
+            }
+        }
+        long.len()
+    })?
+    assert text.len() == 5000
+    let failed = try told(64, { mut out =>
+        let words = "!-2147024891"
+        for i in 0..words.len() {
+            out[i] = words.byte(i)
+        }
+        words.len()
+    })
+    assert failed is .Err(why) && why == .NotAllowed
+}
+
+test "the devices and the programs with sound can be listed" {
+    provide { SoundNative, SoundSys.Live, std.sys.Clock.Live } {
+        for recording in [false, true] {
+            for one in devices(recording)? {
+                assert !one.id.is_empty() && !one.name.is_empty()
+            }
+        }
+        let outputs = devices(false)?
+        if !outputs.is_empty() {
+            let list = told(4096, { mut out => SoundSys.sessions(outputs[0].id, mut out) })?
+            for line in list.lines() {
+                assert line.split("\t").len() == 4
+            }
+        }
+        let own = SoundSys.own_pid()
+        let found = false
+        for line in told(65_536, { mut out => SoundSys.processes(mut out) })?.lines() {
+            found = found || line.starts_with("$own\t")
+        }
+        assert found
+        // This test has no device of its own.
+        let routed = told(1024, { mut out => SoundSys.routed(own, mut out) })?
+        assert routed.is_empty()
+    }
+}
+
+/// Waits until the line has broken, at most two seconds.
+priv fn wait_for_break(line: u64) needs { SoundSys, std.sys.Clock } {
+    for _ in 0..100 {
+        if SoundSys.line_state(line) < 0 {
+            return
+        }
+        std.sys.Clock.sleep(std.time.millis(20))
+    }
+}
+
+test "a device that is not there is said to be gone, by each call" {
+    provide { SoundNative, SoundSys.Live, std.sys.Clock.Live } {
+        let none = "{0.0.0.00000000}.{00000000-0000-0000-0000-000000000000}"
+        let gone = try told(4096, { mut out => SoundSys.sessions(none, mut out) })
+        assert gone is .Err(_)
+        assert SoundSys.set_session(none, 1, 0, 50) < 0 && SoundSys.set_input(none, 0, 50.0) < 0
+        let input = try told(4096, { mut out => SoundSys.input(none, mut out) })
+        assert input is .Err(_)
+        for line in [SoundSys.line_open(1, 0, none, "", 1), SoundSys.line_open(0, 0, "", none, 0)] {
+            assert line != 0 && SoundSys.line_start(line) == 1
+            wait_for_break(line)
+            assert standing(line) is .Broken(_)
+            stop_line(line)
+            assert standing(line) == .Ended
+        }
+        assert SoundSys.lines_end(1000) == 0
+    }
+}
+
+test "there are places for so many lines, and a handle that is over does nothing" {
+    provide { SoundNative, SoundSys.Live, std.sys.Clock.Live } {
+        let lines: Vec<u64> = []
+        for _ in 0..LINES {
+            let line = SoundSys.line_open(0, 0, "", "nowhere", 0)
+            assert line != 0 && !lines.contains(line)
+            lines.push(line)
+        }
+        assert SoundSys.line_open(0, 0, "", "nowhere", 0) == 0
+        SoundSys.line_set(lines[3], 2, 1.5)
+        SoundSys.line_raise(lines[3], 1, 0.5)
+        SoundSys.line_raise(lines[3], 1, 0.25)
+        assert SoundSys.line_get(lines[3], 2) == 1.5 && SoundSys.line_get(lines[4], 2) == 0.0
+        assert SoundSys.line_meter(lines[3], 1) == 0.5 && SoundSys.line_meter(lines[3], 1) == 0.0
+        SoundSys.line_stop(lines[3])
+        SoundSys.line_stop(lines[3])
+        let next = SoundSys.line_open(0, 0, "", "nowhere", 0)
+        assert next != lines[3] && SoundSys.line_get(next, 2) == 0.0
+        SoundSys.line_set(lines[3], 2, 9.0)
+        assert SoundSys.line_get(next, 2) == 0.0 && SoundSys.line_state(lines[3]) == 2
+        assert SoundSys.lines_end(1000) == 0 && SoundSys.line_get(next, 2) == 0.0
+    }
+}
+
+/// How high the tone of 441 Hz is in what comes in on `line` during the next blocks, while `tone` plays one
+/// of its own on `out`: the most in any 50 ms of the last half second, as a PC that is busy leaves gaps in
+/// what is played, and a gap only takes away. None if nothing comes.
+priv fn heard_back(out: u64, line: u64, blocks: u64) -> Option<f64> needs { SoundSys, std.sys.Clock } {
+    let block = Vec.filled<f32>(2 * BLOCK, 0.0)
+    let got: Vec<f32> = []
+    let at: u64 = 0
+    let begun = std.sys.Clock.now()
+    while got.len() < blocks * BLOCK && std.sys.Clock.now() - begun < 4_000_000_000 {
+        // As far ahead as there is room.
+        while at * 10_000_000 < std.sys.Clock.now() - begun + 140_000_000 {
+            for i in 0..BLOCK {
+                let turn = std.f64.rem_euclid((at * BLOCK + i).to_f64() * 441.0 / 48_000.0, 1.0)
+                block[2 * i] = UNHEARD * std.f64.sin(turn * std.f64.TAU).to_f32()
+                block[2 * i + 1] = block[2 * i]
+            }
+            let _ = SoundSys.line_write(out, block)
+            at += 1
+        }
+        while SoundSys.line_read(line, mut block) != 0 {
+            for i in 0..BLOCK {
+                got.push(block[2 * i])
+            }
+        }
+        std.sys.Clock.sleep(std.time.millis(5))
+    }
+    if got.len() < blocks * BLOCK {
+        return .None
+    }
+    let most: f64 = 0.0
+    for part in 0u64..10 {
+        let from = got.len() - 24_000 + part * 2400
+        most = std.f64.max(most, part_at(got, 441.0, from, from + 2400))
+    }
+    .Some(most)
+}
+
+test "what this test plays comes back through Windows as it was played, and with the volume of its session" {
+    provide { SoundNative, SoundSys.Live, std.sys.Clock.Live } {
+        let outputs = devices(false)?
+        if outputs.is_empty() {
+            // Nothing that could play. The other tests say how that ends.
+            return
+        }
+        let own = SoundSys.own_pid()
+        let out = SoundSys.line_open(0, 0, "", outputs[0].id, 0)
+        let line = SoundSys.line_open(FROM_PROGRAM, own, "", "", 0)
+        defer SoundSys.line_stop(out)
+        defer SoundSys.line_stop(line)
+        assert SoundSys.line_start(out) == 1 && SoundSys.line_start(line) == 1
+        let whole = heard_back(out, line, 150)
+        let .Some(whole) = whole else { fail Trouble.Failed(SoundSys.line_state(line)) }
+        assert std.f64.abs(whole / UNHEARD.to_f64() - 1.0) < 0.05
+        // Only this process, and back at once.
+        assert SoundSys.set_session(outputs[0].id, own, 0, 50) >= 1
+        let half = heard_back(out, line, 150)
+        assert SoundSys.set_session(outputs[0].id, own, 0, 100) >= 1
+        let .Some(half) = half else { fail Trouble.Failed(0) }
+        assert half < 0.7 * whole
+    }
+}
+
+test "a whole line goes from a program through Blood to the speakers, within the time it has" {
+    provide { SoundNative, SoundSys.Live, std.sys.Clock.Live } {
+        let outputs = devices(false)?
+        if outputs.is_empty() {
+            return
+        }
+        let studio = new_studio()
+        let out = SoundSys.line_open(0, 0, "", outputs[0].id, 0)
+        defer SoundSys.line_stop(out)
+        assert SoundSys.line_start(out) == 1
+        // This program itself, which the mixer never offers: half of it comes back, so it stays unheard.
+        let line = start_boost(SoundSys.own_pid(), outputs[0].id, 150)
+        defer SoundSys.line_stop(line)
+        let block = Vec.filled<f32>(2 * BLOCK, UNHEARD)
+        let (blocks, peak, longest): (u64, f32, f32) = (0, 0.0, 0.0)
+        let begun = std.sys.Clock.now()
+        while std.sys.Clock.now() - begun < 2_000_000_000 {
+            // Refused while enough of it waits.
+            let _ = SoundSys.line_write(out, block)
+            SoundSys.line_wait(10)
+            blocks += studio.turn()
+            peak = std.f32.max(peak, read_meter(line, .Peak))
+            longest = std.f32.max(longest, read_meter(line, .Work))
+        }
+        assert standing(line) == .Goes && blocks > 100
+        assert peak > 0.2 * UNHEARD && peak < 3.0 * UNHEARD && longest < 1.0
+        // It is over at once, and its place is free soon after.
+        SoundSys.line_stop(line)
+        SoundSys.line_stop(out)
+        assert standing(line) == .Ended && SoundSys.lines_end(1000) == 0
+    }
+}
+
+test "the mixer looks at this PC, changes nothing, and is quick enough for a slider" {
+    provide { SoundNative, SoundSys.Live, std.sys.Clock.Live } {
+        let m = new_mixer()
+        let begun = std.sys.Clock.now()
+        for _ in 0..5 {
+            for row in m.turn("", .Look)?.rows {
+                assert row.level <= 100 && !row.name.is_empty() && row.pid != SoundSys.own_pid()
+            }
+        }
+        let each = (std.sys.Clock.now() - begun) / 5_000_000
+        assert !m.boosting() && each < 500
     }
 }

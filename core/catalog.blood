@@ -63,7 +63,7 @@ pub const ONLINE_PORTED: [str; 18] = [
 pub const FILES_PORTED: [str; 5] = ["disk", "uninstall", "duplicate", "restore", "sorter"]
 pub const DESK_PORTED: [str; 6] = ["display", "clicker", "antiscreenshare", "screenshot", "ocr", "translate"]
 pub const RECORD_PORTED: [str; 0] = []
-pub const SOUND_PORTED: [str; 0] = []
+pub const SOUND_PORTED: [str; 4] = ["mixer", "microphone", "voice", "narration"]
 pub const LINK_PORTED: [str; 0] = []
 
 pub fn is_ported(id: str) -> bool {
