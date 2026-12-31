@@ -7,7 +7,7 @@
 [![BloodTray on BloodBank](https://bank.bloodpkgs.org/badge/apps/traylit.svg)](https://bank.bloodpkgs.org/)
 
 A Windows tray app with 103 small tools. Until version 1.0 it was called Traylit.
-[bloodtray.pranshubasak.site](https://bloodtray.pranshubasak.site)
+[bloodtray.pranshubasak.site](https://bloodtray.pranshubasak.site) · [60-second film](https://youtu.be/aYIHM-yHzCw)
 
 **Inspired by and rewritten from [QUANT](https://github.com/noqter/QUANT) by
 [noqter](https://github.com/noqter) and its contributors.** The idea, the tools and the look are theirs.
