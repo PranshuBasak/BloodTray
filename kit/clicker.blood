@@ -1,4 +1,4 @@
-namespace traylit.kit
+namespace bloodtray.kit
 
 // Clicks by itself: where the cursor is, or at up to 100 points in their order.
 
@@ -72,7 +72,7 @@ priv fn click_total(plan: ClickPlan) -> u64 {
     plan.cycles.to_u64() * std.num.max(plan.points.len(), 1)
 }
 
-priv fn button_of(name: str) -> traylit.win.MouseButton {
+priv fn button_of(name: str) -> bloodtray.win.MouseButton {
     match name {
         "right" => .Right,
         "middle" => .Middle,
@@ -104,16 +104,16 @@ priv struct Clicker {
     state: ClickState = .Idle,
     /// The point whose settings are open, or as many as there are points.
     open: u64 = 1000,
-    fault: Option<traylit.win.ClickError> = .None,
+    fault: Option<bloodtray.win.ClickError> = .None,
     over: bool = false,
     stopped: bool = false,
 }
 
 /// Waits so long, and answers whether to go on. The page can be opened anew meanwhile.
-priv fn click_pause(mut s: Clicker, ms: i64) -> bool needs { Desk, std.sys.Clock, traylit.win.ScreenSys } {
+priv fn click_pause(mut s: Clicker, ms: i64) -> bool needs { Desk, std.sys.Clock, bloodtray.win.ScreenSys } {
     let until = std.sys.Clock.now() + ms.to_u64() * 1_000_000
     loop {
-        if traylit.win.is_down(ESCAPE) || traylit.win.is_down(stop_code(s.plan.stop)) {
+        if bloodtray.win.is_down(ESCAPE) || bloodtray.win.is_down(stop_code(s.plan.stop)) {
             s.stopped = true
         }
         let now = std.sys.Clock.now()
@@ -139,14 +139,14 @@ priv fn click_pause(mut s: Clicker, ms: i64) -> bool needs { Desk, std.sys.Clock
 }
 
 /// Takes the points where F7 is pressed.
-priv fn pick_points(mut s: Clicker, places: Places) needs { Desk, std.sys.Clock, std.sys.Fs, traylit.win.ScreenSys } {
+priv fn pick_points(mut s: Clicker, places: Places) needs { Desk, std.sys.Clock, std.sys.Fs, bloodtray.win.ScreenSys } {
     s.state = .Picking
-    let note = traylit.win.open_overlay(.Glass, "Traylit")
-    let before = traylit.win.is_down(F7)
+    let note = bloodtray.win.open_overlay(.Glass, "BloodTray")
+    let before = bloodtray.win.is_down(F7)
     let (shown, flash) = ("", 0i64)
     loop {
-        let (x, y) = traylit.win.cursor()
-        let key = traylit.win.is_down(F7)
+        let (x, y) = bloodtray.win.cursor()
+        let key = bloodtray.win.is_down(F7)
         if key && !before {
             s.plan.points.push(ClickPoint { x: x.to_i64(), y: y.to_i64(), delay: s.plan.interval })
             flash = 30
@@ -172,12 +172,12 @@ priv fn pick_points(mut s: Clicker, places: Places) needs { Desk, std.sys.Clock,
     save_clicker(s, places)
 }
 
-priv fn run_plan(mut s: Clicker) needs { Desk, std.sys.Clock, traylit.win.ScreenSys } {
+priv fn run_plan(mut s: Clicker) needs { Desk, std.sys.Clock, bloodtray.win.ScreenSys } {
     let (first, _, _) = click_step(s.plan, 0)
-    let (x, y) = first ?? traylit.win.cursor()
+    let (x, y) = first ?? bloodtray.win.cursor()
     let area = monitor_with(x, y)
     // The app may be behind the window that is clicked, so the way out stays in sight.
-    let note = traylit.win.open_overlay(.Glass, "Traylit")
+    let note = bloodtray.win.open_overlay(.Glass, "BloodTray")
     let ready = true
     let left = s.plan.countdown
     while ready && left > 0 {
@@ -197,7 +197,7 @@ priv fn run_plan(mut s: Clicker) needs { Desk, std.sys.Clock, traylit.win.Screen
         let (done, told) = (0u64, 0u64)
         while total == 0 || done < total {
             let (at, button, delay) = click_step(s.plan, done)
-            s.fault = (try traylit.win.click(at, button_of(button))).err()
+            s.fault = (try bloodtray.win.click(at, button_of(button))).err()
             if s.fault.is_some() {
                 break
             }
@@ -205,7 +205,7 @@ priv fn run_plan(mut s: Clicker) needs { Desk, std.sys.Clock, traylit.win.Screen
                 if !click_pause(mut s, 65) {
                     break
                 }
-                s.fault = (try traylit.win.click(at, button_of(button))).err()
+                s.fault = (try bloodtray.win.click(at, button_of(button))).err()
             }
             done += 1
             s.state = .Running(done)
@@ -230,7 +230,7 @@ priv fn save_clicker(s: Clicker, places: Places) needs { std.sys.Fs } {
     save_notes(places, "clicker", notes)
 }
 
-pub fn run_clicker(places: Places) needs { Desk, std.sys.Clock, std.sys.Fs, traylit.win.ScreenSys } {
+pub fn run_clicker(places: Places) needs { Desk, std.sys.Clock, std.sys.Fs, bloodtray.win.ScreenSys } {
     let s = Clicker { plan: sound_plan(noted<ClickPlan>(load_notes(places, "clicker"), "plan") ?? ClickPlan {}) }
     loop {
         match Desk.next(3600 * SECOND) {
@@ -332,7 +332,7 @@ priv fn clicker_rows(s: Clicker) -> Vec<Row> {
     if s.fault is .Some(fault) {
         rows.push(say(match fault {
             .Outside => tr(en, "Bod je mimo obrazovku. Přidej ho znovu.", "A point is off the screen. Add it again."),
-            .Own => tr(en, "Traylit neklikne sám na sebe. Přesuň ho stranou.", "Traylit does not click on itself. Move it out of the way."),
+            .Own => tr(en, "BloodTray neklikne sám na sebe. Přesuň ho stranou.", "BloodTray does not click on itself. Move it out of the way."),
             .Blocked => tr(en, "Windows kliknutí nepustil. Aplikace spuštěné jako správce klikat nejde.", "Windows blocked the click. Apps that run as administrator cannot be clicked."),
         }, .Bad))
     }

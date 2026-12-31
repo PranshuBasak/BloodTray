@@ -1,4 +1,4 @@
-namespace traylit.app
+namespace bloodtray.app
 
 // The settings page, driven as the file tool pages are.
 
@@ -52,7 +52,7 @@ test "the order of the tools is chosen on the settings page, and saved once" {
         activate(mut rig, "Alphabetical")
         deliver(mut rig, .SetOrder(.Name))
         assert taken(mut rig).is_empty()
-        for (name, order) in [("Favorites first", traylit.core.Order.Favorites), ("Most used", traylit.core.Order.Used), ("Default", traylit.core.Order.Default)] {
+        for (name, order) in [("Favorites first", bloodtray.core.Order.Favorites), ("Most used", bloodtray.core.Order.Used), ("Default", bloodtray.core.Order.Default)] {
             activate(mut rig, name)
             assert rig.app.state.prefs.look.order == order
             assert taken(mut rig) == [Ask.SavePrefs]
@@ -82,9 +82,9 @@ test "the switches of the settings page each ask once for what they change" {
 test "the output folder is changed and opened from the settings page" {
     provide { std.sys.SystemFs } {
         let rig = settings_page()?
-        rig.app.state.default_folder = r"C:\Users\me\Downloads\Traylit"
+        rig.app.state.default_folder = r"C:\Users\me\Downloads\BloodTray"
         frame(mut rig)
-        assert shows(rig, "Output folder") && shows(rig, r"C:\Users\me\Downloads\Traylit")
+        assert shows(rig, "Output folder") && shows(rig, r"C:\Users\me\Downloads\BloodTray")
         activate(mut rig, "Open")
         assert taken(mut rig) == [Ask.Reveal("")]
 
@@ -163,7 +163,7 @@ priv fn fill_settings(mut rig: Rig) {
     }
     let long: str = r"D:\"
     long.push(r"Příliš dlouhá složka & mezery\".repeat(6))
-    long.push("Traylit")
+    long.push("BloodTray")
     rig.app.state.prefs.folder = long
     rig.app.state.prefs.reveal_result = true
     frame(mut rig)
@@ -196,5 +196,29 @@ test "the controls of the settings page have names and are reached with Tab" {
             "Čeština", "Change", "Open", "Show file when finished", "Always on top", "Default",
             "Favorites first", "Most used", "Alphabetical", "Show in the menu",
         ])
+    }
+}
+
+test "the start with Windows is switched on the settings page, and goes back if Windows refuses" {
+    provide { std.sys.SystemFs } {
+        let rig = settings_page()?
+        assert !rig.app.state.autostart
+        activate(mut rig, "Start with Windows")
+        assert rig.app.state.autostart && taken(mut rig) == [Ask.Autostart(true)]
+        deliver(mut rig, .AutostartFailed(false))
+        assert !rig.app.state.autostart && taken(mut rig).is_empty()
+        assert shows(rig, "Windows didn't accept the change to the start with Windows.")
+        deliver(mut rig, .SetAutostart(false))
+        assert taken(mut rig).is_empty()
+    }
+}
+
+test "a moved window is remembered once" {
+    provide { std.sys.SystemFs } {
+        let rig = settings_page()?
+        deliver(mut rig, .Moved(-1900, 40))
+        assert rig.app.state.prefs.corner == .Some((-1900, 40)) && taken(mut rig) == [Ask.SavePrefs]
+        deliver(mut rig, .Moved(-1900, 40))
+        assert taken(mut rig).is_empty()
     }
 }

@@ -1,4 +1,4 @@
-namespace traylit.win
+namespace bloodtray.win
 
 // Sound: the devices, what they and single programs play, microphones, and the volumes of all of them.
 // Windows offers this as COM objects. An object is an address here; at that address lies the address of
@@ -23,11 +23,11 @@ pub shareable extern service SoundSys {
     fn hide_count(f: std.ffi.CFn<fn(u64) -> u32>) -> u64 = "EncodePointer"
     fn hide_done(f: std.ffi.CFn<fn(u64, u64) -> i32>) -> u64 = "EncodePointer"
     fn shown(hidden: u64) -> u64 = "DecodePointer"
-    @c_symbol("traylit_win_question")
+    @c_symbol("bloodtray_win_question")
     fn question() -> std.ffi.CFn<fn(u64, u64, u64) -> i32>
-    @c_symbol("traylit_win_count")
+    @c_symbol("bloodtray_win_count")
     fn count() -> std.ffi.CFn<fn(u64) -> u32>
-    @c_symbol("traylit_win_done")
+    @c_symbol("bloodtray_win_done")
     fn done() -> std.ffi.CFn<fn(u64, u64) -> i32>
     fn pause(milliseconds: u32) = "Sleep"
     fn snapshot(what: u32, process: u32) -> u64 = "CreateToolhelp32Snapshot"
@@ -360,7 +360,7 @@ priv const AUDIO_CLIENT: str = "1cb9ad4c-dbfa-4c32-b178-c2f568a703b2"
 // This one answers every question with itself, counts nothing, and does nothing when it is told: the
 // one who asked looks by itself.
 
-@c_fn("traylit_win_question")
+@c_fn("bloodtray_win_question")
 pub fn on_question(me: u64, _id: u64, out: u64) -> i32 {
     provide { SoundSys } {
         let _ = SoundSys.write_words(out, [me], 8)
@@ -368,12 +368,12 @@ pub fn on_question(me: u64, _id: u64, out: u64) -> i32 {
     0
 }
 
-@c_fn("traylit_win_count")
+@c_fn("bloodtray_win_count")
 pub fn on_count(_me: u64) -> u32 {
     1
 }
 
-@c_fn("traylit_win_done")
+@c_fn("bloodtray_win_done")
 pub fn on_done(_me: u64, _operation: u64) -> i32 {
     0
 }

@@ -1,13 +1,13 @@
-namespace traylit.app
+namespace bloodtray.app
 
-priv fn found_release() -> traylit.core.Release {
-    traylit.core.Release { repo: "me/app", tag: "v0.2.0", setup: "Traylit-0.2.0-setup.exe", digest: "a".repeat(64) }
+priv fn found_release() -> bloodtray.core.Release {
+    bloodtray.core.Release { repo: "me/app", tag: "v0.2.0", setup: "BloodTray-0.2.0-setup.exe", digest: "a".repeat(64) }
 }
 
 /// The settings page of a copy of version 0.1.0 from `me/app`.
 priv fn update_page() -> Rig needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed, std.json.Bad } {
     let rig = english()?
-    rig.app.state.origin = traylit.core.Origin { version: "0.1.0", repo: "me/app" }
+    rig.app.state.origin = bloodtray.core.Origin { version: "0.1.0", repo: "me/app" }
     deliver(mut rig, .Go(.Settings))
     let _ = taken(mut rig)
     rig
@@ -16,7 +16,7 @@ priv fn update_page() -> Rig needs { std.sys.Fs } fails { std.sys.IoError, std.M
 test "the user looks for a newer version, and installs it" {
     provide { std.sys.SystemFs } {
         let rig = update_page()?
-        assert shows(rig, "Updates  ·  Traylit 0.1.0")
+        assert shows(rig, "Updates  ·  BloodTray 0.1.0")
         activate(mut rig, "Check now")
         assert taken(mut rig) == [Ask.FindUpdate("me/app", "0.1.0")] && shows(rig, "Checking…")
         // The button is off while it looks.
@@ -24,11 +24,11 @@ test "the user looks for a newer version, and installs it" {
         assert take_loaded(mut rig.app.state, .Update { repo: "me/app", found: .Ok(.Some(found_release())) }).is_some()
         frame(mut rig)
         activate(mut rig, "Update now")
-        let job = traylit.engine.update_job(found_release(), true)
+        let job = bloodtray.engine.update_job(found_release(), true)
         assert taken(mut rig) == [Ask.StartJob(job)] && is_updating(rig.app.state)
         assert !has_button(rig, "Update now")
-        deliver(mut rig, .JobDone([r"C:\x\Traylit-setup.exe"]))
-        assert taken(mut rig) == [Ask.SavePrefs, Ask.RunSetup(r"C:\x\Traylit-setup.exe")]
+        deliver(mut rig, .JobDone([r"C:\x\BloodTray-setup.exe"]))
+        assert taken(mut rig) == [Ask.SavePrefs, Ask.RunSetup(r"C:\x\BloodTray-setup.exe")]
         assert rig.app.state.update == .Installing
         deliver(mut rig, .InstallFailed)
         assert shows(rig, "Couldn't download the update. Check your connection.")
@@ -87,7 +87,7 @@ test "the app looks by itself only if it is told to, once a day, and is quiet ab
         deliver(mut rig, .CheckUpdate(false))
         assert take_loaded(mut rig.app.state, .Update { repo: "me/app", found: .Ok(.Some(found_release())) }).is_some()
         frame(mut rig)
-        assert shows(rig, "Traylit v0.2.0 is out. See Settings.")
+        assert shows(rig, "BloodTray v0.2.0 is out. See Settings.")
     }
 }
 
@@ -95,7 +95,7 @@ test "an update waits for the running job, and one that is stopped can be starte
     provide { std.sys.SystemFs } {
         let rig = update_page()?
         rig.app.state.update = .Found(found_release())
-        rig.app.state.running = .Some(Running { job: traylit.engine.Job { kind: "mute", source: "a", option: "" }, stopping: false, files: [] })
+        rig.app.state.running = .Some(Running { job: bloodtray.engine.Job { kind: "mute", source: "a", option: "" }, stopping: false, files: [] })
         deliver(mut rig, .InstallUpdate)
         assert taken(mut rig).is_empty()
         rig.app.state.running = .None

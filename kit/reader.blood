@@ -1,4 +1,4 @@
-namespace traylit.kit
+namespace bloodtray.kit
 
 // Reading text off the screen, and translating it. Windows reads pictures through its own recognition,
 // which this app reaches by way of a PDF with the picture on its only page.
@@ -51,13 +51,13 @@ priv enum ReadFault {
 }
 
 /// The text in a picture, line by line.
-priv fn read_picture(img: image.Image, places: Places) -> str needs { std.sys.Fs, traylit.vision.VisionSys } fails { ReadFault } {
+priv fn read_picture(img: image.Image, places: Places) -> str needs { std.sys.Fs, bloodtray.vision.VisionSys } fails { ReadFault } {
     let (_, random) = std.sys.Fs.temp_seed("read")
-    let path = join(places.programs.temp, "traylit-read-$random.pdf")
+    let path = join(places.programs.temp, "bloodtray-read-$random.pdf")
     if (try std.sys.Fs.write(path, picture_page(img))).is_err() {
         fail .Failed
     }
-    let opened = try traylit.vision.open_pdf(path)
+    let opened = try bloodtray.vision.open_pdf(path)
     let text: Result<str, ReadFault> = .Err(.Failed)
     if move opened is .Ok(pdf) {
         text = match try pdf.text(0) {
@@ -80,7 +80,7 @@ priv fn read_fault_words(en: bool, fault: ReadFault) -> str {
 }
 
 /// Copies text off the screen.
-pub fn run_ocr(places: Places) needs { Desk, std.sys.Clock, std.sys.Fs, traylit.vision.VisionSys, traylit.win.ScreenSys } {
+pub fn run_ocr(places: Places) needs { Desk, std.sys.Clock, std.sys.Fs, bloodtray.vision.VisionSys, bloodtray.win.ScreenSys } {
     let (en, delay, copy) = (true, 0i64, true)
     let (text, turn, said) = ("", 0u64, "")
     let bad = false
@@ -234,8 +234,8 @@ priv fn translate_now(mut s: Words, places: Places) needs { std.sys.Process } {
 }
 
 /// Reads and translates what is in an area again and again, until it is stopped. True if the app ends.
-priv fn translate_live(mut s: Words, places: Places, area: traylit.win.Area) -> bool needs { Desk, std.sys.Clock, std.sys.Fs, std.sys.Process, traylit.vision.VisionSys, traylit.win.ScreenSys } {
-    let (note, frame) = (traylit.win.open_overlay(.Glass, "Traylit"), traylit.win.open_frame())
+priv fn translate_live(mut s: Words, places: Places, area: bloodtray.win.Area) -> bool needs { Desk, std.sys.Clock, std.sys.Fs, std.sys.Process, bloodtray.vision.VisionSys, bloodtray.win.ScreenSys } {
+    let (note, frame) = (bloodtray.win.open_overlay(.Glass, "BloodTray"), bloodtray.win.open_frame())
     // They are not part of what is read, nor of what is recorded.
     if note is .Some(o) {
         o.keep_out()
@@ -267,8 +267,8 @@ priv fn translate_live(mut s: Words, places: Places, area: traylit.win.Area) -> 
                 _ => {}
             },
         }
-        let _ = traylit.win.pump()
-        let .Some(pixels) = traylit.win.grab(area) else { continue }
+        let _ = bloodtray.win.pump()
+        let .Some(pixels) = bloodtray.win.grab(area) else { continue }
         if pixels == before {
             continue
         }
@@ -284,7 +284,7 @@ priv fn translate_live(mut s: Words, places: Places, area: traylit.win.Area) -> 
                 // Under the area, or over it if there is no room.
                 let all = monitor_with(area.x, area.y)
                 let y = if area.y + area.h + 8 + h <= all.y + all.h { area.y + area.h + 8 } else { std.num.max(area.y - 8 - h, all.y) }
-                let _ = o.show(traylit.win.Area { x: area.x, y, w, h }, dots.view_of())
+                let _ = o.show(bloodtray.win.Area { x: area.x, y, w, h }, dots.view_of())
             }
             show(word_rows(s), true)
         } else if read is .Err(fault) {
@@ -305,7 +305,7 @@ priv fn translate_live(mut s: Words, places: Places, area: traylit.win.Area) -> 
     over
 }
 
-pub fn run_translate(places: Places) needs { Desk, std.sys.Clock, std.sys.Fs, std.sys.Process, traylit.vision.VisionSys, traylit.win.ScreenSys } {
+pub fn run_translate(places: Places) needs { Desk, std.sys.Clock, std.sys.Fs, std.sys.Process, bloodtray.vision.VisionSys, bloodtray.win.ScreenSys } {
     let notes = load_notes(places, "translate")
     let s = Words { from: notes.get("from") ?? "auto", to: notes.get("to") ?? "cs", agreed: noted<bool>(notes, "agreed") ?? false, titles: noted<bool>(notes, "titles") ?? true }
     loop {

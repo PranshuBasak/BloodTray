@@ -1,4 +1,4 @@
-namespace traylit.win
+namespace bloodtray.win
 
 test "the number of an interface" {
     assert guid("a95664d2-9614-4f35-a746-de8db63617e6") == [0xa95664d2, 0x4f359614, 0x8dde46a7, 0xe61736b6]
@@ -59,7 +59,7 @@ test "what this program plays is heard on the output, on the other end of the ca
         let (outputs, inputs) = (sound_devices(false), sound_devices(true))
         let (out, back) = (outputs.find_index({ one => one.name.contains("VB-Audio Virtual Cable") && !one.name.contains("16 Ch") }), inputs.find_index({ one => one.name.contains("CABLE Output") }))
         // The machine that builds this has one.
-        assert std.sys.Env.var("TRAYLIT_ONLINE").is_none() || out.is_some() && back.is_some()
+        assert std.sys.Env.var("BLOODTRAY_ONLINE").is_none() || out.is_some() && back.is_some()
         let (.Some(o), .Some(i)) = (out, back) else { return }
         let opened = open_player(outputs[o].id)
         assert opened.is_some()

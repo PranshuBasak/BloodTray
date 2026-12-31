@@ -1,4 +1,4 @@
-namespace traylit.app
+namespace bloodtray.app
 
 // The text area: its editing on its own, and then drawn and driven through `ui.Scene`.
 
@@ -1205,13 +1205,13 @@ test "the area with the keyboard is ringed, however it got it" {
         let b = bench("text")?
         assert frame_colour(b, input_id()) == .Some(line())
         click(mut b, input_id(), 0, 0)
-        assert frame_colour(b, input_id()) == .Some(accent())
+        assert frame_colour(b, input_id()) == .Some(accent_ink())
         assert frame_colour(b, output_id()) == .Some(line())
         keyed(mut b, .Tab)
         assert frame_colour(b, input_id()) == .Some(line())
         keyed(mut b, .Tab)
         assert b.scene.focused() == output_id()
-        assert frame_colour(b, output_id()) == .Some(accent())
+        assert frame_colour(b, output_id()) == .Some(accent_ink())
     }
 }
 

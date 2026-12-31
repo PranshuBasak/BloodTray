@@ -1,4 +1,4 @@
-namespace traylit.kit
+namespace bloodtray.kit
 
 // Bringing deleted files back with Windows File Recovery, a free program of Microsoft. It has to be
 // started with the right words, and the user confirms the search there.
@@ -35,7 +35,7 @@ priv fn recovery_args(from: str, to: str, kind: str) -> Option<str> {
     .Some(args)
 }
 
-pub fn run_restore(places: Places) needs { Desk, std.sys.Fs, traylit.win.WinSys } {
+pub fn run_restore(places: Places) needs { Desk, std.sys.Fs, bloodtray.win.WinSys } {
     let s = Recovery {}
     loop {
         match Desk.next(3600 * SECOND) {
@@ -52,15 +52,15 @@ pub fn run_restore(places: Places) needs { Desk, std.sys.Fs, traylit.win.WinSys 
                     "copy" => Desk.send(.Copy("winfr $args")),
                     "store" => Desk.send(.Open("https://apps.microsoft.com/detail/9n26s50ln705")),
                     "bin" => {
-                        let _ = traylit.win.shell("shell:RecycleBinFolder", "")
+                        let _ = bloodtray.win.shell("shell:RecycleBinFolder", "")
                     }
-                    "start" => if !traylit.win.shell(recovery_program(places), args) {
+                    "start" => if !bloodtray.win.shell(recovery_program(places), args) {
                         Desk.send(.Tell(tr(s.en, "Spuštění se nezdařilo. Použij Terminál správce.", "Launch failed. Use an administrator terminal.")))
                     },
                     _ => {}
                 }
                 // A drive can come and go.
-                s.drives = traylit.win.drives()
+                s.drives = bloodtray.win.drives()
                 if !s.drives.contains(s.from) {
                     s.from = s.drives.get_cloned(0) ?? ""
                 }

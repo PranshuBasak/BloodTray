@@ -1,4 +1,4 @@
-namespace traylit.app
+namespace bloodtray.app
 
 // Carrying out what `update` asks for. Every choice is made here, so that `main` only does what
 // it is told.
@@ -28,9 +28,11 @@ priv enum Act {
     /// Start this setup.
     RunSetup(str),
     CancelJob,
-    Kit(str, traylit.kit.Order),
+    Kit(str, bloodtray.kit.Order),
     /// Show a notification with this title and text.
     Notify(str, str),
+    /// Have Windows run this line at sign-in, or nothing for `""`.
+    Autostart(str),
 }
 
 /// How an `Act` went.
@@ -68,7 +70,7 @@ priv struct Driver {
     priv menu_en: bool = false,
 }
 
-priv fn new_driver(prefs: traylit.core.Prefs) -> Driver {
+priv fn new_driver(prefs: bloodtray.core.Prefs) -> Driver {
     let pin: Option<bool> = if prefs.pinned { .Some(true) } else { .None }
     Driver { pin, menu_en: prefs.en }
 }
@@ -164,6 +166,10 @@ priv fn carry_out(mut d: Driver, s: State, ask: Ask, outside: |Act| -> Answer) -
             let _ = outside(.Load(.Recycle { folder: results_folder(s), entries: entries.clone() }))
             .None
         }
+        .LookFor(id) => {
+            let _ = outside(.Load(.LookFor(id.clone())))
+            .None
+        }
         .FindUpdate(repo, current) => {
             let _ = outside(.Load(.Update { repo: repo.clone(), current: current.clone() }))
             .None
@@ -248,8 +254,13 @@ priv fn carry_out(mut d: Driver, s: State, ask: Ask, outside: |Act| -> Answer) -
             .Text(text) => if text.is_empty() { .None } else { .Some(.Pasted(area, text.clone())) },
             .Done | .Refused => .None,
         },
+        .Autostart(on) => {
+            let line = if on { autostart_command(s.program) } else { "" }
+            if outside(.Autostart(line)) == .Refused { .Some(.AutostartFailed(!on)) } else { .None }
+        }
+        // Refused only once the window is gone.
         .RunText { id, tool, input, mode, n, en } => {
-            .Some(.TextDone(id, traylit.core.transform_live(tool, input, mode, n, en)))
+            .Some(.TextDone(id, bloodtray.core.transform_live(tool, input, mode, n, en)))
         }
     }
 }
@@ -271,7 +282,7 @@ priv fn revealed(s: State, path: str, outside: |Act| -> Answer) -> bool needs { 
 
 /// Writes the settings in `dir` if that has been asked for and the last write is long enough ago.
 /// The first failure after a success gives `Msg.SaveFailed`.
-priv fn write_prefs(mut d: Driver, prefs: traylit.core.Prefs, dir: str, now_ns: u64) -> Option<Msg> needs { std.sys.Fs } {
+priv fn write_prefs(mut d: Driver, prefs: bloodtray.core.Prefs, dir: str, now_ns: u64) -> Option<Msg> needs { std.sys.Fs } {
     if !d.unsaved || now_ns < std.u64.saturating_add(d.wrote_ns, WRITE_EVERY_NS) {
         return .None
     }
@@ -284,12 +295,12 @@ priv fn write_prefs(mut d: Driver, prefs: traylit.core.Prefs, dir: str, now_ns: 
 }
 
 /// Whether the settings are now in `dir`. `""` is a data folder that is not known.
-priv fn saved(prefs: traylit.core.Prefs, dir: str) -> bool needs { std.sys.Fs } {
-    !dir.is_empty() && (try traylit.core.save_prefs(dir, prefs)).is_ok()
+priv fn saved(prefs: bloodtray.core.Prefs, dir: str) -> bool needs { std.sys.Fs } {
+    !dir.is_empty() && (try bloodtray.core.save_prefs(dir, prefs)).is_ok()
 }
 
 /// The write at exit, of whatever is not in the file yet.
-priv fn write_last(d: Driver, prefs: traylit.core.Prefs, dir: str) needs { std.sys.Fs } {
+priv fn write_last(d: Driver, prefs: bloodtray.core.Prefs, dir: str) needs { std.sys.Fs } {
     if d.unsaved || d.failed {
         // The window is gone, so there is nobody left to tell.
         let _ = saved(prefs, dir)

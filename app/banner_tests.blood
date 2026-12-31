@@ -1,4 +1,4 @@
-namespace traylit.app
+namespace bloodtray.app
 
 // The banners under the header, and what is cut short and shows whole under the pointer.
 
@@ -184,7 +184,7 @@ test "the Done banner shows for 3 s when a job ends on its own page" {
         assert !needs_ticks(rig.app.state)
 
         // Only a success is called done.
-        for error in [traylit.engine.Error.EmptyResult, traylit.engine.Error.Cancelled] {
+        for error in [bloodtray.engine.Error.EmptyResult, bloodtray.engine.Error.Cancelled] {
             deliver(mut rig, .Start)
             deliver(mut rig, .JobFailed(error.clone()))
             assert rig.app.state.notice.is_none()
@@ -192,7 +192,7 @@ test "the Done banner shows for 3 s when a job ends on its own page" {
     }
 }
 
-priv const DEEP: str = r"D:\Projekty\Příliš dlouhá složka & mezery\a ještě jedna hodně dlouhá\další úroveň\Traylit"
+priv const DEEP: str = r"D:\Projekty\Příliš dlouhá složka & mezery\a ještě jedna hodně dlouhá\další úroveň\BloodTray"
 
 test "a cut output folder shows whole under the pointer, and keeps its end in a narrow window" {
     provide { std.sys.SystemFs } {
@@ -201,7 +201,7 @@ test "a cut output folder shows whole under the pointer, and keeps its end in a 
         narrow.app.state.prefs.folder = DEEP
         frame(mut narrow)
         let (shown, _) = text_from(narrow, r"D:\")
-        assert shown.contains("…") && shown.ends_with("Traylit")
+        assert shown.contains("…") && shown.ends_with("BloodTray")
         assert !drawn_all(narrow).contains(DEEP)
         point_over(mut narrow, r"D:\")
         assert drawn_all(narrow).contains(DEEP)
@@ -223,7 +223,7 @@ test "a cut output folder shows whole under the pointer, and keeps its end in a 
 test "a cut file name and a result show their whole path under the pointer" {
     provide { std.sys.SystemFs } {
         let source = r"C:\videa\Příliš žluťoučký kůň úpěl ďábelské ódy a nahrál je na velmi dlouhé video.mp4"
-        let result = r"C:\Users\me\Downloads\Traylit\Audio\Příliš žluťoučký kůň úpěl ďábelské ódy a nahrál - hlasitost.mp3"
+        let result = r"C:\Users\me\Downloads\BloodTray\Audio\Příliš žluťoučký kůň úpěl ďábelské ódy a nahrál - hlasitost.mp3"
         for (width, height) in [(476.0f32, 420.0f32), (980.0, 660.0)] {
             let narrow = width < 580.0
             let rig = open_rig(state_in(true, true)?, width, height)

@@ -1,4 +1,4 @@
-namespace traylit.kit
+namespace bloodtray.kit
 
 test "the curves of a colour always rise" {
     assert ramp_of(Color {})[255] == 65535 && ramp_of(Color {})[128] == 32896
@@ -48,16 +48,16 @@ test "a plan of clicks" {
 }
 
 test "a part is cut out of the picture of the desktop" {
-    let desktop = traylit.win.Area { x: -2, y: 0, w: 4, h: 3 }
+    let desktop = bloodtray.win.Area { x: -2, y: 0, w: 4, h: 3 }
     let pixels: Vec<u8> = []
     for i in 0u8..12 {
         pixels.append_move([i, i, i, 255])
     }
     let part = cut_out(pixels, desktop, between((1, 2), (0, 1))) ?? image.Image { w: 0, h: 0, pixels: [] }
     assert part.w == 2 && part.h == 2 && [part.pixels[i * 4] for i in 0u64..4] == [6, 7, 10, 11]
-    let edge = cut_out(pixels, desktop, traylit.win.Area { x: -9, y: 2, w: 8, h: 9 }) ?? image.Image { w: 0, h: 0, pixels: [] }
+    let edge = cut_out(pixels, desktop, bloodtray.win.Area { x: -9, y: 2, w: 8, h: 9 }) ?? image.Image { w: 0, h: 0, pixels: [] }
     assert edge.w == 1 && edge.h == 1 && edge.pixels[0] == 8
-    assert cut_out(pixels, desktop, traylit.win.Area { x: 5, y: 0, w: 1, h: 1 }).is_none()
+    assert cut_out(pixels, desktop, bloodtray.win.Area { x: 5, y: 0, w: 1, h: 1 }).is_none()
     assert hex_color((255, 10, 0)) == "#FF0A00"
 }
 

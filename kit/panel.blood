@@ -1,4 +1,4 @@
-namespace traylit.kit
+namespace bloodtray.kit
 
 // The tools that do more than turn one thing into another: each runs in a task of its own, tells the
 // window what its page shows, and hears what is done there. A page is a `Panel`, which knows nothing
@@ -232,7 +232,7 @@ pub layer ScriptDesk(script: std.sync.Shared<std.sync.Mutex<Script>>): Desk {
 
 /// Where a tool finds what it needs.
 pub struct Places {
-    pub programs: traylit.engine.Programs = traylit.engine.Programs {},
+    pub programs: bloodtray.engine.Programs = bloodtray.engine.Programs {},
     /// Where the app keeps its own files. `""` if that is not known.
     pub data: str = "",
     /// The folder where results go when the settings name none.

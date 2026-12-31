@@ -1,4 +1,4 @@
-namespace traylit.kit
+namespace bloodtray.kit
 
 test "what waits is filled up with silence by the clock" {
     let line = Line {}
@@ -37,7 +37,7 @@ test "the last pieces of a clip" {
 }
 
 test "what ffmpeg is told for a recording" {
-    let area = traylit.win.Area { x: 10, y: 20, w: 1920, h: 1080 }
+    let area = bloodtray.win.Area { x: 10, y: 20, w: 1920, h: 1080 }
     let usual = reel_args(sound_reel(Reel { height: 720 }), area, "libx264", false, "", "out.mkv")
     assert usual.contains("gdigrab") && usual.contains("1920x1080") && usual.contains("scale=-2:720,format=yuv420p") && usual.contains("pipe:0") && usual[usual.len() - 1] == "out.mkv"
     let clip = reel_args(sound_reel(Reel { system: false, seconds: 1 }), area, "h264_nvenc", true, "work", "")
@@ -86,15 +86,15 @@ test "the pitch of a voice moves" {
 test "programs that belong together, and their names" {
     let list: Vec<(u32, u32, str)> = [(4, 0, "System"), (10, 4, "browser.exe"), (11, 10, "Browser.EXE"), (20, 99, "game.exe")]
     assert belongs_to(list, 10, 11) && belongs_to(list, 10, 10) && !belongs_to(list, 11, 10) && !belongs_to(list, 10, 20)
-    let on = traylit.win.Volume { level: 80, muted: false }
+    let on = bloodtray.win.Volume { level: 80, muted: false }
     let voices = voices_of([
-        traylit.win.Playing { process: 20, volume: on, active: false, system: false },
-        traylit.win.Playing { process: 11, volume: on, active: true, system: false },
-        traylit.win.Playing { process: 20, volume: traylit.win.Volume { level: 50, muted: true }, active: true, system: false },
-        traylit.win.Playing { process: 7, volume: on, active: true, system: false },
+        bloodtray.win.Playing { process: 20, volume: on, active: false, system: false },
+        bloodtray.win.Playing { process: 11, volume: on, active: true, system: false },
+        bloodtray.win.Playing { process: 20, volume: bloodtray.win.Volume { level: 50, muted: true }, active: true, system: false },
+        bloodtray.win.Playing { process: 7, volume: on, active: true, system: false },
     ], list, true)
     assert [v.name.clone() for v in voices] == ["Browser", "game", "PID 7"]
-    assert voices[1].volume == (traylit.win.Volume { level: 50, muted: true }) && voices[1].active
+    assert voices[1].volume == (bloodtray.win.Volume { level: 50, muted: true }) && voices[1].active
     assert lifted([0.5, 1.0], 150) == [0.25, 0.5] && lifted([1.0], 200) == [0.96]
 }
 

@@ -1,12 +1,20 @@
-namespace traylit.app
+namespace bloodtray.app
 
 // The one task that runs jobs, and how the window talks to it.
 
 /// One job and the folder its result goes to.
 @derive(Eq)
 priv struct JobOrder {
-    priv job: traylit.engine.Job,
+    priv job: bloodtray.engine.Job,
     priv output: str,
+}
+
+/// What the worker tells of the job it does.
+@derive(Eq)
+priv enum JobNews {
+    /// So many per cent of a download are done.
+    Percent(u64),
+    Ended(Outcome),
 }
 
 /// Hands `order` to the worker with the cancel flag cleared for it. False once the worker takes no
@@ -26,11 +34,17 @@ priv fn stop_worker(orders: std.sync.Channel<JobOrder>, cancel: std.sync.Shared<
 
 /// The worker: runs one order at a time and answers each with one outcome, until `orders` is
 /// closed and empty. It never touches the flag.
-priv fn work(orders: std.sync.Channel<JobOrder>, ended: std.sync.Channel<Outcome>, cancel: std.sync.Shared<std.sync.Atomic<u64>>, programs: traylit.engine.Programs) needs { std.sys.Fs, std.sys.Process, traylit.vision.VisionSys } {
+priv fn work(orders: std.sync.Channel<JobOrder>, ended: std.sync.Channel<JobNews>, cancel: std.sync.Shared<std.sync.Atomic<u64>>, programs: bloodtray.engine.Programs) needs { std.sys.Fs, std.sys.Process, bloodtray.vision.VisionSys } {
     loop {
         let next = try orders.recv()
         let .Ok(order) = next else { return }
-        let batch = traylit.engine.process_all(order.job, order.output, programs, cancel)
+        let last: Option<u64> = .None
+        let batch = bloodtray.engine.process_all(order.job, order.output, programs, cancel, { percent =>
+            if last != .Some(percent) {
+                last = .Some(percent)
+                let _ = ended.try_send(.Percent(percent))
+            }
+        })
         let outcome: Outcome = if batch.failed.is_empty() {
             .Done(batch.made.clone())
         } else if order.job.more.is_empty() {
@@ -39,7 +53,7 @@ priv fn work(orders: std.sync.Channel<JobOrder>, ended: std.sync.Channel<Outcome
             .Partly(batch.made.clone(), batch.failed.clone())
         }
         // The queue of outcomes has no limit, so this fails only once the window is gone.
-        let _ = ended.try_send(move outcome)
+        let _ = ended.try_send(.Ended(move outcome))
     }
 }
 
@@ -52,8 +66,12 @@ priv fn asked_to_stop(cancel: std.sync.Shared<std.sync.Atomic<u64>>) -> bool {
     cancel.with { a => a.load(.Acquire) } != 0
 }
 
-/// The message that tells `update` how the job ended.
-priv fn told_by(outcome: Outcome) -> Msg {
+/// The message that tells `update` how far the job is, or how it ended.
+priv fn told_by(news: JobNews) -> Msg {
+    let outcome = match news {
+        .Percent(percent) => return .JobPercent(percent),
+        .Ended(outcome) => outcome.clone(),
+    }
     match outcome {
         .Done(made) => .JobDone(made.clone()),
         .Partly(made, failed) => .JobPartly(made.clone(), failed.clone()),

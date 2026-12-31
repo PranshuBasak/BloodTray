@@ -1,4 +1,4 @@
-namespace traylit.app
+namespace bloodtray.app
 
 // The pages of the tools that work on a text: what goes in, their settings and what comes out.
 
@@ -115,7 +115,7 @@ priv fn draw_percentage(s: State, mut v: ui.View<Msg>, compact: bool, width: f32
     let control = std.f32.min(width * 0.52, 340.0)
     let height: f32 = if compact { 36.0 } else { 56.0 }
     let words = text_style(mut v, regular(if compact { 13.0 } else { 14.0 }), ink())
-    let shown: str = if s.form.typed is .Some(text) { text.clone() } else { traylit.core.show_f64(s.form.n) }
+    let shown: str = if s.form.typed is .Some(text) { text.clone() } else { bloodtray.core.show_f64(s.form.n) }
     v.col("number", ui.Box {}) { mut v =>
         v.row("line", ui.Box { h: .Fixed(height), align: .Center }) { mut v =>
             v.col("label", ui.Box { w: .Fixed(width - control) }) { mut v =>
@@ -175,7 +175,7 @@ priv fn draw_text_tool(s: State, mut v: ui.View<Msg>, compact: bool, width: f32)
         action(mut v, "run", words, .Primary, ready, button_height(compact), compact, .Run)
     }
     if s.form.failed {
-        let st = text_style(mut v, regular(body_size(compact)), red())
+        let st = text_style(mut v, regular(body_size(compact)), alarm())
         v.text("error", refusal(id, en), st)
     }
     if generator && s.form.output.text().is_empty() {

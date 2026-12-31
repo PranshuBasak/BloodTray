@@ -1,4 +1,4 @@
-namespace traylit.app
+namespace bloodtray.app
 
 // What `update` does to bring in a newer version of the app, from the repository in the settings.
 
@@ -28,7 +28,7 @@ priv fn is_updating(s: State) -> bool {
 /// stands for the repository that this copy is from.
 priv fn type_repo(mut s: State, text: str) -> Vec<Ask> {
     s.repo_typed = .Some(text.clone())
-    let named = if text.trim().is_empty() { Option.Some("") } else { traylit.core.repo_from(text) }
+    let named = if text.trim().is_empty() { Option.Some("") } else { bloodtray.core.repo_from(text) }
     let .Some(repo) = named else { return [] }
     let kept: str = if repo == s.origin.repo { "" } else { repo }
     if kept == s.prefs.update_repo {
@@ -44,7 +44,7 @@ priv fn type_repo(mut s: State, text: str) -> Vec<Ask> {
 
 /// Whether what stands in the field is no repository.
 priv fn bad_repo(s: State) -> bool {
-    s.repo_typed is .Some(text) && !text.trim().is_empty() && traylit.core.repo_from(text).is_none()
+    s.repo_typed is .Some(text) && !text.trim().is_empty() && bloodtray.core.repo_from(text).is_none()
 }
 
 priv fn set_auto_update(mut s: State, on: bool) -> Vec<Ask> {
@@ -70,7 +70,7 @@ priv fn check_update(mut s: State, asked: bool) -> Vec<Ask> {
 
 /// The answer for `repo`. One for a repository that is no longer the one in the settings does not
 /// count. What the app looked for by itself is told in the banner, if there is something new.
-priv fn update_came(mut s: State, repo: str, move found: Result<Option<traylit.core.Release>, traylit.engine.Error>) -> Option<Vec<Ask>> {
+priv fn update_came(mut s: State, repo: str, move found: Result<Option<bloodtray.core.Release>, bloodtray.engine.Error>) -> Option<Vec<Ask>> {
     if s.update != .Checking || repo != update_repo(s) {
         return .None
     }
@@ -96,7 +96,7 @@ priv fn install_update(mut s: State) -> Vec<Ask> {
         s.notice = .Some(busy_notice(s.prefs.en))
         return []
     }
-    let job = traylit.engine.update_job(release, s.prefs.en)
+    let job = bloodtray.engine.update_job(release, s.prefs.en)
     s.running = .Some(Running { job: job.clone(), stopping: false, files: [] })
     s.notice = .None
     forget_cards(mut s)

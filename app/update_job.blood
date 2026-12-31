@@ -1,4 +1,4 @@
-namespace traylit.app
+namespace bloodtray.app
 
 // What `update` does on the pages of the tools that turn a file into another one, and with the
 // one job they run.
@@ -6,22 +6,27 @@ namespace traylit.app
 priv const DONE_BANNER_NS: u64 = 3_000_000_000
 
 /// Whether the tool turns one file into another through the engine, as the catalogue says.
-priv fn is_file_tool(t: traylit.core.Tool) -> bool {
-    t.kind == "file" && traylit.core.is_ported(t.id)
+priv fn is_file_tool(t: bloodtray.core.Tool) -> bool {
+    t.kind == "file" && bloodtray.core.is_ported(t.id)
 }
 
 /// Whether the tool makes a file of a text through the engine.
-priv fn makes_from_text(t: traylit.core.Tool) -> bool {
-    (t.kind == "text" || t.kind == "url") && traylit.core.is_ported(t.id)
+priv fn makes_from_text(t: bloodtray.core.Tool) -> bool {
+    t.kind == "text" && bloodtray.core.is_ported(t.id)
 }
 
-/// Whether the open tool saves what a link leads to.
-priv fn open_link_tool(s: State) -> bool {
-    s.tool < s.tools.len() && s.tools[s.tool].kind == "url" && traylit.core.is_ported(s.tools[s.tool].id)
-}
-
+/// Whether the open tool works on what is typed into it: a text, or an address.
 priv fn open_text_job(s: State) -> bool {
-    s.tool < s.tools.len() && makes_from_text(s.tools[s.tool])
+    s.tool < s.tools.len() && (makes_from_text(s.tools[s.tool]) || is_address_tool(s.tools[s.tool]))
+}
+
+/// Whether the tool downloads what is at an address, through the engine.
+priv fn is_address_tool(t: bloodtray.core.Tool) -> bool {
+    t.kind == "url" && bloodtray.core.is_ported(t.id)
+}
+
+priv fn open_address_job(s: State) -> bool {
+    s.tool < s.tools.len() && is_address_tool(s.tools[s.tool])
 }
 
 /// Whether the tool works on several files at once.
@@ -33,8 +38,8 @@ priv fn takes_many(id: str) -> bool {
 /// for all of them.
 priv fn offers(s: State) -> Vec<str> {
     match open_id(s) {
-        "mega" => traylit.engine.mega_formats(s.form.files),
-        "paper" => traylit.engine.paper_actions(s.form.files),
+        "mega" => bloodtray.engine.mega_formats(s.form.files),
+        "paper" => bloodtray.engine.paper_actions(s.form.files),
         _ => [],
     }
 }
@@ -64,9 +69,13 @@ priv fn job_option(s: State) -> str {
     if id == "mega" { "$what:$quality" } else { what }
 }
 
-/// What the open tool is set to work on: its files, or its text if there are words in it.
+/// What the open tool is set to work on: its files, or its text if there are words in it, or its
+/// address if it is one of the tool's platform.
 priv fn chosen_sources(s: State) -> Vec<str> {
-    if open_text_job(s) {
+    if open_address_job(s) {
+        let typed = s.form.input.text().trim()
+        if bloodtray.engine.media_address(open_id(s), typed).is_some() { [typed] } else { [] }
+    } else if open_text_job(s) {
         let text = s.form.input.text().to_owned()
         if has_words(text) { [text] } else { [] }
     } else {
@@ -89,28 +98,29 @@ priv fn title_of(s: State, id: str) -> str {
     match id {
         "export" => "Export",
         "update" => tr(s.prefs.en, "Aktualizace", "Update"),
+        _ if id == bloodtray.engine.HELPERS => tr(s.prefs.en, "Pomocné programy", "Helper programs"),
         _ => id.clone(),
     }
 }
 
 /// `value` as an option of the tool `t`, written as the engine reads it, or `.None` if the tool
 /// does not offer it.
-priv fn offered(t: traylit.core.Tool, value: str) -> Option<str> {
+priv fn offered(t: bloodtray.core.Tool, value: str) -> Option<str> {
     if t.id == "mega" {
         let (format, quality) = mega_parts(value)
         let known = quality == "small" || quality == "normal" || quality == "high"
-        return if known && traylit.engine.mega_formats([]).contains(format) { .Some(value.clone()) } else { .None }
+        return if known && bloodtray.engine.mega_formats([]).contains(format) { .Some(value.clone()) } else { .None }
     }
     if t.id == "paper" {
-        let known = traylit.engine.paper_actions([]).contains(value) || traylit.engine.paper_actions(["a.pdf"]).contains(value)
+        let known = bloodtray.engine.paper_actions([]).contains(value) || bloodtray.engine.paper_actions(["a.pdf"]).contains(value)
         return if known { .Some(value.clone()) } else { .None }
     }
     if number_range(t) is .Some((least, most)) {
-        let .Some(x) = traylit.core.parse_number(value) else { return .None }
+        let .Some(x) = bloodtray.core.parse_number(value) else { return .None }
         if x < least || x > most || (!takes_fractions(t) && x != std.f64.round(x)) {
             return .None
         }
-        return .Some(traylit.core.show_f64(x))
+        return .Some(bloodtray.core.show_f64(x))
     }
     for choice in t.options {
         if choice.value == value {
@@ -121,7 +131,7 @@ priv fn offered(t: traylit.core.Tool, value: str) -> Option<str> {
 }
 
 /// Whether the open form still shows the file and the option that `job` was made from.
-priv fn is_choice_of(s: State, job: traylit.engine.Job) -> bool {
+priv fn is_choice_of(s: State, job: bloodtray.engine.Job) -> bool {
     let sources: Vec<str> = [job.source.clone()]
     sources.append_move(job.more.clone())
     chosen_sources(s) == sources && job_option(s) == job.option
@@ -167,7 +177,7 @@ priv fn set_up_file_tool(mut s: State) {
 priv fn keep_choice(mut s: State) {
     let .Some(run) = std.mem.replace(mut s.running, .None) else { return }
     let files = if run.job.kind == open_id(s) { chosen_sources(s) } else { run.files.clone() }
-    s.running = .Some(Running { job: run.job.clone(), stopping: run.stopping, files })
+    s.running = .Some(Running { job: run.job.clone(), stopping: run.stopping, files, percent: run.percent })
 }
 
 /// Takes `paths` as the open tool's files, or the first of them if it takes only one. None at all
@@ -188,7 +198,13 @@ priv fn take_files(mut s: State, move paths: Vec<str>) -> Vec<Ask> {
 }
 
 priv fn drop_files(mut s: State, move paths: Vec<str>) -> Vec<Ask> {
-    if takes_file(s) { take_files(mut s, move paths) } else { [] }
+    if takes_file(s) {
+        return take_files(mut s, move paths)
+    }
+    if s.page != .Tool {
+        return []
+    }
+    []
 }
 
 priv fn pick(mut s: State) -> Vec<Ask> {
@@ -206,7 +222,10 @@ priv fn picked(mut s: State, move paths: Vec<str>) -> Vec<Ask> {
     }
     let wanted = s.dialog == .Some(Dialog.File(open_id(s))) && s.page == .Tool
     s.dialog = .None
-    if wanted { take_files(mut s, move paths) } else { [] }
+    if !wanted {
+        return []
+    }
+    take_files(mut s, move paths)
 }
 
 priv fn remove_file(mut s: State) {
@@ -219,7 +238,7 @@ priv fn remove_file(mut s: State) {
 
 priv fn set_option(mut s: State, value: str) -> Vec<Ask> {
     let id = open_id(s)
-    if s.page != .Tool || !(open_file_tool(s) || open_link_tool(s)) {
+    if s.page != .Tool || !(open_file_tool(s) || open_address_job(s)) {
         return []
     }
     let .Some(option) = offered(s.tools[s.tool], value) else { return [] }
@@ -241,7 +260,7 @@ priv fn start_job(mut s: State) -> Vec<Ask> {
     let sources = chosen_sources(s)
     let .Some(source) = sources.get_cloned(0) else { return [] }
     let more: Vec<str> = [sources[i].clone() for i in 1..sources.len()]
-    let job = traylit.engine.Job { kind: id, source: move source, option: job_option(s), en: s.prefs.en, more }
+    let job = bloodtray.engine.Job { kind: id, source: move source, option: job_option(s), en: s.prefs.en, more }
     s.running = .Some(Running { job: job.clone(), stopping: false, files: sources })
     s.form.typed = .None
     s.form.outcome = .None
@@ -255,7 +274,7 @@ priv fn start_job(mut s: State) -> Vec<Ask> {
 priv fn cancel_job(mut s: State) -> Vec<Ask> {
     let .Some(run) = std.mem.replace(mut s.running, .None) else { return [] }
     let asks: Vec<Ask> = if run.stopping { [] } else { [.CancelJob] }
-    s.running = .Some(Running { job: run.job.clone(), stopping: true, files: run.files.clone() })
+    s.running = .Some(Running { job: run.job.clone(), stopping: true, files: run.files.clone(), percent: run.percent })
     asks
 }
 
@@ -292,8 +311,8 @@ priv fn job_ended(mut s: State, move outcome: Outcome) -> Vec<Ask> {
         tell_on_page(mut s, move done)
     } else {
         s.notice = .Some(job_notice(s, done))
-        // An export has no page to be told on.
-        if run.job.kind == "export" {
+        // An export and the helper programs have no page to be told on.
+        if run.job.kind == "export" || run.job.kind == bloodtray.engine.HELPERS {
             s.told = .Some(move done)
         } else {
             s.finished.insert(run.job.kind.clone(), move done)
@@ -304,6 +323,7 @@ priv fn job_ended(mut s: State, move outcome: Outcome) -> Vec<Ask> {
     if s.page == .Library {
         asks.append_move(load_library(mut s))
     }
+    asks.append_move(helpers_ended(mut s, run.job.kind))
     asks
 }
 
@@ -316,8 +336,8 @@ priv fn made_by(outcome: Outcome) -> Vec<str> {
 }
 
 /// What went wrong in a job for several files, each file by its name.
-priv fn failures(failed: Vec<(str, traylit.engine.Error)>, en: bool) -> str {
-    std.text.join(["${one.0}: ${traylit.engine.message(one.1, en)}" for one in failed], "; ")
+priv fn failures(failed: Vec<(str, bloodtray.engine.Error)>, en: bool) -> str {
+    std.text.join(["${one.0}: ${bloodtray.engine.message(one.1, en)}" for one in failed], "; ")
 }
 
 /// The button of the open tool's result at this index.

@@ -20,7 +20,7 @@ export function KindCovers({ kinds }: { kinds: Kind[] }) {
           id: group,
           title: name,
           image: `/shots/kind-${group}.webp`,
-          alt: `A page of Traylit for ${name.toLowerCase()}`,
+          alt: `A page of BloodTray for ${name.toLowerCase()}`,
         }))}
         defaultIndex={FIRST}
         go={go}

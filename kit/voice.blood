@@ -1,4 +1,4 @@
-namespace traylit.kit
+namespace bloodtray.kit
 
 // The voice of the microphone, changed and played on an output at once. Other programs hear it if that
 // output is a virtual cable, whose other end is a microphone to them.
@@ -164,7 +164,7 @@ priv fn from_short(bytes: Vec<u8>) -> Vec<f32> {
     out
 }
 
-priv fn stop_voice(mut s: Changer) needs { traylit.win.ComSys, traylit.win.SoundSys } {
+priv fn stop_voice(mut s: Changer) needs { bloodtray.win.ComSys, bloodtray.win.SoundSys } {
     if s.wire is .Some(w) {
         w.tap.clone().close()
         w.player.clone().close()
@@ -174,7 +174,7 @@ priv fn stop_voice(mut s: Changer) needs { traylit.win.ComSys, traylit.win.Sound
     s.peak = 0.0
 }
 
-priv fn start_voice(mut s: Changer) needs { traylit.win.ComSys, traylit.win.SoundSys } {
+priv fn start_voice(mut s: Changer) needs { bloodtray.win.ComSys, bloodtray.win.SoundSys } {
     stop_voice(mut s)
     s.effect = new_effect(s.set.pitch, s.set.tone.to_f32() / 50.0)
     s.wire = open_wire(.Microphone(s.set.mic.clone()), s.set.output)
@@ -182,7 +182,7 @@ priv fn start_voice(mut s: Changer) needs { traylit.win.ComSys, traylit.win.Soun
 }
 
 /// Changes and plays what the microphone has heard since. False if that no longer works.
-priv fn speak_on(mut s: Changer) -> bool needs { std.sys.Clock, std.sys.Net, traylit.win.ComSys, traylit.win.SoundSys } {
+priv fn speak_on(mut s: Changer) -> bool needs { std.sys.Clock, std.sys.Net, bloodtray.win.ComSys, bloodtray.win.SoundSys } {
     let .Some(old) = std.mem.replace(mut s.wire, .None) else { return false }
     let wire = Wire { tap: old.tap.clone(), player: old.player.clone(), waiting: old.waiting.clone(), most: if s.set.model { MODEL_BLOCK * 2 } else { 1920 } }
     let fresh: Vec<f32> = []
@@ -222,7 +222,7 @@ priv fn speak_on(mut s: Changer) -> bool needs { std.sys.Clock, std.sys.Net, tra
     good
 }
 
-pub fn run_voice(places: Places) needs { Desk, std.sys.Clock, std.sys.Fs, std.sys.Net, traylit.win.ComSys, traylit.win.SoundSys } {
+pub fn run_voice(places: Places) needs { Desk, std.sys.Clock, std.sys.Fs, std.sys.Net, bloodtray.win.ComSys, bloodtray.win.SoundSys } {
     let s = Changer { set: noted<VoiceSet>(load_notes(places, "voice"), "voice") ?? VoiceSet {}, effect: new_effect(0, 0.0) }
     let shown = 0u64
     loop {

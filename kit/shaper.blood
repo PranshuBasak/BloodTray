@@ -1,4 +1,4 @@
-namespace traylit.kit
+namespace bloodtray.kit
 
 // The part of the speed limiter that runs as an administrator: this same program, started again with a
 // flag. It talks to the page over a connection inside this computer, and ends when that does. It can do
@@ -39,7 +39,7 @@ priv fn checked_file(path: str, digest: str) -> Option<Vec<u8>> needs { std.sys.
 
 /// The ports of the programs with these numbers, joined to ranges. A port that another program has too,
 /// or any between that another one has, is left out.
-priv fn port_ranges(all: Vec<traylit.win.Port>, own: Vec<u32>, tcp: bool) -> Vec<(u16, u16)> {
+priv fn port_ranges(all: Vec<bloodtray.win.Port>, own: Vec<u32>, tcp: bool) -> Vec<(u16, u16)> {
     let (mine, others): (Vec<u16>, Vec<u16>) = ([], [])
     for one in all {
         if one.tcp == tcp {
@@ -78,7 +78,7 @@ priv fn port_ranges(all: Vec<traylit.win.Port>, own: Vec<u32>, tcp: bool) -> Vec
 }
 
 /// Which packets wait, in the language of WinDivert. `""` if the program has no connection now.
-priv fn packet_filter(program: str, all: Vec<traylit.win.Port>, running: Vec<(u32, u32, str)>) -> str {
+priv fn packet_filter(program: str, all: Vec<bloodtray.win.Port>, running: Vec<(u32, u32, str)>) -> str {
     let base = "inbound and !loopback and"
     if program.is_empty() {
         return "$base (tcp.PayloadLength > 0 or udp.PayloadLength > 0)"
@@ -111,7 +111,7 @@ priv fn seen(flag: std.sync.Shared<std.sync.Atomic<u64>>) -> u64 {
 }
 
 /// Lets the packets go on, each at its time, until the driver gives no more.
-priv fn pump(divert: traylit.win.Divert, handle: u64, move rate: std.sync.Shared<std.sync.Atomic<u64>>, move total: std.sync.Shared<std.sync.Atomic<u64>>, move state: std.sync.Shared<std.sync.Atomic<u64>>) needs { std.sys.Clock, traylit.win.DivertSys } {
+priv fn pump(divert: bloodtray.win.Divert, handle: u64, move rate: std.sync.Shared<std.sync.Atomic<u64>>, move total: std.sync.Shared<std.sync.Atomic<u64>>, move state: std.sync.Shared<std.sync.Atomic<u64>>) needs { std.sys.Clock, bloodtray.win.DivertSys } {
     let packet = Vec.filled<u8>(65_575, 0)
     let address: Vec<u64> = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
     let due = std.sys.Clock.now()
@@ -177,7 +177,7 @@ priv fn tell_page(fd: std.os.Fd, words: str) -> bool needs { std.sys.Net } {
 }
 
 /// Runs the limiter until the page or the app ends. 0 if nothing went wrong.
-pub fn shape(args: Vec<str>) -> u8 needs { std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Random, std.tasks.Tasks, traylit.win.DivertSys, traylit.win.SoundSys, traylit.win.WinSys } {
+pub fn shape(args: Vec<str>) -> u8 needs { std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Random, std.tasks.Tasks, bloodtray.win.DivertSys, bloodtray.win.SoundSys, bloodtray.win.WinSys } {
     let .Some(address) = (try std.sys.SocketAddr.parse("127.0.0.1:${args[1]}")).ok() else { return 1 }
     let joined = try std.sys.Net.connect(address, .Some(std.os.Timespec { sec: 5, nsec: 0 }))
     if move joined is .Ok(fd) {
@@ -209,25 +209,25 @@ priv fn read_task(fd: std.os.Fd) -> Option<Task> needs { std.sys.Clock, std.sys.
     .None
 }
 
-priv fn shape_for(fd: std.os.Fd) -> u8 needs { std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Random, std.tasks.Tasks, traylit.win.DivertSys, traylit.win.SoundSys, traylit.win.WinSys } {
+priv fn shape_for(fd: std.os.Fd) -> u8 needs { std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Random, std.tasks.Tasks, bloodtray.win.DivertSys, bloodtray.win.SoundSys, bloodtray.win.WinSys } {
     let .Some(task) = read_task(fd) else { return 1 }
     // The page has to know that it is this program, and nobody else, who answers.
     if task.token.is_empty() || !tell_page(fd, task.token) {
         return 1
     }
     // The files go where only an administrator can change them, and are loaded from there.
-    let base = traylit.win.program_files()
+    let base = bloodtray.win.program_files()
     let random = random_text(8)
     if base.is_empty() || random.is_empty() {
         return 1
     }
     for old in (try std.sys.Fs.list(base)).ok() ?? [] {
-        if old.name.starts_with("Traylit-Limiter-") {
+        if old.name.starts_with("BloodTray-Limiter-") {
             // The driver of the last time may still be in there, if Windows was slow to let it go.
             let _ = try std.sys.Fs.remove_tree(join(base, old.name))
         }
     }
-    let folder = join(base, "Traylit-Limiter-$random")
+    let folder = join(base, "BloodTray-Limiter-$random")
     if (try std.sys.Fs.make_dir_all(folder)).is_err() {
         let _ = tell_page(fd, "files")
         return 1
@@ -238,7 +238,7 @@ priv fn shape_for(fd: std.os.Fd) -> u8 needs { std.sys.Clock, std.sys.Fs, std.sy
         let bytes = checked_file(join(task.files, name), digest)
         whole = whole && bytes is .Some(good) && (try std.sys.Fs.write(join(folder, name), good.clone())).is_ok()
     }
-    let loaded: Option<traylit.win.Divert> = if whole { traylit.win.load_divert(join(folder, "WinDivert.dll")) } else { .None }
+    let loaded: Option<bloodtray.win.Divert> = if whole { bloodtray.win.load_divert(join(folder, "WinDivert.dll")) } else { .None }
     if loaded is .Some(divert) {
         if !hold_back(fd, task, divert) {
             let _ = tell_page(fd, "driver")
@@ -254,13 +254,13 @@ priv fn shape_for(fd: std.os.Fd) -> u8 needs { std.sys.Clock, std.sys.Fs, std.sy
 }
 
 /// Limits the program until the page is gone. False if the driver gave up.
-priv fn hold_back(fd: std.os.Fd, task: Task, divert: traylit.win.Divert) -> bool needs { std.sys.Clock, std.sys.Net, std.tasks.Tasks, traylit.win.DivertSys, traylit.win.SoundSys, traylit.win.WinSys } {
+priv fn hold_back(fd: std.os.Fd, task: Task, divert: bloodtray.win.Divert) -> bool needs { std.sys.Clock, std.sys.Net, std.tasks.Tasks, bloodtray.win.DivertSys, bloodtray.win.SoundSys, bloodtray.win.WinSys } {
     let line = PageLine { inbox: std.bytes.Bytes.new(), rate: task.rate }
     let rate = std.sync.Shared.new_atomic<u64>(task.rate)
     let total = std.sync.Shared.new_atomic<u64>(0)
     let good = true
     while good && line.alive {
-        let filter = packet_filter(task.program, traylit.win.ports(), traylit.win.processes())
+        let filter = packet_filter(task.program, bloodtray.win.ports(), bloodtray.win.processes())
         if filter.is_empty() {
             line.alive = tell_page(fd, "2 ${seen(total)}")
             std.sys.Clock.sleep(std.time.millis(300))
@@ -282,7 +282,7 @@ priv fn hold_back(fd: std.os.Fd, task: Task, divert: traylit.win.Divert) -> bool
                     hear_page(fd, mut line)
                     rate.with { a => a.store(line.rate, .Release) }
                 }
-                if packet_filter(task.program, traylit.win.ports(), traylit.win.processes()) != filter {
+                if packet_filter(task.program, bloodtray.win.ports(), bloodtray.win.processes()) != filter {
                     break
                 }
             }

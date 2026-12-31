@@ -1,4 +1,4 @@
-namespace traylit.engine
+namespace bloodtray.engine
 
 priv const VIDEO_FORMATS: str = "mp4 mkv mov webm avi m4v ts flv ogv gif"
 priv const SOUND_FORMATS: str = "mp3 wav flac m4a aac opus ogg aiff wma ac3 caf"
@@ -89,15 +89,15 @@ test "a format or a quality that is not there is refused" {
     assert (try mega_args("a", "exe:normal", "b")).err() == .Some(.InvalidFormat)
     assert (try mega_args("a", "mp4:best", "b")).err() == .Some(.InvalidOption)
     assert (try output_name("mega", "mp4", "a", true)).err() == .Some(.InvalidOption)
-    assert output_name("mega", "webp:small", "a", false)? == "a - Traylit.webp"
+    assert output_name("mega", "webp:small", "a", false)? == "a - BloodTray.webp"
 }
 
 /// Turns `source` into each of `formats` for real, and checks that ffprobe finds a stream of the
 /// kind `stream` in each, and sound too where `sound`.
-priv fn expect_made(source: str, out: str, formats: str, stream: str, sound: bool) needs { std.sys.Fs, std.sys.Process, traylit.vision.VisionSys } fails { Error, std.sys.IoError, std.sys.Nonzero } {
+priv fn expect_made(source: str, out: str, formats: str, stream: str, sound: bool) needs { std.sys.Fs, std.sys.Process, bloodtray.vision.VisionSys } fails { Error, std.sys.IoError, std.sys.Nonzero } {
     for format in words(formats) {
         let made = run_job(job_for("mega", "$format:normal", source, true), out)?
-        assert made.len() == 1 && made[0].ends_with("- Traylit.$format")
+        assert made.len() == 1 && made[0].ends_with("- BloodTray.$format")
         if format == "pdf" {
             continue
         }
@@ -109,8 +109,8 @@ priv fn expect_made(source: str, out: str, formats: str, stream: str, sound: boo
 }
 
 test "a video becomes every video format" {
-    provide { std.sys.Host, traylit.vision.VisionSys } {
-        let temp = std.r#test.TempDir.with_prefix("traylit-mega-video")?
+    provide { std.sys.Host, bloodtray.vision.VisionSys } {
+        let temp = std.r#test.TempDir.with_prefix("bloodtray-mega-video")?
         defer std.r#test.TempDir.close_quiet(move temp)
         let root = std.r#test.TempDir.path(temp)
         let source = inside(root, "Pokus & ukázka.mp4")
@@ -121,8 +121,8 @@ test "a video becomes every video format" {
 }
 
 test "a video becomes every sound format" {
-    provide { std.sys.Host, traylit.vision.VisionSys } {
-        let temp = std.r#test.TempDir.with_prefix("traylit-mega-sound")?
+    provide { std.sys.Host, bloodtray.vision.VisionSys } {
+        let temp = std.r#test.TempDir.with_prefix("bloodtray-mega-sound")?
         defer std.r#test.TempDir.close_quiet(move temp)
         let root = std.r#test.TempDir.path(temp)
         let source = inside(root, "clip.mp4")
@@ -133,8 +133,8 @@ test "a video becomes every sound format" {
 }
 
 test "a picture becomes every picture format, on white where there is no transparency" {
-    provide { std.sys.Host, traylit.vision.VisionSys } {
-        let temp = std.r#test.TempDir.with_prefix("traylit-mega-picture")?
+    provide { std.sys.Host, bloodtray.vision.VisionSys } {
+        let temp = std.r#test.TempDir.with_prefix("bloodtray-mega-picture")?
         defer std.r#test.TempDir.close_quiet(move temp)
         let root = std.r#test.TempDir.path(temp)
         let source = inside(root, "obrázek.png")
@@ -142,11 +142,11 @@ test "a picture becomes every picture format, on white where there is no transpa
         save_sample(source)?
         expect_made(source, out, PICTURE_FORMATS, "video", false)?
         assert names_in(out)? == ["Documents", "Images"]
-        let jpg = std.sys.Fs.read(inside(inside(out, "Images"), "obrázek - Traylit.jpg"))?
-        let img = traylit.pictures.read(jpg.view_of(), traylit.pictures.MAX_PIXELS)?
+        let jpg = std.sys.Fs.read(inside(inside(out, "Images"), "obrázek - BloodTray.jpg"))?
+        let img = bloodtray.pictures.read(jpg.view_of(), bloodtray.pictures.MAX_PIXELS)?
         // The see-through corner.
         assert img.pixels[(2 * 64 + 2) * 4] > 240 && img.pixels[(2 * 64 + 2) * 4 + 1] > 240
-        let pdf = std.sys.Fs.read(inside(inside(out, "Documents"), "obrázek - Traylit.pdf"))?
+        let pdf = std.sys.Fs.read(inside(inside(out, "Documents"), "obrázek - BloodTray.pdf"))?
         let text = std.text.from_utf8_lossy(pdf.view_of())
         assert text.starts_with("%PDF-1.4") && text.ends_with("%%EOF\n")
         // Wider than high, so the page lies on its side.
@@ -155,8 +155,8 @@ test "a picture becomes every picture format, on white where there is no transpa
 }
 
 test "subtitles become each other" {
-    provide { std.sys.Host, traylit.vision.VisionSys } {
-        let temp = std.r#test.TempDir.with_prefix("traylit-mega-text")?
+    provide { std.sys.Host, bloodtray.vision.VisionSys } {
+        let temp = std.r#test.TempDir.with_prefix("bloodtray-mega-text")?
         defer std.r#test.TempDir.close_quiet(move temp)
         let root = std.r#test.TempDir.path(temp)
         let source = inside(root, "titulky.srt")
@@ -167,8 +167,8 @@ test "subtitles become each other" {
 }
 
 /// A JPEG, 64 × 48, that a camera held on its side has marked to be turned to the right.
-priv fn sideways() -> Vec<u8> fails { traylit.pictures.Error } {
-    let plain = traylit.pictures.save(plain(64, 48, [200, 90, 30, 255]), "jpg", 90)?
+priv fn sideways() -> Vec<u8> fails { bloodtray.pictures.Error } {
+    let plain = bloodtray.pictures.save(plain(64, 48, [200, 90, 30, 255]), "jpg", 90)?
     let out: Vec<u8> = [0xFF, 0xD8, 0xFF, 0xE1, 0, 34]
     out.push_bytes(std.bytes.of_str("Exif"))
     // One entry: the orientation, a short number, 6.
@@ -178,8 +178,8 @@ priv fn sideways() -> Vec<u8> fails { traylit.pictures.Error } {
 }
 
 test "a photo taken sideways is upright in every format and in a PDF" {
-    provide { std.sys.Host, traylit.vision.VisionSys } {
-        let temp = std.r#test.TempDir.with_prefix("traylit-sideways")?
+    provide { std.sys.Host, bloodtray.vision.VisionSys } {
+        let temp = std.r#test.TempDir.with_prefix("bloodtray-sideways")?
         defer std.r#test.TempDir.close_quiet(move temp)
         let root = std.r#test.TempDir.path(temp)
         let source = inside(root, "phone.jpg")

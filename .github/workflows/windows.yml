@@ -1,4 +1,4 @@
-# Builds Traylit on Windows and runs its tests, as nothing else can link the Windows parts.
+# Builds BloodTray on Windows and runs its tests, as nothing else can link the Windows parts.
 name: Windows
 
 on:
@@ -16,7 +16,7 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  BLOOD_VERSION: "0.0.23"
+  BLOOD_VERSION: "0.0.28"
 
 jobs:
   test:
@@ -47,13 +47,13 @@ jobs:
       - name: Test ${{ matrix.part }}
         shell: cmd
         env:
-          TRAYLIT_ONLINE: 1
+          BLOODTRAY_ONLINE: 1
         # The tools of the screen, the sound and the network are tried one after the other in one test.
         run: tools\b.cmd blood test ${{ matrix.part }} --timeout=300
       - name: What went wrong
         if: failure() && matrix.part == 'kit'
         shell: pwsh
-        run: Get-Content "$env:RUNNER_TEMP/traylit-faults.txt"
+        run: Get-Content "$env:RUNNER_TEMP/bloodtray-faults.txt"
 
   # The zip and the setup of a release, and the setup tried out: it installs, updates and removes.
   # For a tag they go to the releases of the repository that the tag is in, as a preview if the tag has
@@ -89,7 +89,7 @@ jobs:
           }
       - uses: actions/upload-artifact@v4
         with:
-          name: Traylit
+          name: BloodTray
           path: |
             out/release/*.zip
             out/release/*.exe
@@ -102,7 +102,7 @@ jobs:
           VERSION: ${{ steps.version.outputs.version }}
         run: |
           notes="docs/releases/$VERSION.md"
-          args=(--title "Traylit $VERSION" --verify-tag)
+          args=(--title "BloodTray $VERSION" --verify-tag)
           if [[ "$VERSION" == *-* ]]; then args+=(--prerelease); fi
           if [[ -f "$notes" ]]; then args+=(--notes-file "$notes"); elif ! gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1; then args+=(--generate-notes); fi
           # A tag that was made on the website has its release already, still without the files.

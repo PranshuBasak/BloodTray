@@ -1,4 +1,4 @@
-namespace traylit.app
+namespace bloodtray.app
 
 // What the window does by itself: its size, being maximized or minimized, and the screen's scale.
 
@@ -8,7 +8,7 @@ priv const SETTLE_NS: u64 = 300_000_000
 /// What was last seen of the window.
 @derive(Copy)
 priv struct Watched {
-    priv placement: traylit.host.Placement = .Unknown,
+    priv placement: bloodtray.host.Placement = .Unknown,
     priv width: f32 = 0.0,
     priv height: f32 = 0.0,
     /// When the size last changed, while it has not been reported.
@@ -17,7 +17,7 @@ priv struct Watched {
 
 /// Takes in the window as it is seen now. What follows: `Msg.Resized` once a new size has stayed
 /// for a while, and `Msg.Hover(.None)` when the window is maximized, minimized or restored.
-priv fn watch_window(mut w: Watched, mut s: State, seen: traylit.host.Shape, now_ns: u64) -> Vec<Msg> {
+priv fn watch_window(mut w: Watched, mut s: State, seen: bloodtray.host.Shape, now_ns: u64) -> Vec<Msg> {
     let told: Vec<Msg> = []
     if seen.placement == .Unknown {
         return told
@@ -68,18 +68,46 @@ priv fn wants_timer(s: State) -> bool {
 }
 
 /// The most size Windows may give the window, if there is one.
-priv fn most_size(prefs: traylit.core.Prefs) -> Option<(f32, f32)> {
+priv fn most_size(prefs: bloodtray.core.Prefs) -> Option<(f32, f32)> {
     let (_, most) = limits(prefs.compact, prefs.free_size)
     if maximizable(prefs) { .None } else { .Some(most) }
 }
 
 /// Whether the window can be maximized. As in the original, the compact layout of the fixed sizes
 /// stays one narrow column.
-priv fn maximizable(prefs: traylit.core.Prefs) -> bool {
+priv fn maximizable(prefs: bloodtray.core.Prefs) -> bool {
     prefs.free_size || !prefs.compact
 }
 
 /// The side of the brand mark's bitmap on a screen with this scale.
 priv fn mark_side(scale: f32) -> u32 {
     std.f32.round(27.0 * scale).to_f64().to_u64().to_u32()
+}
+
+/// What was last seen of the window's corner.
+@derive(Copy)
+priv struct Cornered {
+    priv corner: Option<(i32, i32)> = .None,
+    /// When it last changed, while that has not been reported.
+    priv since_ns: Option<u64> = .None,
+}
+
+/// Takes in where the window's corner is now. `Msg.Moved` follows once it has stayed for a while: a
+/// drag across the screen is one move. Where the window opened is no news.
+priv fn watch_corner(mut c: Cornered, seen: Option<(i32, i32)>, now_ns: u64) -> Option<Msg> {
+    let .Some((x, y)) = seen else {
+        c.since_ns = .None
+        return .None
+    }
+    let first = c.corner.is_none()
+    if c.corner != seen {
+        c.corner = seen
+        c.since_ns = if first { .None } else { .Some(now_ns) }
+        return .None
+    }
+    if c.since_ns is .Some(since) && now_ns >= std.u64.saturating_add(since, SETTLE_NS) {
+        c.since_ns = .None
+        return .Some(.Moved(x, y))
+    }
+    .None
 }

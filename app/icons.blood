@@ -1,4 +1,4 @@
-namespace traylit.app
+namespace bloodtray.app
 
 // The icons: the line drawings of `assets/icons.json` and the brand mark, made into bitmaps for
 // `main` to upload into `State.icons`.
@@ -7,7 +7,7 @@ namespace traylit.app
 pub struct IconWish {
     pub key: str,
     pub name: str,
-    pub color: traylit.core.Rgb,
+    pub color: bloodtray.core.Rgb,
 }
 
 /// `side` by `side` pixels of straight RGBA, all of one colour, with the coverage in alpha. So
@@ -18,7 +18,7 @@ pub struct IconBitmap {
     pub rgba: Vec<u8>,
 }
 
-priv fn wish(key: str, name: str, color: traylit.core.Rgb) -> IconWish {
+priv fn wish(key: str, name: str, color: bloodtray.core.Rgb) -> IconWish {
     IconWish { key: key.clone(), name: name.clone(), color }
 }
 
@@ -31,11 +31,11 @@ priv fn platform_icon(platform: str) -> str {
 /// The icon at the head of the page of the tool `id`, in the accent. `main` has only that of the open
 /// tool there: the UI library has room for 256 images in all.
 priv fn page_wish(id: str) -> IconWish {
-    wish("page-$id", id, ACCENT)
+    wish("page-$id", id, ACCENT_INK)
 }
 
 /// Every icon the window draws, in every colour it needs, but `page_wish`. A tool's is under its id.
-pub fn icon_wishes(tools: Vec<traylit.core.Tool>) -> Vec<IconWish> {
+pub fn icon_wishes(tools: Vec<bloodtray.core.Tool>) -> Vec<IconWish> {
     let wishes: Vec<IconWish> = []
     for t in tools {
         wishes.push(wish(t.id, t.id, tool_tint(t)))
@@ -59,7 +59,7 @@ pub fn icon_wishes(tools: Vec<traylit.core.Tool>) -> Vec<IconWish> {
         // The cross that clears the search, and the one that closes the banner.
         wish("hide", "hide", INK),
         wish("close", "hide", MUTED),
-        wish("check", "check", ACCENT),
+        wish("check", "check", GOOD),
         wish("star", "favorites", STAR),
         wish("star-over", "favorites", INK),
         wish("starred", "starred", STARRED),
@@ -68,14 +68,14 @@ pub fn icon_wishes(tools: Vec<traylit.core.Tool>) -> Vec<IconWish> {
         wish("result-folder", "folder", INK),
         // The page of the library.
         wish("find", "glass", INK),
-        wish("find-on", "glass", ACCENT),
+        wish("find-on", "glass", ACCENT_INK),
         wish("refresh", "refresh", INK),
         wish("rename", "rename", INK),
         wish("share", "share", INK),
         wish("download", "download", INK),
-        wish("trash", "trash", traylit.core.Rgb { r: 255, g: 116, b: 126 }),
+        wish("trash", "trash", bloodtray.core.Rgb { r: 255, g: 178, b: 84 }),
         wish("open", "open", INK),
-        wish("picked", "check", BACKGROUND),
+        wish("picked", "check", INK),
         wish("kind-audio", "audio", MUTED),
         wish("kind-image", "image", MUTED),
         wish("kind-paper", "paper", MUTED),
@@ -118,7 +118,7 @@ priv fn alpha_of(rgba: Vec<u8>) -> Vec<u8> {
 }
 
 /// A bitmap of `color` with the coverage `alpha`.
-priv fn painted(alpha: Vec<u8>, color: traylit.core.Rgb) -> Vec<u8> {
+priv fn painted(alpha: Vec<u8>, color: bloodtray.core.Rgb) -> Vec<u8> {
     let rgba: Vec<u8> = Vec.with_capacity<u8>(alpha.len() * 4)
     for a in alpha {
         rgba.push(color.r)
@@ -152,7 +152,7 @@ pub fn load_icons(json: str, side: u32, wishes: Vec<IconWish>) -> Vec<IconBitmap
 }
 
 /// The brand mark, `side` pixels square, from `png`, the bytes of `assets/mark.png`. Its shape is
-/// drawn in the ink of the text, as the original tints it. `.None` if there is no picture to show.
+/// drawn in the accent, the red of blood. `.None` if there is no picture to show.
 pub fn load_mark(png: [u8], side: u32) -> Option<IconBitmap> {
     if side == 0 {
         return .None
@@ -163,5 +163,5 @@ pub fn load_mark(png: [u8], side: u32) -> Option<IconBitmap> {
     if alpha.is_empty() {
         return .None
     }
-    .Some(IconBitmap { key: "brand", side, rgba: painted(alpha, INK) })
+    .Some(IconBitmap { key: "brand", side, rgba: painted(alpha, ACCENT) })
 }

@@ -1,5 +1,5 @@
 /// The clipboard, the paths that must be refused, and Explorer.
-namespace traylit.probe
+namespace bloodtray.probe
 
 /// The text the shim or the probe wrote into a buffer given to `read`, empty if it wrote none.
 priv fn read_text(read: (mut [u8]) -> u64) -> str {
@@ -19,7 +19,7 @@ priv fn on_clipboard(text: str) -> bool needs { ProbeSys } {
 
 /// Copies and reads back, against a clipboard that is free, briefly held and held too long. The
 /// user's text goes back afterwards; anything else on the clipboard is left alone.
-priv fn check_clipboard(mut s: State) needs { traylit.host.HostSys, ProbeSys, std.sys.Clock, std.sys.Stdio } {
+priv fn check_clipboard(mut s: State) needs { bloodtray.host.HostSys, ProbeSys, std.sys.Clock, std.sys.Stdio } {
     let held = ProbeSys.clipboard_save()
     if held != 0 {
         s.clipboard = "skipped"
@@ -28,18 +28,18 @@ priv fn check_clipboard(mut s: State) needs { traylit.host.HostSys, ProbeSys, st
         return
     }
     let failures = s.failures
-    let text = "Traylit – žluťoučký kůň & spol\r\nřádek 2 🙂"
-    expect(mut s, traylit.host.copy_text(text) && on_clipboard(text), "copying text")
-    expect(mut s, traylit.host.copy_text("") && on_clipboard(""), "copying empty text")
+    let text = "BloodTray – žluťoučký kůň & spol\r\nřádek 2 🙂"
+    expect(mut s, bloodtray.host.copy_text(text) && on_clipboard(text), "copying text")
+    expect(mut s, bloodtray.host.copy_text("") && on_clipboard(""), "copying empty text")
 
     expect(mut s, ProbeSys.clipboard_hold(30) != 0, "holding the clipboard")
-    expect(mut s, traylit.host.copy_text("after a short wait"), "copying after a short hold")
+    expect(mut s, bloodtray.host.copy_text("after a short wait"), "copying after a short hold")
     ProbeSys.clipboard_wait()
     expect(mut s, on_clipboard("after a short wait"), "the text after a short hold")
 
     expect(mut s, ProbeSys.clipboard_hold(400) != 0, "holding the clipboard again")
     let before = std.sys.Clock.now()
-    let copied = traylit.host.copy_text("refused")
+    let copied = bloodtray.host.copy_text("refused")
     let took = (std.sys.Clock.now() - before) / 1_000_000
     ProbeSys.clipboard_wait()
     expect(mut s, !copied && on_clipboard("after a short wait"), "copying while another holds the clipboard")
@@ -50,7 +50,7 @@ priv fn check_clipboard(mut s: State) needs { traylit.host.HostSys, ProbeSys, st
 }
 
 /// What `reveal` and `open_folder` must turn down. A wrong yes would open a window or a program.
-priv fn check_refusals(mut s: State, root: str) needs { traylit.host.HostSys, std.sys.Clock, std.sys.Stdio } {
+priv fn check_refusals(mut s: State, root: str) needs { bloodtray.host.HostSys, std.sys.Clock, std.sys.Stdio } {
     let file = "$root\\one.mp4"
     let neither: Vec<str> = [
         "",
@@ -66,17 +66,17 @@ priv fn check_refusals(mut s: State, root: str) needs { traylit.host.HostSys, st
         "$root\u{0}x",
     ]
     for path in neither {
-        expect(mut s, !traylit.host.reveal(path), "reveal took $path")
-        expect(mut s, !traylit.host.open_folder(path), "open_folder took $path")
+        expect(mut s, !bloodtray.host.reveal(path), "reveal took $path")
+        expect(mut s, !bloodtray.host.open_folder(path), "open_folder took $path")
     }
     // The last three could run a program or a browser if taken by name.
     let not_folders: Vec<str> = [file, "C:\\Windows\\System32\\cmd.exe", "C:\\Windows\\System32\\cmd", "cmd", "www.example.com"]
     for path in not_folders {
-        expect(mut s, !traylit.host.open_folder(path), "open_folder took $path")
+        expect(mut s, !bloodtray.host.open_folder(path), "open_folder took $path")
     }
     // An address set aside for documentation, where no share will answer.
     let before = std.sys.Clock.now()
-    let found = traylit.host.reveal("\\\\192.0.2.1\\share\\a.txt")
+    let found = bloodtray.host.reveal("\\\\192.0.2.1\\share\\a.txt")
     let took = (std.sys.Clock.now() - before) / 1_000_000
     expect(mut s, !found && took < 1500, "a share that does not answer took $took ms")
 }
@@ -109,7 +109,7 @@ priv fn wait_for_shown(name: str, wanted: u32) -> bool needs { ProbeSys } {
 /// `reveal` must give an Explorer window with the file selected; for a long path, the folder holding
 /// it may be what is selected instead. `open_folder` may use whatever program the user opens folders
 /// with.
-priv fn check_explorer(root: str, open: bool, long: bool) -> bool needs { traylit.host.HostSys, ProbeSys, std.sys.Clock, std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
+priv fn check_explorer(root: str, open: bool, long: bool) -> bool needs { bloodtray.host.HostSys, ProbeSys, std.sys.Clock, std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
     // A name no other window has, to know the one that shows it.
     let name = "${if long { "konec" } else { "příliš & mezery" }} ${std.sys.Clock.now()}"
     let folder = "$root\\$name"
@@ -124,9 +124,9 @@ priv fn check_explorer(root: str, open: bool, long: bool) -> bool needs { trayli
 
     ProbeSys.mark()
     let taken = if open {
-        traylit.host.open_folder(folder)
+        bloodtray.host.open_folder(folder)
     } else {
-        traylit.host.reveal(if long { "\\\\?\\$script" } else { script })
+        bloodtray.host.reveal(if long { "\\\\?\\$script" } else { script })
     }
     let came = taken && wait_for_shown(name, 1)
     pause(1500)

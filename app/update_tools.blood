@@ -1,4 +1,4 @@
-namespace traylit.app
+namespace bloodtray.app
 
 // What `update` does on the pages of the text, clock, colour and symbol tools.
 
@@ -22,10 +22,10 @@ priv fn is_text_tool(id: str) -> bool {
 }
 
 /// Whether the tool has a page of its own.
-priv fn has_page(t: traylit.core.Tool) -> bool {
+priv fn has_page(t: bloodtray.core.Tool) -> bool {
     match t.id.clone() {
         "watch" | "countdown" | "contrast" | "shades" | "gradient" | "symbols" => true,
-        _ => is_text_tool(t.id) || is_file_tool(t) || is_photo_tool(t) || makes_from_text(t) || is_kit_tool(t.id),
+        _ => is_text_tool(t.id) || is_file_tool(t) || is_photo_tool(t) || makes_from_text(t) || is_address_tool(t) || is_kit_tool(t.id),
     }
 }
 
@@ -52,7 +52,7 @@ priv fn modes_of(id: str) -> Vec<str> {
 
 /// The least and the most the tool's number can be: the catalogue's, or the original's for a
 /// tool whose number the catalogue leaves out.
-priv fn number_range(t: traylit.core.Tool) -> Option<(f64, f64)> {
+priv fn number_range(t: bloodtray.core.Tool) -> Option<(f64, f64)> {
     if t.number is .Some(range) {
         return .Some((range.min, range.max))
     }
@@ -74,7 +74,7 @@ priv fn open_range(s: State) -> Option<(f64, f64)> {
 
 /// Whether the tool's number can have a fraction: as the catalogue's step says, and of the others
 /// only the percentage.
-priv fn takes_fractions(t: traylit.core.Tool) -> bool {
+priv fn takes_fractions(t: bloodtray.core.Tool) -> bool {
     if t.number is .Some(range) { range.step < 1.0 } else { t.id == "percent" }
 }
 
@@ -83,7 +83,7 @@ priv fn number_of_tool(s: State) -> f64 {
     match open_id(s) {
         "gradient" => s.form.angle.to_f64(),
         "countdown" => s.countdown.minutes.to_f64(),
-        _ => if open_file_tool(s) { traylit.core.parse_number(s.form.mode) ?? 0.0 } else { s.form.n },
+        _ => if open_file_tool(s) { bloodtray.core.parse_number(s.form.mode) ?? 0.0 } else { s.form.n },
     }
 }
 
@@ -112,7 +112,7 @@ priv fn set_up_tool(mut s: State) -> Vec<Ask> {
         write_css(mut s)
     }
     if id == "symbols" {
-        for g in traylit.core.symbol_groups() {
+        for g in bloodtray.core.symbol_groups() {
             s.form.groups.push((g.en.clone(), g.cs.clone()))
         }
         let (query, group) = (s.symbol_search.0.clone(), s.symbol_search.1)
@@ -168,6 +168,11 @@ priv fn input_changed(mut s: State) -> Vec<Ask> {
         return []
     }
     if open_text_job(s) {
+        if open_address_job(s) {
+            // A copied address often brings a space or a line break along.
+            let typed = s.form.input.text().to_owned()
+            s.form.input.set(typed.trim())
+        }
         s.form.outcome = .None
         keep_choice(mut s)
         return []
@@ -231,7 +236,7 @@ priv fn apply_number(mut s: State, value: f64) -> Vec<Ask> {
             []
         }
         _ => if open_file_tool(s) {
-            set_option(mut s, traylit.core.show_f64(n))
+            set_option(mut s, bloodtray.core.show_f64(n))
         } else {
             s.form.n = n
             input_changed(mut s)
@@ -246,7 +251,7 @@ priv fn set_number(mut s: State, value: f64) -> Vec<Ask> {
 
 /// What the number box shows for the number `value`: what is typed into it, until it is left.
 priv fn number_text(typed: Option<str>, value: f64) -> str {
-    if typed is .Some(text) { text.clone() } else { traylit.core.show_f64(value) }
+    if typed is .Some(text) { text.clone() } else { bloodtray.core.show_f64(value) }
 }
 
 /// Asks for all of the number box to be selected, so that typing replaces the number.
@@ -263,12 +268,12 @@ priv fn type_number(mut s: State, text: str) -> Vec<Ask> {
         return []
     }
     let .Some((least, most)) = open_range(s) else { return [] }
-    let .Some(value) = traylit.core.parse_number(text) else { return [] }
+    let .Some(value) = bloodtray.core.parse_number(text) else { return [] }
     if value < least {
         return []
     }
     if value > most {
-        s.form.typed = .Some(traylit.core.show_f64(most))
+        s.form.typed = .Some(bloodtray.core.show_f64(most))
     }
     apply_number(mut s, value)
 }
@@ -278,7 +283,7 @@ priv fn leave_number(mut s: State) -> Vec<Ask> {
     s.form.entering = false
     let typed = std.mem.replace(mut s.form.typed, .None)
     let .Some(text) = typed else { return [] }
-    let .Some(value) = traylit.core.parse_number(text) else { return [] }
+    let .Some(value) = bloodtray.core.parse_number(text) else { return [] }
     apply_number(mut s, value)
 }
 
@@ -368,5 +373,5 @@ priv fn copy_failed(mut s: State, cut: Option<AreaId>) -> Vec<Ask> {
 
 priv fn search_symbols(mut s: State) {
     s.symbol_search = (s.form.input.text().to_owned(), s.form.symbol_group)
-    s.form.found = traylit.core.find_symbols(s.form.input.text(), s.form.symbol_group)
+    s.form.found = bloodtray.core.find_symbols(s.form.input.text(), s.form.symbol_group)
 }

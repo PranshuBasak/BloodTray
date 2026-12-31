@@ -1,4 +1,4 @@
-namespace traylit.core
+namespace bloodtray.core
 
 priv const PREFS_FILE: str = "preferences.json"
 priv const WINDOW_SIZE: (f32, f32) = (980.0, 660.0)
@@ -23,6 +23,8 @@ pub struct Prefs {
     pub update_auto: bool = false,
     pub size: (f32, f32) = WINDOW_SIZE,
     pub compact_size: (f32, f32) = COMPACT_SIZE,
+    /// Where the corner of the window was last, in dots of the screens. QUANT's file has none.
+    pub corner: Option<(i32, i32)> = .None,
     pub look: Look,
     /// The file as it was read. A save keeps everything in it that is not above.
     /// `null` if there was a file that could not be read, and then nothing is saved.
@@ -206,6 +208,9 @@ priv fn prefs_from(move raw: std.json.Value) -> Prefs {
     p.update_auto = member_as<bool>(raw, "update_auto") ?? p.update_auto
     p.size = window_size(raw, "size", p.size)
     p.compact_size = window_size(raw, "compact_size", p.compact_size)
+    if member_as<Vec<i32>>(raw, "corner") is .Some(v) && v.len() == 2 {
+        p.corner = .Some((v[0], v[1]))
+    }
     let look = member_as<std.json.Value>(raw, "look") ?? std.json.object().finish()
     p.look.order = order_from(member_as<str>(look, "order") ?? "")
     if member_as<str>(look, "start") is .Some(start) {
@@ -254,6 +259,10 @@ priv fn file_members(p: Prefs) -> Map<str, std.json.Value> {
     let compact_size: Vec<f32> = [p.compact_size.0, p.compact_size.1]
     file.insert("size", json_of(size))
     file.insert("compact_size", json_of(compact_size))
+    if p.corner is .Some((x, y)) {
+        let corner: Vec<i32> = [x, y]
+        file.insert("corner", json_of(corner))
+    }
     file.insert("look", json_of(look))
     file
 }

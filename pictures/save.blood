@@ -1,4 +1,4 @@
-namespace traylit.pictures
+namespace bloodtray.pictures
 
 /// The most pixels WebP has on a side.
 priv const WEBP_SIDE: u32 = 16384

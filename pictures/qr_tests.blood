@@ -1,4 +1,4 @@
-namespace traylit.pictures
+namespace bloodtray.pictures
 
 /// Multiplies in the field QR codes calculate in, bit by bit.
 priv fn slow_product(a: u64, b: u64) -> u64 {
@@ -167,14 +167,14 @@ test "the picture is black on white with room around it" {
 
 test "a reader that is not ours reads the picture" {
     provide { std.sys.Host } {
-        let temp = std.r#test.TempDir.with_prefix("traylit-qr")?
+        let temp = std.r#test.TempDir.with_prefix("bloodtray-qr")?
         defer std.r#test.TempDir.close_quiet(move temp)
         let file = "${std.r#test.TempDir.path(temp)}\\code.png"
         let long: str = ""
         for i in 0..60 {
             long.push("part$i ")
         }
-        for text in ["Traylit", "Žluťoučký kůň", long.trim_end().clone()] {
+        for text in ["BloodTray", "Žluťoučký kůň", long.trim_end().clone()] {
             std.sys.Fs.write(file, save(qr_picture(text)?, "png", 100)?)?
             let command = std.sys.command("ffmpeg.exe")
             command.args = ["-hide_banner", "-nostdin", "-i", file.clone(), "-vf", "quirc", "-f", "null", "-"]

@@ -1,4 +1,4 @@
-namespace traylit.engine
+namespace bloodtray.engine
 
 /// A gray picture, 96 × 54, of `shade`, with a bright block from the column `at`, 12 wide.
 priv fn gray_frame(shade: u8, at: u64) -> Vec<u8> {
@@ -71,8 +71,8 @@ test "the crop gets twelve steps for each half second" {
 }
 
 test "a video is made to fit under its limit" {
-    provide { std.sys.Host, traylit.vision.VisionSys } {
-        let temp = std.r#test.TempDir.with_prefix("traylit-fit")?
+    provide { std.sys.Host, bloodtray.vision.VisionSys } {
+        let temp = std.r#test.TempDir.with_prefix("bloodtray-fit")?
         defer std.r#test.TempDir.close_quiet(move temp)
         let root = std.r#test.TempDir.path(temp)
         let source = inside(root, "Můj 100%d klip.mp4")
@@ -88,8 +88,8 @@ test "a video is made to fit under its limit" {
 }
 
 test "what cannot fit is said at once, and so is a file without a length" {
-    provide { std.sys.Host, traylit.vision.VisionSys } {
-        let temp = std.r#test.TempDir.with_prefix("traylit-no-fit")?
+    provide { std.sys.Host, bloodtray.vision.VisionSys } {
+        let temp = std.r#test.TempDir.with_prefix("bloodtray-no-fit")?
         defer std.r#test.TempDir.close_quiet(move temp)
         let root = std.r#test.TempDir.path(temp)
         let (source, out) = (inside(root, "hour.mp4"), inside(root, "out"))
@@ -110,8 +110,8 @@ test "what cannot fit is said at once, and so is a file without a length" {
 }
 
 test "a wide video becomes a high one and keeps its sound" {
-    provide { std.sys.Host, traylit.vision.VisionSys } {
-        let temp = std.r#test.TempDir.with_prefix("traylit-reframe")?
+    provide { std.sys.Host, bloodtray.vision.VisionSys } {
+        let temp = std.r#test.TempDir.with_prefix("bloodtray-reframe")?
         defer std.r#test.TempDir.close_quiet(move temp)
         let root = std.r#test.TempDir.path(temp)
         let source = inside(root, "žlutý kůň.mp4")
@@ -145,7 +145,7 @@ test "a wide video becomes a high one and keeps its sound" {
 
 test "a frame is looked at, and one past the end is not there" {
     provide { std.sys.Host } {
-        let temp = std.r#test.TempDir.with_prefix("traylit-frame")?
+        let temp = std.r#test.TempDir.with_prefix("bloodtray-frame")?
         defer std.r#test.TempDir.close_quiet(move temp)
         let root = std.r#test.TempDir.path(temp)
         let source = inside(root, "ž 100%d.mp4")

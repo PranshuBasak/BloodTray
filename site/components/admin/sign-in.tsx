@@ -40,7 +40,7 @@ export function SignIn({ stale, onSignedIn }: { stale: boolean; onSignedIn: () =
   }
 
   return (
-    <Panel title="Traylit admin" said={said}>
+    <Panel title="BloodTray admin" said={said}>
       <form onSubmit={submit} method="post" className="mt-8 grid gap-3">
         <label htmlFor="email" className="text-sm font-medium">
           Email

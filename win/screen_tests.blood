@@ -1,4 +1,4 @@
-namespace traylit.win
+namespace bloodtray.win
 
 test "monitors and the picture of the screen" {
     provide { ScreenSys } {
@@ -29,7 +29,7 @@ priv fn shows_overlay() needs { ScreenSys, std.sys.Clock } {
     for _ in 0u64..60 * 50 {
         red.append_move([255, 0, 0, 255])
     }
-    let opened = open_overlay(.Glass, "Traylit test")
+    let opened = open_overlay(.Glass, "BloodTray test")
     assert opened.is_some()
     if move opened is .Some(o) {
         let shown = o.show(area, red.view_of())

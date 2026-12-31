@@ -1,5 +1,5 @@
-namespace traylit.core
+namespace bloodtray.core
 
 test "version" {
-    assert VERSION == "0.2.0"
+    assert VERSION == "0.1.0"
 }

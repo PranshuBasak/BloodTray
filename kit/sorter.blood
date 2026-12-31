@@ -1,4 +1,4 @@
-namespace traylit.kit
+namespace bloodtray.kit
 
 // Tidying a folder: rules say which subfolder each file goes to, the user looks through what would
 // happen, and every batch of moves can be taken back.
@@ -183,8 +183,8 @@ priv fn good_folder(folder: str) -> bool {
 }
 
 /// Whether two files that Windows describes so are the same one, unchanged.
-priv fn stamp_of(path: str) -> Option<Stamp> needs { std.sys.Fs, traylit.win.WinSys } {
-    let special = traylit.win.is_special(traylit.win.attributes(path) ?? 0x2)
+priv fn stamp_of(path: str) -> Option<Stamp> needs { std.sys.Fs, bloodtray.win.WinSys } {
+    let special = bloodtray.win.is_special(bloodtray.win.attributes(path) ?? 0x2)
     let info = (try std.sys.Fs.lstat(path)).ok()
     if special {
         return .None
@@ -221,7 +221,7 @@ priv fn is_closed(root: str, places: Places) -> bool {
 }
 
 /// The files right in `root` with where the rules send them, and how many things were left out.
-priv fn sort_scan(root: str, rules: Vec<SortRule>, places: Places) -> Option<(Vec<SortItem>, u64)> needs { std.sys.Clock, std.sys.Fs, traylit.win.WinSys } {
+priv fn sort_scan(root: str, rules: Vec<SortRule>, places: Places) -> Option<(Vec<SortItem>, u64)> needs { std.sys.Clock, std.sys.Fs, bloodtray.win.WinSys } {
     if is_closed(root, places) {
         return .None
     }
@@ -261,7 +261,7 @@ priv fn sort_scan(root: str, rules: Vec<SortRule>, places: Places) -> Option<(Ve
 
 /// Whether each part of the subfolder is a real folder in `root`, not a link. With `create`, missing ones
 /// are made and added to it.
-priv fn check_folders(root: str, folder: str, make: bool, mut created: Vec<str>) -> bool needs { std.sys.Fs, traylit.win.WinSys } {
+priv fn check_folders(root: str, folder: str, make: bool, mut created: Vec<str>) -> bool needs { std.sys.Fs, bloodtray.win.WinSys } {
     if !good_folder(folder) {
         return false
     }
@@ -276,7 +276,7 @@ priv fn check_folders(root: str, folder: str, make: bool, mut created: Vec<str>)
             created.push(sub.clone())
         }
         let info = (try std.sys.Fs.lstat(full)).ok()
-        if !(info is .Some(known) && known.kind is .Dir) || traylit.win.is_special(traylit.win.attributes(full) ?? 0x2) {
+        if !(info is .Some(known) && known.kind is .Dir) || bloodtray.win.is_special(bloodtray.win.attributes(full) ?? 0x2) {
             return false
         }
     }
@@ -284,7 +284,7 @@ priv fn check_folders(root: str, folder: str, make: bool, mut created: Vec<str>)
 }
 
 /// Moves one file there, or back. Nothing is ever put in the place of another file.
-priv fn move_one(root: str, one: Move, undo: bool, mut created: Vec<str>) -> bool needs { std.sys.Fs, traylit.win.WinSys } {
+priv fn move_one(root: str, one: Move, undo: bool, mut created: Vec<str>) -> bool needs { std.sys.Fs, bloodtray.win.WinSys } {
     if !good_folder(one.folder) || !good_name(one.name) {
         return false
     }
@@ -299,7 +299,7 @@ priv fn move_one(root: str, one: Move, undo: bool, mut created: Vec<str>) -> boo
     if !undo && !check_folders(root, one.folder, true, mut created) {
         return false
     }
-    if undo { traylit.win.move_new(there, here) } else { traylit.win.move_new(here, there) }
+    if undo { bloodtray.win.move_new(there, here) } else { bloodtray.win.move_new(here, there) }
 }
 
 priv fn history_file(places: Places) -> str {
@@ -322,7 +322,7 @@ priv fn store_history(places: Places, history: History) -> bool needs { std.sys.
 
 /// Carries out `batch`, or takes back the last one. How many files were moved, and the names of those
 /// that could not be, or none if nothing could be done at all.
-priv fn sort_run(batch: Option<Batch>, places: Places) -> Option<(u64, Vec<str>)> needs { std.sys.Fs, traylit.win.WinSys } {
+priv fn sort_run(batch: Option<Batch>, places: Places) -> Option<(u64, Vec<str>)> needs { std.sys.Fs, bloodtray.win.WinSys } {
     let undo = batch.is_none()
     let .Some(history) = load_history(places) else { return .None }
     if batch is .Some(new) {

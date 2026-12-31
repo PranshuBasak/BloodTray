@@ -1,4 +1,4 @@
-namespace traylit.kit
+namespace bloodtray.kit
 
 // Recording the screen. ffmpeg takes the picture from Windows and writes the file; the sound comes from
 // this app, through a pipe, so that no driver for recording what the computer plays is needed.
@@ -42,24 +42,24 @@ priv fn sound_reel(r: Reel) -> Reel {
 }
 
 /// What is recorded, with sides that a video can have.
-priv fn reel_area(r: Reel) -> traylit.win.Area needs { traylit.win.ScreenSys } {
-    let list = traylit.win.monitors()
+priv fn reel_area(r: Reel) -> bloodtray.win.Area needs { bloodtray.win.ScreenSys } {
+    let list = bloodtray.win.monitors()
     let area = if r.source == "area" && r.spot.len() == 4 {
-        traylit.win.Area { x: r.spot[0].to_i32(), y: r.spot[1].to_i32(), w: r.spot[2].to_i32(), h: r.spot[3].to_i32() }
+        bloodtray.win.Area { x: r.spot[0].to_i32(), y: r.spot[1].to_i32(), w: r.spot[2].to_i32(), h: r.spot[3].to_i32() }
     } else {
         let at = list.find_index({ m => m.name == r.source }) ?? list.find_index({ m => m.main }) ?? 0
-        if at < list.len() { list[at].area } else { traylit.win.desktop() }
+        if at < list.len() { list[at].area } else { bloodtray.win.desktop() }
     }
     // An area can lie partly on a monitor that is gone.
-    let all = traylit.win.desktop()
+    let all = bloodtray.win.desktop()
     let (x, y) = (std.num.max(area.x, all.x), std.num.max(area.y, all.y))
     let (w, h) = (std.num.min(area.x + area.w, all.x + all.w) - x, std.num.min(area.y + area.h, all.y + all.h) - y)
-    traylit.win.Area { x, y, w: std.num.max(w, 0) / 2 * 2, h: std.num.max(h, 0) / 2 * 2 }
+    bloodtray.win.Area { x, y, w: std.num.max(w, 0) / 2 * 2, h: std.num.max(h, 0) / 2 * 2 }
 }
 
 /// What ffmpeg is told. `quick` takes the picture on the graphics card, which only works for the first
 /// monitor and needs its corner in `area` to be that of the monitor.
-priv fn reel_args(r: Reel, area: traylit.win.Area, encoder: str, quick: bool, folder: str, path: str) -> Vec<str> {
+priv fn reel_args(r: Reel, area: bloodtray.win.Area, encoder: str, quick: bool, folder: str, path: str) -> Vec<str> {
     let size = "${area.w}x${area.h}"
     let args: Vec<str> = ["-hide_banner", "-loglevel", "info", "-nostats", "-y"]
     if quick {
@@ -106,7 +106,7 @@ priv fn last_pieces(list: str, count: u64) -> Vec<str> {
 
 /// Runs ffmpeg to its end. What it said, or none if it failed.
 priv fn run_ffmpeg(places: Places, args: Vec<str>) -> Option<str> needs { std.sys.Fs, std.sys.Process } {
-    let command = std.sys.command(traylit.engine.find_tool(places.programs.tools_dir, "ffmpeg.exe"))
+    let command = std.sys.command(bloodtray.engine.find_tool(places.programs.tools_dir, "ffmpeg.exe"))
     command.args = args.clone()
     let done = (try std.sys.run_batch([command], 1)).ok() ?? []
     if done.len() == 1 && done[0].status is .Code { code } && code == 0 { .Some(done[0].stderr.clone()) } else { .None }
@@ -139,7 +139,7 @@ priv struct Camera {
     clips: bool = false,
     reel: Reel = Reel {},
     encoder: str = "",
-    monitors: Vec<traylit.win.Monitor> = [],
+    monitors: Vec<bloodtray.win.Monitor> = [],
     inputs: Vec<(str, str)> = [],
     outputs: Vec<(str, str)> = [],
     running: bool = false,
@@ -177,8 +177,8 @@ priv enum Rolled {
 }
 
 /// Records until it is stopped, into `path`, or in pieces into `folder`.
-priv fn roll(mut s: Camera, places: Places, area: traylit.win.Area, quick: bool, folder: str, path: str) -> Rolled needs { Desk, std.sys.Clock, std.sys.Fs, std.sys.Process, traylit.win.ComSys, traylit.win.ScreenSys, traylit.win.SoundSys } {
-    let command = std.sys.command(traylit.engine.find_tool(places.programs.tools_dir, "ffmpeg.exe"))
+priv fn roll(mut s: Camera, places: Places, area: bloodtray.win.Area, quick: bool, folder: str, path: str) -> Rolled needs { Desk, std.sys.Clock, std.sys.Fs, std.sys.Process, bloodtray.win.ComSys, bloodtray.win.ScreenSys, bloodtray.win.SoundSys } {
+    let command = std.sys.command(bloodtray.engine.find_tool(places.programs.tools_dir, "ffmpeg.exe"))
     command.args = reel_args(s.reel, area, s.encoder, quick, folder, path)
     let options = std.sys.SpawnOptions { stdin: .Pipe, stdout: .Null, stderr: .Capture, own_group: true, reset_sigpipe: true }
     let started = try std.sys.spawn_io(command, options)
@@ -186,7 +186,7 @@ priv fn roll(mut s: Camera, places: Places, area: traylit.win.Area, quick: bool,
     if move started is .Ok(child) {
         let sound = s.reel.system || s.reel.mic
         let feed = start_feed(if s.reel.system { .Some(s.reel.output_device.clone()) } else { .None }, if s.reel.mic { .Some(s.reel.mic_device.clone()) } else { .None }, s.reel.system_volume.to_f32() / 100.0, s.reel.mic_volume.to_f32() / 100.0)
-        let frame: Option<traylit.win.Overlay> = if s.reel.source == "area" { traylit.win.open_frame() } else { .None }
+        let frame: Option<bloodtray.win.Overlay> = if s.reel.source == "area" { bloodtray.win.open_frame() } else { .None }
         if frame is .Some(o) {
             o.keep_out()
             o.surround(area)
@@ -231,7 +231,7 @@ priv fn roll(mut s: Camera, places: Places, area: traylit.win.Area, quick: bool,
                 s.peak = std.mem.replace(mut feed.peak, 0.0)
                 show(camera_rows(s), true)
             }
-            let pressed = traylit.win.pump().contains(REEL_KEY)
+            let pressed = bloodtray.win.pump().contains(REEL_KEY)
             let stop = false
             match Desk.next(8_000_000) {
                 .Over => {
@@ -329,7 +329,7 @@ priv fn save_clip(mut s: Camera, places: Places, folder: str) needs { Desk, std.
 }
 
 /// Starts a recording or the memory for clips, and stays with it until it ends.
-priv fn film(mut s: Camera, places: Places) needs { Desk, std.sys.Clock, std.sys.Fs, std.sys.Process, traylit.win.ComSys, traylit.win.ScreenSys, traylit.win.SoundSys } {
+priv fn film(mut s: Camera, places: Places) needs { Desk, std.sys.Clock, std.sys.Fs, std.sys.Process, bloodtray.win.ComSys, bloodtray.win.ScreenSys, bloodtray.win.SoundSys } {
     s.fault = .None
     s.lost = false
     if s.encoder.is_empty() {
@@ -342,7 +342,7 @@ priv fn film(mut s: Camera, places: Places) needs { Desk, std.sys.Clock, std.sys
         return
     }
     let (_, random) = std.sys.Fs.temp_seed("clip")
-    let folder = if s.clips { join(places.programs.temp, "traylit-clips-$random") } else { "" }
+    let folder = if s.clips { join(places.programs.temp, "bloodtray-clips-$random") } else { "" }
     // A file that can be read even if the computer loses its power, until it becomes a usual one.
     let path = if s.clips { "" } else { new_result(places, "Recordings", tr(s.en, "Záznam", "Recording"), "mkv") }
     if s.clips && (try std.sys.Fs.make_dir_all(folder)).is_err() || !s.clips && path.is_empty() {
@@ -356,7 +356,7 @@ priv fn film(mut s: Camera, places: Places) needs { Desk, std.sys.Clock, std.sys
         std.sys.Clock.sleep(std.time.millis(s.reel.delay * 1000))
     }
     // The quick way needs to know which output of the card is meant, which is sure only for one monitor.
-    let quick = traylit.win.monitors().len() == 1 && area.x >= 0 && area.y >= 0
+    let quick = bloodtray.win.monitors().len() == 1 && area.x >= 0 && area.y >= 0
     let ended = roll(mut s, places, area, quick, folder, path)
     if ended == .NoStart && quick {
         ended = roll(mut s, places, area, false, folder, path)
@@ -396,33 +396,37 @@ priv fn finish_film(mut s: Camera, places: Places, path: str) needs { std.sys.Fs
     }
 }
 
-pub fn run_capture(places: Places, clips: bool) needs { Desk, std.sys.Clock, std.sys.Fs, std.sys.Process, traylit.win.ComSys, traylit.win.ScreenSys, traylit.win.SoundSys } {
+pub fn run_capture(places: Places, clips: bool) needs { Desk, std.sys.Clock, std.sys.Fs, std.sys.Process, bloodtray.win.ComSys, bloodtray.win.ScreenSys, bloodtray.win.SoundSys } {
     let s = Camera { clips }
     s.reel = sound_reel(noted<Reel>(load_notes(places, reel_tool(s)), "reel") ?? Reel { fps: 60, megabits: if clips { 12 } else { 16 }, height: if clips { 1080 } else { 0 } })
     // Ctrl + Alt with F9 for a recording, and with F8 for a clip.
     let code: u32 = if clips { 0x77 } else { 0x78 }
-    let taken = s.reel.key && !places.still && traylit.win.take_hotkey(REEL_KEY, 3, code)
+    let taken = s.reel.key && !places.still && bloodtray.win.take_hotkey(REEL_KEY, 3, code)
     loop {
         let start = false
         match Desk.next(if taken { 60_000_000 } else { 3600 * SECOND }) {
             .Over => return,
-            .Quiet => start = taken && traylit.win.pump().contains(REEL_KEY),
+            .Quiet => start = taken && bloodtray.win.pump().contains(REEL_KEY),
             .Order(order) => match order.key.clone() {
                 "open" => {
                     s.en = order.value == "en"
-                    s.monitors = traylit.win.monitors()
+                    s.monitors = bloodtray.win.monitors()
                     s.inputs = device_options(s.en, true)
                     s.outputs = device_options(s.en, false)
                 }
                 "shut" | "stop" | "clip" => continue,
+                "language" => {
+                    s.en = order.value == "en"
+                    continue
+                }
                 "start" => start = true,
                 "reveal" => Desk.send(.Reveal(s.path.clone())),
                 "key" => {
                     if taken {
-                        traylit.win.drop_hotkey(REEL_KEY)
+                        bloodtray.win.drop_hotkey(REEL_KEY)
                     }
                     s.reel.key = order.value == "on"
-                    taken = s.reel.key && traylit.win.take_hotkey(REEL_KEY, 3, code)
+                    taken = s.reel.key && bloodtray.win.take_hotkey(REEL_KEY, 3, code)
                     s.reel.key = taken
                     save_reel(s, places)
                 }
@@ -443,10 +447,10 @@ pub fn run_capture(places: Places, clips: bool) needs { Desk, std.sys.Clock, std
         }
         if start {
             // The memory for clips always has its key while it runs.
-            let own = !taken && traylit.win.take_hotkey(REEL_KEY, 3, code)
+            let own = !taken && bloodtray.win.take_hotkey(REEL_KEY, 3, code)
             film(mut s, places)
             if own {
-                traylit.win.drop_hotkey(REEL_KEY)
+                bloodtray.win.drop_hotkey(REEL_KEY)
             }
             if s.over {
                 return
@@ -552,7 +556,7 @@ priv fn camera_rows(s: Camera) -> Vec<Row> {
     if !s.clips {
         rows.push(number("delay", tr(en, "Odpočet (s)", "Delay (s)"), r.delay, 0, 10))
     }
-    rows.push(.Switch { key: "hide", label: tr(en, "Při nahrávání schovat Traylit", "Hide Traylit while recording"), on: r.hide })
+    rows.push(.Switch { key: "hide", label: tr(en, "Při nahrávání schovat BloodTray", "Hide BloodTray while recording"), on: r.hide })
     rows.push(.Switch { key: "key", label: if s.clips { tr(en, "Zapínat zkratkou $keys", "Turn on with $keys") } else { tr(en, "Spouštět zkratkou $keys", "Start with $keys") }, on: r.key })
     if !s.encoder.is_empty() {
         rows.push(say(if s.encoder == "libx264" { tr(en, "Video počítá procesor.", "The processor encodes the video.") } else { tr(en, "Video počítá grafická karta.", "The graphics card encodes the video.") }, .Muted))

@@ -4,7 +4,7 @@ import data from "@/content/facts.json";
 export type Facts = {
   openSeconds: number;
   idleCorePercent: number;
-  memoryMb: [number, number];
+  memoryMb: number;
   programMb: number;
   formats: number;
   voiceModelMb: number;

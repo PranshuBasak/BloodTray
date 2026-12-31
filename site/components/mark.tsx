@@ -1,6 +1,6 @@
 import { MARK_ARROW, MARK_ROUNDING, MARK_TURNS } from "@/lib/mark";
 
-/** Traylit's mark, in the colour of the text around it. */
+/** BloodTray's mark, in the colour of the text around it. */
 export function Mark({ className }: { className?: string }) {
   return (
     <svg viewBox="0 0 100 100" className={className} aria-hidden="true" focusable="false">

@@ -1,4 +1,4 @@
-namespace traylit.kit
+namespace bloodtray.kit
 
 test "the numbers of curl are read" {
     assert std.f64.round(ping_in("0.300\n0.040\n0.032\n") ?? 0.0) == 32.0
@@ -57,7 +57,7 @@ test "the page of the speed test says what it takes, in both languages" {
 
 test "the connection is measured" {
     provide { std.sys.Host } {
-        if std.sys.Env.var("TRAYLIT_ONLINE").is_none() {
+        if std.sys.Env.var("BLOODTRAY_ONLINE").is_none() {
             return
         }
     }
@@ -65,7 +65,7 @@ test "the connection is measured" {
     defer std.sync.Shared.release_mutex(move script)
     provide { std.sys.Host, ScriptDesk(script) } {
         let windows = std.sys.Env.var("SystemRoot") ?? r"C:\Windows"
-        run_netcheck(Places { programs: traylit.engine.Programs { system_dir: join(windows, "System32") } })
+        run_netcheck(Places { programs: bloodtray.engine.Programs { system_dir: join(windows, "System32") } })
     }
     let rows = last_rows(script)
     assert says(rows, "A 10 GB game takes")

@@ -1,11 +1,11 @@
-namespace traylit.app
+namespace bloodtray.app
 
 // What `update` does with the colours of the colour tools and of their picker.
 
-priv const BLACK: traylit.core.Rgb = traylit.core.Rgb { r: 0, g: 0, b: 0 }
+priv const BLACK: bloodtray.core.Rgb = bloodtray.core.Rgb { r: 0, g: 0, b: 0 }
 
 /// The hue in degrees, the saturation and the value of `c`.
-priv fn hsv_of(c: traylit.core.Rgb) -> (f32, f32, f32) {
+priv fn hsv_of(c: bloodtray.core.Rgb) -> (f32, f32, f32) {
     let r = c.r.to_f32() / 255.0
     let g = c.g.to_f32() / 255.0
     let b = c.b.to_f32() / 255.0
@@ -32,8 +32,8 @@ priv fn channel(hue: f32, sat: f32, val: f32, turn: f32) -> u8 {
     std.f32.round(255.0 * val * (1.0 - sat * ramp)).to_u8()
 }
 
-priv fn rgb_of(hue: f32, sat: f32, val: f32) -> traylit.core.Rgb {
-    traylit.core.Rgb {
+priv fn rgb_of(hue: f32, sat: f32, val: f32) -> bloodtray.core.Rgb {
+    bloodtray.core.Rgb {
         r: channel(hue, sat, val, 5.0),
         g: channel(hue, sat, val, 3.0),
         b: channel(hue, sat, val, 1.0),
@@ -41,9 +41,9 @@ priv fn rgb_of(hue: f32, sat: f32, val: f32) -> traylit.core.Rgb {
 }
 
 /// The colour 0 or 1 of the open tool. The colour picker tool has its one colour in its input.
-priv fn color_of(s: State, slot: u8) -> traylit.core.Rgb {
+priv fn color_of(s: State, slot: u8) -> bloodtray.core.Rgb {
     if open_id(s) == "color" {
-        traylit.core.parse_rgb(s.form.input.text()) ?? BLACK
+        bloodtray.core.parse_rgb(s.form.input.text()) ?? BLACK
     } else if slot == 0 {
         s.form.colors.0
     } else {
@@ -52,10 +52,10 @@ priv fn color_of(s: State, slot: u8) -> traylit.core.Rgb {
 }
 
 /// Gives the colour 0 or 1 this value, and does what follows from it. The picker's sliders stay.
-priv fn set_color(mut s: State, slot: u8, c: traylit.core.Rgb) -> Vec<Ask> {
+priv fn set_color(mut s: State, slot: u8, c: bloodtray.core.Rgb) -> Vec<Ask> {
     let id = open_id(s)
     if id == "color" {
-        s.form.input.set(traylit.core.hex(c))
+        s.form.input.set(bloodtray.core.hex(c))
         s.copied = .None
         return compute(mut s)
     }
@@ -71,7 +71,7 @@ priv fn set_color(mut s: State, slot: u8, c: traylit.core.Rgb) -> Vec<Ask> {
 }
 
 /// The sliders for `c`. A grey has no hue of its own, so theirs stays.
-priv fn sliders_take(mut p: Picker, c: traylit.core.Rgb) {
+priv fn sliders_take(mut p: Picker, c: bloodtray.core.Rgb) {
     let (hue, sat, val) = hsv_of(c)
     if sat > 0.0 {
         p.hue = hue
@@ -82,21 +82,21 @@ priv fn sliders_take(mut p: Picker, c: traylit.core.Rgb) {
 
 /// Moves the picker to the colour typed into the colour picker tool, once it is one.
 priv fn picker_takes_input(mut s: State) {
-    let .Some(c) = traylit.core.parse_rgb(s.form.input.text()) else { return }
+    let .Some(c) = bloodtray.core.parse_rgb(s.form.input.text()) else { return }
     let .Some(p) = std.mem.replace(mut s.form.picker, .None) else { return }
     let p = move p
     sliders_take(mut p, c)
-    p.hex = traylit.core.hex(c)
+    p.hex = bloodtray.core.hex(c)
     s.form.picker = .Some(move p)
 }
 
-priv fn pick_color(mut s: State, slot: u8, c: traylit.core.Rgb) -> Vec<Ask> {
+priv fn pick_color(mut s: State, slot: u8, c: bloodtray.core.Rgb) -> Vec<Ask> {
     let asks = set_color(mut s, slot, c)
     if std.mem.replace(mut s.form.picker, .None) is .Some(p) {
         let p = move p
         if p.slot == slot {
             sliders_take(mut p, c)
-            p.hex = traylit.core.hex(c)
+            p.hex = bloodtray.core.hex(c)
         }
         s.form.picker = .Some(move p)
     }
@@ -111,7 +111,7 @@ priv fn toggle_picker(mut s: State, slot: u8) {
     }
     let c = color_of(s, slot)
     let (hue, sat, val) = hsv_of(c)
-    s.form.picker = .Some(Picker { slot, hue, sat, val, before: c, hex: traylit.core.hex(c) })
+    s.form.picker = .Some(Picker { slot, hue, sat, val, before: c, hex: bloodtray.core.hex(c) })
 }
 
 priv fn move_sliders(mut s: State, hue: f32, sat: f32, val: f32) -> Vec<Ask> {
@@ -122,7 +122,7 @@ priv fn move_sliders(mut s: State, hue: f32, sat: f32, val: f32) -> Vec<Ask> {
     p.hue = hue
     p.sat = sat
     p.val = val
-    p.hex = traylit.core.hex(c)
+    p.hex = bloodtray.core.hex(c)
     s.form.picker = .Some(move p)
     set_color(mut s, slot, c)
 }
@@ -132,7 +132,7 @@ priv fn type_hex(mut s: State, text: str) -> Vec<Ask> {
     let p = move p
     let slot = p.slot
     p.hex = text.clone()
-    let typed = traylit.core.parse_rgb(text)
+    let typed = bloodtray.core.parse_rgb(text)
     if typed is .Some(c) {
         sliders_take(mut p, c)
     }
@@ -143,7 +143,7 @@ priv fn type_hex(mut s: State, text: str) -> Vec<Ask> {
 /// The CSS of the gradient, as the result of its page.
 priv fn write_css(mut s: State) {
     let (from, to) = s.form.colors
-    let css = traylit.core.gradient_css(s.form.angle, from, to)
+    let css = bloodtray.core.gradient_css(s.form.angle, from, to)
     s.form.output.set(css)
 }
 

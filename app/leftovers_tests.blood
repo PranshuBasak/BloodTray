@@ -1,4 +1,4 @@
-namespace traylit.app
+namespace bloodtray.app
 
 priv const DAY_NS: i64 = 86_400_000_000_000
 
@@ -20,12 +20,12 @@ priv fn names_left(folder: str) -> Vec<str> needs { std.sys.Fs } fails { std.sys
 }
 
 test "a work folder's name is the engine's prefix and digits, and nothing else" {
-    for name in [".traylit-0", ".traylit-42", ".traylit-999999999"] {
+    for name in [".traylit-7", ".bloodtray-0", ".bloodtray-42", ".bloodtray-999999999"] {
         assert is_work_folder_name(name)
     }
     let others: Vec<str> = [
-        "", ".traylit-", ".traylit-1234567890", ".traylit-12a", ".traylit-1 2", ".traylit--1", ".traylit-12 ",
-        "traylit-12", ".Traylit-12", ".traylit_12", "x.traylit-12", ".traylit-12.mp4", ".traylit-١٢",
+        "", ".bloodtray-", ".bloodtray-1234567890", ".bloodtray-12a", ".bloodtray-1 2", ".bloodtray--1", ".bloodtray-12 ",
+        "bloodtray-12", ".BloodTray-12", ".bloodtray_12", "x.bloodtray-12", ".bloodtray-12.mp4", ".bloodtray-١٢",
     ]
     for name in others {
         assert !is_work_folder_name(name)
@@ -34,46 +34,50 @@ test "a work folder's name is the engine's prefix and digits, and nothing else" 
 
 test "only old work folders that the engine could have made are removed" {
     provide { std.sys.SystemFs, std.sys.SystemEnv, std.sys.Clock.Live } {
-        let temp = std.r#test.TempDir.with_prefix("traylit-leftovers")?
+        let temp = std.r#test.TempDir.with_prefix("bloodtray-leftovers")?
         defer std.r#test.TempDir.close_quiet(move temp)
         let root = std.r#test.TempDir.path(temp)
         // What a crash can leave: nothing yet, ffmpeg's words, or those and the result being made.
-        plant(root, ".traylit-1", [])?
-        plant(root, ".traylit-2", ["stderr.log"])?
-        plant(root, ".traylit-3", ["stderr.log", "song - hlasitost.mp3"])?
+        plant(root, ".bloodtray-1", [])?
+        plant(root, ".bloodtray-2", ["stderr.log"])?
+        plant(root, ".bloodtray-3", ["stderr.log", "song - hlasitost.mp3"])?
         // And what the jobs with several steps leave.
-        plant(root, ".traylit-11", ["stderr.log", "input.f32", "a - Voice.flac", "a - Music.flac", "a - Effects.flac"])?
-        plant(root, ".traylit-11\\made", ["1.f32", "2.f32", "3.f32"])?
-        plant(root, ".traylit-12", ["stderr.log", "probe.txt", "fit-0.log", "fit-0.log.mbtree", "a - fit.mp4"])?
-        plant(root, ".traylit-13", ["stderr.log", "models.tar.bz2"])?
-        plant(root, ".traylit-13\\models", ["vocals.int8.onnx"])?
+        plant(root, ".bloodtray-11", ["stderr.log", "input.f32", "a - Voice.flac", "a - Music.flac", "a - Effects.flac"])?
+        plant(root, ".bloodtray-11\\made", ["1.f32", "2.f32", "3.f32"])?
+        plant(root, ".bloodtray-12", ["stderr.log", "probe.txt", "fit-0.log", "fit-0.log.mbtree", "a - fit.mp4"])?
+        plant(root, ".bloodtray-13", ["stderr.log", "models.tar.bz2"])?
+        plant(root, ".bloodtray-13\\models", ["vocals.int8.onnx"])?
+        // yt-dlp unpacks itself beside what it fetches.
+        plant(root, ".bloodtray-15", ["stderr.log"])?
+        plant(root, ".bloodtray-15\\download", ["stderr.log", "stdout.log", "a clip.mp4.part"])?
+        plant(root, ".bloodtray-15\\download\\_MEI123\\lib", ["ssl.pyd"])?
         // What it cannot.
-        plant(root, ".traylit-14", ["stderr.log"])?
-        plant(root, ".traylit-14\\made", [])?
-        plant(root, ".traylit-14\\made\\mine", ["note.txt"])?
-        plant(root, ".traylit-4", ["a.txt", "b.txt"])?
-        plant(root, ".traylit-5", ["stderr.log", "a.mp3", "b.mp3", "c.mp3", "d.mp3"])?
-        plant(root, ".traylit-6", ["stderr.log"])?
-        plant(root, ".traylit-6\\inner", [])?
-        plant(root, ".traylit-7x", ["stderr.log"])?
+        plant(root, ".bloodtray-14", ["stderr.log"])?
+        plant(root, ".bloodtray-14\\made", [])?
+        plant(root, ".bloodtray-14\\made\\mine", ["note.txt"])?
+        plant(root, ".bloodtray-4", ["a.txt", "b.txt"])?
+        plant(root, ".bloodtray-5", ["stderr.log", "a.mp3", "b.mp3", "c.mp3", "d.mp3"])?
+        plant(root, ".bloodtray-6", ["stderr.log"])?
+        plant(root, ".bloodtray-6\\inner", [])?
+        plant(root, ".bloodtray-7x", ["stderr.log"])?
         // ffmpeg's words are there before it writes anything else.
-        plant(root, ".traylit-10", ["note.txt"])?
+        plant(root, ".bloodtray-10", ["note.txt"])?
         plant(root, "mine", ["stderr.log"])?
-        std.sys.write_text("$root\\.traylit-8", "a file of this name")?
+        std.sys.write_text("$root\\.bloodtray-8", "a file of this name")?
         plant(root, "deep", [])?
-        plant(root, "deep\\.traylit-9", ["stderr.log"])?
+        plant(root, "deep\\.bloodtray-9", ["stderr.log"])?
         let cancel: std.sync.Shared<std.sync.Atomic<u64>> = std.sync.Shared.new_atomic<u64>(0)
         defer std.sync.Shared.release_atomic(move cancel)
         let all = names_left(root)?
         let now = std.sys.Clock.wall().ns
         assert remove_leftovers(root, now + DAY_NS - 60_000_000_000, cancel) == 0
         assert names_left(root)? == all
-        assert remove_leftovers(root, now + DAY_NS + 60_000_000_000, cancel) == 6
-        assert names_left(root)? == [".traylit-10", ".traylit-14", ".traylit-4", ".traylit-5", ".traylit-6", ".traylit-7x", ".traylit-8", "deep", "mine"]
-        assert names_left("$root\\.traylit-4")? == ["a.txt", "b.txt"]
-        assert names_left("$root\\.traylit-6")? == ["inner", "stderr.log"]
-        assert names_left("$root\\.traylit-14\\made\\mine")? == ["note.txt"]
-        assert names_left("$root\\deep\\.traylit-9")? == ["stderr.log"]
+        assert remove_leftovers(root, now + DAY_NS + 60_000_000_000, cancel) == 7
+        assert names_left(root)? == [".bloodtray-10", ".bloodtray-14", ".bloodtray-4", ".bloodtray-5", ".bloodtray-6", ".bloodtray-7x", ".bloodtray-8", "deep", "mine"]
+        assert names_left("$root\\.bloodtray-4")? == ["a.txt", "b.txt"]
+        assert names_left("$root\\.bloodtray-6")? == ["inner", "stderr.log"]
+        assert names_left("$root\\.bloodtray-14\\made\\mine")? == ["note.txt"]
+        assert names_left("$root\\deep\\.bloodtray-9")? == ["stderr.log"]
         // A folder that is not there, not known, or not a whole path.
         for folder in ["$root\\none", "", "app"] {
             assert remove_leftovers(folder, now + 2 * DAY_NS, cancel) == 0
@@ -89,20 +93,20 @@ priv fn date(path: str, ns: i64) needs { std.sys.Fs } fails { std.sys.IoError } 
 
 test "a date far in the past or the future is compared, and does not end the app" {
     provide { std.sys.SystemFs, std.sys.SystemEnv, std.sys.Clock.Live } {
-        let temp = std.r#test.TempDir.with_prefix("traylit-dates")?
+        let temp = std.r#test.TempDir.with_prefix("bloodtray-dates")?
         defer std.r#test.TempDir.close_quiet(move temp)
         let root = std.r#test.TempDir.path(temp)
         let cancel: std.sync.Shared<std.sync.Atomic<u64>> = std.sync.Shared.new_atomic<u64>(0)
         defer std.sync.Shared.release_atomic(move cancel)
         // The earliest and the latest a file's date is told as, the years 1677 and 2262.
-        plant(root, ".traylit-1", ["stderr.log"])?
-        plant(root, ".traylit-2", ["stderr.log"])?
-        date("$root\\.traylit-1\\stderr.log", std.i64.MIN)?
-        date("$root\\.traylit-1", std.i64.MIN)?
-        date("$root\\.traylit-2\\stderr.log", std.i64.MAX)?
-        date("$root\\.traylit-2", std.i64.MAX)?
+        plant(root, ".bloodtray-1", ["stderr.log"])?
+        plant(root, ".bloodtray-2", ["stderr.log"])?
+        date("$root\\.bloodtray-1\\stderr.log", std.i64.MIN)?
+        date("$root\\.bloodtray-1", std.i64.MIN)?
+        date("$root\\.bloodtray-2\\stderr.log", std.i64.MAX)?
+        date("$root\\.bloodtray-2", std.i64.MAX)?
         assert remove_leftovers(root, std.sys.Clock.wall().ns, cancel) == 1
-        assert names_left(root)? == [".traylit-2"]
+        assert names_left(root)? == [".bloodtray-2"]
     }
 }
 
@@ -119,18 +123,18 @@ priv layer Held(held: str): std.sys.Fs needs { std.sys.Fs } {
 
 test "a result that is held stops the removal before anything is lost" {
     provide { std.sys.SystemFs, std.sys.SystemEnv, std.sys.Clock.Live } {
-        let temp = std.r#test.TempDir.with_prefix("traylit-held")?
+        let temp = std.r#test.TempDir.with_prefix("bloodtray-held")?
         defer std.r#test.TempDir.close_quiet(move temp)
         let root = std.r#test.TempDir.path(temp)
         let cancel: std.sync.Shared<std.sync.Atomic<u64>> = std.sync.Shared.new_atomic<u64>(0)
         defer std.sync.Shared.release_atomic(move cancel)
         // The result's name comes after the log's in the listing.
-        plant(root, ".traylit-1", ["stderr.log", "video - komprese.mp4"])?
+        plant(root, ".bloodtray-1", ["stderr.log", "video - komprese.mp4"])?
         let later = std.sys.Clock.wall().ns + 2 * DAY_NS
         provide { Held("video - komprese.mp4") } {
             assert remove_leftovers(root, later, cancel) == 0
         }
-        assert names_left("$root\\.traylit-1")? == ["stderr.log", "video - komprese.mp4"]
+        assert names_left("$root\\.bloodtray-1")? == ["stderr.log", "video - komprese.mp4"]
     }
 }
 
@@ -169,10 +173,10 @@ priv fn counted(made: std.sync.Shared<std.sync.Atomic<u64>>, stop_at: u64, cance
 /// How many file operations a clean-up of two old work folders makes when the quit comes during
 /// number `stop_at`, which is 0 for one that had come before.
 priv fn operations_made(stop_at: u64) -> u64 needs { std.sys.Fs, std.sys.Env, std.sys.Clock } fails { std.sys.IoError } {
-    let temp = std.r#test.TempDir.with_prefix("traylit-quits")?
+    let temp = std.r#test.TempDir.with_prefix("bloodtray-quits")?
     defer std.r#test.TempDir.close_quiet(move temp)
     let root = std.r#test.TempDir.path(temp)
-    for name in [".traylit-1", ".traylit-2"] {
+    for name in [".bloodtray-1", ".bloodtray-2"] {
         plant(root, name, ["stderr.log", "a.mp3"])?
     }
     let made: std.sync.Shared<std.sync.Atomic<u64>> = std.sync.Shared.new_atomic<u64>(0)

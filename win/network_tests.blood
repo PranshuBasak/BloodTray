@@ -1,4 +1,4 @@
-namespace traylit.win
+namespace bloodtray.win
 
 test "rows of a table of connections" {
     let found: Vec<Port> = []

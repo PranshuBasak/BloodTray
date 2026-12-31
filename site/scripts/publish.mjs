@@ -42,7 +42,7 @@ export const feedOf = ({ version, notes, url, bytes, sha256 }, now) => ({ versio
 export const releaseOf = (setup, zip) => {
   /** @param {Offer} offer */
   const file = ({ url, bytes, sha256 }) => ({ url, bytes, sha256 });
-  return { version: setup.version, ...file(setup), zip: file(zip), page: `https://github.com/PranshuBasak/Traylit/releases/tag/v${setup.version}` };
+  return { version: setup.version, ...file(setup), zip: file(zip), page: `https://github.com/PranshuBasak/BloodTray/releases/tag/v${setup.version}` };
 };
 
 /** @param {string[]} args */
@@ -65,11 +65,11 @@ async function main() {
   if (!version) throw new Error("Give the version and what is new.");
   const folder = new URL("../../out/release/", import.meta.url);
   const here = (/** @type {string} */ name) => describe(fileURLToPath(new URL(name, folder)), version, words.join(" "));
-  const setup = here(`Traylit-${version}-setup.exe`);
-  const zip = here(`Traylit-${version}-x64.zip`);
+  const setup = here(`BloodTray-${version}-setup.exe`);
+  const zip = here(`BloodTray-${version}-x64.zip`);
   const sql = releaseSql(setup.offer);
 
-  const temp = mkdtempSync(join(tmpdir(), "traylit-publish-"));
+  const temp = mkdtempSync(join(tmpdir(), "bloodtray-publish-"));
   try {
     for (const { offer, path, at } of [setup, zip]) {
       supabase("storage", "cp", path, `ss:///${at}`, "--content-type", at.endsWith(".zip") ? "application/zip" : "application/octet-stream", "--cache-control", forever);

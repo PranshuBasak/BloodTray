@@ -1,4 +1,4 @@
-namespace traylit.app
+namespace bloodtray.app
 
 // The pages of the text, clock, colour and symbol tools. Like the shell tests, these drive the
 // real `draw` and `update` and find controls by their accessible names.
@@ -30,7 +30,7 @@ priv fn answer_runs(mut rig: Rig) -> Vec<Ask> {
             .RunText { id, tool, input, mode, n, en } => {
                 let result: Option<str> = match tool.clone() {
                     "password" | "uuid" | "draw" | "epoch" => .Some("made by $tool"),
-                    _ => traylit.core.transform(tool, input, mode, n, en),
+                    _ => bloodtray.core.transform(tool, input, mode, n, en),
                 }
                 deliver(mut rig, .TextDone(id, move result))
             }
@@ -649,8 +649,8 @@ test "contrast shows the ratio and its grade" {
         let rig = english_page("contrast")?
         assert has_button(rig, "#85BCFF") && has_button(rig, "#0C0C10")
         assert shows(rig, "9.89 : 1   ·   AAA")
-        deliver(mut rig, .PickColor(0, traylit.core.Rgb { r: 255, g: 255, b: 255 }))
-        deliver(mut rig, .PickColor(1, traylit.core.Rgb { r: 118, g: 118, b: 118 }))
+        deliver(mut rig, .PickColor(0, bloodtray.core.Rgb { r: 255, g: 255, b: 255 }))
+        deliver(mut rig, .PickColor(1, bloodtray.core.Rgb { r: 118, g: 118, b: 118 }))
         assert shows(rig, "4.54 : 1   ·   AA")
         let _ = taken(mut rig)
         activate(mut rig, "#767676")
@@ -688,7 +688,7 @@ test "the gradient writes its CSS and copies it" {
         assert rig.app.state.form.angle == 360
         deliver(mut rig, .NumberText("45"))
         assert rig.app.state.form.angle == 45
-        deliver(mut rig, .PickColor(1, traylit.core.Rgb { r: 255, g: 0, b: 0 }))
+        deliver(mut rig, .PickColor(1, bloodtray.core.Rgb { r: 255, g: 0, b: 0 }))
         assert result_text(rig) == "linear-gradient(45deg, #85BCFF, #FF0000)"
         let _ = taken(mut rig)
         activate(mut rig, "Copy")
@@ -703,7 +703,7 @@ priv fn picker_of(rig: Rig) -> (f32, f32, f32) {
 }
 
 priv fn first_color(rig: Rig) -> str {
-    traylit.core.hex(rig.app.state.form.colors.0)
+    bloodtray.core.hex(rig.app.state.form.colors.0)
 }
 
 /// Presses `key` on the slider called `name`.
@@ -822,7 +822,7 @@ test "the colour picker tool writes what is picked into its input" {
 test "symbols are found when the query or the group changes, and copied on a click" {
     provide { std.sys.SystemFs } {
         let rig = english_page("symbols")?
-        let all = traylit.core.find_symbols("", 0)
+        let all = bloodtray.core.find_symbols("", 0)
         assert rig.app.state.form.found.len() == all.len()
         assert shows(rig, "${all.len()} symbols")
         let _ = taken(mut rig)
@@ -834,7 +834,7 @@ test "symbols are found when the query or the group changes, and copied on a cli
 
         activate(mut rig, "Currency")
         assert rig.app.state.form.symbol_group == 3
-        assert rig.app.state.form.found.len() == traylit.core.find_symbols("", 3).len()
+        assert rig.app.state.form.found.len() == bloodtray.core.find_symbols("", 3).len()
         assert has_button(rig, "€") && !has_button(rig, "←")
         type_into(mut rig, "Search symbols", "€")
         assert rig.app.state.form.found == ["€"]

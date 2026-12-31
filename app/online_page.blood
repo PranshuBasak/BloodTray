@@ -1,0 +1,72 @@
+namespace bloodtray.app
+
+// What the downloads do besides their jobs: they find out what they still need from the internet and
+// fetch it once the user agrees. Their page is `online_download.blood`.
+
+/// What the pages of the downloads keep. It stays while other pages show.
+pub struct OnlineState {
+    /// What a tool still needs from the internet before it can work, once that has been looked for.
+    pub missing: Option<(str, Vec<bloodtray.engine.Helper>)> = .None,
+    /// Why the open tool did not get it.
+    pub failed: Option<bloodtray.engine.Error> = .None,
+}
+
+/// What the user did on the page of a download.
+pub enum OnlineMsg {
+    /// The user agrees that the open tool gets what it needs.
+    FetchHelpers,
+    /// Put the address in the clipboard into the empty field.
+    PasteAddress,
+}
+
+/// Whether the tool's page can show what it needs from the internet.
+priv fn needs_helpers(id: str) -> bool {
+    !bloodtray.engine.helpers_for(id).is_empty()
+}
+
+/// The tool `id` has been opened.
+priv fn online_opened(mut s: State, id: str) -> Vec<Ask> {
+    if !needs_helpers(id) {
+        return []
+    }
+    s.online.missing = .None
+    s.online.failed = .None
+    [.LookFor(id.clone())]
+}
+
+priv fn update_online(mut s: State, move msg: OnlineMsg) -> Vec<Ask> {
+    match move msg {
+        .FetchHelpers => fetch_missing(mut s),
+        .PasteAddress => if open_address_job(s) && s.form.input.text().is_empty() { [.Paste(.Input)] } else { [] },
+    }
+}
+
+/// What the open tool still needs from the internet, as far as that is known.
+priv fn missing_now(s: State) -> Vec<bloodtray.engine.Helper> {
+    if s.online.missing is .Some((id, helpers)) && id == open_id(s) { helpers.clone() } else { [] }
+}
+
+/// Starts the job that fetches what the open tool needs, unless a job runs already.
+priv fn fetch_missing(mut s: State) -> Vec<Ask> {
+    if s.page != .Tool || s.running.is_some() || missing_now(s).is_empty() {
+        return []
+    }
+    let job = bloodtray.engine.Job { kind: bloodtray.engine.HELPERS, source: "", option: open_id(s), en: s.prefs.en }
+    s.running = .Some(Running { job: job.clone(), stopping: false, files: [] })
+    s.notice = .None
+    s.online.failed = .None
+    // The banner of the running job pushes the cards down.
+    forget_cards(mut s)
+    [.StartJob(move job)]
+}
+
+/// A job of the tool `kind` has ended. What the open tool needs may now be there, or be gone.
+priv fn helpers_ended(mut s: State, kind: str) -> Vec<Ask> {
+    let id = open_id(s)
+    let about = kind == bloodtray.engine.HELPERS || kind == id
+    if kind == bloodtray.engine.HELPERS && s.told is .Some(done) && done.job.option == id {
+        s.online.failed = if done.outcome is .Failed(error) && error != .Cancelled { .Some(error.clone()) } else { .None }
+    }
+    if s.page == .Tool && about && needs_helpers(id) { [.LookFor(id)] } else { [] }
+}
+

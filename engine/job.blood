@@ -1,4 +1,4 @@
-namespace traylit.engine
+namespace bloodtray.engine
 
 /// The most characters of the source's name that a result keeps.
 priv const MAX_STEM_CHARS: u64 = 80
@@ -26,6 +26,8 @@ pub struct Programs {
     pub roots: Vec<str> = [],
     /// Where files go that only this PC needs.
     pub temp: str = "",
+    /// The environment of this app, each `NAME=value`, for the programs that get one of their own.
+    pub env: Vec<str> = [],
 }
 
 /// What came of a job for one or more files.
@@ -37,14 +39,14 @@ pub struct Batch {
 }
 
 /// Does `job` with its file and with each one in `more`. A file that fails does not keep the others
-/// from their results. A cancel ends it all.
-pub fn process_all(job: Job, output: str, programs: Programs, cancel: std.sync.Shared<std.sync.Atomic<u64>>) -> Batch needs { std.sys.Fs, std.sys.Process, traylit.vision.VisionSys } {
+/// from their results. A cancel ends it all. `told` hears how many per cent of a download are done.
+pub fn process_all(job: Job, output: str, programs: Programs, cancel: std.sync.Shared<std.sync.Atomic<u64>>, told: u64 -> ()) -> Batch needs { std.sys.Fs, std.sys.Process, bloodtray.vision.VisionSys } {
     let batch = Batch { made: [], failed: [] }
     let sources: Vec<str> = [job.source.clone()]
     sources.append_move(job.more.clone())
     for source in sources {
         let one = Job { kind: job.kind.clone(), source: source.clone(), option: job.option.clone(), en: job.en }
-        let done = try process(one, output, programs, cancel)
+        let done = try process_told(one, output, programs, cancel, told)
         match move done {
             .Ok(made) => batch.made.append_move(move made),
             .Err(error) => {
@@ -62,9 +64,14 @@ pub fn process_all(job: Job, output: str, programs: Programs, cancel: std.sync.S
 /// Does `job` with its one file and publishes the results under the folder `output`, in the
 /// subfolders for their kinds, and returns where they went. Setting `cancel` stops the job; once
 /// the results are published they stand.
-pub fn process(job: Job, output: str, programs: Programs, cancel: std.sync.Shared<std.sync.Atomic<u64>>) -> Vec<str> needs { std.sys.Fs, std.sys.Process, traylit.vision.VisionSys } fails { Error } {
+pub fn process(job: Job, output: str, programs: Programs, cancel: std.sync.Shared<std.sync.Atomic<u64>>) -> Vec<str> needs { std.sys.Fs, std.sys.Process, bloodtray.vision.VisionSys } fails { Error } {
+    process_told(job, output, programs, cancel, { _ => () })?
+}
+
+/// `process`, which also tells `told` how many per cent of a download are done.
+priv fn process_told(job: Job, output: str, programs: Programs, cancel: std.sync.Shared<std.sync.Atomic<u64>>, told: u64 -> ()) -> Vec<str> needs { std.sys.Fs, std.sys.Process, bloodtray.vision.VisionSys } fails { Error } {
     try {
-        process_in_work_folder(job, output, programs, cancel)?
+        process_in_work_folder(job, output, programs, cancel, told)?
     } catch {
         std.sys.IoError { kind, path } => fail io_failed(kind, path),
         _ => ?,
@@ -73,7 +80,7 @@ pub fn process(job: Job, output: str, programs: Programs, cancel: std.sync.Share
 
 /// ffmpeg writes into a folder of the job's own inside `output`, so that nothing unfinished has a
 /// result's name. The folder goes when this returns, however it returns.
-priv fn process_in_work_folder(job: Job, output: str, programs: Programs, cancel: std.sync.Shared<std.sync.Atomic<u64>>) -> Vec<str> needs { std.sys.Fs, std.sys.Process, traylit.vision.VisionSys } fails { std.sys.IoError, Error } {
+priv fn process_in_work_folder(job: Job, output: str, programs: Programs, cancel: std.sync.Shared<std.sync.Atomic<u64>>, told: u64 -> ()) -> Vec<str> needs { std.sys.Fs, std.sys.Process, bloodtray.vision.VisionSys } fails { std.sys.IoError, Error } {
     check_cancel(cancel)?
     if job.kind == "export" {
         // The one that puts the files themselves into the folder, as they are.
@@ -83,7 +90,15 @@ priv fn process_in_work_folder(job: Job, output: str, programs: Programs, cancel
         // Not a result: it stays out of the output folder.
         return [fetch_setup(job, programs, cancel)?]
     }
-    if job.kind != "qr" && !is_link_kind(job.kind) && !is_local_file(job.source) {
+    if job.kind == HELPERS {
+        // Its results are for the app and not for the user.
+        fetch_helpers(helpers_for(job.option), programs, cancel, told)?
+        return []
+    }
+    if is_download(job.kind) {
+        // Everything that can be wrong with it without going online.
+        check_download(job, programs)?
+    } else if job.kind != "qr" && !is_local_file(job.source) {
         fail .MissingFile
     }
     if family(job.kind) != .Picture && family(job.kind) != .Own {
@@ -96,7 +111,7 @@ priv fn process_in_work_folder(job: Job, output: str, programs: Programs, cancel
     let work = make_work_folder(root)?
     defer remove_work_folder(work)
 
-    let results = make_results(job, work, programs, cancel)?
+    let results = make_results(job, work, programs, cancel, told)?
     for made in results {
         if std.sys.Fs.stat(made)?.len == 0 {
             fail .EmptyResult
@@ -114,12 +129,12 @@ priv fn process_in_work_folder(job: Job, output: str, programs: Programs, cancel
 }
 
 /// Makes the results of `job` in the folder `work`, and returns where they are.
-priv fn make_results(job: Job, work: str, programs: Programs, cancel: std.sync.Shared<std.sync.Atomic<u64>>) -> Vec<str> needs { std.sys.Fs, std.sys.Process, traylit.vision.VisionSys } fails { std.sys.IoError, Error } {
+priv fn make_results(job: Job, work: str, programs: Programs, cancel: std.sync.Shared<std.sync.Atomic<u64>>, told: u64 -> ()) -> Vec<str> needs { std.sys.Fs, std.sys.Process, bloodtray.vision.VisionSys } fails { std.sys.IoError, Error } {
     if job.kind == "qr" {
         return [make_code(job, work)?]
     }
-    if is_link_kind(job.kind) {
-        return [make_download(job, work, programs, cancel)?]
+    if is_download(job.kind) {
+        return [make_download(job, work, programs, cancel, told)?]
     }
     if job.kind == "mega" {
         return [make_mega(job, work, programs, cancel)?]
@@ -173,7 +188,7 @@ priv fn make_work_folder(root: str) -> str needs { std.sys.Fs } fails { std.sys.
     let (_, random) = std.sys.Fs.temp_seed(root)
     // Nine digits are plenty, and a longer name would leave less room for the result's.
     let number = random % 1_000_000_000
-    let folder = std.path.join_in(std.path.host_flavor(), root, ".traylit-$number")
+    let folder = std.path.join_in(std.path.host_flavor(), root, ".bloodtray-$number")
     // 448 lets only the owner in, where the system has such bits.
     std.sys.Fs.create_dir_mode(folder, 448)?
     folder

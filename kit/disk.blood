@@ -1,4 +1,4 @@
-namespace traylit.kit
+namespace bloodtray.kit
 
 // What takes the room on a drive: a map in which each folder and file is as large as its size.
 
@@ -147,14 +147,14 @@ priv fn lay_out(sizes: [u64], area: (f32, f32, f32, f32), ratio: f32, mut out: V
 }
 
 /// Reads all under `s.root`. Whether that came to its end.
-priv fn scan_disk(mut s: Disk) -> bool needs { Desk, std.sys.Clock, traylit.win.WinSys } {
+priv fn scan_disk(mut s: Disk) -> bool needs { Desk, std.sys.Clock, bloodtray.win.WinSys } {
     s.tree = Tree { nodes: [Node { name: "", parent: 0, is_folder: true, size: 0 }] }
     s.bytes = 0
     let todo: Vec<u64> = [0]
     let shown = std.sys.Clock.now()
     while todo.try_pop() is .Some(folder) {
         let id = folder.clone()
-        let found = traylit.win.look_in(node_path(s, id))
+        let found = bloodtray.win.look_in(node_path(s, id))
         if found is .Some(list) {
             for one in list {
                 if one.is_link {
@@ -185,7 +185,7 @@ priv fn scan_disk(mut s: Disk) -> bool needs { Desk, std.sys.Clock, traylit.win.
     true
 }
 
-pub fn run_disk(places: Places) needs { Desk, std.sys.Clock, std.sys.Fs, traylit.vision.VisionSys, traylit.win.WinSys } {
+pub fn run_disk(places: Places) needs { Desk, std.sys.Clock, std.sys.Fs, bloodtray.vision.VisionSys, bloodtray.win.WinSys } {
     let s = Disk {}
     loop {
         match Desk.next(3600 * SECOND) {
@@ -242,7 +242,7 @@ pub fn run_disk(places: Places) needs { Desk, std.sys.Clock, std.sys.Fs, traylit
                             s.note = tr(s.en, "Chráněná nebo nedostupná cesta.", "Protected or unavailable path.")
                         } else if !was_sure {
                             s.sure = true
-                        } else if traylit.vision.trash(path) {
+                        } else if bloodtray.vision.trash(path) {
                             prune(mut s.tree, at)
                             s.chosen = .None
                             // A folder in which one was looking goes with it.
@@ -259,7 +259,7 @@ pub fn run_disk(places: Places) needs { Desk, std.sys.Clock, std.sys.Fs, traylit
                     },
                     _ => {}
                 }
-                show(disk_rows(s, if s.root.is_empty() { traylit.win.drives() } else { [] }), false)
+                show(disk_rows(s, if s.root.is_empty() { bloodtray.win.drives() } else { [] }), false)
             }
         }
     }

@@ -16,8 +16,8 @@ describe("finding a tool", () => {
   });
 
   test("nothing typed, or only spaces, finds all", () => {
-    expect(ids("")).toHaveLength(60);
-    expect(ids("   ")).toHaveLength(60);
+    expect(ids("")).toHaveLength(103);
+    expect(ids("   ")).toHaveLength(103);
   });
 
   test("within one group", () => {

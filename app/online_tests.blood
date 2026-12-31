@@ -1,0 +1,163 @@
+namespace bloodtray.app
+
+// The pages of the downloads and what they ask for, with the shipped catalogues.
+
+priv const CLIP_ADDRESS: str = "https://youtu.be/abc-EFG_ijk"
+
+/// An address that the tool `id` takes.
+priv fn address_for(id: str) -> str {
+    if id.starts_with("yt") {
+        CLIP_ADDRESS
+    } else if id.starts_with("tiktok") {
+        "https://vm.tiktok.com/ZM123456/"
+    } else if id.starts_with("twitch") {
+        "https://clips.twitch.tv/GoodClip"
+    } else if id.starts_with("kick") {
+        "https://kick.com/name/clips/clip_123"
+    } else if id.starts_with("instagram") {
+        "https://www.instagram.com/p/ABC123/"
+    } else if id.starts_with("streamable") {
+        "https://streamable.com/123"
+    } else if id.starts_with("dailymotion") {
+        "https://dai.ly/x5e9eog"
+    } else {
+        "https://x.com/Example/status/123456"
+    }
+}
+
+/// The page of the tool `id` whose helpers are there, or not.
+priv fn online_rig(id: str, en: bool, there: bool, width: f32, height: f32) -> Rig needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed, std.json.Bad } {
+    let rig = open_rig(state_in(en, true)?, width, height)
+    open_page(mut rig, id)
+    let missing: Vec<bloodtray.engine.Helper> = if there { [] } else { bloodtray.engine.helpers_for(id) }
+    deliver(mut rig, .Missing(id.clone(), missing))
+    rig
+}
+
+/// The tools whose needs are to be looked for.
+priv fn looks_in(asks: Vec<Ask>) -> Vec<str> {
+    [id.clone() for ask in asks if ask is .LookFor(id)]
+}
+
+test "every download tool makes a job of an address of its platform, and of no other" {
+    provide { std.sys.SystemFs } {
+        for id in bloodtray.engine.DOWNLOADS {
+            let rig = english_page(id)?
+            assert looks_in(taken(mut rig)) == [id.clone()]
+            deliver(mut rig, .Missing(id.clone(), []))
+            deliver(mut rig, .Input(if id.starts_with("kick") { CLIP_ADDRESS } else { "https://kick.com/name/clips/clip_123" }))
+            assert shows(rig, "Check the link and selected platform.")
+            deliver(mut rig, .Start)
+            assert jobs_in(taken(mut rig)).is_empty()
+            // A copied address brings spaces along.
+            deliver(mut rig, .Input("  ${address_for(id)}\n"))
+            assert !shows(rig, "Check the link and selected platform.")
+            press_action(mut rig)
+            let jobs = jobs_in(taken(mut rig))
+            assert jobs.len() == 1 && jobs[0].kind == id && jobs[0].source == address_for(id) && jobs[0].more.is_empty()
+            let option = if id.ends_with("audio") { "192" } else if id == "tiktokvideo" { "auto" } else if id == "instagramvideo" { "" } else { "1080" }
+            assert jobs[0].option == option
+            assert bloodtray.engine.media_address(id, jobs[0].source).is_some()
+        }
+    }
+}
+
+test "the quality that is chosen goes into the job, and Enter in the field starts it" {
+    provide { std.sys.SystemFs } {
+        let rig = online_rig("ytvideo", true, true, 980.0, 660.0)?
+        activate(mut rig, "720p")
+        deliver(mut rig, .SetOption("no such quality"))
+        deliver(mut rig, .Input(CLIP_ADDRESS))
+        let _ = taken(mut rig)
+        let fields = [node.id for node in heard(rig) if node.role == ui.engine.Role.raw(.TextField) && node.name.contains("link")]
+        assert fields.len() == 1
+        input(mut rig, .Focus { id: fields[0] })
+        press(mut rig, .Enter, ui.Mods {})
+        let jobs = jobs_in(taken(mut rig))
+        assert jobs.len() == 1 && jobs[0].option == "720"
+        activate(mut rig, "Cancel")
+        assert taken(mut rig) == [Ask.CancelJob] && shows(rig, "Stopping…")
+        deliver(mut rig, .JobFailed(.Cancelled))
+        assert has_button(rig, "Download MP4")
+    }
+}
+
+test "the field is filled from the clipboard only when that is asked for, and emptied" {
+    provide { std.sys.SystemFs } {
+        let rig = online_rig("twittervideo", true, true, 980.0, 660.0)?
+        let _ = taken(mut rig)
+        activate(mut rig, "Paste")
+        assert taken(mut rig) == [Ask.Paste(.Input)]
+        deliver(mut rig, .Pasted(.Input, " x.com/Example/status/123456 \r\n"))
+        assert rig.app.state.form.input.text() == "x.com/Example/status/123456" && !has_button(rig, "Paste")
+        activate(mut rig, "Clear")
+        assert rig.app.state.form.input.text().is_empty() && has_button(rig, "Paste")
+    }
+}
+
+test "the helpers are fetched only after the button that says what, from where and how large" {
+    provide { std.sys.SystemFs } {
+        let rig = english_page("ytvideo")?
+        let _ = taken(mut rig)
+        // Until it is known what is missing nothing is offered.
+        deliver(mut rig, .Online(.FetchHelpers))
+        assert taken(mut rig).is_empty()
+        deliver(mut rig, .Missing("ytvideo", bloodtray.engine.helpers_for("ytvideo")))
+        deliver(mut rig, .Input(CLIP_ADDRESS))
+        assert taken(mut rig).is_empty() && !has_button(rig, "Download MP4")
+        let said = drawn_all(rig)
+        for part in ["yt-dlp 2026.12.12", "github.com/yt-dlp/yt-dlp", "Node.js v26.15.1", "nodejs.org", "MB"] {
+            assert said.contains(part)
+        }
+        let button = [node.name.clone() for node in heard(rig) if node.name.starts_with("Get the helper programs (")]
+        assert button.len() == 1
+        activate(mut rig, button[0])
+        let jobs = jobs_in(taken(mut rig))
+        assert jobs.len() == 1 && jobs[0].kind == bloodtray.engine.HELPERS && jobs[0].option == "ytvideo"
+        deliver(mut rig, .JobPercent(41))
+        assert drawn_all(rig).contains("41 %") && has_button(rig, "Cancel")
+        // A second one waits for the first.
+        deliver(mut rig, .Online(.FetchHelpers))
+        assert jobs_in(taken(mut rig)).is_empty()
+        deliver(mut rig, .JobDone([]))
+        assert looks_in(taken(mut rig)) == ["ytvideo"]
+        deliver(mut rig, .Missing("ytvideo", []))
+        assert has_button(rig, "Download MP4") && rig.app.state.form.input.text() == CLIP_ADDRESS
+        press_action(mut rig)
+        assert jobs_in(taken(mut rig)).len() == 1
+    }
+}
+
+test "helpers that could not be fetched, and a download that failed, say what to do" {
+    provide { std.sys.SystemFs } {
+        for en in [true, false] {
+            let rig = online_rig("ytaudio", en, false, 980.0, 660.0)?
+            let _ = taken(mut rig)
+            for error in [bloodtray.engine.Error.HelpersFailed, .BadHelpers, .DiskFull] {
+                deliver(mut rig, .Online(.FetchHelpers))
+                deliver(mut rig, .JobFailed(error.clone()))
+                assert shows(rig, bloodtray.engine.message(error, en))
+                // They are looked for anew, and can be asked for again.
+                assert looks_in(taken(mut rig)) == ["ytaudio"]
+            }
+            deliver(mut rig, .Missing("ytaudio", []))
+            deliver(mut rig, .Input(CLIP_ADDRESS))
+            for error in [bloodtray.engine.Error.VideoUnavailable, .NeedsSignIn, .TooManyRequests, .Offline, .NoVideo, .OnlyMarked, .NeedsHelpers] {
+                deliver(mut rig, .Start)
+                deliver(mut rig, .JobFailed(error.clone()))
+                assert shows(rig, bloodtray.engine.message(error, en))
+            }
+            // The helper programs were taken away behind the app's back.
+            assert looks_in(taken(mut rig)).contains("ytaudio")
+        }
+    }
+}
+
+test "what the worker of another page finds missing is not shown here" {
+    provide { std.sys.SystemFs } {
+        let rig = online_rig("tiktokvideo", true, true, 980.0, 660.0)?
+        deliver(mut rig, .Input(address_for("tiktokvideo")))
+        deliver(mut rig, .Missing("ytvideo", bloodtray.engine.helpers_for("ytvideo")))
+        assert has_button(rig, "Download MP4") && !drawn_all(rig).contains("yt-dlp")
+    }
+}

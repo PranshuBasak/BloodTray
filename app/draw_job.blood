@@ -1,4 +1,4 @@
-namespace traylit.app
+namespace bloodtray.app
 
 // The page of a tool that turns a file into another one: the file, the option, the button and
 // what came of it.
@@ -49,7 +49,7 @@ priv fn draw_drop_area(s: State, mut v: ui.View<Msg>, compact: bool, width: f32)
         pressed_bg: .Some(line()),
         border_w: 1.0,
         border: .Some(edge),
-        hover_border: .Some(accent()),
+        hover_border: .Some(accent_ink()),
         pressed_border: .Some(ink()),
         radius: 11.0,
     }
@@ -136,7 +136,7 @@ priv fn draw_offers(s: State, mut v: ui.View<Msg>, compact: bool, width: f32) {
     let label = text_style(mut v, bold(if compact { 13.0 } else { 14.0 }), ink())
     let there = offers(s)
     if there.is_empty() {
-        let st = text_style(mut v, regular(body_size(compact)), red())
+        let st = text_style(mut v, regular(body_size(compact)), alarm())
         v.text("mixed", tr(en, "Tyhle soubory nemají společnou akci. Vyber každý druh zvlášť.", "These files have no action in common. Select each kind separately."), st)
         return
     }
@@ -181,7 +181,7 @@ priv fn draw_option(s: State, mut v: ui.View<Msg>, compact: bool, width: f32) {
         let (least, most) = slider_ends(s)
         let row = NumberRow {
             label: t.label.clone(),
-            value: traylit.core.parse_number(s.form.mode) ?? 0.0,
+            value: bloodtray.core.parse_number(s.form.mode) ?? 0.0,
             least,
             most,
             typed: s.form.typed.clone(),
@@ -215,8 +215,8 @@ priv fn draw_results(s: State, mut v: ui.View<Msg>, made: Vec<str>, compact: boo
         return
     }
     let label = tr(s.prefs.en, "Výsledek · kliknutím zobrazíš ve složce", "Result · click to show in folder")
-    let green = text_style(mut v, regular(body_size(compact)), accent())
-    v.text("done", label, green)
+    let well = text_style(mut v, regular(body_size(compact)), good())
+    v.text("done", label, well)
     for i in 0..made.len() {
         draw_done(s, mut v, i, made[i], compact, width)
     }
@@ -260,26 +260,20 @@ priv fn draw_outcome(s: State, mut v: ui.View<Msg>, compact: bool, width: f32) {
         .Done(made) => draw_results(s, mut v, made, compact, width),
         .Partly(made, failed) => {
             draw_results(s, mut v, made, compact, width)
-            let st = text_style(mut v, regular(body_size(compact)), red())
+            let st = text_style(mut v, regular(body_size(compact)), alarm())
             v.text("failed", failures(failed, s.prefs.en), st)
         }
         .Failed(error) => {
             // A cancelled job did what it was told.
-            let color = if error == .Cancelled { muted() } else { red() }
+            let color = if error == .Cancelled { muted() } else { alarm() }
             let st = text_style(mut v, regular(body_size(compact)), color)
-            v.text("failed", traylit.engine.message(error, s.prefs.en), st)
+            v.text("failed", bloodtray.engine.message(error, s.prefs.en), st)
         }
     }
 }
 
 priv fn draw_job(s: State, mut v: ui.View<Msg>, compact: bool, width: f32) {
-    if open_link_tool(s) {
-        let label = tr(s.prefs.en, "Odkaz", "Link")
-        section(mut v, "link", label, compact)
-        let placeholder = s.tools[s.tool].placeholder.clone()
-        let hint = if placeholder.is_empty() { "https://www.youtube.com/watch?v=…" } else { placeholder }
-        line_field(mut v, "input", hint, s.form.input.text(), compact, false, .Left, { move text => Msg.Input(move text) })
-    } else if open_text_job(s) {
+    if open_text_job(s) {
         let label = tr(s.prefs.en, "Text nebo odkaz", "Text or URL")
         section(mut v, "label", label, compact)
         text_area(mut v, .Input, label, s.form.input, label, false, width, input_height(compact), compact)

@@ -1,11 +1,11 @@
-namespace traylit.app
+namespace bloodtray.app
 
-priv fn shape(placement: traylit.host.Placement, width: f32, height: f32) -> traylit.host.Shape {
-    traylit.host.Shape { placement, width, height }
+priv fn shape(placement: bloodtray.host.Placement, width: f32, height: f32) -> bloodtray.host.Shape {
+    bloodtray.host.Shape { placement, width, height }
 }
 
 /// What the watch reports at `ms` milliseconds, in words.
-priv fn watched_at(mut w: Watched, mut s: State, seen: traylit.host.Shape, ms: u64) -> Vec<str> {
+priv fn watched_at(mut w: Watched, mut s: State, seen: bloodtray.host.Shape, ms: u64) -> Vec<str> {
     let told: Vec<str> = []
     for msg in watch_window(mut w, mut s, seen, ms * 1_000_000) {
         match msg {
@@ -115,7 +115,7 @@ test "the brand mark is as large as 27 points are on the screen" {
 }
 
 test "only the compact layout of the fixed sizes has a most size, and no maximize" {
-    let prefs = traylit.core.default_prefs()
+    let prefs = bloodtray.core.default_prefs()
     // Free sizing, in either layout.
     assert most_size(prefs) == .None && maximizable(prefs)
     prefs.compact = false
@@ -124,4 +124,30 @@ test "only the compact layout of the fixed sizes has a most size, and no maximiz
     assert most_size(prefs) == .None && maximizable(prefs)
     prefs.compact = true
     assert most_size(prefs) == .Some((560.0, 760.0)) && !maximizable(prefs)
+}
+
+priv fn moved_at(mut c: Cornered, corner: Option<(i32, i32)>, ms: u64) -> str {
+    match watch_corner(mut c, corner, ms * 1_000_000) {
+        .Some(.Moved(x, y)) => "moved $x $y",
+        .Some(_) => "other",
+        .None => "",
+    }
+}
+
+test "a drag is one move, told once the window has stayed, and opening is none" {
+    let c = Cornered {}
+    assert moved_at(mut c, .Some((100, 100)), 0) == "" && moved_at(mut c, .Some((100, 100)), 900) == ""
+    assert moved_at(mut c, .Some((90, 100)), 1000) == "" && moved_at(mut c, .Some((-40, 20)), 1200) == ""
+    assert moved_at(mut c, .Some((-40, 20)), 1499) == ""
+    assert moved_at(mut c, .Some((-40, 20)), 1500) == "moved -40 20"
+    assert moved_at(mut c, .Some((-40, 20)), 3000) == ""
+}
+
+test "a window that is maximized or hidden has not moved" {
+    let c = Cornered {}
+    let _ = moved_at(mut c, .Some((100, 100)), 0)
+    let _ = moved_at(mut c, .Some((0, 0)), 100)
+    assert moved_at(mut c, .None, 200) == "" && moved_at(mut c, .None, 900) == ""
+    // Back where it was before.
+    assert moved_at(mut c, .Some((100, 100)), 1000) == ""
 }

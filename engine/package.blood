@@ -1,14 +1,14 @@
 Package {
-    name: "traylit.engine"
-    version: "0.1.0"
+    name: "bloodtray.engine"
+    version: "1.0.0"
     caps: []
     // Only for the tests, which publish into real temporary folders, two tasks at once among them,
     // and run the real ffmpeg.
     test_caps: [.Clock, .Env, .Fs, .Process, .Scheduler, .Stdio]
     deps: [
         Dep { name: "image", source: .Blood }
-        Dep { name: "traylit.core" }
-        Dep { name: "traylit.pictures" }
-        Dep { name: "traylit.vision", allow_ffi: true }
+        Dep { name: "bloodtray.core" }
+        Dep { name: "bloodtray.pictures" }
+        Dep { name: "bloodtray.vision", allow_ffi: true }
     ]
 }

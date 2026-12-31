@@ -2,10 +2,10 @@ import { KindCovers } from "@/components/kind-covers";
 import { byGroup, GROUP_NAMES, GROUPS, type Group, working } from "@/lib/tools";
 
 const WORDS: Record<Group, string> = {
-  photo: "Crop, resize, cut out, find colours.",
-  video: "Shrink, crop, slow down, make a GIF.",
-  audio: "Level, clean, split voice from music.",
-  utils: "Passwords, QR codes, symbols, PDFs.",
+  photo: "Crop, resize, cut out, take screenshots.",
+  video: "Record, clip, download, shrink, make a GIF.",
+  audio: "Mix, record, clean, change your voice.",
+  utils: "Your phone, your drive, your screen, PDFs.",
   text: "Count, tidy, format, encode.",
   time: "Stopwatch, countdown, random pick.",
 };

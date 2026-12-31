@@ -1,4 +1,4 @@
-namespace traylit.app
+namespace bloodtray.app
 
 // The task that reads what the pages show and works on the files of the library, so that a large
 // picture or a slow drive does not hold up the window.
@@ -8,7 +8,7 @@ pub struct Photo {
     pub img: image.Image,
     /// A copy that is at most 1200 × 900, for looking at it from afar.
     pub small: image.Image,
-    pub colors: Vec<traylit.core.Rgb>,
+    pub colors: Vec<bloodtray.core.Rgb>,
 }
 
 /// What to read or to do. A `turn` goes back with the answer, so that an answer for something else
@@ -21,36 +21,40 @@ priv enum LoadOrder {
     /// The files of the library in this folder.
     List { turn: u64, folder: str },
     /// The small picture of a file.
-    Thumb(traylit.engine.Entry),
-    Rename { folder: str, entry: traylit.engine.Entry, name: str },
-    Recycle { folder: str, entries: Vec<traylit.engine.Entry> },
+    Thumb(bloodtray.engine.Entry),
+    Rename { folder: str, entry: bloodtray.engine.Entry, name: str },
+    Recycle { folder: str, entries: Vec<bloodtray.engine.Entry> },
+    /// What this tool still needs from the internet.
+    LookFor(str),
     /// What the repository `repo` has that is newer than the version `current`.
     Update { repo: str, current: str },
 }
 
 priv enum Loaded {
     Photo { turn: u64, photo: Photo },
-    NoPhoto { turn: u64, error: traylit.engine.Error },
+    NoPhoto { turn: u64, error: bloodtray.engine.Error },
     Frame { turn: u64, photo: Option<Photo>, length: Option<f64> },
     List { turn: u64, items: Vec<ShelfItem> },
     /// For a file whose `thumb_key` this is.
     Thumb { key: str, picture: Option<image.Image> },
-    Renamed(Option<traylit.engine.Error>),
+    Renamed(Option<bloodtray.engine.Error>),
     /// How many files were to go, how many did not, and why the last of them.
-    Recycled { all: u64, failed: u64, why: Option<traylit.engine.Error> },
+    Recycled { all: u64, failed: u64, why: Option<bloodtray.engine.Error> },
+    /// What the tool with this id still needs from the internet.
+    Missing(str, Vec<bloodtray.engine.Helper>),
     /// What came of looking for a newer version in this repository.
-    Update { repo: str, found: Result<Option<traylit.core.Release>, traylit.engine.Error> },
+    Update { repo: str, found: Result<Option<bloodtray.core.Release>, bloodtray.engine.Error> },
 }
 
 /// Where the loader finds what it needs.
 priv struct LoadPlaces {
-    priv programs: traylit.engine.Programs,
+    priv programs: bloodtray.engine.Programs,
     /// Where the small pictures are kept.
     priv thumbs: str,
 }
 
 /// The loader: does one order at a time until `orders` is closed or `quit` is set.
-priv fn load(orders: std.sync.Channel<LoadOrder>, loaded: std.sync.Channel<Loaded>, places: LoadPlaces, quit: std.sync.Shared<std.sync.Atomic<u64>>) needs { std.sys.Clock, std.sys.Fs, std.sys.Process, traylit.vision.VisionSys } {
+priv fn load(orders: std.sync.Channel<LoadOrder>, loaded: std.sync.Channel<Loaded>, places: LoadPlaces, quit: std.sync.Shared<std.sync.Atomic<u64>>) needs { std.sys.Clock, std.sys.Fs, std.sys.Process, bloodtray.vision.VisionSys } {
     let waiting: Vec<LoadOrder> = []
     loop {
         if waiting.is_empty() {
@@ -112,7 +116,7 @@ priv fn next_order(mut waiting: Vec<LoadOrder>) -> Option<LoadOrder> {
     next
 }
 
-priv fn loaded_by(order: LoadOrder, places: LoadPlaces, quit: std.sync.Shared<std.sync.Atomic<u64>>) -> Option<Loaded> needs { std.sys.Clock, std.sys.Fs, std.sys.Process, traylit.vision.VisionSys } {
+priv fn loaded_by(order: LoadOrder, places: LoadPlaces, quit: std.sync.Shared<std.sync.Atomic<u64>>) -> Option<Loaded> needs { std.sys.Clock, std.sys.Fs, std.sys.Process, bloodtray.vision.VisionSys } {
     match order {
         .Photo { turn, path } => {
             let read = try read_photo(path)
@@ -125,8 +129,8 @@ priv fn loaded_by(order: LoadOrder, places: LoadPlaces, quit: std.sync.Shared<st
             if (try std.sys.Fs.make_dir_all(places.thumbs)).is_err() {
                 return .Some(.Frame { turn, photo: .None, length: .None })
             }
-            let length: Option<f64> = if measure { traylit.engine.video_length(path, places.thumbs, places.programs, quit) } else { .None }
-            let shot = traylit.engine.small_frame(path, time, places.thumbs, places.programs, quit)
+            let length: Option<f64> = if measure { bloodtray.engine.video_length(path, places.thumbs, places.programs, quit) } else { .None }
+            let shot = bloodtray.engine.small_frame(path, time, places.thumbs, places.programs, quit)
             let photo: Option<Photo> = match move shot {
                 .Some(img) => .Some(Photo { small: image.Image { w: img.w, h: img.h, pixels: img.pixels.clone() }, img: move img, colors: [] }),
                 .None => .None,
@@ -135,36 +139,37 @@ priv fn loaded_by(order: LoadOrder, places: LoadPlaces, quit: std.sync.Shared<st
         }
         .List { turn, folder } => {
             let items: Vec<ShelfItem> = []
-            for entry in traylit.engine.library(folder) {
+            for entry in bloodtray.engine.library(folder) {
                 items.push(ShelfItem { about: "${date_in_words(entry.modified_ns)}  ·  ${size_in_words(entry.size)}", entry: entry.clone() })
             }
             .Some(.List { turn, items })
         }
         .Thumb(entry) => {
-            let picture = traylit.engine.small_picture(entry, places.thumbs, places.programs, quit)
+            let picture = bloodtray.engine.small_picture(entry, places.thumbs, places.programs, quit)
             // Also without one, so that the page asks for the next.
             .Some(.Thumb { key: thumb_key(entry), picture: move picture })
         }
+        .LookFor(id) => .Some(.Missing(id.clone(), bloodtray.engine.missing_helpers(id, places.programs))),
         .Update { repo, current } => {
-            let found = try traylit.engine.find_update(repo, current, places.programs, quit)
+            let found = try bloodtray.engine.find_update(repo, current, places.programs, quit)
             .Some(.Update { repo: repo.clone(), found: move found })
         }
         .Rename { folder, entry, name } => {
-            let failed = (try traylit.engine.rename_entry(folder, entry, name)).err()
+            let failed = (try bloodtray.engine.rename_entry(folder, entry, name)).err()
             if failed.is_none() {
-                traylit.engine.forget_small(entry, places.thumbs)
+                bloodtray.engine.forget_small(entry, places.thumbs)
             }
             .Some(.Renamed(failed))
         }
         .Recycle { folder, entries } => {
             let failed: u64 = 0
-            let why: Option<traylit.engine.Error> = .None
+            let why: Option<bloodtray.engine.Error> = .None
             for entry in entries {
-                if (try traylit.engine.recycle_entry(folder, entry)).err() is .Some(error) {
+                if (try bloodtray.engine.recycle_entry(folder, entry)).err() is .Some(error) {
                     failed += 1
                     why = .Some(error.clone())
                 } else {
-                    traylit.engine.forget_small(entry, places.thumbs)
+                    bloodtray.engine.forget_small(entry, places.thumbs)
                 }
             }
             .Some(.Recycled { all: entries.len(), failed, why })
@@ -178,22 +183,22 @@ priv fn date_in_words(ns: i64) -> str needs { std.sys.Clock } {
     if local is .Some(date) { std.time.format_civil(date, "%d.%m.%y  %H:%M") } else { "" }
 }
 
-priv fn read_photo(path: str) -> Photo needs { std.sys.Fs } fails { traylit.engine.Error } {
+priv fn read_photo(path: str) -> Photo needs { std.sys.Fs } fails { bloodtray.engine.Error } {
     let bytes = try {
         std.sys.Fs.read(path)?
     } catch {
         std.sys.IoError { .. } => fail .MissingFile,
     }
     try {
-        let img = traylit.pictures.read(bytes.view_of(), traylit.pictures.MAX_PIXELS)?
-        let small = traylit.pictures.small_copy(img)?
-        let colors: Vec<traylit.core.Rgb> = []
-        for (r, g, b) in traylit.pictures.main_colors(small) {
-            colors.push(traylit.core.Rgb { r, g, b })
+        let img = bloodtray.pictures.read(bytes.view_of(), bloodtray.pictures.MAX_PIXELS)?
+        let small = bloodtray.pictures.small_copy(img)?
+        let colors: Vec<bloodtray.core.Rgb> = []
+        for (r, g, b) in bloodtray.pictures.main_colors(small) {
+            colors.push(bloodtray.core.Rgb { r, g, b })
         }
         Photo { img: move img, small: move small, colors }
     } catch {
-        traylit.pictures.Error.TooLarge => fail .PictureTooLarge,
+        bloodtray.pictures.Error.TooLarge => fail .PictureTooLarge,
         _ => fail .PictureUnreadable,
     }
 }

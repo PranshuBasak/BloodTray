@@ -1,14 +1,14 @@
-namespace traylit.kit
+namespace bloodtray.kit
 
 // The installed programs: starting the uninstaller of each, and finding the folders it leaves.
 
 priv struct Programs {
     en: bool = true,
-    list: Vec<traylit.win.Installed> = [],
+    list: Vec<bloodtray.win.Installed> = [],
     search: str = "",
     by_size: bool = false,
     /// The program whose page is open, which can be gone from the list.
-    open: Option<traylit.win.Installed> = .None,
+    open: Option<bloodtray.win.Installed> = .None,
     /// Folders it left, once that was looked for.
     left: Option<Vec<str>> = .None,
     /// The folder that is about to go to the Recycle Bin.
@@ -27,7 +27,7 @@ priv fn clean_path(text: str) -> str {
 }
 
 /// The folder of a program: what it says, or where its icon or uninstaller is.
-priv fn program_folder(one: traylit.win.Installed) -> str {
+priv fn program_folder(one: bloodtray.win.Installed) -> str {
     let said = clean_path(one.location)
     if !said.is_empty() {
         return std.path.normalize_in(.Windows, said)
@@ -48,7 +48,7 @@ priv fn depth_of(path: str) -> u64 {
 }
 
 /// The uninstaller that can be started as it is: one of the usual name, in the program's own folder.
-priv fn own_uninstaller(one: traylit.win.Installed) -> str {
+priv fn own_uninstaller(one: bloodtray.win.Installed) -> str {
     let command = one.command.trim()
     let file = clean_path(command)
     let name = "${std.path.file_name_view_in(.Windows, file) ?? ""}".lower()
@@ -59,10 +59,10 @@ priv fn own_uninstaller(one: traylit.win.Installed) -> str {
 
 /// Folders that a program no longer in `list` can have left: only ones with exactly its name, in the
 /// places where programs keep theirs.
-priv fn possible_leftovers(gone: traylit.win.Installed, list: Vec<traylit.win.Installed>, places: Places) -> Vec<str> {
+priv fn possible_leftovers(gone: bloodtray.win.Installed, list: Vec<bloodtray.win.Installed>, places: Places) -> Vec<str> {
     let name = gone.name.trim()
     let low = name.lower()
-    let common: Vec<str> = ["windows", "microsoft", "packages", "programs", "temp", "common files", "traylit", "quant", "users", "system", "nvidia", "google", "mozilla", "adobe", "apple", "common", "shared", "system32", "desktop", "downloads", "documents", "public", "local", "roaming", "default"]
+    let common: Vec<str> = ["windows", "microsoft", "packages", "programs", "temp", "common files", "bloodtray", "quant", "users", "system", "nvidia", "google", "mozilla", "adobe", "apple", "common", "shared", "system32", "desktop", "downloads", "documents", "public", "local", "roaming", "default"]
     if name.len() < 4 || name.contains("\\") || name.contains("/") || name.contains(":") || name.ends_with(".") || common.contains(low) {
         return []
     }
@@ -91,7 +91,7 @@ priv fn possible_leftovers(gone: traylit.win.Installed, list: Vec<traylit.win.In
     out
 }
 
-pub fn run_uninstall(places: Places) needs { Desk, std.sys.Fs, traylit.vision.VisionSys, traylit.win.WinSys } {
+pub fn run_uninstall(places: Places) needs { Desk, std.sys.Fs, bloodtray.vision.VisionSys, bloodtray.win.WinSys } {
     let s = Programs {}
     loop {
         match Desk.next(3600 * SECOND) {
@@ -103,10 +103,10 @@ pub fn run_uninstall(places: Places) needs { Desk, std.sys.Fs, traylit.vision.Vi
                 match order.key.clone() {
                     "open" => {
                         s.en = order.value == "en"
-                        s.list = traylit.win.installed()
+                        s.list = bloodtray.win.installed()
                     }
                     "shut" => continue,
-                    "refresh" => s.list = traylit.win.installed(),
+                    "refresh" => s.list = bloodtray.win.installed(),
                     "search" => s.search = order.value.clone(),
                     "order" => s.by_size = order.value == "size",
                     "program" => {
@@ -118,21 +118,21 @@ pub fn run_uninstall(places: Places) needs { Desk, std.sys.Fs, traylit.vision.Vi
                     }
                     "back" => {
                         s.open = .None
-                        s.list = traylit.win.installed()
+                        s.list = bloodtray.win.installed()
                     }
                     "settings" => {
-                        let _ = traylit.win.shell("ms-settings:appsfeatures", "")
+                        let _ = bloodtray.win.shell("ms-settings:appsfeatures", "")
                     }
                     "copy" => if s.open is .Some(one) {
                         Desk.send(.Copy(one.name.clone()))
                     },
                     "start" => if s.open is .Some(one) {
-                        let now = traylit.win.installed()
+                        let now = bloodtray.win.installed()
                         let command = own_uninstaller(one)
                         if !now.contains(one) {
                             s.note = tr(s.en, "Seznam se změnil. Obnov aplikace.", "App list changed. Refresh first.")
                         } else {
-                            let good = if !one.msi.is_empty() { traylit.win.shell(join(places.programs.system_dir, "msiexec.exe"), "/x ${one.msi}") } else { traylit.win.shell(command, "") }
+                            let good = if !one.msi.is_empty() { bloodtray.win.shell(join(places.programs.system_dir, "msiexec.exe"), "/x ${one.msi}") } else { bloodtray.win.shell(command, "") }
                             if !good {
                                 s.note = tr(s.en, "Spuštění selhalo. Zkus Nastavení Windows.", "Launch failed. Try Windows Settings.")
                             }
@@ -150,7 +150,7 @@ pub fn run_uninstall(places: Places) needs { Desk, std.sys.Fs, traylit.vision.Vi
                             // It could have been installed again meanwhile.
                             look_for_leftovers(mut s, places)
                             let still = s.left is .Some(left) && left.contains(order.value)
-                            if !still || !could_leave(order.value, places) || !traylit.vision.trash(order.value) {
+                            if !still || !could_leave(order.value, places) || !bloodtray.vision.trash(order.value) {
                                 s.note = tr(s.en, "Složku se nepodařilo přesunout.", "Could not recycle folder.")
                             }
                             look_for_leftovers(mut s, places)
@@ -182,8 +182,8 @@ priv fn could_leave(path: str, places: Places) -> bool needs { std.sys.Fs } {
     true
 }
 
-priv fn look_for_leftovers(mut s: Programs, places: Places) needs { std.sys.Fs, traylit.win.WinSys } {
-    s.list = traylit.win.installed()
+priv fn look_for_leftovers(mut s: Programs, places: Places) needs { std.sys.Fs, bloodtray.win.WinSys } {
+    s.list = bloodtray.win.installed()
     if s.open is .Some(gone) {
         let paths = possible_leftovers(gone, s.list, places)
         let real: Vec<str> = []
@@ -242,7 +242,7 @@ priv fn program_rows(s: Programs) -> Vec<Row> {
     rows.push(.Field { key: "search", label: tr(en, "Hledat aplikaci", "Find an app"), value: "", turn: 0 })
     rows.push(.Choice { key: "order", label: "", options: [("name", tr(en, "Podle názvu", "By name")), ("size", tr(en, "Podle velikosti", "By size"))], value: if s.by_size { "size" } else { "name" } })
     let wanted = s.search.trim().lower()
-    let shown: Vec<traylit.win.Installed> = [one.clone() for one in s.list if one.name.lower().contains(wanted) || one.publisher.lower().contains(wanted)]
+    let shown: Vec<bloodtray.win.Installed> = [one.clone() for one in s.list if one.name.lower().contains(wanted) || one.publisher.lower().contains(wanted)]
     if s.by_size {
         shown.sort_by_key { one => std.u32.MAX - one.kilobytes }
     }

@@ -1,4 +1,4 @@
-namespace traylit.win
+namespace bloodtray.win
 
 // Which program has which connection, how much comes in, and WinDivert, the driver through which the
 // speed limiter lets the packets of the network pass. This app itself has no driver.

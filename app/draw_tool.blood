@@ -1,4 +1,4 @@
-namespace traylit.app
+namespace bloodtray.app
 
 // The page of one tool, and the frame that it shares with the other pages beside the home page.
 
@@ -49,7 +49,7 @@ priv fn draw_page(mut v: ui.View<Msg>, page: str, compact: bool, room: f32, gap:
 /// The icon and the description at the head of a tool's page, which only the wide layout has.
 priv fn draw_tool_head(s: State, mut v: ui.View<Msg>, width: f32) {
     let t = s.tools[s.tool]
-    let tile = v.style(ui.Style { bg: .Some(rgb(23, 47, 38)), radius: 8.0 })
+    let tile = v.style(ui.Style { bg: .Some(rgb(52, 22, 28)), radius: 8.0 })
     let about_font = bold(15.0)
     let about = text_style(mut v, about_font, muted())
     let words = fit(mut v, t.sub, about_font, width - 44.0)
@@ -81,7 +81,7 @@ priv fn draw_tool(s: State, mut v: ui.View<Msg>, compact: bool, room: f32) {
     draw_page(mut v, tool_page_key(s), compact, room, gap, { mut v =>
         if !paged {
             v.text("sub", s.tools[s.tool].sub, about)
-            if !traylit.core.is_ported(id) {
+            if !bloodtray.core.is_ported(id) {
                 v.text("later", tr(s.prefs.en, "Přijde v některé z dalších verzí", "Coming in a later version"), later)
             }
         } else {
@@ -96,6 +96,7 @@ priv fn draw_tool(s: State, mut v: ui.View<Msg>, compact: bool, room: f32) {
                 "symbols" => draw_symbols(s, mut v, compact, width),
                 "finder" | "palette" | "imageinfo" => draw_photo(s, mut v, compact, width),
                 _ if is_kit_tool(id) => draw_kit(s, mut v, compact, width),
+                _ if open_address_job(s) => draw_download(s, mut v, compact, width),
                 _ => if is_file_tool(s.tools[s.tool]) || open_text_job(s) {
                     draw_job(s, mut v, compact, width)
                 } else {

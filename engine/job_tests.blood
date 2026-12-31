@@ -1,4 +1,4 @@
-namespace traylit.engine
+namespace bloodtray.engine
 
 // These tests run the real ffmpeg and ffprobe from `PATH`, and fail when they are missing.
 
@@ -22,7 +22,7 @@ priv fn make_clip(path: str, secs: u64) needs { std.sys.Process } fails { std.sy
 }
 
 /// Runs one tool with a flag nothing sets and the ffmpeg on `PATH`.
-priv fn run_tool(kind: str, source: str, option: str, output: str) -> str needs { std.sys.Fs, std.sys.Process, traylit.vision.VisionSys } fails { Error } {
+priv fn run_tool(kind: str, source: str, option: str, output: str) -> str needs { std.sys.Fs, std.sys.Process, bloodtray.vision.VisionSys } fails { Error } {
     let cancel: std.sync.Shared<std.sync.Atomic<u64>> = std.sync.Shared.new_atomic<u64>(0)
     defer std.sync.Shared.release_atomic(move cancel)
     let job = Job { kind: kind.clone(), source: source.clone(), option: option.clone() }
@@ -58,7 +58,7 @@ priv fn probe(path: str) -> Probe needs { std.sys.Process } fails { std.sys.IoEr
 
 /// Runs a tool on the test clip and checks that the result holds something and lasts about
 /// `secs`. A `secs` of 0 is for a picture, which has no length to check.
-priv fn check_result(kind: str, option: str, source: str, output: str, secs: f64) -> Probe needs { std.sys.Fs, std.sys.Process, traylit.vision.VisionSys } fails { std.sys.IoError, std.sys.Nonzero, Error } {
+priv fn check_result(kind: str, option: str, source: str, output: str, secs: f64) -> Probe needs { std.sys.Fs, std.sys.Process, bloodtray.vision.VisionSys } fails { std.sys.IoError, std.sys.Nonzero, Error } {
     let result = run_tool(kind, source, option, output)?
     assert std.sys.Fs.stat(result)?.len > 0
     let found = probe(result)?
@@ -70,8 +70,8 @@ priv fn check_result(kind: str, option: str, source: str, output: str, secs: f64
 }
 
 test "the video tools give a result of the right length and shape" {
-    provide { std.sys.Host, traylit.vision.VisionSys } {
-        let temp = std.r#test.TempDir.with_prefix("traylit-video")?
+    provide { std.sys.Host, bloodtray.vision.VisionSys } {
+        let temp = std.r#test.TempDir.with_prefix("bloodtray-video")?
         defer std.r#test.TempDir.close_quiet(move temp)
         let root = std.r#test.TempDir.path(temp)
         let source = inside(root, "clip.mp4")
@@ -90,8 +90,8 @@ test "the video tools give a result of the right length and shape" {
 }
 
 test "the sound tools give a result of the right length" {
-    provide { std.sys.Host, traylit.vision.VisionSys } {
-        let temp = std.r#test.TempDir.with_prefix("traylit-sound")?
+    provide { std.sys.Host, bloodtray.vision.VisionSys } {
+        let temp = std.r#test.TempDir.with_prefix("bloodtray-sound")?
         defer std.r#test.TempDir.close_quiet(move temp)
         let root = std.r#test.TempDir.path(temp)
         let source = inside(root, "clip.mp4")
@@ -109,8 +109,8 @@ test "the sound tools give a result of the right length" {
 }
 
 test "the other tools give a result, each in its folder" {
-    provide { std.sys.Host, traylit.vision.VisionSys } {
-        let temp = std.r#test.TempDir.with_prefix("traylit-other")?
+    provide { std.sys.Host, bloodtray.vision.VisionSys } {
+        let temp = std.r#test.TempDir.with_prefix("bloodtray-other")?
         defer std.r#test.TempDir.close_quiet(move temp)
         let root = std.r#test.TempDir.path(temp)
         let source = inside(root, "clip.mp4")
@@ -127,13 +127,13 @@ test "the other tools give a result, each in its folder" {
 }
 
 test "a name with accents, spaces and an ampersand keeps its name and the source stays as it was" {
-    provide { std.sys.Host, traylit.vision.VisionSys } {
-        let temp = std.r#test.TempDir.with_prefix("traylit-accents")?
+    provide { std.sys.Host, bloodtray.vision.VisionSys } {
+        let temp = std.r#test.TempDir.with_prefix("bloodtray-accents")?
         defer std.r#test.TempDir.close_quiet(move temp)
         let root = std.r#test.TempDir.path(temp)
         let source = inside(root, "$ACCENTED.mp4")
         // Neither the output folder nor the one above it is there yet.
-        let out = inside(inside(root, "výstup"), "Traylit")
+        let out = inside(inside(root, "výstup"), "BloodTray")
         make_clip(source, 2)?
         let before = std.sys.Fs.read(source)?
         let result = run_tool("volume", source, "150", out)?
@@ -146,8 +146,8 @@ test "a name with accents, spaces and an ampersand keeps its name and the source
 }
 
 test "a relative output folder still gives a whole path" {
-    provide { std.sys.Host, traylit.vision.VisionSys } {
-        let temp = std.r#test.TempDir.with_prefix("traylit-relative")?
+    provide { std.sys.Host, bloodtray.vision.VisionSys } {
+        let temp = std.r#test.TempDir.with_prefix("bloodtray-relative")?
         defer std.r#test.TempDir.close_quiet(move temp)
         let root = std.r#test.TempDir.path(temp)
         let source = inside(root, "clip.mp4")
@@ -161,8 +161,8 @@ test "a relative output folder still gives a whole path" {
 }
 
 test "a long name is cut to 80 characters, not bytes" {
-    provide { std.sys.Host, traylit.vision.VisionSys } {
-        let temp = std.r#test.TempDir.with_prefix("traylit-long")?
+    provide { std.sys.Host, bloodtray.vision.VisionSys } {
+        let temp = std.r#test.TempDir.with_prefix("bloodtray-long")?
         defer std.r#test.TempDir.close_quiet(move temp)
         let root = std.r#test.TempDir.path(temp)
         let long = ""
@@ -182,8 +182,8 @@ test "a long name is cut to 80 characters, not bytes" {
 }
 
 test "a time past the end and a missing track each have their own error" {
-    provide { std.sys.Host, traylit.vision.VisionSys } {
-        let temp = std.r#test.TempDir.with_prefix("traylit-errors")?
+    provide { std.sys.Host, bloodtray.vision.VisionSys } {
+        let temp = std.r#test.TempDir.with_prefix("bloodtray-errors")?
         defer std.r#test.TempDir.close_quiet(move temp)
         let root = std.r#test.TempDir.path(temp)
         let source = inside(root, "clip.mp4")
@@ -198,8 +198,8 @@ test "a time past the end and a missing track each have their own error" {
 }
 
 test "a file that is no video is called unreadable" {
-    provide { std.sys.Host, traylit.vision.VisionSys } {
-        let temp = std.r#test.TempDir.with_prefix("traylit-damaged")?
+    provide { std.sys.Host, bloodtray.vision.VisionSys } {
+        let temp = std.r#test.TempDir.with_prefix("bloodtray-damaged")?
         defer std.r#test.TempDir.close_quiet(move temp)
         let root = std.r#test.TempDir.path(temp)
         let source = inside(root, "damaged.mp4")
@@ -211,8 +211,8 @@ test "a file that is no video is called unreadable" {
 }
 
 test "a source that is relative, gone or a folder is missing" {
-    provide { std.sys.Host, traylit.vision.VisionSys } {
-        let temp = std.r#test.TempDir.with_prefix("traylit-missing")?
+    provide { std.sys.Host, bloodtray.vision.VisionSys } {
+        let temp = std.r#test.TempDir.with_prefix("bloodtray-missing")?
         defer std.r#test.TempDir.close_quiet(move temp)
         let root = std.r#test.TempDir.path(temp)
         let out = inside(root, "out")
@@ -227,8 +227,8 @@ test "a source that is relative, gone or a folder is missing" {
 
 // The file dialog gives a path longer than 260 characters with `\\?\` before it.
 test "a source whose path is over 260 characters is read, and the result is named after it" {
-    provide { std.sys.Host, traylit.vision.VisionSys } {
-        let temp = std.r#test.TempDir.with_prefix("traylit-deep")?
+    provide { std.sys.Host, bloodtray.vision.VisionSys } {
+        let temp = std.r#test.TempDir.with_prefix("bloodtray-deep")?
         defer std.r#test.TempDir.close_quiet(move temp)
         let root = std.r#test.TempDir.path(temp)
         let short = inside(root, "clip.mp4")
@@ -253,8 +253,8 @@ test "a source whose path is over 260 characters is read, and the result is name
 
 // A drive that is not there, and a file where a folder would have to be: neither can be written to.
 test "an output folder that cannot be made is an Io error that says where to look" {
-    provide { std.sys.Host, traylit.vision.VisionSys } {
-        let temp = std.r#test.TempDir.with_prefix("traylit-nowhere")?
+    provide { std.sys.Host, bloodtray.vision.VisionSys } {
+        let temp = std.r#test.TempDir.with_prefix("bloodtray-nowhere")?
         defer std.r#test.TempDir.close_quiet(move temp)
         let root = std.r#test.TempDir.path(temp)
         let source = inside(root, "clip.mp4")
@@ -275,8 +275,8 @@ test "an output folder that cannot be made is an Io error that says where to loo
 }
 
 test "an option that is refused leaves no work folder" {
-    provide { std.sys.Host, traylit.vision.VisionSys } {
-        let temp = std.r#test.TempDir.with_prefix("traylit-refused")?
+    provide { std.sys.Host, bloodtray.vision.VisionSys } {
+        let temp = std.r#test.TempDir.with_prefix("bloodtray-refused")?
         defer std.r#test.TempDir.close_quiet(move temp)
         let root = std.r#test.TempDir.path(temp)
         let source = inside(root, "clip.mp4")
@@ -288,8 +288,8 @@ test "an option that is refused leaves no work folder" {
 }
 
 test "a bundled ffmpeg is used when it is there, and one that will not start is named" {
-    provide { std.sys.Host, traylit.vision.VisionSys } {
-        let temp = std.r#test.TempDir.with_prefix("traylit-bundled")?
+    provide { std.sys.Host, bloodtray.vision.VisionSys } {
+        let temp = std.r#test.TempDir.with_prefix("bloodtray-bundled")?
         defer std.r#test.TempDir.close_quiet(move temp)
         let root = std.r#test.TempDir.path(temp)
         let tools = inside(root, "tools")
@@ -312,20 +312,20 @@ test "a bundled ffmpeg is used when it is there, and one that will not start is 
 }
 
 test "a program that is not there cannot start" {
-    provide { std.sys.Host, traylit.vision.VisionSys } {
-        let temp = std.r#test.TempDir.with_prefix("traylit-absent")?
+    provide { std.sys.Host, bloodtray.vision.VisionSys } {
+        let temp = std.r#test.TempDir.with_prefix("bloodtray-absent")?
         defer std.r#test.TempDir.close_quiet(move temp)
         let log = inside(std.r#test.TempDir.path(temp), "stderr.log")
         let cancel: std.sync.Shared<std.sync.Atomic<u64>> = std.sync.Shared.new_atomic<u64>(0)
         defer std.sync.Shared.release_atomic(move cancel)
-        let failure = (try run_program("traylit-no-such-tool.exe", [], log, cancel)).err()
-        assert failure == .Some(.CantStart { name: "traylit-no-such-tool.exe" })
+        let failure = (try run_program("bloodtray-no-such-tool.exe", [], log, cancel)).err()
+        assert failure == .Some(.CantStart { name: "bloodtray-no-such-tool.exe" })
     }
 }
 
 test "a flag set before the start stops the job before it touches anything" {
-    provide { std.sys.Host, traylit.vision.VisionSys } {
-        let temp = std.r#test.TempDir.with_prefix("traylit-early")?
+    provide { std.sys.Host, bloodtray.vision.VisionSys } {
+        let temp = std.r#test.TempDir.with_prefix("bloodtray-early")?
         defer std.r#test.TempDir.close_quiet(move temp)
         let root = std.r#test.TempDir.path(temp)
         let out = inside(root, "out")
@@ -383,8 +383,8 @@ priv fn cancel_when_running(move cancel: std.sync.Shared<std.sync.Atomic<u64>>, 
 }
 
 test "cancelling a running job stops its ffmpeg and leaves nothing behind" {
-    provide { std.sys.Host, std.tasks.PoolTasks, traylit.vision.VisionSys } {
-        let temp = std.r#test.TempDir.with_prefix("traylit-cancel")?
+    provide { std.sys.Host, std.tasks.PoolTasks, bloodtray.vision.VisionSys } {
+        let temp = std.r#test.TempDir.with_prefix("bloodtray-cancel")?
         defer std.r#test.TempDir.close_quiet(move temp)
         let root = std.r#test.TempDir.path(temp)
         let source = inside(root, "clip.mp4")
@@ -445,8 +445,8 @@ priv layer HeldOpen(held: u64, move tries: std.sync.Atomic<u64>): std.sys.Fs nee
 }
 
 test "a flag set after ffmpeg ended still keeps the result from being published" {
-    provide { std.sys.Host, traylit.vision.VisionSys } {
-        let temp = std.r#test.TempDir.with_prefix("traylit-late")?
+    provide { std.sys.Host, bloodtray.vision.VisionSys } {
+        let temp = std.r#test.TempDir.with_prefix("bloodtray-late")?
         defer std.r#test.TempDir.close_quiet(move temp)
         let root = std.r#test.TempDir.path(temp)
         let source = inside(root, "clip.mp4")
@@ -463,8 +463,8 @@ test "a flag set after ffmpeg ended still keeps the result from being published"
 }
 
 test "an empty result is not published" {
-    provide { std.sys.Host, traylit.vision.VisionSys } {
-        let temp = std.r#test.TempDir.with_prefix("traylit-empty")?
+    provide { std.sys.Host, bloodtray.vision.VisionSys } {
+        let temp = std.r#test.TempDir.with_prefix("bloodtray-empty")?
         defer std.r#test.TempDir.close_quiet(move temp)
         let root = std.r#test.TempDir.path(temp)
         let source = inside(root, "clip.mp4")
@@ -478,8 +478,8 @@ test "an empty result is not published" {
 }
 
 test "a work folder that is held for a moment is removed on a later try" {
-    provide { std.sys.Host, traylit.vision.VisionSys } {
-        let temp = std.r#test.TempDir.with_prefix("traylit-held")?
+    provide { std.sys.Host, bloodtray.vision.VisionSys } {
+        let temp = std.r#test.TempDir.with_prefix("bloodtray-held")?
         defer std.r#test.TempDir.close_quiet(move temp)
         let root = std.r#test.TempDir.path(temp)
         let source = inside(root, "clip.mp4")
@@ -493,8 +493,8 @@ test "a work folder that is held for a moment is removed on a later try" {
 }
 
 test "a work folder that cannot be removed hides neither the result nor the error" {
-    provide { std.sys.Host, traylit.vision.VisionSys } {
-        let temp = std.r#test.TempDir.with_prefix("traylit-stuck")?
+    provide { std.sys.Host, bloodtray.vision.VisionSys } {
+        let temp = std.r#test.TempDir.with_prefix("bloodtray-stuck")?
         defer std.r#test.TempDir.close_quiet(move temp)
         let root = std.r#test.TempDir.path(temp)
         let source = inside(root, "clip.mp4")
@@ -543,8 +543,8 @@ test "a long line from ffmpeg is cut to 350 characters, never inside one" {
 }
 
 test "only the start of a log is read, and bytes that are not UTF-8 do no harm" {
-    provide { std.sys.Host, traylit.vision.VisionSys } {
-        let temp = std.r#test.TempDir.with_prefix("traylit-log")?
+    provide { std.sys.Host, bloodtray.vision.VisionSys } {
+        let temp = std.r#test.TempDir.with_prefix("bloodtray-log")?
         defer std.r#test.TempDir.close_quiet(move temp)
         let root = std.r#test.TempDir.path(temp)
         let log = inside(root, "stderr.log")
@@ -558,8 +558,8 @@ test "only the start of a log is read, and bytes that are not UTF-8 do no harm" 
 }
 
 test "a job in English gives its result an English name" {
-    provide { std.sys.Host, traylit.vision.VisionSys } {
-        let temp = std.r#test.TempDir.with_prefix("traylit-english")?
+    provide { std.sys.Host, bloodtray.vision.VisionSys } {
+        let temp = std.r#test.TempDir.with_prefix("bloodtray-english")?
         defer std.r#test.TempDir.close_quiet(move temp)
         let root = std.r#test.TempDir.path(temp)
         let source = inside(root, "clip.mp4")

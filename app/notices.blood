@@ -1,4 +1,4 @@
-namespace traylit.app
+namespace bloodtray.app
 
 // The words of every banner, and keeping the one that shows in the language of the window.
 
@@ -51,6 +51,10 @@ priv fn open_failed_notice(en: bool) -> Notice {
     Notice { text: tr(en, "Soubor se nepodařilo otevřít", "Can't open file"), tone: .Bad }
 }
 
+priv fn autostart_failed_notice(en: bool) -> Notice {
+    Notice { text: tr(en, "Windows změnu spouštění nepřijal.", "Windows didn't accept the change to the start with Windows."), tone: .Bad }
+}
+
 /// What is said when the clipboard does not take a copy, in the original's words.
 priv fn copy_failed_notice(en: bool) -> Notice {
     Notice { text: tr(en, "Schránka je obsazená. Zkus to znovu.", "Clipboard busy. Try again."), tone: .Bad }
@@ -58,7 +62,7 @@ priv fn copy_failed_notice(en: bool) -> Notice {
 
 /// What is said when the app has found the version `tag` by itself.
 priv fn update_notice(en: bool, tag: str) -> Notice {
-    Notice { text: "Traylit $tag ${tr(en, "je venku. Najdeš ho v Nastavení.", "is out. See Settings.")}", tone: .Good }
+    Notice { text: "BloodTray $tag ${tr(en, "je venku. Najdeš ho v Nastavení.", "is out. See Settings.")}", tone: .Good }
 }
 
 priv fn is_copy_failed(notice: Notice) -> bool {
@@ -71,7 +75,7 @@ priv fn job_notice(s: State, done: Finished) -> Notice {
     let (words, tone): (str, Tone) = match done.outcome {
         .Done(_) => (tr(s.prefs.en, "Hotovo", "Done"), .Good),
         .Partly(_, failed) => (failures(failed, s.prefs.en), .Bad),
-        .Failed(error) => (traylit.engine.message(error, s.prefs.en), if error == .Cancelled { .Neutral } else { .Bad }),
+        .Failed(error) => (bloodtray.engine.message(error, s.prefs.en), if error == .Cancelled { .Neutral } else { .Bad }),
     }
     Notice { text: "$title: $words", tone }
 }

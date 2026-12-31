@@ -1,4 +1,4 @@
-namespace traylit.app
+namespace bloodtray.app
 
 // The controls that the tool pages share: buttons, choices, fields, sliders and the number row.
 
@@ -49,16 +49,14 @@ priv fn action(mut v: ui.View<Msg>, key: str, words: str, weight: Weight, enable
         background()
     } else if !enabled {
         rgb(128, 128, 138)
-    } else if weight == .Plain {
-        ink()
     } else {
-        background()
+        ink()
     }
     let st = text_style(mut v, bold(size), color)
     v.stack(key, ui.Box { h: .Fixed(height) }) { mut v =>
         if enabled {
             let look = match weight {
-                .Primary | .Held => framed(accent(), rgb(126, 236, 178), accent()),
+                .Primary | .Held => framed(accent(), accent_lit(), accent()),
                 .Plain => framed(field_fill(), hover_fill(), line()),
             }
             hit_area(mut v, words, look, move msg)
@@ -123,7 +121,7 @@ priv fn line_field(mut v: ui.View<Msg>, key: str, name: str, value: str, compact
     let box = v.style(ui.Style {
         bg: .Some(field_fill()),
         border_w: 1.0,
-        border: .Some(if bad { red() } else { line() }),
+        border: .Some(if bad { alarm() } else { line() }),
         radius: WIDGET_RADIUS,
         font: regular(body_size(compact)),
         color: .Some(ink()),

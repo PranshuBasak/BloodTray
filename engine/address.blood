@@ -1,0 +1,258 @@
+namespace bloodtray.engine
+
+// The addresses the downloads take: one video, or the sound of one, on the platform of the tool. What
+// was typed is taken apart and the address is put together anew, so nothing else of it goes on to
+// yt-dlp. The rules are QUANT's.
+
+/// The longest address that is looked at.
+priv const MAX_ADDRESS: u64 = 2000
+
+/// The ids of the tools that download, a video for each platform and then its sound.
+pub const DOWNLOADS: [str; 16] = [
+    "ytvideo", "ytaudio", "tiktokvideo", "tiktokaudio", "twitchvideo", "twitchaudio", "kickvideo", "kickaudio",
+    "instagramvideo", "instagramaudio", "streamablevideo", "streamableaudio", "dailymotionvideo", "dailymotionaudio",
+    "twittervideo", "twitteraudio",
+]
+
+/// Whether the tool `kind` downloads from an address.
+pub fn is_download(kind: str) -> bool {
+    for one in DOWNLOADS {
+        if one == kind {
+            return true
+        }
+    }
+    false
+}
+
+/// Whether the tool `kind` downloads the picture too, and not only the sound.
+priv fn wants_picture(kind: str) -> bool {
+    kind.ends_with("video")
+}
+
+/// The platform of a tool that downloads, which its id starts with.
+priv fn platform_of(kind: str) -> str {
+    let end = kind.len() - "video".len()
+    kind[..end].clone()
+}
+
+/// The address for yt-dlp of what `typed` names, or none if it is not the address of one video of the
+/// platform of the tool `kind`.
+pub fn media_address(kind: str, typed: str) -> Option<str> {
+    let text = typed.trim()
+    if !is_download(kind) || text.is_empty() || text.len() > MAX_ADDRESS || !std.text.is_ascii(text) {
+        return .None
+    }
+    let whole = if text.contains("://") { text.clone() } else { "https://$text" }
+    let .Some(url) = (try std.url.parse(whole)).ok() else { return .None }
+    if (url.scheme != "https" && url.scheme != "http") || !url.userinfo.is_empty() || url.port.is_some() {
+        return .None
+    }
+    let host = std.text.ascii_lower_str(url.host)
+    let parts = path_parts(url.path)
+    let query = url.query ?? ""
+    match platform_of(kind) {
+        "yt" => youtube(host, parts, query),
+        "instagram" => instagram(host, parts),
+        "tiktok" => tiktok(host, parts),
+        "streamable" => streamable(host, parts),
+        "dailymotion" => dailymotion(host, parts),
+        "twitter" => twitter(host, parts),
+        "twitch" => twitch(host, parts),
+        "kick" => kick(host, parts, query),
+        _ => .None,
+    }
+}
+
+/// What stands between the slashes of `path`, without those at its ends.
+priv fn path_parts(path: str) -> Vec<str> {
+    let from: u64 = 0
+    let to = path.len()
+    while from < to && path.byte(from) == '/' {
+        from += 1
+    }
+    while to > from && path.byte(to - 1) == '/' {
+        to -= 1
+    }
+    let inner = path[from..to].clone()
+    let parts: Vec<str> = []
+    for part in inner.split("/") {
+        parts.push(part.clone())
+    }
+    parts
+}
+
+/// Whether `s` has between `least` and `most` characters, each a letter, a digit or one of `extra`.
+priv fn is_code(s: str, least: u64, most: u64, extra: str) -> bool {
+    if s.len() < least || s.len() > most {
+        return false
+    }
+    for i in 0..s.len() {
+        let c = s.byte(i)
+        if !std.text.is_ascii_alnum(c) && std.text.find_byte_in(extra, 0, extra.len(), c) == extra.len() {
+            return false
+        }
+    }
+    true
+}
+
+/// A name or an id as most platforms have them.
+priv fn is_name(s: str) -> bool {
+    is_code(s, 1, 199, "_-")
+}
+
+priv fn is_number(s: str, least: u64, most: u64) -> bool {
+    if s.len() < least || s.len() > most {
+        return false
+    }
+    for i in 0..s.len() {
+        if !std.text.is_ascii_digit(s.byte(i)) {
+            return false
+        }
+    }
+    true
+}
+
+priv fn is_one_of(host: str, hosts: str) -> bool {
+    std.text.split_whitespace(hosts).contains(host)
+}
+
+/// The value of `key` in `query`, or `""`.
+priv fn in_query(query: str, key: str) -> str {
+    (try std.url.query_param(query, key)).ok() ?? ""
+}
+
+priv fn youtube(host: str, parts: Vec<str>, query: str) -> Option<str> {
+    let first = parts.get_cloned(0) ?? ""
+    let id = if host == "youtu.be" {
+        first
+    } else if !is_one_of(host, "youtube.com www.youtube.com m.youtube.com music.youtube.com") {
+        ""
+    } else if first == "watch" {
+        in_query(query, "v")
+    } else if first == "shorts" || first == "live" || first == "embed" {
+        parts.get_cloned(1) ?? ""
+    } else {
+        ""
+    }
+    if is_code(id, 11, 11, "_-") { .Some("https://www.youtube.com/watch?v=$id") } else { .None }
+}
+
+priv fn instagram(host: str, parts: Vec<str>) -> Option<str> {
+    // The name of who posted it may come before.
+    let at: u64 = if parts.len() == 3 && !parts[0].is_empty() { 1 } else { 0 }
+    if !is_one_of(host, "instagram.com www.instagram.com m.instagram.com") || parts.len() != at + 2 {
+        return .None
+    }
+    let code = parts[at + 1].clone()
+    let shelf = match parts[at].clone() {
+        "reel" | "reels" => "reel",
+        "p" => "p",
+        "tv" => "tv",
+        _ => "",
+    }
+    if shelf.is_empty() || !is_name(code) { .None } else { .Some("https://www.instagram.com/$shelf/$code/") }
+}
+
+priv fn tiktok(host: str, parts: Vec<str>) -> Option<str> {
+    let short = host == "vm.tiktok.com" || host == "vt.tiktok.com"
+    let main = host == "tiktok.com" || host == "www.tiktok.com"
+    if short && parts.len() == 1 && is_code(parts[0], 4, 64, "_-") {
+        return .Some("https://$host/${parts[0]}/")
+    }
+    if main && parts.len() == 2 && parts[0] == "t" && is_code(parts[1], 4, 64, "_-") {
+        return .Some("https://www.tiktok.com/t/${parts[1]}/")
+    }
+    let video = parts.len() == 3 && parts[1] == "video" && is_number(parts[2], 10, 24)
+    if (main || host == "m.tiktok.com") && video && parts[0].starts_with("@") && is_code(parts[0][1..], 1, 64, "._-") {
+        return .Some("https://www.tiktok.com/${parts[0]}/video/${parts[2]}")
+    }
+    .None
+}
+
+priv fn streamable(host: str, parts: Vec<str>) -> Option<str> {
+    let at: u64 = if parts.len() == 2 && parts[0] == "e" { 1 } else { 0 }
+    let known = is_one_of(host, "streamable.com www.streamable.com") && parts.len() == at + 1
+    if known && is_code(parts[at], 2, 32, "") { .Some("https://streamable.com/${parts[at]}") } else { .None }
+}
+
+priv fn dailymotion(host: str, parts: Vec<str>) -> Option<str> {
+    let long = is_one_of(host, "dailymotion.com www.dailymotion.com") && parts.len() == 2 && parts[0] == "video"
+    let short = host == "dai.ly" && parts.len() == 1
+    if !long && !short {
+        return .None
+    }
+    let last = parts[parts.len() - 1].clone()
+    // The title can follow the code.
+    let code = last.split("_").get_cloned(0) ?? ""
+    if is_name(last) && is_code(code, 3, 199, "") { .Some("https://www.dailymotion.com/video/$code") } else { .None }
+}
+
+priv fn twitter(host: str, parts: Vec<str>) -> Option<str> {
+    if !is_one_of(host, "x.com www.x.com twitter.com www.twitter.com mobile.twitter.com") || (parts.len() != 3 && parts.len() != 5) {
+        return .None
+    }
+    let (user, id) = (parts[0].clone(), parts[2].clone())
+    if !is_code(user, 1, 15, "_") || parts[1] != "status" || !is_number(id, 1, 20) {
+        return .None
+    }
+    let post = "https://twitter.com/$user/status/$id"
+    if parts.len() == 3 {
+        return .Some(post)
+    }
+    // X adds the opened photo or video to the address.
+    if !is_number(parts[4], 1, 20) {
+        return .None
+    }
+    match parts[3].clone() {
+        "photo" => .Some(post),
+        "video" => .Some("$post/video/${parts[4]}"),
+        _ => .None,
+    }
+}
+
+priv fn twitch(host: str, parts: Vec<str>) -> Option<str> {
+    if host == "clips.twitch.tv" {
+        return if parts.len() == 1 && is_name(parts[0]) { .Some("https://clips.twitch.tv/${parts[0]}") } else { .None }
+    }
+    if !is_one_of(host, "twitch.tv www.twitch.tv m.twitch.tv") {
+        return .None
+    }
+    if parts.len() == 3 && parts[1] == "clip" && is_name(parts[0]) && is_name(parts[2]) {
+        return .Some("https://www.twitch.tv/${parts[0]}/clip/${parts[2]}")
+    }
+    if parts.len() == 2 && parts[0] == "videos" && is_number(parts[1], 1, 20) {
+        return .Some("https://www.twitch.tv/videos/${parts[1]}")
+    }
+    .None
+}
+
+priv fn kick(host: str, parts: Vec<str>, query: str) -> Option<str> {
+    if !is_one_of(host, "kick.com www.kick.com") || parts.is_empty() || !is_name(parts[0]) {
+        return .None
+    }
+    let channel = parts[0].clone()
+    if parts.len() == 3 && parts[1] == "videos" && is_uuid(parts[2]) {
+        return .Some("https://kick.com/$channel/videos/${parts[2]}")
+    }
+    let clip = if parts.len() == 3 && parts[1] == "clips" {
+        parts[2].clone()
+    } else if parts.len() == 1 {
+        in_query(query, "clip")
+    } else {
+        ""
+    }
+    if clip.starts_with("clip_") && is_name(clip) { .Some("https://kick.com/$channel/clips/$clip") } else { .None }
+}
+
+/// Whether `s` could be a number of the form `af637784-47c6-40c3-9bc5-be2fc0776bba`.
+priv fn is_uuid(s: str) -> bool {
+    if s.len() != 36 {
+        return false
+    }
+    for i in 0..s.len() {
+        if s.byte(i) != '-' && !std.text.is_ascii_hexdigit(s.byte(i)) {
+            return false
+        }
+    }
+    true
+}

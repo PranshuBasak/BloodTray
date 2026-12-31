@@ -1,4 +1,4 @@
-namespace traylit.kit
+namespace bloodtray.kit
 
 /// A tree with the folders `a` (30) and `b`, which holds `c` (50) and `d` (5).
 priv fn small_tree() -> Tree {
@@ -37,20 +37,20 @@ priv fn some_places() -> Places {
     for (name, path) in [("SystemRoot", r"C:\Windows"), ("SystemDrive", "C:"), ("ProgramFiles", r"C:\Program Files"), ("ProgramData", r"C:\ProgramData"), ("USERPROFILE", r"C:\Users\me"), ("APPDATA", r"C:\Users\me\AppData\Roaming"), ("LOCALAPPDATA", r"C:\Users\me\AppData\Local")] {
         folders.insert(name.clone(), path.clone())
     }
-    Places { folders, beside: r"D:\apps\Traylit", data: r"C:\Users\me\AppData\Local\Traylit" }
+    Places { folders, beside: r"D:\apps\BloodTray", data: r"C:\Users\me\AppData\Local\BloodTray" }
 }
 
 test "only what is the user's own can be recycled" {
     for path in [r"C:\Users\me\Downloads\a.iso", r"D:\games\old", r"C:\Users\me\AppData\Local\Old App"] {
         assert could_recycle(path, some_places())
     }
-    for path in [r"C:\", r"C:\Users", r"C:\Users\ME", r"C:\Windows\a", r"C:\Program Files\x", r"C:\ProgramData\x", r"D:\apps", r"D:\apps\traylit\tools", r"C:\Users\me\AppData", r"D:\Windows\x", r"D:\$RECYCLE.BIN\x", "relative"] {
+    for path in [r"C:\", r"C:\Users", r"C:\Users\ME", r"C:\Windows\a", r"C:\Program Files\x", r"C:\ProgramData\x", r"D:\apps", r"D:\apps\bloodtray\tools", r"C:\Users\me\AppData", r"D:\Windows\x", r"D:\$RECYCLE.BIN\x", "relative"] {
         assert !could_recycle(path, some_places())
     }
 }
 
-priv fn a_program(name: str, location: str, command: str) -> traylit.win.Installed {
-    traylit.win.Installed { id: "0:$name", name: name.clone(), publisher: "P", version: "1", location: location.clone(), icon: "", command: command.clone(), kilobytes: 2048, msi: "" }
+priv fn a_program(name: str, location: str, command: str) -> bloodtray.win.Installed {
+    bloodtray.win.Installed { id: "0:$name", name: name.clone(), publisher: "P", version: "1", location: location.clone(), icon: "", command: command.clone(), kilobytes: 2048, msi: "" }
 }
 
 test "a program's folder and uninstaller are found in what the registry says" {

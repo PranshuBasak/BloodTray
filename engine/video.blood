@@ -1,4 +1,4 @@
-namespace traylit.engine
+namespace bloodtray.engine
 
 // Fit, which makes a video smaller than a limit, and Reframe, which makes it upright.
 
@@ -219,5 +219,5 @@ pub fn small_frame(source: str, seconds: str, folder: str, programs: Programs, c
     }
     let .Some(bytes) = (try std.sys.Fs.read(shot)).ok() else { return .None }
     drop_file(shot)
-    (try traylit.pictures.read(bytes.view_of(), traylit.pictures.MAX_PIXELS)).ok()
+    (try bloodtray.pictures.read(bytes.view_of(), bloodtray.pictures.MAX_PIXELS)).ok()
 }

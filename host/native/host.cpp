@@ -28,23 +28,24 @@
 
 #include "host.h"
 
-using namespace traylit_host;
+using namespace bloodtray_host;
 
-extern "C" int32_t traylit_host_wheel(int32_t delta, uint32_t lines, uint32_t page);
+extern "C" int32_t bloodtray_host_wheel(int32_t delta, uint32_t lines, uint32_t page);
 
 namespace {
 
-constexpr wchar_t kHostClass[] = L"TraylitHost";
+constexpr wchar_t kHostClass[] = L"BloodTrayHost";
 // The hidden window's title, which a copy that is quitting takes off: a second copy then does not
 // find it, and waits for the first one to be gone.
-constexpr wchar_t kHostTitle[] = L"Traylit host";
-constexpr wchar_t kInstanceMutex[] = L"Local\\Traylit";
-constexpr wchar_t kShowMessage[] = L"Traylit.Show";  // What a second copy posts to the first.
+constexpr wchar_t kHostTitle[] = L"BloodTray host";
+constexpr wchar_t kInstanceMutex[] = L"Local\\BloodTray";
+constexpr wchar_t kShowMessage[] = L"BloodTray.Show";  // What a second copy posts to the first.
 constexpr UINT kTrayMessage = WM_APP + 1;
 constexpr UINT kHotkeyMessage = WM_APP + 2;
 constexpr UINT kStopMessage = WM_APP + 3;
 constexpr UINT kLeaveMessage = WM_APP + 4;
 constexpr UINT kNotifyMessage = WM_APP + 5;
+constexpr UINT kTipMessage = WM_APP + 6;
 constexpr UINT kTrayId = 1;
 // Events not yet taken; beyond it the oldest is dropped, but never the answer of a dialog.
 constexpr size_t kQueueCap = 256;
@@ -278,6 +279,14 @@ LRESULT CALLBACK host_proc(HWND window, UINT message, WPARAM w, LPARAM l) {
                 return set_hotkey(window, *reinterpret_cast<const HotkeyRequest*>(l));
             case kNotifyMessage:
                 return show_notification(window, *reinterpret_cast<const Notification*>(l));
+            case kTipMessage: {
+                // Also what a new icon gets, as after a restart of Explorer.
+                g_tip = *reinterpret_cast<const std::wstring*>(l);
+                NOTIFYICONDATAW data = tray_data(window);
+                data.uFlags = NIF_TIP | NIF_SHOWTIP;
+                fill(data.szTip, g_tip);
+                return g_has_tray && Shell_NotifyIconW(NIM_MODIFY, &data);
+            }
             case kLeaveMessage:
                 SetWindowTextW(window, L"");
                 return 0;
@@ -442,7 +451,7 @@ LRESULT CALLBACK main_proc(HWND window, UINT message, WPARAM w, LPARAM l, UINT_P
                 GetClientRect(window, &client);
                 UINT dpi = GetDpiForWindow(window);
                 int page = MulDiv(client.bottom, 96, dpi ? static_cast<int>(dpi) : 96);
-                int turn = traylit_host_wheel(GET_WHEEL_DELTA_WPARAM(w), lines, static_cast<uint32_t>(page));
+                int turn = bloodtray_host_wheel(GET_WHEEL_DELTA_WPARAM(w), lines, static_cast<uint32_t>(page));
                 return DefSubclassProc(window, message, MAKEWPARAM(LOWORD(w), static_cast<WORD>(static_cast<short>(turn))), l);
             }
             case WM_GETMINMAXINFO: {
@@ -480,7 +489,7 @@ BOOL CALLBACK match_title(HWND window, LPARAM l) {
 
 }  // namespace
 
-namespace traylit_host {
+namespace bloodtray_host {
 
 std::wstring to_utf16(const uint8_t* text, size_t len) {
     if (len == 0) return std::wstring();
@@ -522,11 +531,11 @@ bool wait_serving_sent(HANDLE handle, DWORD ms) {
 
 HWND main_window() { return g_main; }
 
-}  // namespace traylit_host
+}  // namespace bloodtray_host
 
 // 1 if this is the first copy. Else the first one is asked to show itself, and the answer is 0. A
 // first copy that is leaving is waited for instead, and this copy then is the first.
-extern "C" uint32_t traylit_host_first_instance(void) {
+extern "C" uint32_t bloodtray_host_first_instance(void) {
     if (g_instance) return 1;
     for (int attempt = 0; attempt < kFindTries; ++attempt) {
         HANDLE mutex = CreateMutexW(nullptr, FALSE, kInstanceMutex);
@@ -554,7 +563,7 @@ extern "C" uint32_t traylit_host_first_instance(void) {
 }
 
 // 1 if the tray icon is up.
-extern "C" uint32_t traylit_host_start(const uint8_t* tip, size_t tip_len) {
+extern "C" uint32_t bloodtray_host_start(const uint8_t* tip, size_t tip_len) {
     if (g_thread) return g_has_tray;
     try {
         // The UI library asks for this too; the hidden window must not be made before it.
@@ -582,9 +591,9 @@ extern "C" uint32_t traylit_host_start(const uint8_t* tip, size_t tip_len) {
     return g_has_tray;
 }
 
-extern "C" uint32_t traylit_host_has_tray(void) { return g_has_tray; }
+extern "C" uint32_t bloodtray_host_has_tray(void) { return g_has_tray; }
 
-extern "C" void traylit_host_stop(void) {
+extern "C" void bloodtray_host_stop(void) {
     try {
         if (g_stopping) SetEvent(g_stopping);  // The host thread may be waiting for it.
         close_dialog();
@@ -605,7 +614,7 @@ extern "C" void traylit_host_stop(void) {
     }
 }
 
-extern "C" uint32_t traylit_host_adopt(const uint8_t* title, size_t title_len) {
+extern "C" uint32_t bloodtray_host_adopt(const uint8_t* title, size_t title_len) {
     try {
         if (g_main) return 1;
         Search search{to_utf16(title, title_len), nullptr};
@@ -620,6 +629,7 @@ extern "C" uint32_t traylit_host_adopt(const uint8_t* title, size_t title_len) {
             g_main, WM_SETICON, ICON_BIG, reinterpret_cast<LPARAM>(g_main_big.handle)));
         g_old_small = reinterpret_cast<HICON>(SendMessageW(
             g_main, WM_SETICON, ICON_SMALL, reinterpret_cast<LPARAM>(g_main_small.handle)));
+        settle(g_main);
         return 1;
     } catch (...) {
         return 0;
@@ -627,7 +637,7 @@ extern "C" uint32_t traylit_host_adopt(const uint8_t* title, size_t title_len) {
 }
 
 // The length of the oldest event's line, 0 if there is none. The line is taken only if it fits.
-extern "C" uint64_t traylit_host_next(uint8_t* out, size_t cap) {
+extern "C" uint64_t bloodtray_host_next(uint8_t* out, size_t cap) {
     try {
         std::lock_guard<std::mutex> lock(g_mutex);
         if (g_events.empty()) return 0;
@@ -640,7 +650,7 @@ extern "C" uint64_t traylit_host_next(uint8_t* out, size_t cap) {
 }
 
 // `items` holds an action and a label for each item, each of them followed by a zero byte.
-extern "C" void traylit_host_menu(const uint8_t* items, size_t len) {
+extern "C" void bloodtray_host_menu(const uint8_t* items, size_t len) {
     try {
         std::vector<std::string> texts;
         size_t start = 0;
@@ -665,7 +675,7 @@ extern "C" void traylit_host_menu(const uint8_t* items, size_t len) {
     }
 }
 
-extern "C" uint32_t traylit_host_hotkey(uint32_t id, uint32_t mods, uint32_t vk) {
+extern "C" uint32_t bloodtray_host_hotkey(uint32_t id, uint32_t mods, uint32_t vk) {
     // Windows keeps the ids above 0xBFFF for libraries.
     if (!g_host || id > 0xBFFF) return 0;
     HotkeyRequest request{static_cast<int>(id), mods, vk};
@@ -673,7 +683,7 @@ extern "C" uint32_t traylit_host_hotkey(uint32_t id, uint32_t mods, uint32_t vk)
 }
 
 // `title` and `text` of a notification. 1 if Windows took it.
-extern "C" uint32_t traylit_host_notify(const uint8_t* title, size_t title_len,
+extern "C" uint32_t bloodtray_host_notify(const uint8_t* title, size_t title_len,
                                         const uint8_t* text, size_t text_len) {
     if (!g_host) return 0;
     try {
@@ -684,7 +694,18 @@ extern "C" uint32_t traylit_host_notify(const uint8_t* title, size_t title_len,
     }
 }
 
-extern "C" void traylit_host_show_window(uint32_t on) {
+// Another tooltip for the tray icon. 1 if Windows took it.
+extern "C" uint32_t bloodtray_host_tip(const uint8_t* text, size_t text_len) {
+    if (!g_host) return 0;
+    try {
+        const std::wstring tip = to_utf16(text, text_len);
+        return SendMessageW(g_host, kTipMessage, 0, reinterpret_cast<LPARAM>(&tip)) != 0;
+    } catch (...) {
+        return 0;
+    }
+}
+
+extern "C" void bloodtray_host_show_window(uint32_t on) {
     if (!g_main) return;
     if (!on) {
         ShowWindow(g_main, SW_HIDE);
@@ -697,7 +718,7 @@ extern "C" void traylit_host_show_window(uint32_t on) {
 
 // The main window's placement (1 normal, 2 maximized, 3 minimized, 4 full screen) above bit 48,
 // and the width and height of its inside in logical points in 24 bits each. 0 before adopt().
-extern "C" uint64_t traylit_host_window(void) {
+extern "C" uint64_t bloodtray_host_window(void) {
     if (!g_main) return 0;
     uint64_t placement = 1;
     if (IsIconic(g_main)) {
@@ -719,7 +740,7 @@ extern "C" uint64_t traylit_host_window(void) {
 // Sizes the inside of the main window, in logical points, within the work area of its screen. This
 // is not the UI library's own call, so the library hears of the new size from Windows, which it
 // does not after a resize of its own.
-extern "C" void traylit_host_resize(uint32_t width, uint32_t height) {
+extern "C" void bloodtray_host_resize(uint32_t width, uint32_t height) {
     if (!g_main) return;
     if (IsZoomed(g_main) || IsIconic(g_main)) ShowWindow(g_main, SW_RESTORE);
     UINT dpi = GetDpiForWindow(g_main);
@@ -751,7 +772,7 @@ extern "C" void traylit_host_resize(uint32_t width, uint32_t height) {
 
 // Takes the title off the hidden window. Posted, as the host thread may be busy holding back the
 // end of the Windows session.
-extern "C" void traylit_host_leaving(void) {
+extern "C" void bloodtray_host_leaving(void) {
     if (g_host) PostMessageW(g_host, kLeaveMessage, 0, 0);
 }
 
@@ -762,7 +783,7 @@ extern "C" void traylit_host_leaving(void) {
 // notch, whatever Windows is set to. `lines` is that setting, WHEEL_PAGESCROLL for whole screens of
 // `page` points. A line is a third of 100 points, as in browsers. What a small step leaves over is
 // kept for the next one that goes the same way.
-extern "C" int32_t traylit_host_wheel(int32_t delta, uint32_t lines, uint32_t page) {
+extern "C" int32_t bloodtray_host_wheel(int32_t delta, uint32_t lines, uint32_t page) {
     static int64_t left = 0;
     constexpr int64_t kLibrary = 24;
     // Points for one notch, three times over so that a line is a whole number.
@@ -779,7 +800,7 @@ extern "C" int32_t traylit_host_wheel(int32_t delta, uint32_t lines, uint32_t pa
     return static_cast<int32_t>(whole);
 }
 
-extern "C" void traylit_host_limit(uint32_t width, uint32_t height, uint32_t maximizable) {
+extern "C" void bloodtray_host_limit(uint32_t width, uint32_t height, uint32_t maximizable) {
     if (!g_main) return;
     g_most_width = static_cast<int>(width);
     g_most_height = static_cast<int>(height);
@@ -791,14 +812,14 @@ extern "C" void traylit_host_limit(uint32_t width, uint32_t height, uint32_t max
                  SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
 }
 
-extern "C" uint32_t traylit_host_held_keys(void) { return g_held; }
+extern "C" uint32_t bloodtray_host_held_keys(void) { return g_held; }
 
-extern "C" uint32_t traylit_host_language(void) { return GetUserDefaultUILanguage(); }
+extern "C" uint32_t bloodtray_host_language(void) { return GetUserDefaultUILanguage(); }
 
 // Shows `text` in a message box of its own and waits for it to be closed.
-extern "C" void traylit_host_alert(const uint8_t* text, size_t len) {
+extern "C" void bloodtray_host_alert(const uint8_t* text, size_t len) {
     try {
-        MessageBoxW(nullptr, to_utf16(text, len).c_str(), L"Traylit",
+        MessageBoxW(nullptr, to_utf16(text, len).c_str(), L"BloodTray",
                     MB_OK | MB_ICONERROR | MB_SETFOREGROUND);
     } catch (...) {
     }
@@ -806,7 +827,7 @@ extern "C" void traylit_host_alert(const uint8_t* text, size_t len) {
 
 // Writes the path of the folder `kind` (0 Downloads, 1 roaming AppData) if it fits, and returns its
 // length, 0 if Windows cannot say.
-extern "C" uint64_t traylit_host_folder(uint32_t kind, uint8_t* out, size_t cap) {
+extern "C" uint64_t bloodtray_host_folder(uint32_t kind, uint8_t* out, size_t cap) {
     PWSTR path = nullptr;
     size_t length = 0;
     try {

@@ -1,11 +1,11 @@
-namespace traylit.app
+namespace bloodtray.app
 
-// What `update` does with the pages of the tools of `traylit.kit`. Each of those runs in a task of its
+// What `update` does with the pages of the tools of `bloodtray.kit`. Each of those runs in a task of its
 // own; the app shows the page it was last told and passes on what is done there.
 
 /// Whether the tool is one of those.
 priv fn is_kit_tool(id: str) -> bool {
-    traylit.kit.kit_tools().contains(id) && traylit.core.is_ported(id)
+    bloodtray.kit.kit_tools().contains(id) && bloodtray.core.is_ported(id)
 }
 
 priv fn open_kit_tool(s: State) -> bool {
@@ -13,7 +13,7 @@ priv fn open_kit_tool(s: State) -> bool {
 }
 
 /// The rows of the open tool's page.
-priv fn kit_rows(s: State) -> Vec<traylit.kit.Row> {
+priv fn kit_rows(s: State) -> Vec<bloodtray.kit.Row> {
     if !open_kit_tool(s) {
         return []
     }
@@ -39,18 +39,18 @@ priv fn follow_kit(mut s: State) -> Vec<Ask> {
     let asks: Vec<Ask> = []
     let before = std.mem.replace(mut s.kit_open, now.clone())
     if before.len() > 2 && (now.len() <= 2 || before[2..] != now[2..]) {
-        asks.push(.Kit(before[2..].clone(), traylit.kit.Order { key: "shut" }))
+        asks.push(.Kit(before[2..].clone(), bloodtray.kit.Order { key: "shut" }))
     }
     if now.len() > 2 {
-        asks.push(.Kit(now[2..].clone(), traylit.kit.Order { key: "results", value: results_folder(s) }))
-        asks.push(.Kit(now[2..].clone(), traylit.kit.Order { key: "open", value: now[..2].clone() }))
+        asks.push(.Kit(now[2..].clone(), bloodtray.kit.Order { key: "results", value: results_folder(s) }))
+        asks.push(.Kit(now[2..].clone(), bloodtray.kit.Order { key: "open", value: now[..2].clone() }))
     }
     asks
 }
 
 /// Passes an order on to the open tool.
 priv fn order_kit(s: State, key: str, value: str) -> Vec<Ask> {
-    if open_kit_tool(s) { [.Kit(open_id(s), traylit.kit.Order { key: key.clone(), value: value.clone() })] } else { [] }
+    if open_kit_tool(s) { [.Kit(open_id(s), bloodtray.kit.Order { key: key.clone(), value: value.clone() })] } else { [] }
 }
 
 priv fn type_in_kit(mut s: State, key: str, turn: u64, text: str) -> Vec<Ask> {
@@ -72,7 +72,7 @@ priv fn pick_kit_folder(mut s: State, key: str) -> Vec<Ask> {
 }
 
 /// What the tool `id` wants. Only what it shows can be old by now, and that is replaced.
-priv fn hear_kit(mut s: State, id: str, news: traylit.kit.News) -> Vec<Ask> {
+priv fn hear_kit(mut s: State, id: str, news: bloodtray.kit.News) -> Vec<Ask> {
     match news {
         .Show(panel) => {
             s.panels.insert(id.clone(), panel.clone())

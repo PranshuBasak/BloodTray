@@ -2,7 +2,7 @@ import { Doc } from "@/components/pages/doc";
 import { pageMetadata } from "@/lib/page-metadata";
 import { creator, site } from "@/lib/site";
 
-export const metadata = pageMetadata("/terms", "Terms of use", "The terms for using the Traylit app and this website: free under the MIT licence, without a warranty, with a few fair rules.");
+export const metadata = pageMetadata("/terms", "Terms of use", "The terms for using the BloodTray app and this website: free under the MIT licence, without a warranty, with a few fair rules.");
 
 const Mail = () => <a href={`mailto:${creator.email}`}>{creator.email}</a>;
 
@@ -11,14 +11,14 @@ export default function Terms() {
     <Doc
       title="Terms of use"
       updated={site.updated}
-      intro={<p>Traylit is free and open. Use it for what you like, keep copies of files you care about, and don&apos;t expect a guarantee.</p>}
+      intro={<p>BloodTray is free and open. Use it for what you like, keep copies of files you care about, and don&apos;t expect a guarantee.</p>}
       sections={[
         {
           id: "about",
           title: "About these terms",
           body: (
             <p>
-              They cover the Traylit app and this website ({site.url}). Both are offered by {creator.name}, an individual
+              They cover the BloodTray app and this website ({site.url}). Both are offered by {creator.name}, an individual
               developer in India (“I”). By using either you accept them. If you don&apos;t, please don&apos;t use them.
             </p>
           ),
@@ -29,13 +29,17 @@ export default function Terms() {
           body: (
             <>
               <p>
-                Traylit is under the <a href={`${site.source}/blob/main/LICENSE`}>MIT licence</a>. You may use, copy,
+                BloodTray is under the <a href={`${site.source}/blob/main/LICENSE`}>MIT licence</a>. You may use, copy,
                 change, share and even sell it, at home and at work, as long as the copyright notice and the licence stay
                 with it. If these terms and that licence disagree about the software, the licence counts.
               </p>
               <p>
-                This is a preview. Tools can change or disappear, and I may stop working on it at any time. What you have
-                downloaded keeps working.
+                Tools can change or disappear, and I may stop working on it at any time. What you have downloaded keeps
+                working, but for the tools that depend on a service on the internet.
+              </p>
+              <p>
+                You decide what you download, record and share with it. Save only what you may save, and record nobody
+                without their knowledge where the law asks for it.
               </p>
             </>
           ),
@@ -56,7 +60,7 @@ export default function Terms() {
           title: "Your files",
           body: (
             <>
-              <p>They stay yours, and so do the results. Traylit is made not to change your originals. Keep a backup of anything important all the same.</p>
+              <p>They stay yours, and so do the results. BloodTray is made not to change your originals. Keep a backup of anything important all the same.</p>
               <p>
                 Work only on files you have the right to use. That goes for music, films, photos of other people and
                 protected documents too.
@@ -69,7 +73,7 @@ export default function Terms() {
           title: "Parts by others",
           body: (
             <p>
-              Traylit builds on the work of others, first of all <a href={site.quant}>QUANT</a>. Their licences are on the{" "}
+              BloodTray builds on the work of others, first of all <a href={site.quant}>QUANT</a>. Their licences are on the{" "}
               <a href="/licences">licences page</a> and in the download, and they count for those parts. Programs you
               install yourself, such as ffmpeg, come with their own terms.
             </p>
@@ -84,7 +88,7 @@ export default function Terms() {
               <ul>
                 <li>attack or overload it, or try to get into the services behind it;</li>
                 <li>send made-up visits to its counter;</li>
-                <li>pass Traylit off as your own work, or suggest that I stand behind something I don&apos;t.</li>
+                <li>pass BloodTray off as your own work, or suggest that I stand behind something I don&apos;t.</li>
               </ul>
               <p>You are welcome to link to it, quote it and show screenshots.</p>
             </>

@@ -10,7 +10,7 @@ import { downloadState, megabytes, release } from "@/lib/release";
 const never = () => () => {};
 
 const Other = ({ href, children }: { href: string; children: string }) => (
-  <a href={href} data-track="download_click" className="text-foreground underline decoration-primary underline-offset-4 hover:text-primary">
+  <a href={href} data-track="download_click" className="text-foreground underline decoration-primary-ink underline-offset-4 hover:text-primary-ink">
     {children}
   </a>
 );
@@ -29,11 +29,11 @@ export function DownloadBox() {
     return () => clearTimeout(timer);
   }, [copied]);
 
-  if (state === "soon" || !release) return <p className="text-lg font-medium">The first preview comes out soon.</p>;
+  if (state === "soon" || !release) return <p className="text-lg font-medium">The download comes back soon.</p>;
   if (state === "not-windows") {
     return (
       <div className="flex flex-col items-center gap-5">
-        <p className="text-lg font-medium">Traylit is for Windows 10 and 11.</p>
+        <p className="text-lg font-medium">BloodTray is for Windows 10 and 11.</p>
         <Button
           data-track="copy_link"
           className="h-12 px-6 text-base font-semibold"
@@ -51,7 +51,7 @@ export function DownloadBox() {
         <Button asChild className="h-14 rounded-[10px] px-8 text-lg font-semibold">
           <a href={release.url} data-track="download_click">
             <ArrowDown aria-hidden="true" className="size-5" />
-            Download Traylit
+            Download BloodTray
           </a>
         </Button>
       </BorderBeam>

@@ -1,31 +1,33 @@
-namespace traylit.app
+namespace bloodtray.app
 
 // The worker runs the real engine, and the last test the real ffmpeg from `PATH`.
 
 priv fn order_for(source: str, output: str) -> JobOrder {
-    let job = traylit.engine.Job { kind: "compress", source: source.clone(), option: "28" }
+    let job = bloodtray.engine.Job { kind: "compress", source: source.clone(), option: "28" }
     JobOrder { job, output: output.clone() }
 }
 
 /// The outcomes that are waiting.
-priv fn outcomes(ended: std.sync.Channel<Outcome>) -> Vec<Outcome> {
+priv fn outcomes(ended: std.sync.Channel<JobNews>) -> Vec<Outcome> {
     let found: Vec<Outcome> = []
-    while ended.try_recv() is .Ok(outcome) {
-        found.push(outcome.clone())
+    while ended.try_recv() is .Ok(news) {
+        if news is .Ended(outcome) {
+            found.push(outcome.clone())
+        }
     }
     found
 }
 
 test "each order gets one outcome, and a cancel meant for an earlier job is forgotten" {
-    provide { std.sys.Host, traylit.vision.VisionSys } {
+    provide { std.sys.Host, bloodtray.vision.VisionSys } {
         let orders = std.sync.Channel.new<JobOrder>(0)
-        let ended = std.sync.Channel.new<Outcome>(0)
+        let ended = std.sync.Channel.new<JobNews>(0)
         let cancel: std.sync.Shared<std.sync.Atomic<u64>> = std.sync.Shared.new_atomic<u64>(1)
         assert hand_over(orders, cancel, order_for(r"C:\no\such\file.mp4", r"C:\out"))
         assert cancel.with { a => a.load(.Acquire) } == 0
         assert hand_over(orders, cancel, order_for("not a whole path.mp4", r"C:\out"))
         std.sync.Channel.close(orders)
-        work(orders, ended, cancel, traylit.engine.Programs {})
+        work(orders, ended, cancel, bloodtray.engine.Programs {})
         assert outcomes(ended) == [.Failed(.MissingFile), .Failed(.MissingFile)]
         assert !hand_over(orders, cancel, order_for(r"C:\no\such\file.mp4", r"C:\out"))
         std.sync.Channel.release(move orders)
@@ -37,7 +39,7 @@ test "each order gets one outcome, and a cancel meant for an earlier job is forg
 /// Whether a job's work folder is in `folder`.
 priv fn has_work_folder(folder: str) -> bool needs { std.sys.Fs } {
     for entry in (try std.sys.Fs.list(folder)).ok() ?? [] {
-        if entry.name.starts_with(".traylit-") {
+        if entry.name.starts_with(".bloodtray-") {
             return true
         }
     }
@@ -58,8 +60,8 @@ priv fn stop_when_running(orders: std.sync.Channel<JobOrder>, move cancel: std.s
 }
 
 test "stopping the worker ends a running job, and its work folder goes" {
-    provide { std.sys.Host, std.tasks.PoolTasks, traylit.vision.VisionSys } {
-        let temp = std.r#test.TempDir.with_prefix("traylit-quit")?
+    provide { std.sys.Host, std.tasks.PoolTasks, bloodtray.vision.VisionSys } {
+        let temp = std.r#test.TempDir.with_prefix("bloodtray-quit")?
         defer std.r#test.TempDir.close_quiet(move temp)
         let root = std.r#test.TempDir.path(temp)
         let source = "$root\\clip.mp4"
@@ -73,11 +75,11 @@ test "stopping the worker ends a running job, and its work folder goes" {
         ]
         let _ = std.sys.Process.run(make)?
         let orders = std.sync.Channel.new<JobOrder>(0)
-        let ended = std.sync.Channel.new<Outcome>(0)
+        let ended = std.sync.Channel.new<JobNews>(0)
         let cancel: std.sync.Shared<std.sync.Atomic<u64>> = std.sync.Shared.new_atomic<u64>(0)
         assert hand_over(orders, cancel, order_for(source, output))
         let began = scope {
-            let worker = fork { work(orders, ended, cancel, traylit.engine.Programs {}) }
+            let worker = fork { work(orders, ended, cancel, bloodtray.engine.Programs {}) }
             let stopper = fork { stop_when_running(orders, cancel.share(), output) }
             let began = stopper.join_ok()
             worker.join_ok()

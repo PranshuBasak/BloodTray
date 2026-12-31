@@ -1,4 +1,4 @@
-namespace traylit.app
+namespace bloodtray.app
 
 // The settings page: a row for each setting, with a line under it. Each setting is a column of its
 // own, which names its line apart from the others.
@@ -14,7 +14,7 @@ priv fn order_names(en: bool) -> Vec<str> {
 }
 
 /// The order at this place of `order_names`.
-priv fn order_at(place: u64) -> traylit.core.Order {
+priv fn order_at(place: u64) -> bloodtray.core.Order {
     match place {
         1 => .Favorites,
         2 => .Used,
@@ -85,12 +85,12 @@ priv fn draw_folder(s: State, mut v: ui.View<Msg>, compact: bool, width: f32) {
 /// The track and the knob of a switch, lighter with the pointer `over` it.
 priv fn switch_face(mut v: ui.View<Msg>, on: bool, over: bool) {
     let fill = if on {
-        if over { rgb(126, 236, 178) } else { accent() }
+        if over { accent_lit() } else { accent() }
     } else {
         if over { rgb(89, 89, 99) } else { rgb(65, 65, 73) }
     }
     let track = v.style(ui.Style { bg: .Some(fill), radius: 10.0 })
-    let knob = v.style(ui.Style { bg: .Some(background()), radius: 7.0 })
+    let knob = v.style(ui.Style { bg: .Some(if on { ink() } else { background() }), radius: 7.0 })
     let before: f32 = if on { 17.0 } else { 3.0 }
     v.row("track", ui.Box { w: .Fixed(34.0), h: .Fixed(20.0), align: .Center, style: track }) { mut v =>
         v.spacer("before", .Fixed(before), .Fill)
@@ -218,6 +218,9 @@ priv fn draw_settings(s: State, mut v: ui.View<Msg>, compact: bool, width: f32) 
     draw_switch(mut v, "reveal", reveal, reveals, s.prefs.reveal_result, compact, .SetReveal(!s.prefs.reveal_result))
     let pinned = tr(en, "Vždy navrchu", "Always on top")
     draw_switch(mut v, "pinned", pinned, "", s.prefs.pinned, compact, .SetPinned(!s.prefs.pinned))
+    let starts = tr(en, "Spouštět s Windows", "Start with Windows")
+    let quietly = tr(en, "Po přihlášení čeká skrytý u hodin.", "Waits beside the clock after you sign in.")
+    draw_switch(mut v, "autostart", starts, quietly, s.autostart, compact, .SetAutostart(!s.autostart))
     draw_updates(s, mut v, compact, width)
     draw_order(s, mut v, compact, width)
     draw_hidden(s, mut v, compact, width)

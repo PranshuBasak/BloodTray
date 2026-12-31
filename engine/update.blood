@@ -1,4 +1,4 @@
-namespace traylit.engine
+namespace bloodtray.engine
 
 // Updates: asking GitHub what a repository has released, and fetching the setup of a release. Windows'
 // own curl does the talking, as for the models of Voice Split.
@@ -15,8 +15,8 @@ priv fn curl_args(out: str) -> Vec<str> {
 }
 
 /// The release of `repo`, an `owner/name`, that is newer than the version `current`, if there is one.
-pub fn find_update(repo: str, current: str, programs: Programs, cancel: std.sync.Shared<std.sync.Atomic<u64>>) -> Option<traylit.core.Release> needs { std.sys.Fs, std.sys.Process } fails { Error } {
-    if traylit.core.repo_from(repo) != .Some(repo.clone()) {
+pub fn find_update(repo: str, current: str, programs: Programs, cancel: std.sync.Shared<std.sync.Atomic<u64>>) -> Option<bloodtray.core.Release> needs { std.sys.Fs, std.sys.Process } fails { Error } {
+    if bloodtray.core.repo_from(repo) != .Some(repo.clone()) {
         fail .NoRepository
     }
     try {
@@ -25,7 +25,7 @@ pub fn find_update(repo: str, current: str, programs: Programs, cancel: std.sync
         defer remove_work_folder(work)
         let (list, log) = (join(work, "releases.json"), join(work, LOG_NAME))
         let args = curl_args(list)
-        args.append_move(["--max-time", "30", "-A", "Traylit", "-H", "Accept: application/vnd.github+json"])
+        args.append_move(["--max-time", "30", "-A", "BloodTray", "-H", "Accept: application/vnd.github+json"])
         args.push("https://api.github.com/repos/$repo/releases?per_page=30")
         if !ended_well(join(programs.system_dir, "curl.exe"), move args, log, "", cancel)? {
             // 404 is the answer for a repository that is not there or is private.
@@ -35,7 +35,7 @@ pub fn find_update(repo: str, current: str, programs: Programs, cancel: std.sync
             fail .CheckFailed
         }
         let text = std.text.from_utf8_lossy(std.sys.Fs.read(list)?.view_of())
-        let .Some(found) = traylit.core.newer_release(text, repo, current) else { fail .CheckFailed }
+        let .Some(found) = bloodtray.core.newer_release(text, repo, current) else { fail .CheckFailed }
         found
     } catch {
         std.sys.IoError { kind, path } => fail io_failed(kind, path),
@@ -44,20 +44,20 @@ pub fn find_update(repo: str, current: str, programs: Programs, cancel: std.sync
 }
 
 /// The job that fetches the setup of `release`.
-pub fn update_job(release: traylit.core.Release, en: bool) -> Job {
-    Job { kind: "update", source: traylit.core.setup_address(release), option: release.digest.clone(), en }
+pub fn update_job(release: bloodtray.core.Release, en: bool) -> Job {
+    Job { kind: "update", source: bloodtray.core.setup_address(release), option: release.digest.clone(), en }
 }
 
 /// Fetches the setup that is the source of `job` and returns where it is, if it has the digest that is
 /// the option of `job`. It stays there for the setup to be run; a later start of the app removes it.
 priv fn fetch_setup(job: Job, programs: Programs, cancel: std.sync.Shared<std.sync.Atomic<u64>>) -> str needs { std.sys.Fs, std.sys.Process } fails { std.sys.IoError, Error } {
-    if !job.source.starts_with("https://github.com/") || !job.source.ends_with(".exe") || !traylit.core.is_digest(job.option) {
+    if !job.source.starts_with("https://github.com/") || !job.source.ends_with(".exe") || !bloodtray.core.is_digest(job.option) {
         fail .InvalidOption
     }
     std.sys.Fs.make_dir_all(programs.downloads_dir)?
     let work = make_work_folder(programs.downloads_dir)?
     errdefer remove_work_folder(work)
-    let setup = join(work, "Traylit-setup.exe")
+    let setup = join(work, "BloodTray-setup.exe")
     let args = curl_args(setup)
     args.append_move(["--retry", "2", "--max-filesize", "600000000", job.source.clone()])
     if !ended_well(join(programs.system_dir, "curl.exe"), move args, join(work, LOG_NAME), "", cancel)? {

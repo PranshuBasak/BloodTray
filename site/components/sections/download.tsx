@@ -1,13 +1,13 @@
 import { ChevronDown } from "lucide-react";
 import { DownloadBox } from "@/components/download-box";
 import { ImageTrail } from "@/components/effects/image-trail";
-import { planned, working } from "@/lib/tools";
+import { working } from "@/lib/tools";
 
 const QUESTIONS = [
   ["Is it free?", "Yes. It is open source under the MIT licence."],
   [
     "Does it go online?",
-    "Only when you first use Voice Split, which fetches its voice models from GitHub. There is no account, and the app reports nothing to anyone.",
+    "Only for the tools that need it, and only when you use them: video downloads, the speed test, the translator, a link to a file, and helper programs that some tools fetch once. Each says so first. There is no account, and the app reports nothing to anyone.",
   ],
   [
     "Why does Windows warn me?",
@@ -15,19 +15,23 @@ const QUESTIONS = [
   ],
   [
     "How do I update or remove it?",
-    "Run the newer setup over the old one: it closes Traylit first and keeps your settings. To remove it, use Installed apps in the Windows settings.",
+    "Run the newer setup over the old one: it closes BloodTray first and keeps your settings. To remove it, use Installed apps in the Windows settings.",
+  ],
+  [
+    "What happened to Traylit?",
+    "It is the same app. It was called Traylit until version 1.0. The setup of BloodTray replaces it and takes over your settings.",
   ],
   [
     "Does it need anything else?",
-    "The video and audio tools and the Mega Converter need ffmpeg. Install it once with “winget install Gyan.FFmpeg”. Word and Excel files need LibreOffice to become PDFs, and making a PDF smaller needs Ghostscript. Everything else works as it is.",
+    "The video and audio tools and the Mega Converter need ffmpeg. Install it once with “winget install Gyan.FFmpeg”. Word and Excel files need LibreOffice to become PDFs, and making a PDF smaller needs Ghostscript. To use your phone as a microphone in other programs you need VB-CABLE, and as a camera OBS Studio. Everything else works as it is, or fetches what it needs after asking you.",
   ],
   [
-    "Which tools are missing?",
-    `${planned.length} of the ${planned.length + working.length} planned ones, such as screen recording, clipping and online media. The app lists them as “Soon”.`,
+    "Is it finished?",
+    `All ${working.length} tools are there. The newest, such as screen recording and the phone tools, have run on few PCs so far. If one does not work for you, please say so on GitHub.`,
   ],
   [
     "What is Blood?",
-    "A very young programming language. Traylit is written in it to see how it does in a real Windows app.",
+    "A very young programming language. BloodTray is written in it to see how it does in a real Windows app.",
   ],
 ];
 
@@ -49,8 +53,7 @@ export function Download() {
         <div data-words className="mx-auto w-fit max-w-full px-(--gutter) text-center">
           <h2>Put it by your clock.</h2>
           <p className="lead mx-auto mt-6 mb-10">
-            Preview for Windows 10 and 11. {working.length} of {working.length + planned.length} planned tools
-            work today.
+            {working.length} tools for Windows 10 and 11, free and open source.
           </p>
           <DownloadBox />
         </div>

@@ -1,4 +1,4 @@
-namespace traylit.core
+namespace bloodtray.core
 
 /// Indenting is refused past this many bytes: the indent grows with the square of the nesting,
 /// so a small deeply nested document would take all memory.

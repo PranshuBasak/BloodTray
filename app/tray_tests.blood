@@ -1,0 +1,23 @@
+namespace bloodtray.app
+
+test "the tray says while anything records, and can stop it" {
+    provide { std.sys.SystemFs } {
+        let s = state_in(true, true)?
+        let usual = tray_items(true).len()
+        assert fresh_tray(mut s) is .Some(first) && first.0 == "BloodTray" && first.1.len() == usual + 1 && first.1[1] == ("record", "Record")
+        assert fresh_tray(mut s).is_none()
+        let _ = update(mut s, .KitNews("capture", .Show(bloodtray.kit.Panel { busy: true })))
+        assert fresh_tray(mut s) is .Some(one) && one.0 == "BloodTray: recording" && one.1[1] == ("record", "Stop recording")
+        // A page that is only drawn anew changes nothing here.
+        let _ = update(mut s, .KitNews("capture", .Show(bloodtray.kit.Panel { rows: [.Code("x")], busy: true })))
+        assert fresh_tray(mut s).is_none()
+        let _ = update(mut s, .KitNews("clipping", .Show(bloodtray.kit.Panel { busy: true })))
+        assert fresh_tray(mut s) is .Some(both) && both.0 == "BloodTray: recording, clips are on" && both.1.len() == usual + 3
+        let asks = update(mut s, .Host(.Tray { action: "record" }))
+        assert asks[asks.len() - 1] == .Kit("capture", bloodtray.kit.Order { key: "stop" })
+        let more = update(mut s, .Host(.Tray { action: "clips" }))
+        assert more[more.len() - 1] == .Kit("clipping", bloodtray.kit.Order { key: "stop" })
+        s.prefs.en = false
+        assert fresh_tray(mut s) is .Some(czech) && czech.0 == "BloodTray: nahrává, klipy jsou zapnuté"
+    }
+}

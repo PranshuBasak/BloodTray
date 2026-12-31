@@ -1,4 +1,4 @@
-# Makes out\release\Traylit-<version>-setup.exe from the folder that tools\package.ps1 made, so that the zip
+# Makes out\release\BloodTray-<version>-setup.exe from the folder that tools\package.ps1 made, so that the zip
 # and the setup hold the same files. Needs NSIS 3 (https://nsis.sourceforge.io): `winget install NSIS.NSIS`,
 # or its path in MAKENSIS.
 # Run: powershell -ExecutionPolicy Bypass -File tools\installer.ps1 0.1.0-preview
@@ -6,9 +6,9 @@ param([Parameter(Mandatory)][ValidatePattern('^\d+\.\d+\.\d+(-[a-z0-9.]+)?$')][s
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot -Parent
 $release = Join-Path $root 'out\release'
-$source = Join-Path $release "Traylit-$Version-x64"
-$output = Join-Path $release "Traylit-$Version-setup.exe"
-if (-not (Test-Path (Join-Path $source 'Traylit.exe'))) { throw "Run tools\package.ps1 $Version first." }
+$source = Join-Path $release "BloodTray-$Version-x64"
+$output = Join-Path $release "BloodTray-$Version-setup.exe"
+if (-not (Test-Path (Join-Path $source 'BloodTray.exe'))) { throw "Run tools\package.ps1 $Version first." }
 $makensis = @($env:MAKENSIS, "${env:ProgramFiles(x86)}\NSIS\makensis.exe", "$env:LOCALAPPDATA\tauri\NSIS\makensis.exe") |
     Where-Object { $_ -and (Test-Path $_) } | Select-Object -First 1
 if (-not $makensis) { throw 'NSIS is missing. Run: winget install NSIS.NSIS' }
@@ -25,7 +25,7 @@ $lines += '!else'
 foreach ($file in $files) { $lines += "Delete `"`$INSTDIR\$file`"" }
 foreach ($folder in $folders) { $lines += "RMDir `"`$INSTDIR\$folder`"" }
 $lines += '!endif'
-$list = Join-Path $release "Traylit-$Version-files.nsh"
+$list = Join-Path $release "BloodTray-$Version-files.nsh"
 Set-Content $list $lines -Encoding utf8
 
 $numbers = ($Version -replace '-.*') + '.0'

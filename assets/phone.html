@@ -2,30 +2,30 @@
 <html lang="en">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#101014">
-<title>Traylit</title>
+<meta name="theme-color" content="#0b0b0e">
+<title>BloodTray</title>
 <style>
-*{box-sizing:border-box}body{color-scheme:dark;margin:auto;max-width:560px;padding:24px 18px;font:16px/1.45 system-ui,sans-serif;background:#101014;color:#f6f6fa}
+*{box-sizing:border-box}body{color-scheme:dark;margin:auto;max-width:560px;padding:24px 18px;font:16px/1.45 system-ui,sans-serif;background:#0b0b0e;color:#f7f7fa}
 header,.row{display:flex;align-items:center;justify-content:space-between;gap:12px}
 header{margin-bottom:28px;font-size:21px;letter-spacing:-.6px}
-#clock{font-size:14px;color:#67edb1;font-variant-numeric:tabular-nums;letter-spacing:0}
-section{padding:18px;border:1px solid #303038;background:#19191f;border-radius:18px;margin:14px 0}
-h2{font-size:18px;margin:0 0 12px}p,small,footer{font-size:14px;color:#bbbac7;margin:6px 0}
+#clock{font-size:14px;color:#ff8795;font-variant-numeric:tabular-nums;letter-spacing:0}
+section{padding:18px;border:1px solid #28282e;background:#131316;border-radius:18px;margin:14px 0}
+h2{font-size:18px;margin:0 0 12px}p,small,footer{font-size:14px;color:#b6b6bf;margin:6px 0}
 button,a{font:inherit;font-weight:650;border:0;text-decoration:none;background:#313139;color:inherit;padding:12px 14px;border-radius:11px;cursor:pointer}
-button{background:#62e8ab;color:#101014;width:100%}button:disabled{opacity:.55}
+button{background:#d20a22;color:#f7f7fa;width:100%}button:disabled{opacity:.55}
 .row{border-top:1px solid #32323a;padding:14px 0 4px;margin-top:12px}.row div,#status{overflow-wrap:anywhere;min-width:0}
-a{font-size:14px;flex-shrink:0}progress{width:100%;margin-top:16px;accent-color:#62e8ab}#status{white-space:pre-line}
+a{font-size:14px;flex-shrink:0}progress{width:100%;margin-top:16px;accent-color:#d20a22}#status{white-space:pre-line}
 #cancel{background:#35353d;color:inherit;margin-top:8px}#network{color:#efc586}#queue{overflow-wrap:anywhere}
-body{background:radial-gradient(ellipse at 20% 0%,#152923,transparent 340px),#0d0e13}
-header{margin-bottom:20px}#clock{background:#18332b;border:1px solid #255044;padding:6px 12px;border-radius:20px}
+body{background:radial-gradient(ellipse at 20% 0%,#2a1218,transparent 340px),#0d0e13}
+header{margin-bottom:20px}#clock{background:#34161c;border:1px solid #5a2530;padding:6px 12px;border-radius:20px}
 section{background:linear-gradient(145deg,#1d2027,#15171e);border-color:#30343e;border-radius:21px;box-shadow:0 10px 24px #0002}
 h2{display:flex;align-items:center;gap:10px;font-size:17px}
-h2:before{display:grid;place-items:center;width:34px;height:34px;background:#213b34;color:#75edbd;border-radius:12px;font-size:21px;content:"↗"}
+h2:before{display:grid;place-items:center;width:34px;height:34px;background:#34161c;color:#ff8795;border-radius:12px;font-size:21px;content:"↗"}
 #from:before{content:"↙";color:#afbaff;background:#2c2f47}
 button,a{border-radius:14px}a{background:#292c38;color:#c1caff}
 button:active,a:active{filter:brightness(.85)}
 </style>
-<header><strong>✥ &nbsp;Traylit</strong><span id="clock"></span></header>
+<header><strong>✥ &nbsp;BloodTray</strong><span id="clock"></span></header>
 <section>
 <h2 id="to"></h2>
 <input type="file" id="pick" multiple hidden>
@@ -62,7 +62,7 @@ function tick(){
 }
 function render(files){
  const list=by('list');
- list.textContent=files.length?'':t('Přidej soubory v Traylit. Objeví se tady.','Add files in Traylit and they will appear here.');
+ list.textContent=files.length?'':t('Přidej soubory v BloodTray. Objeví se tady.','Add files in BloodTray and they will appear here.');
  for(const f of files){
   const row=document.createElement('div'),name=document.createElement('div'),link=document.createElement('a'),size=document.createElement('small');
   row.className='row';name.textContent=f.name;
@@ -111,7 +111,7 @@ function pump(){
   const x=new XMLHttpRequest(),item={name:file.name,fraction:0};
   active.set(x,item);
   x.open('POST',base+'upload/'+encodeURIComponent(file.name));
-  x.setRequestHeader('X-Traylit','1');
+  x.setRequestHeader('X-BloodTray','1');
   x.upload.onprogress=e=>{if(e.lengthComputable){item.fraction=e.loaded/e.total;progress()}};
   let cancelled=false;
   x.onabort=()=>{cancelled=true};

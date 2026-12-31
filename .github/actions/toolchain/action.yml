@@ -1,5 +1,5 @@
 name: Toolchain
-description: Blood, the Windows SDK and the models that Traylit is built with
+description: Blood, the Windows SDK and the models that BloodTray is built with
 runs:
   using: composite
   steps:

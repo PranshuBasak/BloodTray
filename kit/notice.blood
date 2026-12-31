@@ -1,10 +1,10 @@
-namespace traylit.kit
+namespace bloodtray.kit
 
 // Short words over everything else on the screen, for when the app is behind another window.
 
 /// The picture of a notice: light words on a dark plate, with its size.
-priv fn notice_picture(words: str, room: i32) -> Option<(i32, i32, Vec<u8>)> needs { traylit.win.ScreenSys } {
-    let .Some(mask) = traylit.win.text_mask(words, 18, true, room - 48) else { return .None }
+priv fn notice_picture(words: str, room: i32) -> Option<(i32, i32, Vec<u8>)> needs { bloodtray.win.ScreenSys } {
+    let .Some(mask) = bloodtray.win.text_mask(words, 18, true, room - 48) else { return .None }
     let (w, h) = (mask.0 + 32, mask.1 + 20)
     let pixels = Vec.filled<u8>(w.to_u64() * h.to_u64() * 4, 0)
     for y in 0..h {
@@ -25,17 +25,17 @@ priv fn notice_picture(words: str, room: i32) -> Option<(i32, i32, Vec<u8>)> nee
 }
 
 /// Shows the words at the top of the monitor.
-priv fn put_notice(o: traylit.win.Overlay, words: str, on: traylit.win.Area) needs { traylit.win.ScreenSys } {
+priv fn put_notice(o: bloodtray.win.Overlay, words: str, on: bloodtray.win.Area) needs { bloodtray.win.ScreenSys } {
     if notice_picture(words, on.w) is .Some(picture) {
         let (w, h, pixels) = move picture
-        let _ = o.show(traylit.win.Area { x: on.x + (on.w - w) / 2, y: on.y + 24, w, h }, pixels.view_of())
+        let _ = o.show(bloodtray.win.Area { x: on.x + (on.w - w) / 2, y: on.y + 24, w, h }, pixels.view_of())
     }
-    let _ = traylit.win.pump()
+    let _ = bloodtray.win.pump()
 }
 
 /// The monitor that this point is on, or the main one.
-priv fn monitor_with(x: i32, y: i32) -> traylit.win.Area needs { traylit.win.ScreenSys } {
-    let list = traylit.win.monitors()
+priv fn monitor_with(x: i32, y: i32) -> bloodtray.win.Area needs { bloodtray.win.ScreenSys } {
+    let list = bloodtray.win.monitors()
     let at = list.find_index({ m => m.area.holds(x, y) }) ?? list.find_index({ m => m.main }) ?? 0
-    if at < list.len() { list[at].area } else { traylit.win.desktop() }
+    if at < list.len() { list[at].area } else { bloodtray.win.desktop() }
 }

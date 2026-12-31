@@ -1,4 +1,4 @@
-namespace traylit.app
+namespace bloodtray.app
 
 priv fn kits_told(asks: Vec<Ask>) -> Vec<str> {
     let list: Vec<str> = []
@@ -10,8 +10,8 @@ priv fn kits_told(asks: Vec<Ask>) -> Vec<str> {
     list
 }
 
-priv fn every_row() -> Vec<traylit.kit.Row> {
-    let small = traylit.kit.Press { key: "end", value: "7", label: "End it" }
+priv fn every_row() -> Vec<bloodtray.kit.Row> {
+    let small = bloodtray.kit.Press { key: "end", value: "7", label: "End it" }
     [
         .Say { words: "Some words", tone: .Strong },
         .Facts([("Ping", "18", "ms"), ("Count", "3", "")]),
@@ -20,10 +20,10 @@ priv fn every_row() -> Vec<traylit.kit.Row> {
         .Choice { key: "many", label: "Many", options: [("$i", "Choice $i") for i in 0u64..9], value: "3" },
         .Number { key: "loud", label: "Loudness", value: 40.0, least: 0.0, most: 200.0 },
         .Switch { key: "on", label: "Work at all", on: false },
-        .Presses([traylit.kit.Press { key: "go", label: "Go on", main: true }, traylit.kit.Press { key: "no", label: "Not now", ready: false }]),
+        .Presses([bloodtray.kit.Press { key: "go", label: "Go on", main: true }, bloodtray.kit.Press { key: "no", label: "Not now", ready: false }]),
         .Item { title: "A thing", detail: "12 MB", share: 0.4, presses: [small] },
         .Graph([[1.0, 5.0, 3.0], [2.0]]),
-        .Tiles([traylit.kit.Tile { x: 0.0, y: 0.0, w: 0.5, h: 1.0, name: "Left", detail: "1 GB", shade: 0, value: "l" }, traylit.kit.Tile { x: 0.5, y: 0.0, w: 0.5, h: 1.0, name: "Right", detail: "2 GB", shade: 1, value: "" }]),
+        .Tiles([bloodtray.kit.Tile { x: 0.0, y: 0.0, w: 0.5, h: 1.0, name: "Left", detail: "1 GB", shade: 0, value: "l" }, bloodtray.kit.Tile { x: 0.5, y: 0.0, w: 0.5, h: 1.0, name: "Right", detail: "2 GB", shade: 1, value: "" }]),
         .Code("http://192.168.1.2:8080/abc"),
         .Drop { label: "Choose files", many: true },
         .Folder { key: "where", label: "Folder", value: r"C:\some\folder" },
@@ -38,7 +38,7 @@ test "a tool in a task of its own shows its rows, and hears what is done with th
             let told = kits_told(taken(mut rig))
             assert told.len() == 2 && told[0].starts_with("netcheck results ") && told[1] == "netcheck open en"
             assert shows(rig, "Loading…") && !shows(rig, "Coming in a later version")
-            deliver(mut rig, .KitNews("netcheck", .Show(traylit.kit.Panel { rows: every_row() })))
+            deliver(mut rig, .KitNews("netcheck", .Show(bloodtray.kit.Panel { rows: every_row() })))
             expect_clean(rig)
             for words in ["Some words", "18", "Name", "Kind"] {
                 assert shows(rig, words)

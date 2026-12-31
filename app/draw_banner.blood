@@ -1,4 +1,4 @@
-namespace traylit.app
+namespace bloodtray.app
 
 // The banners under the header: the job that runs, and what has happened.
 
@@ -29,7 +29,8 @@ priv fn banner_gap(mut v: ui.View<Msg>, key: str, compact: bool) {
 priv fn draw_running(s: State, mut v: ui.View<Msg>, compact: bool, room: f32) {
     let .Some(run) = s.running else { return }
     let en = s.prefs.en
-    let words = "${tr(en, "Zpracovávám…", "Working…")} · ${title_of(s, run.job.kind)}"
+    let doing = if run.percent is .Some(percent) { "${tr(en, "Stahuji…", "Downloading…")} $percent %" } else { tr(en, "Zpracovávám…", "Working…") }
+    let words = "$doing · ${title_of(s, run.job.kind)}"
     let stopping = run.stopping
     let look = banner_style(mut v, ink(), 0.025, 0.12)
     let inner = ui.Insets { left: 14.0, top: 2.0, right: 5.0, bottom: 2.0 }
@@ -63,9 +64,9 @@ priv fn draw_notice(s: State, mut v: ui.View<Msg>, compact: bool, room: f32) {
     let en = s.prefs.en
     let tone = notice.tone
     let tint = match tone {
-        .Good => accent(),
+        .Good => good(),
         .Neutral => muted(),
-        .Bad => red(),
+        .Bad => alarm(),
     }
     let banner = banner_style(mut v, tint, 0.055, 0.12)
     let mark = text_style(mut v, bold(body_size(compact)), tint)

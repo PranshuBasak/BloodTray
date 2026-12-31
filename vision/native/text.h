@@ -6,7 +6,7 @@
 #include <stdint.h>
 #include <string>
 
-namespace traylit_vision {
+namespace bloodtray_vision {
 
 inline std::wstring wide(const uint8_t* text, size_t len) {
     if (len == 0) return std::wstring();
@@ -17,4 +17,4 @@ inline std::wstring wide(const uint8_t* text, size_t len) {
     return out;
 }
 
-}  // namespace traylit_vision
+}  // namespace bloodtray_vision

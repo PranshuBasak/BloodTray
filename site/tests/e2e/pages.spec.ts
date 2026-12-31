@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
 
 const PAGES = {
-  "/about": "About Traylit",
+  "/about": "About BloodTray",
   "/creator": "Pranshu Basak",
   "/changelog": "What is new",
   "/contact": "Contact",
@@ -20,9 +20,9 @@ for (const [path, title] of Object.entries(PAGES)) {
     expect(answer!.status()).toBe(200);
     await expect(page.locator("h1")).toHaveCount(1);
     await expect(page.locator("h1")).toHaveText(title);
-    await expect(page).toHaveTitle(/Traylit/);
+    await expect(page).toHaveTitle(/BloodTray/);
     expect((await page.locator('meta[name="description"]').getAttribute("content"))!.length).toBeGreaterThan(50);
-    await expect(page.locator('link[rel="canonical"]')).toHaveAttribute("href", `https://traylit.pranshubasak.site${path}`);
+    await expect(page.locator('link[rel="canonical"]')).toHaveAttribute("href", `https://bloodtray.pranshubasak.site${path}`);
     await expect(page.getByRole("navigation", { name: "Main" })).toBeVisible();
     await expect(page.locator("footer")).toContainText("Pranshu Basak");
     const [content, view] = await page.evaluate(() => [document.documentElement.scrollWidth, document.documentElement.clientWidth]);
@@ -53,13 +53,13 @@ test("a page that is not there says so, and leads back", async ({ page }) => {
   const answer = await page.goto("/nowhere");
   expect(answer!.status()).toBe(404);
   await expect(page.locator("h1")).toHaveText("This light is off.");
-  await expect(page.locator("main").getByRole("link", { name: "Back to Traylit" })).toHaveAttribute("href", "/");
+  await expect(page.locator("main").getByRole("link", { name: "Back to BloodTray" })).toHaveAttribute("href", "/");
 });
 
 test("the privacy page says that the label of a link is kept", async ({ page }) => {
   await page.goto("/privacy");
   await expect(page.locator("#without-yes")).toContainText("the label of the link that brought you");
-  await expect(page.locator("main")).toContainText("Last changed on 27 December 2026.");
+  await expect(page.locator("main")).toContainText("Last changed on 31 December 2026.");
 });
 
 test("the taskbar leads from another page to a section", async ({ page }, info) => {
@@ -79,10 +79,10 @@ test("the site keeps its own look", async ({ page }) => {
       const s = getComputedStyle(document.querySelector(selector)!, part);
       return [s.backgroundColor, s.color];
     };
-    return { text: of("h1", "::selection"), green: of("#numbers h2", "::selection"), thumb: of("html", "::-webkit-scrollbar-thumb")[0], font: getComputedStyle(document.querySelector("h1")!).fontFamily };
+    return { text: of("h1", "::selection"), flood: of("#numbers h2", "::selection"), thumb: of("html", "::-webkit-scrollbar-thumb")[0], font: getComputedStyle(document.querySelector("h1")!).fontFamily };
   });
-  expect(look.text).toEqual(["rgb(96, 229, 160)", "rgb(11, 11, 14)"]);
-  expect(look.green).toEqual(["rgb(11, 11, 14)", "rgb(96, 229, 160)"]);
-  expect(look.thumb).toBe("rgb(96, 229, 160)");
+  expect(look.text).toEqual(["rgb(210, 10, 34)", "rgb(247, 247, 250)"]);
+  expect(look.flood).toEqual(["rgb(247, 247, 250)", "rgb(210, 10, 34)"]);
+  expect(look.thumb).toBe("rgb(210, 10, 34)");
   expect(look.font).toContain("Schibsted Grotesk");
 });

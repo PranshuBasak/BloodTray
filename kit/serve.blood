@@ -1,4 +1,4 @@
-namespace traylit.kit
+namespace bloodtray.kit
 
 // A small server for the browser of a phone in the same network. One task looks after all connections
 // in turn, and none of them ever makes it wait.
@@ -125,7 +125,7 @@ priv fn reply_head(r: Reply, ends: bool) -> str {
 }
 
 /// Reads what has come, at most about a megabyte.
-priv fn take_in(move link: Link, mut into: std.bytes.Bytes) -> (Link, Came) needs { std.sys.Net } {
+priv fn take_in(move link: Link, mut into: std.bytes.Bytes) -> (Link, Came) needs { std.sys.Net, tls.Tls } {
     match move link {
         .Plain(fd) => {
             let came: Came = .Nothing
@@ -180,7 +180,7 @@ priv fn dead_link() -> Link {
     Link.Plain(std.os.from_raw(0 - 1))
 }
 
-priv fn close_link(move link: Link) needs { std.sys.Net } {
+priv fn close_link(move link: Link) needs { std.sys.Net, tls.Tls } {
     match move link {
         .Plain(fd) => std.sys.Net.close_quiet(move fd),
         .Greeting(hs) => hs.close(),
@@ -193,7 +193,7 @@ priv fn close_link(move link: Link) needs { std.sys.Net } {
 
 /// Sends of `out` from `from` on what the network takes now: how much that was, or none if the other
 /// side is gone.
-priv fn give_out(move link: Link, out: std.bytes.Bytes, from: u64) -> (Link, Option<u64>) needs { std.sys.Net } {
+priv fn give_out(move link: Link, out: std.bytes.Bytes, from: u64) -> (Link, Option<u64>) needs { std.sys.Net, tls.Tls } {
     match move link {
         .Plain(fd) => {
             let sent = try std.sys.Net.send_from(fd, out, from)
@@ -302,7 +302,7 @@ priv fn take_head(mut t: Talk) -> bool {
 
 /// Goes on with one connection as far as it can without waiting. False once it is over; the second
 /// answer is whether anything happened.
-priv fn talk_on(mut conn: Conn, mut s: Phone, now: u64) -> (bool, bool) needs { std.sys.Fs, std.sys.Net } {
+priv fn talk_on(mut conn: Conn, mut s: Phone, now: u64) -> (bool, bool) needs { std.sys.Fs, std.sys.Net, tls.Tls } {
     let link = std.mem.replace(mut conn.link, dead_link())
     let busy = false
     // What is still going out makes the other side wait.
@@ -481,7 +481,7 @@ priv fn new_identity(host: str, now: std.time.Timestamp) -> Option<Identity> nee
     let (.Some(root), .Some(leaf)) = (random_key(), random_key()) else { return .None }
     let day = 86_400 * 1_000_000_000i64
     let validity = tls.CertValidity { not_before: std.time.Timestamp { ns: now.ns - day }, not_after: std.time.Timestamp { ns: now.ns + 365 * day } }
-    let .Some(authority) = (try tls.cert_ca_p256(tls.CertAuthority { common_name: "Traylit", key: root, serial: random_serial(), validity })).ok() else { return .None }
+    let .Some(authority) = (try tls.cert_ca_p256(tls.CertAuthority { common_name: "BloodTray", key: root, serial: random_serial(), validity })).ok() else { return .None }
     let .Some(cert) = (try tls.cert_leaf_p256(host, validity, authority.view_of(), root, leaf, random_serial())).ok() else { return .None }
     // The key of the authority is forgotten here, so nothing else can ever be signed with it.
     .Some(Identity { host: host.clone(), until: (now.ns + 364 * day) / 1_000_000_000, key: std.enc.hex_str(leaf), cert: std.enc.hex_str(cert.view_of()), authority: std.enc.hex_str(authority.view_of()) })
@@ -518,21 +518,19 @@ priv fn fingerprint(one: Identity) -> str {
     out
 }
 
-priv fn secure_server(one: Identity) -> Option<tls.TlsServer> {
+priv fn secure_server(one: Identity) -> Option<tls.Server> needs { tls.Tls } {
     let raw = unhex(one.key)
     if raw.len() != 32 {
         return .None
     }
     let key = try tls.ServerKey.p256(tls.array32(raw.view_of()))
     if move key is .Ok(k) {
-        let made = try tls.TlsServer.from_config(tls.ServerConfig {
+        let made: Option<tls.Server> = try tls.Tls.open_server(tls.ServerConfig {
             identities: [tls.ServerIdentity { chain: [unhex(one.cert), unhex(one.authority)], key: k }],
             fallback: .Some(0),
             alpn: ["http/1.1"],
         })
-        if move made is .Ok(server) {
-            return .Some(server)
-        }
+        return move made
     }
     .None
 }

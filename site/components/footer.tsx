@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 import { Mark } from "@/components/mark";
 import { release } from "@/lib/release";
 import { creator, site } from "@/lib/site";
-import { planned, working } from "@/lib/tools";
+import { working } from "@/lib/tools";
 
 const COLUMNS: { title: string; links: [name: string, href: string][] }[] = [
   {
@@ -19,7 +19,7 @@ const COLUMNS: { title: string; links: [name: string, href: string][] }[] = [
   {
     title: "Behind it",
     links: [
-      ["About Traylit", "/about"],
+      ["About BloodTray", "/about"],
       ["The creator", "/creator"],
       ["Contact", "/contact"],
       ["QUANT", site.quant],
@@ -51,7 +51,7 @@ const COLUMNS: { title: string; links: [name: string, href: string][] }[] = [
 ];
 
 const Out = ({ href, children }: { href: string; children: ReactNode }) => (
-  <a href={href} className="text-foreground underline underline-offset-4 hover:text-primary">
+  <a href={href} className="text-foreground underline underline-offset-4 hover:text-primary-ink">
     {children}
   </a>
 );
@@ -64,11 +64,10 @@ export function Footer() {
         <div>
           <a href="/" className="inline-flex items-center gap-3 text-xl font-semibold">
             <Mark className="light size-8 text-primary" />
-            Traylit
+            BloodTray
           </a>
           <p className="mt-5 max-w-[20.8em] leading-relaxed text-muted-foreground">
-            Small tools behind one icon beside the clock. {working.length} of {working.length + planned.length}{" "}
-            planned tools work today. For Windows 10 and 11, free and open source.
+            {working.length} small tools behind one icon beside the clock. For Windows 10 and 11, free and open source.
           </p>
           {release && <p className="mt-5 text-sm text-muted-foreground">Version {release.version}</p>}
         </div>
@@ -79,7 +78,7 @@ export function Footer() {
               <ul className="mt-4 text-[0.9375rem]">
                 {links.map(([name, href]) => (
                   <li key={href}>
-                    <a href={href} className="inline-block py-1.5 text-muted-foreground transition-colors duration-250 hover:text-primary">
+                    <a href={href} className="inline-block py-1.5 text-muted-foreground transition-colors duration-250 hover:text-primary-ink">
                       {name}
                     </a>
                   </li>
@@ -97,7 +96,7 @@ export function Footer() {
         <p>© 2026 {creator.name}</p>
       </div>
       <p aria-hidden="true" className="wordmark font-semibold">
-        Traylit
+        BloodTray
       </p>
     </footer>
   );

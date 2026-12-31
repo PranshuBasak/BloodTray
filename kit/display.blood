@@ -1,4 +1,4 @@
-namespace traylit.kit
+namespace bloodtray.kit
 
 // The colours of a monitor. The curves of red, green and blue go to the graphics card, vibrance to the
 // driver of NVIDIA, and more saturation, or curves that Windows refuses, into a filter over the screen.
@@ -146,7 +146,7 @@ priv enum ColorFault {
 
 priv struct Colors {
     en: bool = true,
-    monitors: Vec<traylit.win.Monitor> = [],
+    monitors: Vec<bloodtray.win.Monitor> = [],
     monitor: str = "",
     view: str = "picture",
     channel: str = "all",
@@ -172,8 +172,8 @@ priv struct Colors {
 priv const COLOR_CHECK_NS: u64 = 3_000_000_000
 
 /// Puts the filter over the screen, unless it is there.
-priv fn put_filter(mut s: Colors, device: str, filter: Vec<f64>) -> bool needs { traylit.win.ScreenSys } {
-    if !traylit.win.color_effect([x.to_f32() for x in filter]) {
+priv fn put_filter(mut s: Colors, device: str, filter: Vec<f64>) -> bool needs { bloodtray.win.ScreenSys } {
+    if !bloodtray.win.color_effect([x.to_f32() for x in filter]) {
         return false
     }
     s.filter = filter.clone()
@@ -181,18 +181,18 @@ priv fn put_filter(mut s: Colors, device: str, filter: Vec<f64>) -> bool needs {
     true
 }
 
-priv fn drop_filter(mut s: Colors, device: str) needs { traylit.win.ScreenSys } {
-    if s.filtered == device && !device.is_empty() && traylit.win.color_effect([x.to_f32() for x in saturation_filter(0)]) {
+priv fn drop_filter(mut s: Colors, device: str) needs { bloodtray.win.ScreenSys } {
+    if s.filtered == device && !device.is_empty() && bloodtray.win.color_effect([x.to_f32() for x in saturation_filter(0)]) {
         s.filter = []
         s.filtered = ""
     }
 }
 
-priv fn put_color(mut s: Colors, device: str, c: Color) -> Option<ColorFault> needs { traylit.win.NvidiaSys, traylit.win.ScreenSys } {
+priv fn put_color(mut s: Colors, device: str, c: Color) -> Option<ColorFault> needs { bloodtray.win.NvidiaSys, bloodtray.win.ScreenSys } {
     let single = s.monitors.len() == 1
-    let taken = traylit.win.set_gamma_ramp(device, ramp_of(c))
+    let taken = bloodtray.win.set_gamma_ramp(device, ramp_of(c))
     let instead = !taken && !is_straight(c)
-    if instead && traylit.win.gamma_ramp(device).is_some() {
+    if instead && bloodtray.win.gamma_ramp(device).is_some() {
         return .Some(.Range)
     }
     // The filter lies over every monitor, so it never stands in for just one of them.
@@ -206,20 +206,20 @@ priv fn put_color(mut s: Colors, device: str, c: Color) -> Option<ColorFault> ne
     } else {
         drop_filter(mut s, device)
     }
-    if traylit.win.vibrance(device).is_some() && !traylit.win.set_vibrance(device, c.vibrance) {
+    if bloodtray.win.vibrance(device).is_some() && !bloodtray.win.set_vibrance(device, c.vibrance) {
         return .Some(.Driver)
     }
     .None
 }
 
 /// Whether the monitor still shows this colour. A game, or the lock screen, resets the curves.
-priv fn still_shows(s: Colors, device: str, c: Color) -> bool needs { traylit.win.NvidiaSys, traylit.win.ScreenSys } {
-    if c.vibrance != 50 && traylit.win.vibrance(device) is .Some(now) && now != c.vibrance {
+priv fn still_shows(s: Colors, device: str, c: Color) -> bool needs { bloodtray.win.NvidiaSys, bloodtray.win.ScreenSys } {
+    if c.vibrance != 50 && bloodtray.win.vibrance(device) is .Some(now) && now != c.vibrance {
         return false
     }
     let filtered = s.filtered == device
     let wants = s.monitors.len() == 1 && c.saturation != 0
-    if traylit.win.gamma_ramp(device) is .Some(ramp) {
+    if bloodtray.win.gamma_ramp(device) is .Some(ramp) {
         let mine = ramp_of(c)
         for i in 0u64..768 {
             let (a, b) = (ramp[i].to_i64(), mine[i].to_i64())
@@ -233,11 +233,11 @@ priv fn still_shows(s: Colors, device: str, c: Color) -> bool needs { traylit.wi
 }
 
 /// Brings back what something else has changed.
-priv fn keep_colors(mut s: Colors) needs { traylit.win.NvidiaSys, traylit.win.ScreenSys } {
+priv fn keep_colors(mut s: Colors) needs { bloodtray.win.NvidiaSys, bloodtray.win.ScreenSys } {
     if s.kept.len() == 0 && s.filtered.is_empty() {
         return
     }
-    s.monitors = traylit.win.monitors()
+    s.monitors = bloodtray.win.monitors()
     if !s.filtered.is_empty() && (s.monitors.len() != 1 || s.monitors[0].name != s.filtered) {
         let device = s.filtered.clone()
         drop_filter(mut s, device)
@@ -251,12 +251,12 @@ priv fn keep_colors(mut s: Colors) needs { traylit.win.NvidiaSys, traylit.win.Sc
     }
 }
 
-priv fn color_now(s: Colors) -> Color needs { traylit.win.NvidiaSys, traylit.win.ScreenSys } {
-    s.kept.get(s.monitor) ?? Color { vibrance: traylit.win.vibrance(s.monitor) ?? 50 }
+priv fn color_now(s: Colors) -> Color needs { bloodtray.win.NvidiaSys, bloodtray.win.ScreenSys } {
+    s.kept.get(s.monitor) ?? Color { vibrance: bloodtray.win.vibrance(s.monitor) ?? 50 }
 }
 
 /// Changes the colour of the open monitor, and keeps it if Windows takes it.
-priv fn change_color(mut s: Colors, places: Places, c: Color) needs { std.sys.Fs, traylit.win.NvidiaSys, traylit.win.ScreenSys } {
+priv fn change_color(mut s: Colors, places: Places, c: Color) needs { std.sys.Fs, bloodtray.win.NvidiaSys, bloodtray.win.ScreenSys } {
     let before = color_now(s)
     let device = s.monitor.clone()
     s.fault = put_color(mut s, device, c)
@@ -334,7 +334,7 @@ priv fn fitting(s: Colors, c: Color) -> Color {
     out
 }
 
-pub fn run_display(places: Places) needs { Desk, std.sys.Fs, traylit.win.NvidiaSys, traylit.win.ScreenSys, traylit.win.WinSys } {
+pub fn run_display(places: Places) needs { Desk, std.sys.Fs, bloodtray.win.NvidiaSys, bloodtray.win.ScreenSys, bloodtray.win.WinSys } {
     let notes = load_notes(places, "display")
     let s = Colors { kept: noted<Map<str, Color>>(notes, "kept") ?? Map.new(), saved: noted<Map<str, Color>>(notes, "saved") ?? Map.new() }
     if !places.still {
@@ -357,21 +357,21 @@ pub fn run_display(places: Places) needs { Desk, std.sys.Fs, traylit.win.NvidiaS
     }
 }
 
-priv fn hear_colors(mut s: Colors, places: Places, key: str, value: str) needs { std.sys.Fs, traylit.win.NvidiaSys, traylit.win.ScreenSys, traylit.win.WinSys } {
+priv fn hear_colors(mut s: Colors, places: Places, key: str, value: str) needs { std.sys.Fs, bloodtray.win.NvidiaSys, bloodtray.win.ScreenSys, bloodtray.win.WinSys } {
     let sure = std.mem.replace(mut s.sure, "")
     match key {
         "open" => {
             s.en = value == "en"
-            s.monitors = traylit.win.monitors()
+            s.monitors = bloodtray.win.monitors()
             if s.monitors.find_index({ m => m.name == s.monitor }).is_none() {
                 s.monitor = if s.monitors.is_empty() { "" } else { s.monitors[0].name.clone() }
                 s.undo = .None
             }
-            s.vivid = traylit.win.vibrance(s.monitor).is_some()
+            s.vivid = bloodtray.win.vibrance(s.monitor).is_some()
         }
         "monitor" => {
             s.monitor = value.clone()
-            s.vivid = traylit.win.vibrance(s.monitor).is_some()
+            s.vivid = bloodtray.win.vibrance(s.monitor).is_some()
             s.undo = .None
             s.fault = .None
             s.said = ""
@@ -422,7 +422,7 @@ priv fn hear_colors(mut s: Colors, places: Places, key: str, value: str) needs {
         // Windows asks for an administrator, and takes it up after the next start.
         "range" => {
             let reg = join(places.programs.system_dir, "reg.exe")
-            if traylit.win.shell_as_admin(reg, r#"add "HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\ICM" /v GdiIcmGammaRange /t REG_DWORD /d 256 /f"#) {
+            if bloodtray.win.shell_as_admin(reg, r#"add "HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\ICM" /v GdiIcmGammaRange /t REG_DWORD /d 256 /f"#) {
                 s.fault = .None
                 s.said = tr(s.en, "Plný rozsah začne platit po restartu Windows.", "The full range works after Windows restarts.")
             }
@@ -513,7 +513,7 @@ priv fn color_rows(s: Colors, c: Color) -> Vec<Row> {
     } else if s.view == "rgb" {
         rows.push(say(tr(en, "Vše mění jen upravenou hodnotu ve všech kanálech. Zobrazené hodnoty vycházejí z červené.", "All links only the adjustment you edit. Values shown are from the red channel."), .Muted))
     } else if s.view == "picture" {
-        rows.push(say(tr(en, "Kladné stíny zesvětlí tmavá místa, záporná světla ztlumí jasné plochy. Traylit barvy obnoví, když je změní hra.", "Raise shadows for dark areas and lower highlights for bright ones. Traylit puts the colours back when a game resets them."), .Muted))
+        rows.push(say(tr(en, "Kladné stíny zesvětlí tmavá místa, záporná světla ztlumí jasné plochy. BloodTray barvy obnoví, když je změní hra.", "Raise shadows for dark areas and lower highlights for bright ones. BloodTray puts the colours back when a game resets them."), .Muted))
     }
     rows
 }

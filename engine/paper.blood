@@ -1,4 +1,4 @@
-namespace traylit.engine
+namespace bloodtray.engine
 
 // Documents & PDF. Windows draws and reads PDF pages. LibreOffice and Ghostscript do the rest, if the
 // user has them.
@@ -20,7 +20,7 @@ pub fn paper_actions(sources: Vec<str>) -> Vec<str> {
 }
 
 /// Does what the option of `job` says with its file, and returns the results in the folder `work`.
-priv fn make_paper(job: Job, work: str, programs: Programs, cancel: std.sync.Shared<std.sync.Atomic<u64>>) -> Vec<str> needs { std.sys.Fs, std.sys.Process, traylit.vision.VisionSys } fails { std.sys.IoError, Error } {
+priv fn make_paper(job: Job, work: str, programs: Programs, cancel: std.sync.Shared<std.sync.Atomic<u64>>) -> Vec<str> needs { std.sys.Fs, std.sys.Process, bloodtray.vision.VisionSys } fails { std.sys.IoError, Error } {
     let extension = extension_of(job.source)
     let stem = result_stem(job.source)
     if !actions_for(extension).contains(job.option) {
@@ -96,7 +96,7 @@ priv fn office_to_pdf(source: str, made: str, work: str, programs: Programs, can
     let .Some(program) = find_program("soffice.exe", programs) else { fail .NeedsOffice }
     let out = join(work, "office")
     std.sys.Fs.make_dir_all(out)?
-    run_program(program, office_args(source, out, join(programs.temp, "traylit-libreoffice")), join(work, LOG_NAME), cancel)?
+    run_program(program, office_args(source, out, join(programs.temp, "bloodtray-libreoffice")), join(work, LOG_NAME), cancel)?
     let results = std.sys.Fs.list(out)?
     if results.is_empty() {
         fail .WrongAction
@@ -123,7 +123,7 @@ priv fn shrink_pdf(source: str, made: str, work: str, programs: Programs, cancel
     std.sys.Fs.rename(small, made)?
 }
 
-priv fn pdf_error(e: traylit.vision.PdfError) -> Error {
+priv fn pdf_error(e: bloodtray.vision.PdfError) -> Error {
     match e {
         .NoLanguage => .NoOcrLanguage,
         .CannotOpen | .Failed => .PdfUnreadable,
@@ -131,9 +131,9 @@ priv fn pdf_error(e: traylit.vision.PdfError) -> Error {
 }
 
 /// Draws or reads the pages of the PDF of `job` into the folder `made`.
-priv fn read_paper(job: Job, made: str) needs { std.sys.Fs, traylit.vision.VisionSys } fails { std.sys.IoError, Error } {
+priv fn read_paper(job: Job, made: str) needs { std.sys.Fs, bloodtray.vision.VisionSys } fails { std.sys.IoError, Error } {
     let stem = result_stem(job.source)
-    let opened = try traylit.vision.open_pdf(job.source)
+    let opened = try bloodtray.vision.open_pdf(job.source)
     let pdf = match move opened {
         .Ok(pdf) => move pdf,
         .Err(e) => fail pdf_error(e),

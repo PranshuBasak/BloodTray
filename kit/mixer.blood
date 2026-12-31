@@ -1,4 +1,4 @@
-namespace traylit.kit
+namespace bloodtray.kit
 
 // The volume of every program. Windows itself goes up to 100 %; what is above that this app adds, by
 // playing the sound of the program once more on the same output.
@@ -6,7 +6,7 @@ namespace traylit.kit
 priv struct Voice {
     process: u32,
     name: str,
-    volume: traylit.win.Volume,
+    volume: bloodtray.win.Volume,
     active: bool,
     system: bool,
 }
@@ -62,7 +62,7 @@ priv fn lifted(samples: Vec<f32>, percent: i64) -> Vec<f32> {
 }
 
 /// The programs by their names, each once, with what all its sounds have in common.
-priv fn voices_of(list: Vec<traylit.win.Playing>, running: Vec<(u32, u32, str)>, en: bool) -> Vec<Voice> {
+priv fn voices_of(list: Vec<bloodtray.win.Playing>, running: Vec<(u32, u32, str)>, en: bool) -> Vec<Voice> {
     let out: Vec<Voice> = []
     for one in list {
         let same = out.find_index { v => v.process == one.process }
@@ -87,22 +87,22 @@ priv fn voices_of(list: Vec<traylit.win.Playing>, running: Vec<(u32, u32, str)>,
     out
 }
 
-priv fn read_mixer(mut s: Mixer, set: Option<(u32, traylit.win.Volume)>) needs { traylit.win.ComSys, traylit.win.ScreenSys, traylit.win.SoundSys } {
-    s.voices = voices_of(traylit.win.playing(s.output, set), traylit.win.processes(), s.en)
+priv fn read_mixer(mut s: Mixer, set: Option<(u32, bloodtray.win.Volume)>) needs { bloodtray.win.ComSys, bloodtray.win.ScreenSys, bloodtray.win.SoundSys } {
+    s.voices = voices_of(bloodtray.win.playing(s.output, set), bloodtray.win.processes(), s.en)
 }
 
-priv fn drop_lift(mut s: Mixer, process: u32) needs { traylit.win.ComSys, traylit.win.SoundSys } {
+priv fn drop_lift(mut s: Mixer, process: u32) needs { bloodtray.win.ComSys, bloodtray.win.SoundSys } {
     if s.lifts.find_index({ one => one.process == process }) is .Some(i) && s.lifts.try_remove(i) is .Some(lift) {
         lift.wire.tap.clone().close()
         lift.wire.player.clone().close()
     }
 }
 
-priv fn set_volume(mut s: Mixer, process: u32, percent: i64) needs { std.sys.Clock, traylit.win.ComSys, traylit.win.ScreenSys, traylit.win.SoundSys } {
+priv fn set_volume(mut s: Mixer, process: u32, percent: i64) needs { std.sys.Clock, bloodtray.win.ComSys, bloodtray.win.ScreenSys, bloodtray.win.SoundSys } {
     s.fault = .None
     let .Some(at) = s.voices.find_index({ v => v.process == process }) else { return }
     let muted = s.voices[at].volume.muted
-    read_mixer(mut s, .Some((process, traylit.win.Volume { level: std.num.min(percent, 100), muted })))
+    read_mixer(mut s, .Some((process, bloodtray.win.Volume { level: std.num.min(percent, 100), muted })))
     if percent <= 100 || muted {
         drop_lift(mut s, process)
         return
@@ -111,7 +111,7 @@ priv fn set_volume(mut s: Mixer, process: u32, percent: i64) needs { std.sys.Clo
         s.lifts[i].percent = percent
         return
     }
-    let running = traylit.win.processes()
+    let running = bloodtray.win.processes()
     for one in s.lifts {
         if belongs_to(running, one.process, process) || belongs_to(running, process, one.process) {
             s.fault = .Some(.Overlap)
@@ -119,7 +119,7 @@ priv fn set_volume(mut s: Mixer, process: u32, percent: i64) needs { std.sys.Clo
         }
     }
     // What this app itself plays must not come around again.
-    if belongs_to(running, process, traylit.win.own_process()) {
+    if belongs_to(running, process, bloodtray.win.own_process()) {
         s.fault = .Some(.Boost)
         return
     }
@@ -131,7 +131,7 @@ priv fn set_volume(mut s: Mixer, process: u32, percent: i64) needs { std.sys.Clo
 }
 
 /// Plays what the louder programs have played since.
-priv fn play_lifts(mut s: Mixer) needs { std.sys.Clock, traylit.win.ComSys, traylit.win.ScreenSys, traylit.win.SoundSys } {
+priv fn play_lifts(mut s: Mixer) needs { std.sys.Clock, bloodtray.win.ComSys, bloodtray.win.ScreenSys, bloodtray.win.SoundSys } {
     let now = std.sys.Clock.now()
     let gone: Vec<u32> = []
     for i in 0..s.lifts.len() {
@@ -143,7 +143,7 @@ priv fn play_lifts(mut s: Mixer) needs { std.sys.Clock, traylit.win.ComSys, tray
     if s.lifts.len() > 0 && now - s.lifts[0].looked > SECOND / 5 {
         s.lifts[0].looked = now
         // Somebody turned it down or off in Windows, or the program ended.
-        let list = traylit.win.playing(s.output, .None)
+        let list = bloodtray.win.playing(s.output, .None)
         for one in s.lifts {
             let process = one.process
             let same = [p for p in list if p.process == process]
@@ -161,7 +161,7 @@ priv fn play_lifts(mut s: Mixer) needs { std.sys.Clock, traylit.win.ComSys, tray
     }
 }
 
-pub fn run_mixer(places: Places) needs { Desk, std.sys.Clock, traylit.win.ComSys, traylit.win.ScreenSys, traylit.win.SoundSys } {
+pub fn run_mixer(places: Places) needs { Desk, std.sys.Clock, bloodtray.win.ComSys, bloodtray.win.ScreenSys, bloodtray.win.SoundSys } {
     let s = Mixer {}
     let shown = 0u64
     loop {
@@ -204,12 +204,12 @@ pub fn run_mixer(places: Places) needs { Desk, std.sys.Clock, traylit.win.ComSys
 }
 
 /// A slider or a button of one program: its number follows the word.
-priv fn hear_mixer(mut s: Mixer, key: str, value: str) needs { std.sys.Clock, traylit.win.ComSys, traylit.win.ScreenSys, traylit.win.SoundSys } {
+priv fn hear_mixer(mut s: Mixer, key: str, value: str) needs { std.sys.Clock, bloodtray.win.ComSys, bloodtray.win.ScreenSys, bloodtray.win.SoundSys } {
     if key == "mute" {
         let process = whole(value, 0, 0xFFFF_FFFF).to_u32()
         if s.voices.find_index({ v => v.process == process }) is .Some(i) {
             drop_lift(mut s, process)
-            read_mixer(mut s, .Some((process, traylit.win.Volume { level: s.voices[i].volume.level, muted: !s.voices[i].volume.muted })))
+            read_mixer(mut s, .Some((process, bloodtray.win.Volume { level: s.voices[i].volume.level, muted: !s.voices[i].volume.muted })))
         }
     } else if key.starts_with("volume ") {
         set_volume(mut s, whole("${key[7..]}", 0, 0xFFFF_FFFF).to_u32(), whole(value, 0, 200))
@@ -245,7 +245,7 @@ priv fn mixer_rows(s: Mixer) -> Vec<Row> {
     }
     rows.push(.Switch { key: "all", label: tr(en, "Ukázat i aplikace, které mlčí", "Show apps that are silent too"), on: s.all })
     if !s.lifts.is_empty() {
-        rows.push(say(tr(en, "Nad 100 % zesiluje Traylit, dokud běží.", "Traylit adds what is above 100 % for as long as it runs."), .Muted))
+        rows.push(say(tr(en, "Nad 100 % zesiluje BloodTray, dokud běží.", "BloodTray adds what is above 100 % for as long as it runs."), .Muted))
     }
     rows
 }

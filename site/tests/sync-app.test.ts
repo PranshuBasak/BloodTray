@@ -14,11 +14,11 @@ describe("the tool list comes from the app", () => {
     expect(tools).toHaveLength(103);
   });
 
-  test("60 of them work, in six groups", () => {
+  test("all of them work, in six groups", () => {
     const counts: Record<string, number> = {};
     for (const t of working) counts[t.group] = (counts[t.group] ?? 0) + 1;
-    expect(working).toHaveLength(60);
-    expect(counts).toEqual({ photo: 18, video: 13, audio: 10, utils: 10, text: 6, time: 3 });
+    expect(working).toHaveLength(103);
+    expect(counts).toEqual({ photo: 19, video: 29, audio: 19, utils: 24, text: 9, time: 3 });
   });
 
   test("an image tool is among the images, and the converter of everything is a utility", () => {

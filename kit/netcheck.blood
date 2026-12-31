@@ -1,4 +1,4 @@
-namespace traylit.kit
+namespace bloodtray.kit
 
 // The speed of the internet connection. Windows' curl fetches the closest of several files that are
 // published for this, and sends to the endpoint of Cloudflare's own test. The numbers are QUANT's.

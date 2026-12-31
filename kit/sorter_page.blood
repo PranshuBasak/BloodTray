@@ -1,4 +1,4 @@
-namespace traylit.kit
+namespace bloodtray.kit
 
 @derive(Copy, Eq)
 priv enum SortTab {
@@ -76,7 +76,7 @@ priv fn matching_items(s: Sorter) -> Vec<u64> {
     [i for i in 0..s.items.len() if s.items[i].name.lower().contains(wanted)]
 }
 
-pub fn run_sorter(places: Places) needs { Desk, std.sys.Clock, std.sys.Fs, traylit.vision.VisionSys, traylit.win.WinSys } {
+pub fn run_sorter(places: Places) needs { Desk, std.sys.Clock, std.sys.Fs, bloodtray.vision.VisionSys, bloodtray.win.WinSys } {
     let s = Sorter { settings: load_sorter(places), root: join(places.home, "Desktop") }
     loop {
         match Desk.next(3600 * SECOND) {
@@ -98,7 +98,7 @@ pub fn run_sorter(places: Places) needs { Desk, std.sys.Clock, std.sys.Fs, trayl
     }
 }
 
-priv fn sorter_order(mut s: Sorter, order: Order, places: Places) needs { Desk, std.sys.Clock, std.sys.Fs, traylit.win.WinSys } {
+priv fn sorter_order(mut s: Sorter, order: Order, places: Places) needs { Desk, std.sys.Clock, std.sys.Fs, bloodtray.win.WinSys } {
     let was_sure = std.mem.replace(mut s.sure, "")
     s.note = ""
     s.bad = false

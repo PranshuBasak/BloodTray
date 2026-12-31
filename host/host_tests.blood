@@ -1,4 +1,4 @@
-namespace traylit.host
+namespace bloodtray.host
 
 test "dropped paths come apart at the newlines" {
     let got = decode("drop\t0\t0\t0\tC:\\a b.mp4\nC:\\č.png")
@@ -297,5 +297,24 @@ test "the small steps of a touchpad add up to whole notches" {
         // What is left over of one way does not count for the other.
         assert HostSys.wheel(1, 3, 600) == 4
         assert HostSys.wheel(-1, 3, 600) == -4
+    }
+}
+
+test "the corner of the window comes out of the number the shim packs, also left of the first screen" {
+    assert corner_of((100 << 32) | 40) == .Some((100, 40))
+    assert corner_of((0xFFFFF880 << 32) | 0xFFFFFFF8) == .Some((-1920, -8))
+    assert corner_of(0) == .Some((0, 0))
+    assert corner_of(0x8000000080000000) == .None
+}
+
+test "the command line for the start with Windows is written, read and taken away" {
+    // A key of the tests' own, never the one that Windows reads.
+    let key = r"Software\BloodTrayTest"
+    provide { HostSys } {
+        assert set_autostart_line(key, "") && autostart_line(key).is_none()
+        let line = "\"C:\\Dílna & spol\\BloodTray.exe\" --autostart"
+        assert set_autostart_line(key, line)
+        assert autostart_line(key) == .Some(line)
+        assert set_autostart_line(key, "") && autostart_line(key).is_none()
     }
 }

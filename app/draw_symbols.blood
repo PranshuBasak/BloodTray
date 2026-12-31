@@ -1,4 +1,4 @@
-namespace traylit.app
+namespace bloodtray.app
 
 // The symbol library: a search, the groups and a button for every symbol found.
 
@@ -99,7 +99,7 @@ priv fn draw_symbols(s: State, mut v: ui.View<Msg>, compact: bool, width: f32) {
     }
     draw_symbol_groups(s, mut v, width)
     let small = text_style(mut v, regular(SMALL_SIZE), muted())
-    let fresh = text_style(mut v, regular(SMALL_SIZE), accent())
+    let fresh = text_style(mut v, regular(SMALL_SIZE), good())
     v.row("count", ui.Box { gap: 8.0 }) { mut v =>
         v.text("words", count_words(s.form.found.len(), en), small)
         if s.copied is .Some(copied) && !copied.text.is_empty() {

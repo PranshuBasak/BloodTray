@@ -1,10 +1,10 @@
-namespace traylit.app
+namespace bloodtray.app
 
 // The program: it wires the window, the Windows shim and the worker to `update` and `draw`. What
 // there is to choose is chosen in the files beside this one, where it is tested.
 
 /// The window's title, and the tray icon's tooltip.
-priv const TITLE: str = "Traylit"
+priv const TITLE: str = "BloodTray"
 
 /// Ctrl and Alt, and F11: the hotkey that shows the window.
 priv const HOTKEY_MODS: u32 = 3
@@ -30,6 +30,7 @@ priv struct Program {
     priv state: State,
     priv driver: Driver,
     priv watched: Watched = Watched {},
+    priv cornered: Cornered = Cornered {},
     /// What the uploaded picture of a photo tool was made from.
     priv looked: Option<LookKey> = .None,
     /// What the icons are drawn from, and the tool whose page icon is uploaded.
@@ -47,14 +48,14 @@ priv struct Program {
 
 pub fn main() -> u8 {
     // The driver of NVIDIA is called through addresses that it gives itself, which only `Unsafe` allows.
-    provide { std.Unsafe } { provide { ui.WindowHost, traylit.host.HostSys, traylit.vision.VisionSys, traylit.win.ComSys, traylit.win.DivertSys, traylit.win.NvidiaSys, traylit.win.SoundSys, traylit.win.ScreenSys, traylit.win.WinSys, std.sys.Host, std.tasks.PoolTasks } {
+    provide { std.Unsafe } { provide { ui.WindowHost, bloodtray.host.HostSys, bloodtray.vision.VisionSys, bloodtray.win.ComSys, bloodtray.win.DivertSys, bloodtray.win.NvidiaSys, bloodtray.win.SoundSys, bloodtray.win.ScreenSys, bloodtray.win.WinSys, std.sys.Host, std.tasks.PoolTasks } {
         let args = std.os.args()
-        if traylit.engine.is_work(args) {
+        if bloodtray.engine.is_work(args) {
             // A child of this app that works on one file, and has no window.
-            traylit.engine.work(args)
-        } else if traylit.kit.is_shaper(args) {
+            bloodtray.engine.work(args)
+        } else if bloodtray.kit.is_shaper(args) {
             // A child as an administrator that slows the network down, without a window too.
-            traylit.kit.shape(args)
+            bloodtray.kit.shape(args)
         } else {
             launch(render_only(args), args)
         }
@@ -63,61 +64,73 @@ pub fn main() -> u8 {
 
 /// Starts the app and runs it to its end. `render` is a run that only saves a picture: it is not
 /// an instance of the app, so it takes no tray icon and writes no settings.
-priv fn launch(render: bool, args: Vec<str>) -> u8 needs { ui.WindowHost, traylit.host.HostSys, traylit.vision.VisionSys, traylit.win.ComSys, traylit.win.NvidiaSys, traylit.win.SoundSys, traylit.win.ScreenSys, traylit.win.WinSys, std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Process, std.sys.Random, std.sys.Stdio, std.tasks.Tasks } {
+priv fn launch(render: bool, args: Vec<str>) -> u8 needs { ui.WindowHost, bloodtray.host.HostSys, bloodtray.vision.VisionSys, bloodtray.win.ComSys, bloodtray.win.NvidiaSys, bloodtray.win.SoundSys, bloodtray.win.ScreenSys, bloodtray.win.WinSys, std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Process, std.sys.Random, std.sys.Stdio, std.tasks.Tasks } {
     // Before anything that touches the settings.
-    if !render && !traylit.host.first_instance() {
+    if !render && !bloodtray.host.first_instance() {
         return 0
     }
     // At once, so that a second copy finds this one.
-    let tray = !render && traylit.host.start(TITLE)
+    let tray = !render && bloodtray.host.start(TITLE)
     let places = folders(
-        traylit.host.known_folder(.AppData),
-        traylit.host.known_folder(.Downloads),
+        bloodtray.host.known_folder(.AppData),
+        bloodtray.host.known_folder(.Downloads),
         std.sys.Env.var("USERPROFILE"),
     )
-    let prefs = load_settings(places, english_for(traylit.host.display_language()))
+    if !render {
+        take_over(places)
+    }
+    let prefs = load_settings(places, english_for(bloodtray.host.display_language()))
     let program_path = (try std.sys.Process.self_path()).ok() ?? ""
     let beside = program_folder()
     let assets = try {
         load_assets(inside(beside, "assets"))?
     } catch {
         Unreadable { path } => {
-            traylit.host.stop()
+            bloodtray.host.stop()
             complain(unreadable_message(path, prefs.en), render)
             return 1
         },
     }
     if !render {
-        traylit.host.tray_menu(tray_items(prefs.en))
+        bloodtray.host.tray_menu(tray_items(prefs.en))
         // Another program may have the keys; the tray icon and a second start still show the window.
-        let _ = traylit.host.hotkey(SHOW_HOTKEY, HOTKEY_MODS, VK_F11)
+        let _ = bloodtray.host.hotkey(SHOW_HOTKEY, HOTKEY_MODS, VK_F11)
     }
     let bitmaps = load_icons(assets.icons, ICON_SIDE, icon_wishes(assets.english))
     let pictured = pictured_page(args, assets.english)
     let state = State.new(if pictured.is_some() { picture_prefs() } else { move prefs }, assets.english.clone(), assets.czech.clone(), tray)
-    state.default_folder = places.results.clone()
-    state.origin = traylit.core.Origin { version: assets.origin.version.clone(), repo: assets.origin.repo.clone() }
+    state.default_folder = if render { places.results.clone() } else { results_home(places) }
+    state.origin = bloodtray.core.Origin { version: assets.origin.version.clone(), repo: assets.origin.repo.clone() }
+    if !render {
+        state.program = program_path.clone()
+        state.autostart = keep_autostart(program_path)
+        // Without a tray icon there would be no way to a hidden window.
+        state.visible = !(tray && started_by_windows(args))
+        bloodtray.host.prepare_window(state.prefs.corner, !state.visible)
+    }
     match pictured {
         // Nothing it asks for is needed for a picture.
-        .Some(.Tool(tool)) => { let _ = open_tool(mut state, tool) }
+        .Some(.Tool(tool)) => {
+            let _ = open_tool(mut state, tool)
+        }
         .Some(.Images) => { state.category = IMAGES }
         .None => {}
     }
     let program = Program { driver: new_driver(state.prefs), state: move state, drawings: assets.icons.clone(), still: pictured.is_some(), given: option_of(args, "--with") }
 
     let orders = std.sync.Channel.new<JobOrder>(0)
-    let ended = std.sync.Channel.new<Outcome>(0)
+    let ended = std.sync.Channel.new<JobNews>(0)
     let loads = std.sync.Channel.new<LoadOrder>(0)
     let loaded = std.sync.Channel.new<Loaded>(0)
     // A line to each of the tools that run in a task of their own, in the order of `kit_tools`.
-    let names = traylit.kit.kit_tools()
-    let kits: Vec<std.sync.Channel<traylit.kit.Order>> = []
+    let names = bloodtray.kit.kit_tools()
+    let kits: Vec<std.sync.Channel<bloodtray.kit.Order>> = []
     for _ in names {
-        kits.push(std.sync.Channel.new<traylit.kit.Order>(0))
+        kits.push(std.sync.Channel.new<bloodtray.kit.Order>(0))
     }
-    let told_by_kits = std.sync.Channel.new<(str, traylit.kit.News)>(0)
+    let told_by_kits = std.sync.Channel.new<(str, bloodtray.kit.News)>(0)
     let cancel: std.sync.Shared<std.sync.Atomic<u64>> = std.sync.Shared.new_atomic<u64>(0)
-    let programs = traylit.engine.Programs {
+    let programs = bloodtray.engine.Programs {
         tools_dir: inside(beside, "tools"),
         worker: program_path,
         models_dir: inside(beside, "models"),
@@ -126,25 +139,27 @@ priv fn launch(render: bool, args: Vec<str>) -> u8 needs { ui.WindowHost, trayli
         path: whole_folders(std.sys.Env.var("PATH") ?? ""),
         roots: whole_folders("${std.sys.Env.var("ProgramFiles") ?? ""};${std.sys.Env.var("ProgramFiles(x86)") ?? ""}"),
         temp: std.sys.temp_dir(),
+        env: environment(),
     }
     // A picture is taken without touching anything.
     let tidied = if render { "" } else { results_folder(program.state) }
     let quit: std.sync.Shared<std.sync.Atomic<u64>> = std.sync.Shared.new_atomic<u64>(0)
     let places_of_loader = LoadPlaces {
-        programs: traylit.engine.Programs {
+        programs: bloodtray.engine.Programs {
             tools_dir: programs.tools_dir.clone(),
             system_dir: programs.system_dir.clone(),
             downloads_dir: programs.downloads_dir.clone(),
         },
-        thumbs: inside(if places.data.is_empty() { programs.temp.clone() } else { places.data.clone() }, "thumbs"),
+        // A run that only pictures a page leaves the folder of the settings alone.
+        thumbs: if render { inside(programs.temp, "bloodtray-picture") } else { inside(if places.data.is_empty() { programs.temp.clone() } else { places.data.clone() }, "thumbs") },
     }
     let folders: Map<str, str> = Map.new()
-    for name in traylit.kit.folder_names() {
+    for name in bloodtray.kit.folder_names() {
         if std.sys.Env.var(name) is .Some(path) {
             folders.insert(name.clone(), path.clone())
         }
     }
-    let places_of_kits = traylit.kit.Places {
+    let places_of_kits = bloodtray.kit.Places {
         programs: programs.clone(),
         data: places.data.clone(),
         results: results_folder(program.state),
@@ -164,7 +179,7 @@ priv fn launch(render: bool, args: Vec<str>) -> u8 needs { ui.WindowHost, trayli
         let loader = fork { load(loads, loaded, places_of_loader, quit) }
         let helpers: Vec<std.tasks.Task<(), std.tasks.NoError>> = []
         for i in 0..names.len() {
-            helpers.push(fork { traylit.kit.run_tool(names[i], places_of_kits, kits[i], told_by_kits) })
+            helpers.push(fork { bloodtray.kit.run_tool(names[i], places_of_kits, kits[i], told_by_kits) })
         }
         let status = show(mut program, render, places.data, bitmaps, assets.mark, orders, ended, loads, loaded, kits, told_by_kits, cancel)
         stop_worker(orders, cancel)
@@ -186,7 +201,7 @@ priv fn launch(render: bool, args: Vec<str>) -> u8 needs { ui.WindowHost, trayli
         status
     }
     // After the save, as this lets an ending session go on.
-    traylit.host.stop()
+    bloodtray.host.stop()
     if status == NO_WINDOW {
         complain(window_failed_message(program.state.prefs.en), render)
     }
@@ -203,16 +218,28 @@ priv fn launch(render: bool, args: Vec<str>) -> u8 needs { ui.WindowHost, trayli
     status
 }
 
+/// Whether Windows starts BloodTray at sign-in. An entry whose program is gone, as after the folder was
+/// moved, is given this one.
+priv fn keep_autostart(program: str) -> bool needs { bloodtray.host.HostSys, std.sys.Fs } {
+    let .Some(line) = bloodtray.host.autostart_line(bloodtray.host.RUN_KEY) else { return false }
+    let there = autostart_program(line)
+    let gone = there.is_empty() || (try std.sys.Fs.exists(there)).ok() == .Some(false)
+    if gone && !program.is_empty() {
+        let _ = bloodtray.host.set_autostart_line(bloodtray.host.RUN_KEY, autostart_command(program))
+    }
+    true
+}
+
 /// Says why the app cannot run: on stderr and, unless this run only renders, in a message box.
-priv fn complain(words: str, render: bool) needs { traylit.host.HostSys, std.sys.Stdio } {
+priv fn complain(words: str, render: bool) needs { bloodtray.host.HostSys, std.sys.Stdio } {
     std.sys.Stdio.eprintln(words)
     if !render {
-        traylit.host.alert(words)
+        bloodtray.host.alert(words)
     }
 }
 
 /// The window, from its opening until the app is to quit.
-priv fn show(mut p: Program, render: bool, data: str, bitmaps: Vec<IconBitmap>, mark: Vec<u8>, orders: std.sync.Channel<JobOrder>, ended: std.sync.Channel<Outcome>, loads: std.sync.Channel<LoadOrder>, loaded: std.sync.Channel<Loaded>, kits: Vec<std.sync.Channel<traylit.kit.Order>>, news_of_kits: std.sync.Channel<(str, traylit.kit.News)>, cancel: std.sync.Shared<std.sync.Atomic<u64>>) -> u8 needs { ui.WindowHost, traylit.host.HostSys, std.sys.Clock, std.sys.Fs, std.sys.Random, std.sys.Process } {
+priv fn show(mut p: Program, render: bool, data: str, bitmaps: Vec<IconBitmap>, mark: Vec<u8>, orders: std.sync.Channel<JobOrder>, ended: std.sync.Channel<JobNews>, loads: std.sync.Channel<LoadOrder>, loaded: std.sync.Channel<Loaded>, kits: Vec<std.sync.Channel<bloodtray.kit.Order>>, news_of_kits: std.sync.Channel<(str, bloodtray.kit.News)>, cancel: std.sync.Shared<std.sync.Atomic<u64>>) -> u8 needs { ui.WindowHost, bloodtray.host.HostSys, std.sys.Clock, std.sys.Fs, std.sys.Random, std.sys.Process } {
     let runner = ui.app.Runner.open<ui.app.Main, Msg>()
     defer runner.close()
     runner.set_quit_policy(.Explicit)
@@ -229,12 +256,12 @@ priv fn show(mut p: Program, render: bool, data: str, bitmaps: Vec<IconBitmap>, 
         let .Some(info) = runner.window(ui.app.MAIN) else { return NO_WINDOW }
         p.window = runner.window_handle(ui.app.MAIN)
         if !adopted {
-            adopted = traylit.host.adopt(TITLE)
+            adopted = bloodtray.host.adopt(TITLE)
         }
         // The most size first: the size that is due may be above the one of the layout left.
-        traylit.host.limit_window(most_size(p.state.prefs), maximizable(p.state.prefs))
+        bloodtray.host.limit_window(most_size(p.state.prefs), maximizable(p.state.prefs))
         if due_resize(mut p.driver) is .Some(size) {
-            traylit.host.resize_window(size.0, size.1)
+            bloodtray.host.resize_window(size.0, size.1)
         }
         if !dressed {
             dressed = true
@@ -296,7 +323,7 @@ priv fn show(mut p: Program, render: bool, data: str, bitmaps: Vec<IconBitmap>, 
             news.push(.Library(.Refresh))
         }
         loop {
-            let event = traylit.host.next_event()
+            let event = bloodtray.host.next_event()
             let .Some(event) = event else { break }
             news.push(.Host(event.clone()))
         }
@@ -310,10 +337,17 @@ priv fn show(mut p: Program, render: bool, data: str, bitmaps: Vec<IconBitmap>, 
             let .Ok(came) = came else { break }
             news.push(.KitNews(came.0.clone(), came.1.clone()))
         }
-        news.append_move(watch_window(mut p.watched, mut p.state, traylit.host.window_shape(), std.sys.Clock.now()))
+        news.append_move(watch_window(mut p.watched, mut p.state, bloodtray.host.window_shape(), std.sys.Clock.now()))
         if !render {
+            if watch_corner(mut p.cornered, bloodtray.host.window_corner(), std.sys.Clock.now()) is .Some(moved) {
+                news.push(moved.clone())
+            }
             // The icon can come after the start.
-            p.state.tray = traylit.host.has_tray()
+            p.state.tray = bloodtray.host.has_tray()
+            if fresh_tray(mut p.state) is .Some((tip, items)) {
+                let _ = bloodtray.host.set_tip(tip)
+                bloodtray.host.tray_menu(items)
+            }
             if update_due(mut p.driver, p.state, std.sys.Clock.now()) {
                 news.push(.CheckUpdate(false))
             }
@@ -410,8 +444,8 @@ priv fn declare(p: Program, mut sh: ui.app.Shell<ui.app.Main, Msg>) {
     let (width, height) = first_size(p.state.prefs)
     let (least_width, least_height) = least_size(p.state.prefs)
     let kind: ui.app.WindowKind = .Standard {
-        initial_size: ui.app.Size { w: width, h: height },
-        min: .Some(ui.app.Size { w: least_width, h: least_height }),
+        initial_size: ui.Size { w: width, h: height },
+        min: .Some(ui.Size { w: least_width, h: least_height }),
         // Never `.Hide`, nor `visible: false`: a window the library hid comes back unpainted.
         close: .Ask,
     }
@@ -423,16 +457,16 @@ priv fn declare(p: Program, mut sh: ui.app.Shell<ui.app.Main, Msg>) {
 }
 
 /// Handles one message, and what it leaves for the window's commands.
-priv fn hear(mut p: Program, move msg: Msg, mut commands: ui.Cmds<Msg>, orders: std.sync.Channel<JobOrder>, loads: std.sync.Channel<LoadOrder>, kits: Vec<std.sync.Channel<traylit.kit.Order>>, cancel: std.sync.Shared<std.sync.Atomic<u64>>) needs { ui.WindowHost, traylit.host.HostSys, std.sys.Clock, std.sys.Fs, std.sys.Random, std.sys.Process } {
+priv fn hear(mut p: Program, move msg: Msg, mut commands: ui.Cmds<Msg>, orders: std.sync.Channel<JobOrder>, loads: std.sync.Channel<LoadOrder>, kits: Vec<std.sync.Channel<bloodtray.kit.Order>>, cancel: std.sync.Shared<std.sync.Atomic<u64>>) needs { ui.WindowHost, bloodtray.host.HostSys, std.sys.Clock, std.sys.Fs, std.sys.Random, std.sys.Process } {
     let window = p.window
-    p.state.held = traylit.host.held_keys()
+    p.state.held = bloodtray.host.held_keys()
     serve(mut p.driver, mut p.state, move msg, { act => outside(act, window, orders, loads, kits, cancel) })
     let _ = show_look(mut p)
     show_page_icon(mut p)
     if p.driver.quit {
         // At once: the window and the worker take a while to go, and a second start must not be
         // told to show a copy that will not.
-        traylit.host.leaving()
+        bloodtray.host.leaving()
         commands.quit()
     }
     if p.driver.focus_search {
@@ -445,37 +479,38 @@ priv fn hear(mut p: Program, move msg: Msg, mut commands: ui.Cmds<Msg>, orders: 
 }
 
 /// Does what `serve` asks of the outside.
-priv fn outside(act: Act, window: u64, orders: std.sync.Channel<JobOrder>, loads: std.sync.Channel<LoadOrder>, kits: Vec<std.sync.Channel<traylit.kit.Order>>, cancel: std.sync.Shared<std.sync.Atomic<u64>>) -> Answer needs { ui.WindowHost, traylit.host.HostSys, std.sys.Process } {
+priv fn outside(act: Act, window: u64, orders: std.sync.Channel<JobOrder>, loads: std.sync.Channel<LoadOrder>, kits: Vec<std.sync.Channel<bloodtray.kit.Order>>, cancel: std.sync.Shared<std.sync.Atomic<u64>>) -> Answer needs { ui.WindowHost, bloodtray.host.HostSys, std.sys.Process } {
     match act {
-        .Copy(text) => answered(traylit.host.copy_text(text)),
+        .Copy(text) => answered(bloodtray.host.copy_text(text)),
         // What `ui.Window.clipboard_read` calls; a message handler has no `ui.Window`.
         .ReadClipboard => .Text(ui.engine.host_clipboard_read(window) ?? ""),
         .ShowWindow(on) => {
-            traylit.host.show_window(on)
+            bloodtray.host.show_window(on)
             .Done
         }
         .TrayMenu(items) => {
-            traylit.host.tray_menu(items)
+            bloodtray.host.tray_menu(items)
             .Done
         }
-        .OpenFolder(path) => answered(traylit.host.open_folder(path)),
-        .Reveal(path) => answered(traylit.host.reveal(path)),
-        .PickFiles(all_files, many) => answered(traylit.host.pick_files("", [], many, all_files)),
-        .PickFolder(start) => answered(traylit.host.pick_folder("", start)),
+        .OpenFolder(path) => answered(bloodtray.host.open_folder(path)),
+        .Reveal(path) => answered(bloodtray.host.reveal(path)),
+        .PickFiles(all_files, many) => answered(bloodtray.host.pick_files("", [], many, all_files)),
+        .PickFolder(start) => answered(bloodtray.host.pick_folder("", start)),
         .StartJob(order) => answered(hand_over(orders, cancel, order.clone())),
         .Load(order) => answered(loads.try_send(order.clone()) is .Ok(_)),
-        .CopyFiles(paths) => answered(traylit.host.copy_files(paths)),
-        .OpenFile(path) => answered(traylit.host.open_file(path)),
-        .RunSetup(setup) => answered(traylit.engine.start_setup(setup, program_folder())),
+        .CopyFiles(paths) => answered(bloodtray.host.copy_files(paths)),
+        .OpenFile(path) => answered(bloodtray.host.open_file(path)),
+        .RunSetup(setup) => answered(bloodtray.engine.start_setup(setup, program_folder())),
         .Kit(id, order) => {
-            let at = traylit.kit.kit_tools().find_index({ name => name == id })
+            let at = bloodtray.kit.kit_tools().find_index({ name => name == id })
             answered(at is .Some(i) && kits[i].try_send(order.clone()) is .Ok(_))
         }
         .CancelJob => {
             ask_to_stop(cancel)
             .Done
         }
-        .Notify(title, text) => answered(traylit.host.notify(title, text)),
+        .Notify(title, text) => answered(bloodtray.host.notify(title, text)),
+        .Autostart(line) => answered(bloodtray.host.set_autostart_line(bloodtray.host.RUN_KEY, line)),
     }
 }
 

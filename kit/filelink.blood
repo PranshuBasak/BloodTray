@@ -1,4 +1,4 @@
-namespace traylit.kit
+namespace bloodtray.kit
 
 // A link that gives one file to one person. The relay ppng.io passes the file on while it is being sent,
 // and keeps nothing: Windows' curl waits there until somebody opens the link.
@@ -175,7 +175,7 @@ priv fn parcel_rows(s: Parcel) -> Vec<Row> {
         } else {
             rows.push(.Presses([press("stop", tr(en, "Ukončit sdílení", "Stop sharing"))]))
         }
-        rows.push(say(tr(en, "Nech Traylit spuštěný. Automatický náhled v chatu může odkaz spotřebovat. Pošli ho bez náhledu.", "Keep Traylit running. Disable chat link previews so they don't use up the link."), .Muted))
+        rows.push(say(tr(en, "Nech BloodTray spuštěný. Automatický náhled v chatu může odkaz spotřebovat. Pošli ho bez náhledu.", "Keep BloodTray running. Disable chat link previews so they don't use up the link."), .Muted))
         return rows
     }
     rows.push(.Drop { label: if s.file.is_empty() { tr(en, "Přetáhni sem soubor, nebo ho vyber", "Drop a file here, or choose one") } else { "$name · ${size_words(s.size)}" }, many: false })
@@ -190,6 +190,6 @@ priv fn parcel_rows(s: Parcel) -> Vec<Row> {
         .Empty => rows.push(say(tr(en, "Vyber neprázdný soubor.", "Choose a non-empty file."), .Bad)),
         .Failed => rows.push(say(tr(en, "Přenos se nezdařil. Zkontroluj připojení a vytvoř nový odkaz.", "Transfer failed. Check your connection and create a new link."), .Bad)),
     }
-    rows.push(say(tr(en, "Nech Traylit spuštěný. Příjemce má 30 minut na zahájení stahování.", "Keep Traylit running. The recipient has 30 minutes to start downloading."), .Muted))
+    rows.push(say(tr(en, "Nech BloodTray spuštěný. Příjemce má 30 minut na zahájení stahování.", "Keep BloodTray running. The recipient has 30 minutes to start downloading."), .Muted))
     rows
 }

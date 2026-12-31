@@ -1,10 +1,10 @@
-namespace traylit.kit
+namespace bloodtray.kit
 
 // Sound for recordings: what the computer plays and what the microphone hears, in step with the clock.
 
 /// Pairs of samples that wait to be used, and how many were used already.
 priv struct Line {
-    tap: Option<traylit.win.Tap> = .None,
+    tap: Option<bloodtray.win.Tap> = .None,
     waiting: Vec<f32> = [],
     gain: f32 = 1.0,
 }
@@ -64,16 +64,16 @@ priv fn mixed_lines(mut lines: Vec<Line>, count: u64) -> Vec<f32> {
     out
 }
 
-priv fn start_feed(output: Option<str>, mic: Option<str>, output_gain: f32, mic_gain: f32) -> Feed needs { std.sys.Clock, traylit.win.ComSys, traylit.win.SoundSys } {
+priv fn start_feed(output: Option<str>, mic: Option<str>, output_gain: f32, mic_gain: f32) -> Feed needs { std.sys.Clock, bloodtray.win.ComSys, bloodtray.win.SoundSys } {
     let lines: Vec<Line> = []
     let lost = false
     if output is .Some(id) {
-        let tap = traylit.win.open_tap(.Output(id.clone()))
+        let tap = bloodtray.win.open_tap(.Output(id.clone()))
         lost = lost || tap.is_none()
         lines.push(Line { tap, gain: output_gain })
     }
     if mic is .Some(id) {
-        let tap = traylit.win.open_tap(.Microphone(id.clone()))
+        let tap = bloodtray.win.open_tap(.Microphone(id.clone()))
         lost = lost || tap.is_none()
         lines.push(Line { tap, gain: mic_gain })
     }
@@ -81,7 +81,7 @@ priv fn start_feed(output: Option<str>, mic: Option<str>, output_gain: f32, mic_
 }
 
 /// Begins to count anew, without what has come so far.
-priv fn restart_feed(mut f: Feed) needs { std.sys.Clock, traylit.win.ComSys, traylit.win.SoundSys } {
+priv fn restart_feed(mut f: Feed) needs { std.sys.Clock, bloodtray.win.ComSys, bloodtray.win.SoundSys } {
     for i in 0..f.lines.len() {
         let old: Vec<f32> = []
         if f.lines[i].tap is .Some(tap) {
@@ -94,8 +94,8 @@ priv fn restart_feed(mut f: Feed) needs { std.sys.Clock, traylit.win.ComSys, tra
 }
 
 /// What is due since the last time.
-priv fn next_sound(mut f: Feed) -> Vec<f32> needs { std.sys.Clock, traylit.win.ComSys, traylit.win.SoundSys } {
-    let now = (std.sys.Clock.now() - f.since) / 1000 * traylit.win.SOUND_RATE / 1_000_000
+priv fn next_sound(mut f: Feed) -> Vec<f32> needs { std.sys.Clock, bloodtray.win.ComSys, bloodtray.win.SoundSys } {
+    let now = (std.sys.Clock.now() - f.since) / 1000 * bloodtray.win.SOUND_RATE / 1_000_000
     for i in 0..f.lines.len() {
         let fresh: Vec<f32> = []
         let good = if f.lines[i].tap is .Some(tap) { tap.read(mut fresh) } else { true }
@@ -120,7 +120,7 @@ priv fn next_sound(mut f: Feed) -> Vec<f32> needs { std.sys.Clock, traylit.win.C
     out
 }
 
-priv fn end_feed(move f: Feed) needs { traylit.win.ComSys, traylit.win.SoundSys } {
+priv fn end_feed(move f: Feed) needs { bloodtray.win.ComSys, bloodtray.win.SoundSys } {
     for line in f.lines {
         if line.tap is .Some(tap) {
             tap.clone().close()
@@ -142,9 +142,9 @@ priv fn sound_bytes(samples: Vec<f32>) -> Vec<u8> {
 }
 
 /// The devices for a choice on a page, after the usual one.
-priv fn device_options(en: bool, input: bool) -> Vec<(str, str)> needs { traylit.win.ComSys, traylit.win.SoundSys } {
+priv fn device_options(en: bool, input: bool) -> Vec<(str, str)> needs { bloodtray.win.ComSys, bloodtray.win.SoundSys } {
     let out: Vec<(str, str)> = [("", tr(en, "Výchozí ve Windows", "Windows default"))]
-    for one in traylit.win.sound_devices(input) {
+    for one in bloodtray.win.sound_devices(input) {
         out.push((one.id.clone(), one.name.clone()))
     }
     out
@@ -164,34 +164,34 @@ priv fn level_share(x: f32) -> f32 {
 
 /// The way from a tap to an output. What waits between them stays short, so that nothing lags behind.
 priv struct Wire {
-    tap: traylit.win.Tap,
-    player: traylit.win.Player,
+    tap: bloodtray.win.Tap,
+    player: bloodtray.win.Player,
     waiting: Vec<f32> = [],
     /// The most pairs that may wait.
     most: u64 = 3840,
 }
 
-priv fn open_wire(what: traylit.win.TapOf, output: str) -> Option<Wire> needs { traylit.win.ComSys, traylit.win.SoundSys } {
-    let .Some(tap) = traylit.win.open_tap(what) else { return .None }
-    let .Some(player) = traylit.win.open_player(output) else {
+priv fn open_wire(what: bloodtray.win.TapOf, output: str) -> Option<Wire> needs { bloodtray.win.ComSys, bloodtray.win.SoundSys } {
+    let .Some(tap) = bloodtray.win.open_tap(what) else { return .None }
+    let .Some(player) = bloodtray.win.open_player(output) else {
         tap.clone().close()
         return .None
     }
     .Some(Wire { tap: tap.clone(), player: player.clone() })
 }
 
-priv fn close_wire(move w: Wire) needs { traylit.win.ComSys, traylit.win.SoundSys } {
+priv fn close_wire(move w: Wire) needs { bloodtray.win.ComSys, bloodtray.win.SoundSys } {
     w.tap.clone().close()
     w.player.clone().close()
 }
 
 /// Sends these samples on, and what still waits. False if the output is gone.
-priv fn send_on(mut w: Wire, fresh: Vec<f32>) -> bool needs { traylit.win.ComSys, traylit.win.SoundSys } {
+priv fn send_on(mut w: Wire, fresh: Vec<f32>) -> bool needs { bloodtray.win.ComSys, bloodtray.win.SoundSys } {
     feed_player(mut w.player, mut w.waiting, w.most, fresh)
 }
 
 /// Plays what waits and then `fresh`, as far as it fits now. At most `most` pairs go on waiting.
-priv fn feed_player(mut player: traylit.win.Player, mut waiting: Vec<f32>, most: u64, fresh: Vec<f32>) -> bool needs { traylit.win.ComSys, traylit.win.SoundSys } {
+priv fn feed_player(mut player: bloodtray.win.Player, mut waiting: Vec<f32>, most: u64, fresh: Vec<f32>) -> bool needs { bloodtray.win.ComSys, bloodtray.win.SoundSys } {
     waiting.append_move(fresh.clone())
     if waiting.len() > most * 2 {
         waiting = waiting[waiting.len() - most * 2..].to_vec()

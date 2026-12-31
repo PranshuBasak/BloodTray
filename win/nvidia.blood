@@ -1,4 +1,4 @@
-namespace traylit.win
+namespace bloodtray.win
 
 // How vivid the colours of a monitor on an NVIDIA card are, through the interface of its driver, as the
 // NVIDIA Control Panel does it. The functions are looked up in the driver by their numbers.

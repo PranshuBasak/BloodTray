@@ -1,4 +1,4 @@
-namespace traylit.kit
+namespace bloodtray.kit
 
 // Finding copies of files in a folder: exact ones by SHA-256, and pictures and videos that look alike.
 // It only shows them.
@@ -80,16 +80,16 @@ priv fn print_of(path: str, temp: str, places: Places, cancel: std.sync.Shared<s
     match (std.path.extension_view_in(std.path.host_flavor(), path) ?? "").lower() {
         "jpg" | "jpeg" | "png" | "webp" | "bmp" => {
             let .Some(bytes) = (try std.sys.Fs.read(path)).ok() else { return .None }
-            let .Some(img) = (try traylit.pictures.read(bytes.view_of(), traylit.pictures.MAX_PIXELS)).ok() else { return .None }
+            let .Some(img) = (try bloodtray.pictures.read(bytes.view_of(), bloodtray.pictures.MAX_PIXELS)).ok() else { return .None }
             .Some(Print { gray: shades(img) })
         }
         "mp4" | "mkv" | "mov" | "webm" | "avi" | "m4v" => {
-            let .Some(seconds) = traylit.engine.video_length(path, temp, places.programs, cancel) else { return .None }
+            let .Some(seconds) = bloodtray.engine.video_length(path, temp, places.programs, cancel) else { return .None }
             let gray: Vec<u8> = []
             for part in [0.16f64, 0.5, 0.84] {
                 let at = ""
                 at.push_f64(seconds * part, 3)
-                let .Some(frame) = traylit.engine.small_frame(path, at, temp, places.programs, cancel) else { return .None }
+                let .Some(frame) = bloodtray.engine.small_frame(path, at, temp, places.programs, cancel) else { return .None }
                 gray.append_move(shades(frame))
             }
             .Some(Print { gray, seconds })
@@ -184,7 +184,7 @@ priv fn find_copies(mut s: Copies, places: Places) -> bool needs { Desk, std.sys
     }
     let prints: Vec<(Print, Vec<str>)> = []
     let (_, random) = std.sys.Fs.temp_seed(s.folder)
-    let temp = join(places.folders.get_cloned("TEMP") ?? places.data, "Traylit-$random")
+    let temp = join(places.folders.get_cloned("TEMP") ?? places.data, "BloodTray-$random")
     if s.near && (try std.sys.Fs.make_dir_all(temp)).is_err() {
         return false
     }

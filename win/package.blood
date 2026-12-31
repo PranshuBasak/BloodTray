@@ -1,6 +1,6 @@
 Package {
-    name: "traylit.win"
-    version: "0.1.0"
+    name: "bloodtray.win"
+    version: "1.0.0"
     caps: []
     test_caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Stdio]
     ffi: .Some { value: Ffi {
@@ -26,7 +26,7 @@ Package {
             "SetDeviceGammaRamp", "SetLayeredWindowAttributes", "SetTextColor", "SetWindowDisplayAffinity",
             "SetWindowLongPtrW", "SetWindowPos", "SetWindowRgn", "ShellExecuteW", "ShowWindow", "Sleep",
             "UnregisterHotKey", "UpdateLayeredWindow", "WindowFromPoint", "lstrcpyW", "lstrlenW", "memmove",
-            "traylit_win_count", "traylit_win_done", "traylit_win_question", "@indirect",
+            "bloodtray_win_count", "bloodtray_win_done", "bloodtray_win_question", "@indirect",
         ]
         windows: Link { libs: ["kernel32", "shell32", "advapi32", "user32", "gdi32", "dwmapi", "ole32", "mmdevapi", "magnification", "iphlpapi"] }
     } }

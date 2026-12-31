@@ -1,4 +1,4 @@
-namespace traylit.app
+namespace bloodtray.app
 
 // The categories of the home page and their tabs: the platforms, and the groups within a category.
 
@@ -64,7 +64,7 @@ priv fn chosen_tabs(s: State) -> Option<Filter> {
     .Some(Filter { category: category.clone(), group, by_id: s.category == ONLINE })
 }
 
-priv fn passes(f: Filter, t: traylit.core.Tool) -> bool {
+priv fn passes(f: Filter, t: bloodtray.core.Tool) -> bool {
     if t.category != f.category {
         false
     } else if f.group.is_empty() {

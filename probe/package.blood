@@ -1,15 +1,15 @@
 Package {
-    name: "traylit.probe"
-    version: "0.1.0"
-    // Runs the Windows shim of `traylit.host` for real, with a window of its own.
-    entry: "traylit.probe.main"
+    name: "bloodtray.probe"
+    version: "1.0.0"
+    // Runs the Windows shim of `bloodtray.host` for real, with a window of its own.
+    entry: "bloodtray.probe.main"
     deps: [
-        Dep { name: "traylit.host", allow_ffi: true }
+        Dep { name: "bloodtray.host", allow_ffi: true }
         Dep { name: "ui", source: .Blood, allow_ffi: true, allow_callbacks: ["blood_ui_live_relayout_cb"] }
         Dep { name: "ui.app", source: .Blood, allow_ffi: true }
     ]
     ffi: .Some { value: Ffi {
-        symbols: ["traylit_probe_*"]
+        symbols: ["bloodtray_probe_*"]
         windows: Link {
             c_sources: ["native/probe.cpp"]
             c_flags: ["-std=c++20", "-DUNICODE", "-D_UNICODE", "-DNOMINMAX"]

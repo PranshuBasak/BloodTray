@@ -1,7 +1,7 @@
-namespace traylit.kit
+namespace bloodtray.kit
 
-priv fn port(process: u32, port: u16) -> traylit.win.Port {
-    traylit.win.Port { process, port, tcp: true }
+priv fn port(process: u32, port: u16) -> bloodtray.win.Port {
+    bloodtray.win.Port { process, port, tcp: true }
 }
 
 test "the ports of a program become ranges without those of others" {
@@ -12,7 +12,7 @@ test "the ports of a program become ranges without those of others" {
 
 test "the filter names the packets of a program" {
     let running: Vec<(u32, u32, str)> = [(7, 1, "Game.exe"), (8, 1, "other.exe")]
-    let all: Vec<traylit.win.Port> = [port(7, 100), port(7, 140), port(8, 900), traylit.win.Port { process: 7, port: 53, tcp: false }]
+    let all: Vec<bloodtray.win.Port> = [port(7, 100), port(7, 140), port(8, 900), bloodtray.win.Port { process: 7, port: 53, tcp: false }]
     assert packet_filter("game.EXE", all, running) == "inbound and !loopback and ((tcp.PayloadLength > 0 and ((tcp.DstPort >= 100 and tcp.DstPort <= 140))) or (udp.PayloadLength > 0 and (udp.DstPort == 53)))"
     assert packet_filter("none.exe", all, running) == "" && packet_filter("", [], []).contains("tcp.PayloadLength > 0 or udp")
 }

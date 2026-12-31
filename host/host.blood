@@ -1,4 +1,4 @@
-namespace traylit.host
+namespace bloodtray.host
 
 /// Room for one event's line. A longer one, such as a drop of many files, gets a buffer of its own.
 priv const LINE_BYTES: u64 = 4096
@@ -9,32 +9,37 @@ priv const PATH_BYTES: u64 = 98304
 /// The C++ shim in `native/`, which `main` provides. Call everything that needs it from the
 /// one thread that owns the main window.
 pub extern service HostSys {
-    fn first_instance() -> u32 = "traylit_host_first_instance"
-    fn start(tip: [u8]) -> u32 = "traylit_host_start"
-    fn has_tray() -> u32 = "traylit_host_has_tray"
-    fn stop() = "traylit_host_stop"
-    fn adopt(title: [u8]) -> u32 = "traylit_host_adopt"
-    fn next(mut line: [u8]) -> u64 = "traylit_host_next"
-    fn menu(items: [u8]) = "traylit_host_menu"
-    fn hotkey(id: u32, mods: u32, vk: u32) -> u32 = "traylit_host_hotkey"
-    fn show_window(on: u32) = "traylit_host_show_window"
-    fn folder(kind: u32, mut path: [u8]) -> u64 = "traylit_host_folder"
-    fn pick_files(title: [u8], extensions: [u8], all_files: [u8], many: u32) -> u32 = "traylit_host_pick_files"
-    fn pick_folder(title: [u8], start: [u8]) -> u32 = "traylit_host_pick_folder"
-    fn reveal(path: [u8]) -> u32 = "traylit_host_reveal"
-    fn open_folder(path: [u8]) -> u32 = "traylit_host_open_folder"
-    fn open_file(path: [u8]) -> u32 = "traylit_host_open_file"
-    fn copy(text: [u8]) -> u32 = "traylit_host_copy"
-    fn copy_files(paths: [u8]) -> u32 = "traylit_host_copy_files"
-    fn window() -> u64 = "traylit_host_window"
-    fn resize(width: u32, height: u32) = "traylit_host_resize"
-    fn alert(text: [u8]) = "traylit_host_alert"
-    fn leaving() = "traylit_host_leaving"
-    fn limit(width: u32, height: u32, maximizable: u32) = "traylit_host_limit"
-    fn language() -> u32 = "traylit_host_language"
-    fn notify(title: [u8], text: [u8]) -> u32 = "traylit_host_notify"
-    fn held_keys() -> u32 = "traylit_host_held_keys"
-    fn wheel(delta: i32, lines: u32, page: u32) -> i32 = "traylit_host_wheel"
+    fn first_instance() -> u32 = "bloodtray_host_first_instance"
+    fn start(tip: [u8]) -> u32 = "bloodtray_host_start"
+    fn has_tray() -> u32 = "bloodtray_host_has_tray"
+    fn stop() = "bloodtray_host_stop"
+    fn adopt(title: [u8]) -> u32 = "bloodtray_host_adopt"
+    fn next(mut line: [u8]) -> u64 = "bloodtray_host_next"
+    fn menu(items: [u8]) = "bloodtray_host_menu"
+    fn hotkey(id: u32, mods: u32, vk: u32) -> u32 = "bloodtray_host_hotkey"
+    fn show_window(on: u32) = "bloodtray_host_show_window"
+    fn folder(kind: u32, mut path: [u8]) -> u64 = "bloodtray_host_folder"
+    fn pick_files(title: [u8], extensions: [u8], all_files: [u8], many: u32) -> u32 = "bloodtray_host_pick_files"
+    fn pick_folder(title: [u8], start: [u8]) -> u32 = "bloodtray_host_pick_folder"
+    fn reveal(path: [u8]) -> u32 = "bloodtray_host_reveal"
+    fn open_folder(path: [u8]) -> u32 = "bloodtray_host_open_folder"
+    fn open_file(path: [u8]) -> u32 = "bloodtray_host_open_file"
+    fn copy(text: [u8]) -> u32 = "bloodtray_host_copy"
+    fn copy_files(paths: [u8]) -> u32 = "bloodtray_host_copy_files"
+    fn window() -> u64 = "bloodtray_host_window"
+    fn resize(width: u32, height: u32) = "bloodtray_host_resize"
+    fn alert(text: [u8]) = "bloodtray_host_alert"
+    fn leaving() = "bloodtray_host_leaving"
+    fn limit(width: u32, height: u32, maximizable: u32) = "bloodtray_host_limit"
+    fn language() -> u32 = "bloodtray_host_language"
+    fn notify(title: [u8], text: [u8]) -> u32 = "bloodtray_host_notify"
+    fn tip(text: [u8]) -> u32 = "bloodtray_host_tip"
+    fn held_keys() -> u32 = "bloodtray_host_held_keys"
+    fn prepare(x: i32, y: i32, flags: u32) = "bloodtray_host_prepare"
+    fn corner() -> u64 = "bloodtray_host_corner"
+    fn autostart(key: [u8], mut line: [u8]) -> u64 = "bloodtray_host_autostart"
+    fn set_autostart(key: [u8], line: [u8]) -> u32 = "bloodtray_host_set_autostart"
+    fn wheel(delta: i32, lines: u32, page: u32) -> i32 = "bloodtray_host_wheel"
 }
 
 /// Something that happened outside the window the UI library draws.
@@ -272,7 +277,13 @@ pub fn notify(title: str, text: str) -> bool needs { HostSys } {
     HostSys.notify(std.bytes.of_str(title), std.bytes.of_str(text)) != 0
 }
 
-/// Shows `text` in a message box titled Traylit and waits until it is closed.
+/// Gives the tray icon another tooltip, of at most 127 UTF-16 units. False if Windows refused it, as it does
+/// without an icon; one that comes later has it.
+pub fn set_tip(text: str) -> bool needs { HostSys } {
+    HostSys.tip(std.bytes.of_str(text)) != 0
+}
+
+/// Shows `text` in a message box titled BloodTray and waits until it is closed.
 pub fn alert(text: str) needs { HostSys } {
     HostSys.alert(std.bytes.of_str(text))
 }
@@ -429,4 +440,43 @@ priv fn shape_of(packed: u64) -> Shape {
     }
     let side: u64 = 0xFF_FFFF
     Shape { placement, width: ((packed >> 24) & side).to_f32(), height: (packed & side).to_f32() }
+}
+
+/// Before the window opens: where its corner was last, in dots of the screens, and whether it is to stay
+/// hidden. Nobody sees the window before `adopt` has put it there. A place that is on no screen any more
+/// is passed over.
+pub fn prepare_window(corner: Option<(i32, i32)>, hidden: bool) needs { HostSys } {
+    let (x, y) = corner ?? (0, 0)
+    HostSys.prepare(x, y, (if corner.is_some() { 1 } else { 0 }) + (if hidden { 2 } else { 0 }))
+}
+
+/// Where the corner of the window is, while it is shown and neither maximized nor minimized.
+pub fn window_corner() -> Option<(i32, i32)> needs { HostSys } {
+    corner_of(HostSys.corner())
+}
+
+/// The corner that the shim packs into one number: x above y, each as it is in memory.
+priv fn corner_of(packed: u64) -> Option<(i32, i32)> {
+    let corner = (signed(packed >> 32), signed(packed & 0xFFFFFFFF))
+    if corner == (std.i32.MIN, std.i32.MIN) { .None } else { .Some(corner) }
+}
+
+priv fn signed(bits: u64) -> i32 {
+    let n = bits.to_i64()
+    (if n >= 0x80000000 { n - 0x100000000 } else { n }).to_i32()
+}
+
+/// Where Windows keeps what starts when the user signs in.
+pub const RUN_KEY: str = r"Software\Microsoft\Windows\CurrentVersion\Run"
+
+/// The command line with which BloodTray starts, kept under `key`: `RUN_KEY`, or another one in tests.
+pub fn autostart_line(key: str) -> Option<str> needs { HostSys } {
+    let buffer = Vec.filled<u8>(LINE_BYTES * 2, 0)
+    let length = HostSys.autostart(std.bytes.of_str(key), mut buffer)
+    if length == 0 || length > buffer.len() { .None } else { .Some(text_of(buffer.view_of()[..length])) }
+}
+
+/// Has BloodTray start with this command line, or not at all with `""`. False if Windows refused.
+pub fn set_autostart_line(key: str, line: str) -> bool needs { HostSys } {
+    HostSys.set_autostart(std.bytes.of_str(key), std.bytes.of_str(line)) != 0
 }

@@ -27,7 +27,7 @@ async function send(body: unknown, headers: Record<string, string> = HEADERS, ro
 const all = async (sql: string) => (await db.query<Record<string, unknown>>(sql)).rows;
 const count = async (table: string) => Number((await all(`select count(*) as n from public.${table}`))[0].n);
 const details = detailsOf({
-  url: "https://traylit.pranshubasak.site/?utm_source=reddit",
+  url: "https://bloodtray.pranshubasak.site/?utm_source=reddit",
   referrer: "https://www.reddit.com/r/windows",
   agent: HEADERS["user-agent"],
   languages: ["en-IN"],

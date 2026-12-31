@@ -5,7 +5,7 @@ import { counts } from "@/lib/track";
 import { pageMetadata } from "@/lib/page-metadata";
 import { creator, site } from "@/lib/site";
 
-export const metadata = pageMetadata("/privacy", "Privacy", "What the Traylit app and this website know about you, what is counted, who handles it, how long it is kept and how to say no.");
+export const metadata = pageMetadata("/privacy", "Privacy", "What the BloodTray app and this website know about you, what is counted, who handles it, how long it is kept and how to say no.");
 
 const Mail = () => <a href={`mailto:${creator.email}`}>{creator.email}</a>;
 
@@ -40,7 +40,7 @@ const COUNTED: Section[] = [
           <li>the pages you open, for how long and how far you read, which buttons and outside links you press, and downloads.</li>
         </ul>
         <p>
-          It shows me who finds Traylit, and what on the page works. It is not combined with data from elsewhere and not
+          It shows me who finds BloodTray, and what on the page works. It is not combined with data from elsewhere and not
           used for ads. You can take your OK back at any time:
         </p>
         <CookieChoice />
@@ -56,7 +56,7 @@ export default function Privacy() {
   return (
     <Doc
       title="Privacy"
-      updated="27 December 2026"
+      updated="31 December 2026"
       intro={<p>{counts ? "The app works on your PC and reports nothing. The website counts its visits, and records yours only if you say yes." : "The app works on your PC and reports nothing, and the website does not record visits."}</p>}
       sections={[
         {
@@ -64,7 +64,7 @@ export default function Privacy() {
           title: "Who is responsible",
           body: (
             <p>
-              Traylit and this website ({site.url}) are made and run by {creator.name}, an individual developer in India
+              BloodTray and this website ({site.url}) are made and run by {creator.name}, an individual developer in India
               (“I”). For the law I am the controller of the data described here. Write to <Mail />.
             </p>
           ),
@@ -75,16 +75,33 @@ export default function Privacy() {
           body: (
             <>
               <ul>
-                <li>Your files are worked on where they are. None is uploaded.</li>
+                <li>Your files are worked on where they are. None is uploaded, except one that you send with File Link.</li>
                 <li>There is no account, no advertising, and no reporting of what you do or of crashes.</li>
                 <li>
-                  The app goes online for one thing: when you first use Voice Split, it downloads its voice models (
-                  {facts.voiceModelMb} MB) from GitHub. GitHub then sees your IP address, as for any download.
+                  The screen is only read by a tool that you start: a recording, clips, a screenshot, the OCR, the translator or
+                  the second screen. Pictures of it never leave your PC, except to the phone that you have allowed.
                 </li>
                 <li>
-                  Settings are in <strong>%APPDATA%\Traylit</strong> and results in <strong>Downloads\Traylit</strong>, or
-                  in the folder you choose. Delete both and nothing of Traylit is left.
+                  The microphone is only open during a recording or clips that you have set to use it, while you listen to yourself,
+                  while the voice changer is on, and while the page “Record Voice” is in sight.
                 </li>
+                <li>
+                  Settings are in <strong>%APPDATA%\BloodTray</strong> and results in <strong>Downloads\BloodTray</strong>, or
+                  in the folder you choose. Delete both and nothing of BloodTray is left. If you had Traylit, results may still be in <strong>Downloads\Traylit</strong>.
+                </li>
+              </ul>
+              <h3>When the app goes online</h3>
+              <p>Only when you use one of these tools. Whoever is on the other side sees your IP address, as with any visit.</p>
+              <ul>
+                <li><strong>Video downloads:</strong> the address you enter goes straight to that platform. No cookies and no sign-ins of your browsers are read.</li>
+                <li><strong>Live Translator:</strong> the text you translate goes to Google Translate, and only after you have switched that on. While it runs live, each changed text is sent by itself. Names and times at the start of chat lines stay on your PC.</li>
+                <li><strong>File Link:</strong> the file you choose goes through ppng.io, a public service, when you press the button. The service sees the file and its name, and so does whoever opens the link first.</li>
+                <li><strong>Internet speed:</strong> connects to servers of Cloudflare, OVH and Hetzner and moves up to 200 MB of meaningless data.</li>
+                <li>
+                  <strong>Helper programs</strong> are fetched once, when you press the button that says so: yt-dlp and WinDivert
+                  from GitHub, Node.js from nodejs.org, and the models of Voice Split ({facts.voiceModelMb} MB) from GitHub.
+                </li>
+                <li><strong>Phone tools</strong> stay in your own network. A page is open there only while the tool runs, and only for the phone that you allow. The connection is encrypted.</li>
               </ul>
               <p>Tools that you install for it, such as ffmpeg and LibreOffice, have their own terms.</p>
             </>

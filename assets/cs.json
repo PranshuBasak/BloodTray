@@ -1037,10 +1037,10 @@
   },
   {
     "id": "voice",
-    "title": "Měnič hlasu s AI",
+    "title": "Měnič hlasu",
     "sub": "Změna hlasu v reálném čase",
     "type": "voice",
-    "tags": "ai voice changer voice pitch mikrofon hlas discord",
+    "tags": "voice changer voice pitch mikrofon hlas discord",
     "group": "audio",
     "category": "media"
   },

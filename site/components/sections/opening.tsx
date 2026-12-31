@@ -23,7 +23,7 @@ export function Opening() {
         <OpeningStage>
           <Image
             src="/shots/window.webp"
-            alt="Traylit's window with its image tools, among them Remove background, Convert image and Photo palette."
+            alt="BloodTray's window with its image tools, among them Remove background, Convert image and Photo palette."
             width={1960}
             height={1320}
             sizes="(min-width: 1024px) 62vw, 92vw"

@@ -1,11 +1,14 @@
-namespace traylit.app
+namespace bloodtray.app
 
 // What has to be known before the window opens.
 
 /// Where the app keeps and reads its files. An empty one is not known.
 priv struct Folders {
-    /// The settings, `%APPDATA%\Traylit`.
+    /// The settings, `%APPDATA%\BloodTray`.
     priv data: str,
+    /// The same while the app was called Traylit, and its results.
+    priv before: str = "",
+    priv results_before: str = "",
     /// The original app's settings, only read.
     priv old: str,
     /// Results, unless the settings name another folder.
@@ -20,11 +23,31 @@ priv fn folders(app_data: Option<str>, downloads: Option<str>, profile: Option<s
     // As the original, the usual place in the profile if Windows cannot say.
     let found = downloads ?? inside(profile ?? "", "Downloads")
     Folders {
-        data: inside(roaming, "Traylit"),
+        data: inside(roaming, "BloodTray"),
+        before: inside(roaming, "Traylit"),
+        results_before: inside(found, "Traylit"),
         old: inside(roaming, "QUANT"),
-        results: inside(found, "Traylit"),
+        results: inside(found, "BloodTray"),
         old_results: inside(found, "QUANT"),
     }
+}
+
+priv fn is_there(path: str) -> bool needs { std.sys.Fs } {
+    !path.is_empty() && ((try std.sys.Fs.exists(path)).ok() ?? false)
+}
+
+/// The app was called Traylit once. At the first start under its new name all that it kept, the settings,
+/// the models and the helper programs, moves on with it. If that fails, the settings are read from there.
+priv fn take_over(f: Folders) needs { std.sys.Fs } {
+    if !f.data.is_empty() && !is_there(f.data) && is_there(f.before) {
+        let _ = (try std.sys.Fs.rename(f.before, f.data)).is_ok()
+    }
+}
+
+/// Where results go unless the settings name a folder. Who has results of Traylit goes on in their folder,
+/// so that the library still has them.
+priv fn results_home(f: Folders) -> str needs { std.sys.Fs } {
+    if is_there(f.results_before) && !is_there(f.results) { f.results_before.clone() } else { f.results.clone() }
 }
 
 /// `name` in the folder `dir`, or `""` if the folder is not known.
@@ -45,31 +68,33 @@ priv fn english_for(language: u32) -> bool {
 }
 
 priv fn window_failed_message(en: bool) -> str {
-    tr(en, "Traylit nemohl otevřít své okno.", "Traylit couldn't open its window.")
+    tr(en, "BloodTray nemohl otevřít své okno.", "BloodTray couldn't open its window.")
 }
 
 /// The settings at start. A saved language wins; without one it is `english`.
-priv fn load_settings(f: Folders, english: bool) -> traylit.core.Prefs needs { std.sys.Fs } {
+priv fn load_settings(f: Folders, english: bool) -> bloodtray.core.Prefs needs { std.sys.Fs } {
     // With no data folder, the file in the current folder would be read.
     if f.data.is_empty() {
-        let prefs = traylit.core.default_prefs()
+        let prefs = bloodtray.core.default_prefs()
         prefs.en = english
         return prefs
     }
-    let prefs = traylit.core.load_prefs(f.data, f.old, f.old_results)
-    prefs.en = traylit.core.saved_language(f.data, f.old) ?? english
+    let mine = is_there(inside(f.before, "preferences.json"))
+    let old = if mine { f.before.clone() } else { f.old.clone() }
+    let prefs = bloodtray.core.load_prefs(f.data, old, if mine { "" } else { f.old_results.clone() })
+    prefs.en = bloodtray.core.saved_language(f.data, old) ?? english
     prefs
 }
 
 /// The files beside the program that it cannot do without.
 priv struct Assets {
-    priv english: Vec<traylit.core.Tool>,
-    priv czech: Vec<traylit.core.Tool>,
+    priv english: Vec<bloodtray.core.Tool>,
+    priv czech: Vec<bloodtray.core.Tool>,
     /// The drawings of the icons, as `load_icons` takes them.
     priv icons: str,
     /// The brand mark, a PNG.
     priv mark: Vec<u8>,
-    priv origin: traylit.core.Origin,
+    priv origin: bloodtray.core.Origin,
 }
 
 /// The file at `path` is missing or cannot be read.
@@ -82,7 +107,7 @@ priv fn load_assets(dir: str) -> Assets needs { std.sys.Fs } fails { Unreadable 
     let czech = catalogue(dir, "cs.json")?
     let icons = asset_text(dir, "icons.json")?
     let mark = asset(dir, "mark.png")?
-    let .Some(origin) = traylit.core.read_origin(asset_text(dir, "release.json")?) else {
+    let .Some(origin) = bloodtray.core.read_origin(asset_text(dir, "release.json")?) else {
         fail Unreadable { path: inside(dir, "release.json") }
     }
     // The shim loads this one itself, and would show Windows' plain icon instead without a word.
@@ -108,39 +133,41 @@ priv fn asset_text(dir: str, name: str) -> str needs { std.sys.Fs } fails { Unre
     }
 }
 
-priv fn catalogue(dir: str, name: str) -> Vec<traylit.core.Tool> needs { std.sys.Fs } fails { Unreadable } {
+priv fn catalogue(dir: str, name: str) -> Vec<bloodtray.core.Tool> needs { std.sys.Fs } fails { Unreadable } {
     let text = asset_text(dir, name)?
     try {
-        traylit.core.load_catalog(text)?
+        bloodtray.core.load_catalog(text)?
     } catch {
         std.json.Bad { .. } => fail Unreadable { path: inside(dir, name) },
     }
 }
 
 priv fn unreadable_message(path: str, en: bool) -> str {
-    let words = tr(en, "Traylit se nemůže spustit. Tento soubor chybí nebo je poškozený:", "Traylit can't start. This file is missing or damaged:")
+    let words = tr(en, "BloodTray se nemůže spustit. Tento soubor chybí nebo je poškozený:", "BloodTray can't start. This file is missing or damaged:")
     "$words\n$path"
 }
 
-/// The items of the tray menu, as `traylit.host.tray_menu` takes them.
+/// The items of the tray menu, as `bloodtray.host.tray_menu` takes them.
 priv fn tray_items(en: bool) -> Vec<(str, str)> {
     [
         ("show", tr(en, "Otevřít", "Open")),
+        ("shot", tr(en, "Snímek obrazovky", "Screenshot")),
         ("mode", tr(en, "Přepnout velikost", "Switch size")),
         ("folder", tr(en, "Výsledky", "Output")),
+        ("cover", tr(en, "Krytí obrazovky", "Anti screen share")),
         ("quit", tr(en, "Ukončit", "Quit")),
     ]
 }
 
 /// The size the window opens at: the one kept for the layout, within what the layout allows.
-priv fn first_size(prefs: traylit.core.Prefs) -> (f32, f32) {
+priv fn first_size(prefs: bloodtray.core.Prefs) -> (f32, f32) {
     let (least, most) = limits(prefs.compact, prefs.free_size)
     let kept = if prefs.compact { prefs.compact_size } else { prefs.size }
     (std.f32.clamp(kept.0, least.0, most.0), std.f32.clamp(kept.1, least.1, most.1))
 }
 
 /// The least size the window may be given.
-priv fn least_size(prefs: traylit.core.Prefs) -> (f32, f32) {
+priv fn least_size(prefs: bloodtray.core.Prefs) -> (f32, f32) {
     let (least, _) = limits(prefs.compact, prefs.free_size)
     least
 }
@@ -161,7 +188,7 @@ priv enum Pictured {
 
 /// The page a picture was asked for: `--open` and the id of one of `tools`, or `images`, beside the
 /// render flag.
-priv fn pictured_page(args: Vec<str>, tools: Vec<traylit.core.Tool>) -> Option<Pictured> {
+priv fn pictured_page(args: Vec<str>, tools: Vec<bloodtray.core.Tool>) -> Option<Pictured> {
     if !render_only(args) {
         return .None
     }
@@ -185,8 +212,8 @@ priv fn option_of(args: Vec<str>, name: str) -> str {
 }
 
 /// The settings of a run that pictures one page: the same everywhere, and nothing of the user's.
-priv fn picture_prefs() -> traylit.core.Prefs {
-    let prefs = traylit.core.default_prefs()
+priv fn picture_prefs() -> bloodtray.core.Prefs {
+    let prefs = bloodtray.core.default_prefs()
     prefs.en = true
     prefs.compact = false
     prefs
@@ -214,7 +241,44 @@ priv fn whole_folders(list: str) -> Vec<str> {
     folders
 }
 
+/// The environment of this app as `bloodtray.engine.Programs.env` has it. What is no text is left out.
+priv fn environment() -> Vec<str> needs { std.sys.Env } {
+    let all: Vec<str> = []
+    for entry in std.sys.Env.snapshot().entries_bytes() {
+        let name = (try entry.key.to_str()).ok()
+        let value = (try entry.value.to_str()).ok()
+        // Windows keeps the folder of each drive under names that start with `=`.
+        if name is .Some(name) && value is .Some(value) && !name.is_empty() && !name.starts_with("=") {
+            all.push("$name=$value")
+        }
+    }
+    all
+}
+
 /// Where the models go that the app downloads: beside its settings, or else in `temp`.
 priv fn models_folder(places: Folders, temp: str) -> str {
     inside(if places.data.is_empty() { temp.clone() } else { places.data.clone() }, "Models")
+}
+
+/// What Windows adds when it starts BloodTray at sign-in.
+priv const AUTOSTART: str = "--autostart"
+
+/// Whether Windows started this run at sign-in. The window then waits hidden beside the clock.
+priv fn started_by_windows(args: Vec<str>) -> bool {
+    args.contains(AUTOSTART)
+}
+
+/// The command line that starts the program at `path` at sign-in.
+priv fn autostart_command(path: str) -> str {
+    "\"$path\" $AUTOSTART"
+}
+
+/// The program in such a command line, or `""` if it is not one of ours.
+priv fn autostart_program(line: str) -> str {
+    let tail = "\" $AUTOSTART"
+    if line.starts_with("\"") && line.ends_with(tail) && line.len() > tail.len() {
+        line[1..line.len() - tail.len()].clone()
+    } else {
+        ""
+    }
 }

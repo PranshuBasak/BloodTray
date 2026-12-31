@@ -1,4 +1,4 @@
-namespace traylit.win
+namespace bloodtray.win
 
 // What the tools need of Windows and the standard library does not have, called from Blood directly.
 

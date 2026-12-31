@@ -1,4 +1,4 @@
-namespace traylit.app
+namespace bloodtray.app
 
 // The colour tools: the picker, the contrast of two colours, the shades of one and a gradient
 // between two.
@@ -11,8 +11,8 @@ priv const SHADE_GAP: f32 = 8.0
 priv const GRADIENT_CELLS: u64 = 8
 
 /// Whether dark letters read better than light ones on `c`: its relative luminance is over 0.18.
-priv fn is_light(c: traylit.core.Rgb) -> bool {
-    traylit.core.contrast(c, traylit.core.Rgb { r: 0, g: 0, b: 0 }) > 4.6
+priv fn is_light(c: bloodtray.core.Rgb) -> bool {
+    bloodtray.core.contrast(c, bloodtray.core.Rgb { r: 0, g: 0, b: 0 }) > 4.6
 }
 
 priv fn paint_hsv(hue: f32, sat: f32, val: f32) -> ui.Color {
@@ -20,7 +20,7 @@ priv fn paint_hsv(hue: f32, sat: f32, val: f32) -> ui.Color {
 }
 
 /// A button filled with the colour `c` that opens the picker of that colour, or closes it.
-priv fn swatch(mut v: ui.View<Msg>, name: str, c: traylit.core.Rgb, slot: u8, width: ui.Sizing, height: f32) {
+priv fn swatch(mut v: ui.View<Msg>, name: str, c: bloodtray.core.Rgb, slot: u8, width: ui.Sizing, height: f32) {
     let fill = paint(c)
     let look = ui.Style {
         bg: .Some(fill),
@@ -94,7 +94,7 @@ priv fn draw_picker(s: State, mut v: ui.View<Msg>, compact: bool, width: f32) {
                 v.text("words", hexadecimal, title)
             }
             v.col("value", ui.Box {}) { mut v =>
-                let wrong = traylit.core.parse_rgb(p.hex).is_none()
+                let wrong = bloodtray.core.parse_rgb(p.hex).is_none()
                 line_field(mut v, "field", hexadecimal, p.hex, compact, wrong, .Left, { move text => Msg.HexText(move text) })
             }
         }
@@ -144,7 +144,7 @@ priv fn draw_colors(s: State, mut v: ui.View<Msg>, compact: bool) {
                     let choose = "${tr(en, "Vybrat barvu", "Choose colour")}: ${names[i]}"
                     swatch(mut v, choose, c, i.to_u8(), .Fixed(side), height)
                     v.col("value", ui.Box {}) { mut v =>
-                        let value = traylit.core.hex(c)
+                        let value = bloodtray.core.hex(c)
                         action(mut v, "hex", value, .Plain, true, height, compact, .CopyValue(value.clone()))
                     }
                 }
@@ -156,7 +156,7 @@ priv fn draw_colors(s: State, mut v: ui.View<Msg>, compact: bool) {
 /// Says what was last copied, for a moment.
 priv fn draw_copied(s: State, mut v: ui.View<Msg>, compact: bool) {
     if s.copied is .Some(copied) && !copied.text.is_empty() {
-        let st = text_style(mut v, regular(body_size(compact)), accent())
+        let st = text_style(mut v, regular(body_size(compact)), good())
         v.text("copied", "${tr(s.prefs.en, "Zkopírováno", "Copied")}  ·  ${copied.text}", st)
     }
 }
@@ -164,11 +164,11 @@ priv fn draw_copied(s: State, mut v: ui.View<Msg>, compact: bool) {
 /// The colour of the text on the colour of the background, and how well they read.
 priv fn draw_contrast(s: State, mut v: ui.View<Msg>, compact: bool) {
     let (front, back) = s.form.colors
-    let ratio = traylit.core.contrast(front, back)
+    let ratio = bloodtray.core.contrast(front, back)
     let shown = ""
     shown.push_f64_ties_even(ratio, 2)
     shown.push(" : 1   ·   ")
-    shown.push(traylit.core.grade(ratio, s.prefs.en))
+    shown.push(bloodtray.core.grade(ratio, s.prefs.en))
     let frame = v.style(ui.Style { bg: .Some(paint(back)), border_w: 1.0, border: .Some(line()), radius: 10.0 })
     let sample = text_style(mut v, bold(if compact { 58.0 } else { 94.0 }), paint(front))
     let verdict = text_style(mut v, bold(if compact { 15.0 } else { 20.0 }), if is_light(back) { background() } else { ink() })
@@ -180,11 +180,11 @@ priv fn draw_contrast(s: State, mut v: ui.View<Msg>, compact: bool) {
 
 /// The eleven shades of the base colour, from dark to light, each copied by a click.
 priv fn draw_shades(s: State, mut v: ui.View<Msg>, compact: bool, width: f32) {
-    color_buttons(mut v, "shades", traylit.core.shades(s.form.colors.0), compact, width)
+    color_buttons(mut v, "shades", bloodtray.core.shades(s.form.colors.0), compact, width)
 }
 
 /// A button in each of these colours with its hex value, which copies that.
-priv fn color_buttons(mut v: ui.View<Msg>, key: str, colors: Vec<traylit.core.Rgb>, compact: bool, width: f32) {
+priv fn color_buttons(mut v: ui.View<Msg>, key: str, colors: Vec<bloodtray.core.Rgb>, compact: bool, width: f32) {
     let columns = std.num.max<u64>(((width + SHADE_GAP) / (SHADE_WIDTH + SHADE_GAP)).to_u64(), 1)
     let tracks: Vec<ui.GridTrack> = []
     for _ in 0..columns {
@@ -193,7 +193,7 @@ priv fn color_buttons(mut v: ui.View<Msg>, key: str, colors: Vec<traylit.core.Rg
     v.grid(key, ui.Box { gap: SHADE_GAP }, tracks) { mut v =>
         for i in 0..colors.len() {
             let c = colors[i]
-            let name = traylit.core.hex(c)
+            let name = bloodtray.core.hex(c)
             let st = text_style(mut v, bold(if compact { 12.0 } else { 13.0 }), if is_light(c) { background() } else { ink() })
             v.stack("$i", ui.Box { h: .Fixed(if compact { 30.0 } else { 40.0 }) }) { mut v =>
                 hit_area(mut v, name, framed(paint(c), paint(c), rgb(48, 48, 54)), .CopyValue(name.clone()))
@@ -210,7 +210,7 @@ priv fn between(a: u8, b: u8, share: f32) -> u8 {
 
 /// One corner of a cell of the gradient: `across` and `down` cells into a box `width` by
 /// `height`, in the colour of the gradient there.
-priv fn corner(across: u64, down: u64, width: f32, height: f32, dir: (f32, f32), from: traylit.core.Rgb, to: traylit.core.Rgb) -> (ui.canvas.Pt, ui.Color) {
+priv fn corner(across: u64, down: u64, width: f32, height: f32, dir: (f32, f32), from: bloodtray.core.Rgb, to: bloodtray.core.Rgb) -> (ui.canvas.Pt, ui.Color) {
     let x = width * across.to_f32() / GRADIENT_CELLS.to_f32()
     let y = height * down.to_f32() / GRADIENT_CELLS.to_f32()
     // As the original: 0 at the side the gradient comes from, 1 at the side it goes to.
@@ -221,7 +221,7 @@ priv fn corner(across: u64, down: u64, width: f32, height: f32, dir: (f32, f32),
 }
 
 /// The gradient, `width` by `height` points, its angle as CSS counts it: 0 is from the bottom up.
-priv fn draw_gradient(mut v: ui.View<Msg>, angle: u32, from: traylit.core.Rgb, to: traylit.core.Rgb, width: f32, height: f32) {
+priv fn draw_gradient(mut v: ui.View<Msg>, angle: u32, from: bloodtray.core.Rgb, to: bloodtray.core.Rgb, width: f32, height: f32) {
     let turn = (angle.to_f64() - 90.0) * std.f64.PI / 180.0
     let dir = (std.f64.cos(turn).to_f32(), std.f64.sin(turn).to_f32())
     let sharp = ui.engine.TRI_SHARP_AB | ui.engine.TRI_SHARP_BC | ui.engine.TRI_SHARP_CA

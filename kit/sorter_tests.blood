@@ -1,4 +1,4 @@
-namespace traylit.kit
+namespace bloodtray.kit
 
 priv fn an_item(name: str, ext: str) -> SortItem {
     SortItem { name: name.clone(), ext: ext.clone(), key: name.lower(), stamp: Stamp { len: 3_000_000 }, month: "2026-05", age: 10 }
@@ -36,7 +36,7 @@ test "only plain names are taken for folders" {
 }
 
 test "what is closed is not sorted" {
-    for path in [r"C:\", r"C:\Windows", r"C:\windows\system32", r"D:\apps\Traylit\tools", "here"] {
+    for path in [r"C:\", r"C:\Windows", r"C:\windows\system32", r"D:\apps\BloodTray\tools", "here"] {
         assert is_closed(path, some_places())
     }
     assert !is_closed(r"C:\Users\me\Desktop", some_places())

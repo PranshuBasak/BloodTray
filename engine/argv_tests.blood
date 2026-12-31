@@ -1,4 +1,4 @@
-namespace traylit.engine
+namespace bloodtray.engine
 
 priv const SOURCE: str = "C:\\clips\\my clip & me.mp4"
 priv const OUT: str = "C:\\out\\result.bin"

@@ -1,4 +1,4 @@
-namespace traylit.kit
+namespace bloodtray.kit
 
 // The microphone: how loud it is, the boost its sound card has, and hearing oneself.
 
@@ -9,8 +9,8 @@ priv struct Mic {
     output: str = "",
     inputs: Vec<(str, str)> = [],
     outputs: Vec<(str, str)> = [],
-    volume: Option<traylit.win.Volume> = .None,
-    boost: Option<traylit.win.Boost> = .None,
+    volume: Option<bloodtray.win.Volume> = .None,
+    boost: Option<bloodtray.win.Boost> = .None,
     wire: Option<Wire> = .None,
     /// How loud one hears oneself, in percent.
     loud: i64 = 50,
@@ -18,7 +18,7 @@ priv struct Mic {
     failed: bool = false,
 }
 
-priv fn stop_listening(mut s: Mic) needs { traylit.win.ComSys, traylit.win.SoundSys } {
+priv fn stop_listening(mut s: Mic) needs { bloodtray.win.ComSys, bloodtray.win.SoundSys } {
     if s.wire is .Some(w) {
         w.tap.clone().close()
         w.player.clone().close()
@@ -27,18 +27,18 @@ priv fn stop_listening(mut s: Mic) needs { traylit.win.ComSys, traylit.win.Sound
     s.peak = 0.0
 }
 
-priv fn start_listening(mut s: Mic) needs { traylit.win.ComSys, traylit.win.SoundSys } {
+priv fn start_listening(mut s: Mic) needs { bloodtray.win.ComSys, bloodtray.win.SoundSys } {
     stop_listening(mut s)
     s.wire = open_wire(.Microphone(s.input.clone()), s.output)
     s.failed = s.wire.is_none()
 }
 
-priv fn read_microphone(mut s: Mic) needs { traylit.win.ComSys, traylit.win.SoundSys } {
-    s.volume = traylit.win.device_volume(s.input, true)
-    s.boost = traylit.win.microphone_boost(s.input)
+priv fn read_microphone(mut s: Mic) needs { bloodtray.win.ComSys, bloodtray.win.SoundSys } {
+    s.volume = bloodtray.win.device_volume(s.input, true)
+    s.boost = bloodtray.win.microphone_boost(s.input)
 }
 
-pub fn run_microphone(places: Places) needs { Desk, std.sys.Clock, std.sys.Fs, traylit.win.ComSys, traylit.win.SoundSys } {
+pub fn run_microphone(places: Places) needs { Desk, std.sys.Clock, std.sys.Fs, bloodtray.win.ComSys, bloodtray.win.SoundSys } {
     let notes = load_notes(places, "microphone")
     let s = Mic { input: notes.lookup("input") ?? "", output: notes.lookup("output") ?? "", loud: whole(notes.lookup("loud") ?? "50", 0, 100) }
     let shown = 0u64
@@ -94,7 +94,7 @@ pub fn run_microphone(places: Places) needs { Desk, std.sys.Clock, std.sys.Fs, t
 }
 
 /// Plays what the microphone has heard since.
-priv fn listen_on(mut s: Mic) -> bool needs { traylit.win.ComSys, traylit.win.SoundSys } {
+priv fn listen_on(mut s: Mic) -> bool needs { bloodtray.win.ComSys, bloodtray.win.SoundSys } {
     let gain = s.loud.to_f32() / 100.0
     let .Some(old) = std.mem.replace(mut s.wire, .None) else { return false }
     let wire = Wire { tap: old.tap.clone(), player: old.player.clone(), waiting: old.waiting.clone(), most: 1920 }
@@ -106,7 +106,7 @@ priv fn listen_on(mut s: Mic) -> bool needs { traylit.win.ComSys, traylit.win.So
     good
 }
 
-priv fn hear_microphone(mut s: Mic, key: str, value: str) needs { traylit.win.ComSys, traylit.win.SoundSys } {
+priv fn hear_microphone(mut s: Mic, key: str, value: str) needs { bloodtray.win.ComSys, bloodtray.win.SoundSys } {
     match key {
         "input" => {
             s.input = value.clone()
@@ -122,15 +122,15 @@ priv fn hear_microphone(mut s: Mic, key: str, value: str) needs { traylit.win.Co
         }
         "loud" => s.loud = whole(value, 0, 100),
         "level" => if s.volume is .Some(v) {
-            let _ = traylit.win.set_device_volume(s.input, true, traylit.win.Volume { level: whole(value, 0, 100), muted: v.muted })
+            let _ = bloodtray.win.set_device_volume(s.input, true, bloodtray.win.Volume { level: whole(value, 0, 100), muted: v.muted })
         },
         "mute" => if s.volume is .Some(v) {
-            let _ = traylit.win.set_device_volume(s.input, true, traylit.win.Volume { level: v.level, muted: !v.muted })
+            let _ = bloodtray.win.set_device_volume(s.input, true, bloodtray.win.Volume { level: v.level, muted: !v.muted })
         },
         "boost" => if s.boost is .Some(b) {
             // Only what the sound card knows: a step after the least.
             let steps = std.f64.round((whole(value, 0, 100).to_f64() - b.least.to_f64()) / b.step.to_f64())
-            let _ = traylit.win.set_microphone_boost(s.input, std.f64.clamp(b.least.to_f64() + steps * b.step.to_f64(), b.least.to_f64(), b.most.to_f64()).to_f32())
+            let _ = bloodtray.win.set_microphone_boost(s.input, std.f64.clamp(b.least.to_f64() + steps * b.step.to_f64(), b.least.to_f64(), b.most.to_f64()).to_f32())
         },
         _ => {}
     }

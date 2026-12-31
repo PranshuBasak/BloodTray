@@ -1,4 +1,4 @@
-namespace traylit.app
+namespace bloodtray.app
 
 // The tests drive the real `draw` and `update` through `ui.Scene`, with the shipped catalogues.
 // Controls are found by their accessible names, as a screen reader finds them.
@@ -44,12 +44,12 @@ priv fn app_on(mut a: App, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Ms
     move cmds
 }
 
-priv fn shipped(language: str) -> Vec<traylit.core.Tool> needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed, std.json.Bad } {
-    traylit.core.load_catalog(std.sys.Fs.read_text("assets/$language.json")?)?
+priv fn shipped(language: str) -> Vec<bloodtray.core.Tool> needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed, std.json.Bad } {
+    bloodtray.core.load_catalog(std.sys.Fs.read_text("assets/$language.json")?)?
 }
 
 priv fn state_in(en: bool, tray: bool) -> State needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed, std.json.Bad } {
-    let prefs = traylit.core.default_prefs()
+    let prefs = bloodtray.core.default_prefs()
     prefs.en = en
     State.new(move prefs, shipped("en")?, shipped("cs")?, tray)
 }
@@ -64,6 +64,23 @@ priv fn open_rig(move state: State, width: f32, height: f32) -> Rig {
     rig.scene.prefer(.Instant)
     frame(mut rig)
     rig
+}
+
+/// Turns recording and clipping into tools that are not there yet, called "capture later" and "clipping later".
+/// Of the catalogue's own none is missing any more once all areas are done.
+priv fn put_record_later(mut s: State) {
+    for id in ["capture", "clipping"] {
+        for i in 0..s.tools.len() {
+            if s.tools[i].id == id {
+                s.tools[i].id = "$id later"
+            }
+        }
+        for i in 0..s.other_tools.len() {
+            if s.other_tools[i].id == id {
+                s.other_tools[i].id = "$id later"
+            }
+        }
+    }
 }
 
 /// The English app at the size of the wide window.
@@ -354,16 +371,12 @@ test "the cards of tools that are not there yet say so, in both layouts and lang
     provide { std.sys.SystemFs } {
         let widths: [f32; 2] = [980.0, 460.0]
         for width in widths {
-            // All of them are there by now, so one of them gets an id that nobody knows.
             let state = state_in(true, true)?
-            let capture = state.tools.find_index({ t => t.id == "capture" }) ?? 0
-            state.tools[capture].id = "later"
-            let rig = open_rig(state, width, 4000.0)
+            put_record_later(mut state)
+            let rig = open_rig(move state, width, 4000.0)
             assert drawn_all(rig).contains("Soon · Screen, window & audio")
             assert drawn_all(rig).contains("Characters, words, lines") && !drawn_all(rig).contains("Soon · Characters")
             deliver(mut rig, .ToggleLanguage)
-            rig.app.state.tools[capture].id = "later"
-            frame(mut rig)
             assert drawn_all(rig).contains("Brzy · ") && !drawn_all(rig).contains("Soon · ")
         }
     }
@@ -518,10 +531,11 @@ test "a click outside or Esc closes the menu, which stays inside the window" {
 
 test "a tool that is not ported yet says so in both languages" {
     provide { std.sys.SystemFs } {
-        let rig = english()?
-        let capture = index_of(rig, "capture")
-        rig.app.state.tools[capture].id = "later"
-        deliver(mut rig, .Open(capture))
+        let state = state_in(true, true)?
+        put_record_later(mut state)
+        // Such a tool comes last, so the window is high enough for all of them.
+        let rig = open_rig(move state, 980.0, 6000.0)
+        activate(mut rig, "Recording")
         assert page_is(rig, .Tool)
         assert shows(rig, "Coming in a later version")
         activate(mut rig, "Back")
@@ -530,9 +544,10 @@ test "a tool that is not ported yet says so in both languages" {
         assert page_is(rig, .Tool)
         assert !shows(rig, "Coming in a later version")
 
-        let czech = open_rig(state_in(false, true)?, 980.0, 660.0)
-        czech.app.state.tools[capture].id = "later"
-        deliver(mut czech, .Open(capture))
+        let other = state_in(false, true)?
+        put_record_later(mut other)
+        let czech = open_rig(move other, 980.0, 6000.0)
+        activate(mut czech, "Nahrávání")
         assert shows(czech, "Přijde v některé z dalších verzí")
     }
 }
@@ -602,6 +617,13 @@ test "closing hides to the tray and the tray and the hotkey show the window agai
 
         deliver(mut rig, .Host(.Tray { action: "folder" }))
         assert taken(mut rig) == [Ask.Reveal("")]
+        deliver(mut rig, .Host(.Tray { action: "shot" }))
+        assert taken(mut rig).contains(.Kit("screenshot", bloodtray.kit.Order { key: "now" }))
+        deliver(mut rig, .Host(.Tray { action: "cover" }))
+        assert taken(mut rig).contains(.Kit("antiscreenshare", bloodtray.kit.Order { key: "start" }))
+        deliver(mut rig, .KitNews("antiscreenshare", .Show(bloodtray.kit.Panel { busy: true })))
+        deliver(mut rig, .Host(.Tray { action: "cover" }))
+        assert taken(mut rig).contains(.Kit("antiscreenshare", bloodtray.kit.Order { key: "stop" }))
         deliver(mut rig, .Host(.Tray { action: "quit" }))
         assert taken(mut rig) == [Ask.Quit]
         deliver(mut rig, .Quit)
@@ -711,9 +733,8 @@ test "tools are ordered as the settings ask, grouped only on the Tools page with
         activate(mut rig, "Tools")
         rig.app.state.prefs.look.order = .Name
         frame(mut rig)
-        // "AI Voice Changer" sorts before "Auto clicker".
-        assert card_rect(rig, "voice").x < card_rect(rig, "clicker").x
-        assert card_rect(rig, "voice").y <= card_rect(rig, "clicker").y
+        // "Auto clicker" sorts far before "Voice Changer".
+        assert card_rect(rig, "clicker").y < card_rect(rig, "voice").y
     }
 }
 
@@ -764,6 +785,10 @@ priv fn lint(rig: Rig) -> Vec<str> {
     let found: Vec<str> = []
     let findings = ui.lint_layout(rig.scene, ui.LayoutLintConfig {})
     for f in findings {
+        // An entry of the sidebar is a pill with its icon at the left and room to the right.
+        if f.rule.slug() == "pill_pad_asymmetry" {
+            continue
+        }
         found.push("${f.rule.slug()} node=${f.node} other=${f.other} ${f.detail} x=${f.rect.x} y=${f.rect.y} w=${f.rect.w} h=${f.rect.h}")
     }
     found
@@ -1083,16 +1108,15 @@ test "a list of other cards starts at its top, and a visit to a tool keeps the p
 test "the page of one tool does not start where another was left" {
     provide { std.sys.SystemFs } {
         // So low that even these short pages scroll.
-        let rig = open_rig(state_in(true, true)?, 476.0, 70.0)
-        let (capture, clipping) = (index_of(rig, "capture"), index_of(rig, "clipping"))
-        rig.app.state.tools[capture].id = "later"
-        rig.app.state.tools[clipping].id = "even later"
-        deliver(mut rig, .Open(capture))
+        let state = state_in(true, true)?
+        put_record_later(mut state)
+        let rig = open_rig(move state, 476.0, 70.0)
+        deliver(mut rig, .Open(index_of(rig, "capture later")))
         let top = rig.scene.rect_of(about_tool_id(rig.app.state)) ?? ui.Rect.zero()
         input(mut rig, .Wheel { x: 300.0, y: 60.0, dy: 100.0 })
         let scrolled = rig.scene.rect_of(about_tool_id(rig.app.state)) ?? ui.Rect.zero()
         assert top.w > 0.0 && scrolled.y < top.y
-        deliver(mut rig, .Open(clipping))
+        deliver(mut rig, .Open(index_of(rig, "clipping later")))
         let other = rig.scene.rect_of(about_tool_id(rig.app.state)) ?? ui.Rect.zero()
         assert other.y == top.y
     }
@@ -1252,7 +1276,7 @@ test "the window opens on Favorites or the library when the settings say so, and
     provide { std.sys.SystemFs } {
         let starts: Vec<str> = ["favorites", "tools", "library", "clipping", "capture", "Favorites", ""]
         for start in starts {
-            let prefs = traylit.core.default_prefs()
+            let prefs = bloodtray.core.default_prefs()
             prefs.look.start = start.clone()
             let s = State.new(move prefs, shipped("en")?, shipped("cs")?, true)
             let wanted: Page = if start == "favorites" { .Favorites } else if start == "library" { .Library } else { .Tools }

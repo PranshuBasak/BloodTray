@@ -1,4 +1,4 @@
-# Checks the installed build tools, then fetches what Traylit needs besides them:
+# Checks the installed build tools, then fetches what BloodTray needs besides them:
 # the Windows SDK (into .toolchain) and the QUANT source (into .reference).
 # Windows PowerShell 5.1. Safe to run again: finished work is not repeated.
 
@@ -48,11 +48,11 @@ function Assert-Blood {
     if (-not (Test-Path $blood)) { $blood = 'blood' }
     $version = $null
     if (Get-Command $blood -ErrorAction SilentlyContinue) { $version = "$(& $blood --version)" }
-    if ($version -notmatch '^blood 0\.0\.23(\s|$)') {
+    if ($version -notmatch '^blood 0\.0\.28(\s|$)') {
         Stop-Setup @'
-Blood 0.0.23 is required. Install it with:
+Blood 0.0.28 is required. Install it with:
   Invoke-WebRequest -UseBasicParsing https://raw.githubusercontent.com/anomalyco/blood/HEAD/tools/install/install.ps1 -OutFile "$env:TEMP\install-blood.ps1"
-  powershell -ExecutionPolicy Bypass -File "$env:TEMP\install-blood.ps1" -Version 0.0.23 -InstallRoot "$env:USERPROFILE\.blood"
+  powershell -ExecutionPolicy Bypass -File "$env:TEMP\install-blood.ps1" -Version 0.0.28 -InstallRoot "$env:USERPROFILE\.blood"
 '@
     }
 }

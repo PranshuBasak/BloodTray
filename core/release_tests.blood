@@ -1,11 +1,11 @@
-namespace traylit.core
+namespace bloodtray.core
 
 priv const DIGEST: str = "37ad482273a85291e59720836892afd5e5595af13a7ede5a6847d1c18608c5f7"
 
 /// One release as GitHub lists it, with a setup if `digest` is not empty.
 priv fn listed(tag: str, preview: bool, digest: str) -> str {
     let files = if digest.is_empty() { "" } else {
-        "{\"name\":\"Traylit-${tag}-setup.exe\",\"size\":5000,\"digest\":\"sha256:$digest\",\"browser_download_url\":\"https://evil.example/x.exe\"}"
+        "{\"name\":\"BloodTray-${tag}-setup.exe\",\"size\":5000,\"digest\":\"sha256:$digest\",\"browser_download_url\":\"https://evil.example/x.exe\"}"
     }
     "{\"tag_name\":\"$tag\",\"draft\":false,\"prerelease\":$preview,\"body\":\"new\",\"assets\":[$files]}"
 }
@@ -20,10 +20,10 @@ priv fn newest(list: Vec<str>, current: str) -> str {
 }
 
 test "a repository is taken by its name or its address, and nothing else is" {
-    for text in ["ddcash/Traylit", " https://github.com/ddcash/Traylit ", "github.com/ddcash/Traylit.git", "HTTPS://GitHub.com/ddcash/Traylit/releases/latest"] {
-        assert repo_from(text) == .Some("ddcash/Traylit")
+    for text in ["ddcash/BloodTray", " https://github.com/ddcash/BloodTray ", "github.com/ddcash/BloodTray.git", "HTTPS://GitHub.com/ddcash/BloodTray/releases/latest"] {
+        assert repo_from(text) == .Some("ddcash/BloodTray")
     }
-    for text in ["", "ddcash", "/Traylit", "ddcash/", "dd cash/x", "a/..", "-a/b", "https://gitlab.com/a/b", "a/b?c", "a@b/c", "a/b\"c"] {
+    for text in ["", "ddcash", "/BloodTray", "ddcash/", "dd cash/x", "a/..", "-a/b", "https://gitlab.com/a/b", "a/b?c", "a@b/c", "a/b\"c"] {
         assert repo_from(text) is .None
     }
 }
@@ -62,13 +62,13 @@ test "what is not a list of releases is no answer" {
 
 test "the setup's address is of the repository that was asked for" {
     let .Some(.Some(release)) = newer_release("[${listed("v0.2.0", false, DIGEST)}]", "me/app", "0.1.0") else { assert false; return }
-    assert setup_address(release) == "https://github.com/me/app/releases/download/v0.2.0/Traylit-v0.2.0-setup.exe"
+    assert setup_address(release) == "https://github.com/me/app/releases/download/v0.2.0/BloodTray-v0.2.0-setup.exe"
     assert release.digest == DIGEST
 }
 
 test "the app's own version and repository are read" {
-    let .Some(origin) = read_origin("{\"version\":\"0.2.0-preview\",\"repo\":\"ddcash/Traylit\"}") else { assert false; return }
-    assert origin.version == "0.2.0-preview" && origin.repo == "ddcash/Traylit"
+    let .Some(origin) = read_origin("{\"version\":\"0.2.0-preview\",\"repo\":\"ddcash/BloodTray\"}") else { assert false; return }
+    assert origin.version == "0.2.0-preview" && origin.repo == "ddcash/BloodTray"
     for bad in ["", "{}", "[]", "{\"version\":\"x\",\"repo\":\"a/b\"}", "{\"version\":\"1.0.0\",\"repo\":\"a\"}"] {
         assert read_origin(bad) is .None
     }

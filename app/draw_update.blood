@@ -1,4 +1,4 @@
-namespace traylit.app
+namespace bloodtray.app
 
 // The part of the settings page about new versions of the app.
 
@@ -12,10 +12,10 @@ priv fn update_words(s: State) -> (str, ui.Color) {
         .Found(release) => if is_updating(s) {
             (tr(en, "Stahuji a ověřuji aktualizaci…", "Downloading and verifying the update…"), muted())
         } else {
-            ("${release.tag}: ${tr(en, "Traylit se zavře, nainstaluje ji a znovu se otevře.", "Traylit will close, install it and open again.")}", accent())
+            ("${release.tag}: ${tr(en, "BloodTray se zavře, nainstaluje ji a znovu se otevře.", "BloodTray will close, install it and open again.")}", accent())
         },
-        .Failed(error) => (traylit.engine.message(error, en), red()),
-        .Installing => (tr(en, "Instaluji. Traylit se hned zavře.", "Installing. Traylit is about to close."), muted()),
+        .Failed(error) => (bloodtray.engine.message(error, en), alarm()),
+        .Installing => (tr(en, "Instaluji. BloodTray se hned zavře.", "Installing. BloodTray is about to close."), muted()),
     }
 }
 
@@ -31,7 +31,7 @@ priv fn draw_updates(s: State, mut v: ui.View<Msg>, compact: bool, width: f32) {
     let shown: str = if s.repo_typed is .Some(text) { text.clone() } else { update_repo(s) }
     let bad = bad_repo(s)
     v.col("updates", ui.Box { gap: if compact { 5.0 } else { 8.0 } }) { mut v =>
-        v.text("label", "${tr(en, "Aktualizace", "Updates")}  ·  Traylit ${s.origin.version}", label)
+        v.text("label", "${tr(en, "Aktualizace", "Updates")}  ·  BloodTray ${s.origin.version}", label)
         v.row("line", ui.Box { h: .Fixed(height), align: .Center, gap: CHOICE_GAP }) { mut v =>
             v.col("repo", ui.Box { w: .Fixed(width - button - CHOICE_GAP) }) { mut v =>
                 line_field(mut v, "field", tr(en, "Úložiště na GitHubu", "GitHub repository"), shown, compact, bad, .Left, { move text => Msg.RepoText(move text) })

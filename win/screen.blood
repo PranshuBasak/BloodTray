@@ -1,4 +1,4 @@
-namespace traylit.win
+namespace bloodtray.win
 
 // The screen: its monitors, what is on it, the mouse and the keys, and windows that lie over the others.
 
@@ -373,7 +373,7 @@ priv fn overlay_class(name: str, color: u32) -> Vec<u16> needs { ScreenSys } {
 pub fn open_overlay(kind: OverlayKind, title: str) -> Option<Overlay> needs { ScreenSys } {
     // On top, not in the taskbar, never active, layered; and transparent for clicks.
     let extra: u32 = 0x8 | 0x80 | 0x0800_0000 | 0x8_0000 | (if kind == .Glass { 0x20 } else { 0 })
-    let window = ScreenSys.create_window(extra, overlay_class("TraylitOverlay", COVER_KEY).view_of(), wide(title).view_of(), 0x8000_0000, 0, 0, 1, 1, 0, 0, ScreenSys.module(0), 0)
+    let window = ScreenSys.create_window(extra, overlay_class("BloodTrayOverlay", COVER_KEY).view_of(), wide(title).view_of(), 0x8000_0000, 0, 0, 1, 1, 0, 0, ScreenSys.module(0), 0)
     if window == 0 { .None } else { .Some(Overlay { window }) }
 }
 
@@ -437,7 +437,7 @@ pub fn Overlay.close(move o: Overlay) needs { ScreenSys } {
 pub fn open_cover() -> Option<Overlay> needs { ScreenSys } {
     let all = desktop()
     // It is shown before it is layered: Windows does not hide a window that is layered already.
-    let window = ScreenSys.create_window(0x8 | 0x80 | 0x0800_0000, overlay_class("TraylitOverlay", COVER_KEY).view_of(), wide("Traylit").view_of(), 0x9000_0000, all.x, all.y, all.w, all.h, 0, 0, ScreenSys.module(0), 0)
+    let window = ScreenSys.create_window(0x8 | 0x80 | 0x0800_0000, overlay_class("BloodTrayOverlay", COVER_KEY).view_of(), wide("BloodTray").view_of(), 0x9000_0000, all.x, all.y, all.w, all.h, 0, 0, ScreenSys.module(0), 0)
     if window == 0 {
         return .None
     }
@@ -454,7 +454,7 @@ pub fn open_cover() -> Option<Overlay> needs { ScreenSys } {
 
 /// A thin frame in the colour of the app, which clicks go through. Move it with `Overlay.surround`.
 pub fn open_frame() -> Option<Overlay> needs { ScreenSys } {
-    let window = ScreenSys.create_window(0x8 | 0x80 | 0x0800_0000 | 0x8_0020, overlay_class("TraylitFrame", FRAME_COLOR).view_of(), wide("Traylit").view_of(), 0x8000_0000, 0, 0, 1, 1, 0, 0, ScreenSys.module(0), 0)
+    let window = ScreenSys.create_window(0x8 | 0x80 | 0x0800_0000 | 0x8_0020, overlay_class("BloodTrayFrame", FRAME_COLOR).view_of(), wide("BloodTray").view_of(), 0x8000_0000, 0, 0, 1, 1, 0, 0, ScreenSys.module(0), 0)
     if window == 0 {
         return .None
     }

@@ -1,10 +1,10 @@
-namespace traylit.kit
+namespace bloodtray.kit
 
 /// A new folder for a test.
 priv fn test_folder() -> str needs { std.sys.Env, std.sys.Fs } fails { std.sys.IoError } {
     let base = std.sys.Env.var("RUNNER_TEMP") ?? std.sys.Env.var("TEMP") ?? "/tmp"
     let (_, random) = std.sys.Fs.temp_seed("kit")
-    let folder = join(base, "traylit-kit-$random")
+    let folder = join(base, "bloodtray-kit-$random")
     std.sys.Fs.make_dir_all(folder)?
     folder
 }
@@ -53,7 +53,7 @@ test "copies are found, and pictures that look alike" {
         let _ = write_file(folder, "not.bin", "different")?
         let _ = write_file(folder, "empty.bin", "")?
         for width in [100u32, 200] {
-            std.sys.Fs.write(join(folder, "$width.png"), traylit.pictures.save(slope(width, 100), "png", 90)?)?
+            std.sys.Fs.write(join(folder, "$width.png"), bloodtray.pictures.save(slope(width, 100), "png", 90)?)?
         }
         let folders: Map<str, str> = Map.new()
         folders.insert("TEMP", folder.clone())
@@ -96,7 +96,7 @@ test "the progress of curl is read" {
 
 test "a file goes to the one who opens the link" {
     provide { std.sys.Host, std.tasks.PoolTasks } {
-        if std.sys.Env.var("TRAYLIT_ONLINE").is_none() {
+        if std.sys.Env.var("BLOODTRAY_ONLINE").is_none() {
             return
         }
         let folder = test_folder()?
@@ -105,7 +105,7 @@ test "a file goes to the one who opens the link" {
         let s = Parcel { file, size: 13, link: "https://ppng.io/${std.enc.hex_str(std.sys.Random.bytes(16)?.view_of())}" }
         let script = scripted([])
         defer std.sync.Shared.release_mutex(move script)
-        let places = Places { programs: traylit.engine.Programs { system_dir: system.clone() } }
+        let places = Places { programs: bloodtray.engine.Programs { system_dir: system.clone() } }
         let curl = std.sys.command(join(system, "curl.exe"))
         curl.args = ["-q", "-sS", "-m", "60", "-D", "-", s.link.clone()]
         let got = scope {

@@ -1,14 +1,14 @@
-# Makes out\release\Traylit-<version>-x64.zip from a fresh build, and prints its size and SHA-256.
+# Makes out\release\BloodTray-<version>-x64.zip from a fresh build, and prints its size and SHA-256.
 # The app looks for updates in the releases of -Repository, unless its user names another.
 # Run: powershell -ExecutionPolicy Bypass -File tools\package.ps1 0.1.0-preview
 param(
     [Parameter(Mandatory)][ValidatePattern('^\d+\.\d+\.\d+(-[a-z0-9.]+)?$')][string]$Version,
-    [ValidatePattern('^[A-Za-z0-9-]+/[A-Za-z0-9._-]+$')][string]$Repository = 'PranshuBasak/Traylit'
+    [ValidatePattern('^[A-Za-z0-9-]+/[A-Za-z0-9._-]+$')][string]$Repository = 'PranshuBasak/BloodTray'
 )
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot -Parent
 $out = Join-Path $root 'out'
-$name = "Traylit-$Version-x64"
+$name = "BloodTray-$Version-x64"
 $release = Join-Path $out 'release'
 $folder = Join-Path $release $name
 $zip = "$folder.zip"
@@ -18,7 +18,7 @@ if ($LASTEXITCODE -ne 0) { throw 'The build failed.' }
 
 foreach ($old in $folder, $zip) { if (Test-Path $old) { Remove-Item $old -Recurse -Force } }
 New-Item -ItemType Directory -Force (Join-Path $folder 'licences') | Out-Null
-Copy-Item (Join-Path $out 'Traylit.exe') $folder
+Copy-Item (Join-Path $out 'BloodTray.exe') $folder
 foreach ($part in 'assets', 'models') { Copy-Item (Join-Path $out $part) $folder -Recurse }
 # Without a byte order mark, which Windows PowerShell's own way of writing UTF-8 would add.
 [IO.File]::WriteAllText((Join-Path $folder 'assets\release.json'), ([ordered]@{ version = $Version; repo = $Repository } | ConvertTo-Json))
@@ -43,7 +43,7 @@ Copy-Item (Join-Path $runtime 'onnxruntime.dll') (Join-Path $folder 'tools')
 Copy-Item (Join-Path $runtime 'LICENSE') (Join-Path $folder 'licences\ONNX-Runtime.txt')
 Copy-Item (Join-Path $runtime 'ThirdPartyNotices.txt') (Join-Path $folder 'licences\ONNX-Runtime-third-party.txt')
 
-$allowed = '^(Traylit\.exe|LICENSE\.txt|READ ME\.txt|assets\\[\w.-]+|models\\u2netp\.onnx|tools\\onnxruntime\.dll|licences\\[\w.-]+)$'
+$allowed = '^(BloodTray\.exe|LICENSE\.txt|READ ME\.txt|assets\\[\w.-]+|models\\u2netp\.onnx|tools\\onnxruntime\.dll|licences\\[\w.-]+)$'
 Copy-Item (Join-Path $root 'tools\licences\READ ME.txt') $folder
 Remove-Item (Join-Path $folder 'licences\READ ME.txt')
 $files = Get-ChildItem $folder -Recurse -File | ForEach-Object { $_.FullName.Substring($folder.Length + 1) }

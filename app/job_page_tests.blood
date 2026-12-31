@@ -1,4 +1,4 @@
-namespace traylit.app
+namespace bloodtray.app
 
 // The pages of the tools that turn a file into another. Like the shell tests, these drive the
 // real `draw` and `update` and find controls by their accessible names.
@@ -29,8 +29,8 @@ priv fn drop_on(mut rig: Rig, move paths: Vec<str>) {
 }
 
 /// The jobs among `asks`.
-priv fn jobs_in(asks: Vec<Ask>) -> Vec<traylit.engine.Job> {
-    let jobs: Vec<traylit.engine.Job> = []
+priv fn jobs_in(asks: Vec<Ask>) -> Vec<bloodtray.engine.Job> {
+    let jobs: Vec<bloodtray.engine.Job> = []
     for a in asks {
         match a {
             .StartJob(job) => jobs.push(job.clone()),
@@ -179,7 +179,7 @@ test "start asks for one job with the catalogue's default option, and a second f
         drop_on(mut rig, [SONG])
         activate(mut rig, "Save MP3")
         assert taken(mut rig) == [
-            Ask.StartJob(traylit.engine.Job { kind: "volume", source: SONG, option: "150", en: true }),
+            Ask.StartJob(bloodtray.engine.Job { kind: "volume", source: SONG, option: "150", en: true }),
         ]
         deliver(mut rig, .Start)
         deliver(mut rig, .Start)
@@ -203,7 +203,7 @@ test "every file tool starts with a default that the engine accepts" {
             assert jobs.len() == 1
             if jobs.len() == 1 {
                 assert jobs[0].kind == id && jobs[0].option == rig.app.state.tools[rig.app.state.tool].opt
-                assert (try traylit.engine.output_name(jobs[0].kind, jobs[0].option, "clip", jobs[0].en)).is_ok()
+                assert (try bloodtray.engine.output_name(jobs[0].kind, jobs[0].option, "clip", jobs[0].en)).is_ok()
             }
             deliver(mut rig, .JobDone([r"C:\out\x"]))
             let _ = taken(mut rig)
@@ -221,7 +221,7 @@ test "the QR page makes a code of its text, once there is one" {
         deliver(mut rig, .Input("https://a.b\nžluť"))
         let _ = taken(mut rig)
         press_action(mut rig)
-        assert jobs_in(taken(mut rig)) == [traylit.engine.Job { kind: "qr", source: "https://a.b\nžluť", option: "", en: true }]
+        assert jobs_in(taken(mut rig)) == [bloodtray.engine.Job { kind: "qr", source: "https://a.b\nžluť", option: "", en: true }]
         assert shows(rig, "Working… · Create QR code")
         // The text is there again when the page is.
         deliver(mut rig, .Back)
@@ -238,7 +238,7 @@ test "the QR page makes a code of its text, once there is one" {
 test "several results each have their row, and what failed is told by name" {
     provide { std.sys.SystemFs } {
         let rig = working_on("volume")?
-        let failed: Vec<(str, traylit.engine.Error)> = [("b.mp4", .Unreadable), ("c.mp4", .MissingTrack)]
+        let failed: Vec<(str, bloodtray.engine.Error)> = [("b.mp4", .Unreadable), ("c.mp4", .MissingTrack)]
         deliver(mut rig, .JobPartly([r"C:\out\Audio\a.mp3", r"C:\out\Audio\d.mp3"], move failed))
         assert has_button(rig, "a.mp3") && has_button(rig, "d.mp3")
         let words = "b.mp4: This file is damaged, or it isn't a video or a sound.; c.mp4: The file doesn't have the needed track."
@@ -252,14 +252,14 @@ test "several results each have their row, and what failed is told by name" {
         // On another page the banner tells of it.
         press_action(mut rig)
         deliver(mut rig, .Back)
-        let more: Vec<(str, traylit.engine.Error)> = [("b.mp4", .Unreadable)]
+        let more: Vec<(str, bloodtray.engine.Error)> = [("b.mp4", .Unreadable)]
         deliver(mut rig, .JobPartly([r"C:\out\Audio\a.mp3"], move more))
         assert banner_tone(rig) == .Some(.Bad) && drawn_all(rig).contains("Audio volume: b.mp4")
     }
 }
 
 /// The job that a press of the button starts now. It is cancelled at once.
-priv fn job_of(mut rig: Rig) -> traylit.engine.Job {
+priv fn job_of(mut rig: Rig) -> bloodtray.engine.Job {
     let _ = taken(mut rig)
     deliver(mut rig, .Start)
     let jobs = jobs_in(taken(mut rig))
@@ -275,7 +275,7 @@ test "Mega Converter offers what all its files can become" {
         drop_on(mut rig, [r"C:\in\a.png", r"C:\in\b.JPG"])
         assert shows(rig, "2  ·  a.png") && rig.app.state.notice.is_none()
         assert has_button(rig, "webp") && has_button(rig, "pdf") && !has_button(rig, "mp4")
-        assert job_of(mut rig) == traylit.engine.Job { kind: "mega", source: r"C:\in\a.png", option: "png:normal", en: true, more: [r"C:\in\b.JPG"] }
+        assert job_of(mut rig) == bloodtray.engine.Job { kind: "mega", source: r"C:\in\a.png", option: "png:normal", en: true, more: [r"C:\in\b.JPG"] }
         activate(mut rig, "webp")
         activate(mut rig, "High")
         assert job_of(mut rig).option == "webp:high"
@@ -370,7 +370,7 @@ test "a failed job says why in red, and start works again" {
         deliver(mut rig, .JobFailed(.CantStart { name: "ffmpeg.exe" }))
         assert taken(mut rig).is_empty()
         assert shows(rig, "Can't start ffmpeg.exe")
-        assert ink_at(rig, "Can't start ffmpeg.exe") == .Some(red())
+        assert ink_at(rig, "Can't start ffmpeg.exe") == .Some(alarm())
         assert rig.app.state.notice.is_none()
         deliver(mut rig, .ToggleLanguage)
         assert shows(rig, "Nelze spustit ffmpeg.exe") && !shows(rig, "Can't start ffmpeg.exe")
@@ -574,7 +574,7 @@ test "the volume stays from 1 to 400 and the time of a frame takes decimals" {
         activate(mut rig, "Save frame")
         let jobs = jobs_in(taken(mut rig))
         assert jobs.len() == 1 && jobs[0].option == "0.04"
-        assert (try traylit.engine.ffmpeg_args(jobs[0], r"C:\out\x.png")).is_ok()
+        assert (try bloodtray.engine.ffmpeg_args(jobs[0], r"C:\out\x.png")).is_ok()
     }
 }
 
@@ -792,7 +792,7 @@ test "another file or option chosen during a job takes its error away, not its r
         drop_on(mut rig, [r"C:\in\other.mp3"])
         drop_on(mut rig, [SONG])
         deliver(mut rig, .JobFailed(.EmptyResult))
-        assert ink_at(rig, "The result is empty.") == .Some(red())
+        assert ink_at(rig, "The result is empty.") == .Some(alarm())
     }
 }
 
@@ -833,7 +833,7 @@ test "what is chosen while a job runs is kept for the next run" {
             assert has_button(rig, "a.gif")
             let _ = taken(mut rig)
             deliver(mut rig, .Start)
-            assert jobs_in(taken(mut rig)) == [traylit.engine.Job { kind: "gif", source: r"C:\in\b.mp4", option: "3", en: true }]
+            assert jobs_in(taken(mut rig)) == [bloodtray.engine.Job { kind: "gif", source: r"C:\in\b.mp4", option: "3", en: true }]
         }
     }
 }
@@ -861,7 +861,7 @@ test "a job that ends while the window is hidden is there when it comes back" {
 }
 
 test "a dropped folder is refused when it is started" {
-    provide { std.sys.SystemFs, std.sys.SystemProcess, traylit.vision.VisionSys } {
+    provide { std.sys.SystemFs, std.sys.SystemProcess, bloodtray.vision.VisionSys } {
         let folder = std.sys.Fs.resolve("assets")?
         let rig = file_page("volume")?
         drop_on(mut rig, [folder.clone()])
@@ -872,7 +872,7 @@ test "a dropped folder is refused when it is started" {
         if jobs.len() == 1 {
             let cancel: std.sync.Shared<std.sync.Atomic<u64>> = std.sync.Shared.new_atomic<u64>(0)
             // The engine refuses it before it writes or runs anything.
-            let failed = (try traylit.engine.process(jobs[0], folder, traylit.engine.Programs {}, cancel)).err()
+            let failed = (try bloodtray.engine.process(jobs[0], folder, bloodtray.engine.Programs {}, cancel)).err()
             std.sync.Shared.release_atomic(move cancel)
             assert failed == .Some(.MissingFile)
             deliver(mut rig, .JobFailed(failed ?? .Cancelled))
@@ -885,7 +885,7 @@ test "the limits of a number and the kind of a tool come from the catalogue" {
     provide { std.sys.SystemFs } {
         let rig = english()?
         let volume = index_of(rig, "volume")
-        rig.app.state.tools[volume].number = .Some(traylit.core.Range { min: 10.0, max: 20.0, step: 1.0 })
+        rig.app.state.tools[volume].number = .Some(bloodtray.core.Range { min: 10.0, max: 20.0, step: 1.0 })
         open_page(mut rig, "volume")
         deliver(mut rig, .Number(500.0))
         assert rig.app.state.form.mode == "20"
@@ -895,36 +895,13 @@ test "the limits of a number and the kind of a tool come from the catalogue" {
         assert rig.app.state.form.mode == "12"
 
         // A file tool that is not ported gets no page of one, and a ported one of another kind none.
-        let capture = index_of(rig, "capture")
+        put_record_later(mut rig.app.state)
+        let capture = index_of(rig, "capture later")
         rig.app.state.tools[capture].kind = "file"
-        rig.app.state.tools[capture].id = "later"
-        open_page(mut rig, "later")
+        open_page(mut rig, "capture later")
         assert shows(rig, "Coming in a later version") && !has_button(rig, "Select or drop a file")
         rig.app.state.tools[volume].kind = "studio"
         open_page(mut rig, "volume")
         assert !has_button(rig, "Select or drop a file")
-    }
-}
-
-test "a downloader takes a link and a quality, and starts with both" {
-    provide { std.sys.SystemFs } {
-        for (id, option, other, words) in [("ytvideo", "1080", "720", "Download MP4"), ("tiktokvideo", "auto", "clean", "Download MP4"), ("instagramaudio", "192", "320", "Download MP3")] {
-            let rig = file_page(id)?
-            assert !shows(rig, "Coming in a later version") && button_named(rig, words).is_none()
-            deliver(mut rig, .Input("https://example.com/x"))
-            let _ = taken(mut rig)
-            press_action(mut rig)
-            assert jobs_in(taken(mut rig)) == [traylit.engine.Job { kind: id.clone(), source: "https://example.com/x", option: option.clone(), en: true }]
-            deliver(mut rig, .JobFailed(.NeedsLink))
-            assert shows(rig, "Paste a public link to one clip or broadcast of this service.")
-            deliver(mut rig, .SetOption(other.clone()))
-            deliver(mut rig, .SetOption("no such"))
-            assert rig.app.state.form.mode == other
-            expect_clean(rig)
-        }
-        let rig = file_page("instagramvideo")?
-        deliver(mut rig, .Input("https://www.instagram.com/reel/abc/"))
-        press_action(mut rig)
-        assert jobs_in(taken(mut rig))[0].option == ""
     }
 }

@@ -1,4 +1,4 @@
-namespace traylit.app
+namespace bloodtray.app
 
 // The stopwatch and the countdown.
 
@@ -22,7 +22,7 @@ priv fn face_height(window: f32, counting_down: bool, laps: bool, compact: bool)
 /// The time in large figures over a rail that shows how far it has got.
 priv fn draw_face(mut v: ui.View<Msg>, time: str, over: bool, progress: f32, height: f32, compact: bool, width: f32) {
     let size = std.f32.min(std.f32.min(width * 0.132, if compact { 40.0 } else { 82.0 }), height * 0.4)
-    let figures = text_style(mut v, bold(size), if over { accent() } else { ink() })
+    let figures = text_style(mut v, bold(size), if over { accent_ink() } else { ink() })
     let frame = v.style(ui.Style {
         bg: .Some(if compact { panel() } else { background() }),
         border_w: 1.0,
@@ -93,7 +93,7 @@ priv fn draw_clock(s: State, mut v: ui.View<Msg>, counting_down: bool, compact: 
         ((elapsed % MINUTE_NS).to_f64() / MINUTE_NS.to_f64()).to_f32()
     }
     let height = face_height(v.height(), counting_down, laps > 0, compact)
-    draw_face(mut v, traylit.core.clock_text(shown), counting_down && left == 0, progress, height, compact, width)
+    draw_face(mut v, bloodtray.core.clock_text(shown), counting_down && left == 0, progress, height, compact, width)
 
     let running = since.is_some()
     let start = if running {

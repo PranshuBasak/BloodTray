@@ -1,6 +1,6 @@
-namespace traylit.app
+namespace bloodtray.app
 
-// The look of the original: its colours, its fonts and the sizes of both layouts.
+// The look of the original, its fonts and the sizes of both layouts, in the red of blood.
 
 /// Below this width the window shows the compact layout.
 priv const NARROW: f32 = 580.0
@@ -8,26 +8,31 @@ priv const NARROW: f32 = 580.0
 // The colours that icons are drawn in too. An image cannot be tinted as it is drawn, so
 // `icon_wishes` asks for every icon in each colour the drawing code shows it in.
 
-priv const BACKGROUND: traylit.core.Rgb = traylit.core.Rgb { r: 11, g: 11, b: 14 }
+priv const BACKGROUND: bloodtray.core.Rgb = bloodtray.core.Rgb { r: 11, g: 11, b: 14 }
 /// What fields and pictures lie on.
-priv const FIELD_RGB: traylit.core.Rgb = traylit.core.Rgb { r: 25, g: 25, b: 29 }
-priv const INK: traylit.core.Rgb = traylit.core.Rgb { r: 247, g: 247, b: 250 }
-priv const MUTED: traylit.core.Rgb = traylit.core.Rgb { r: 182, g: 182, b: 191 }
-priv const ACCENT: traylit.core.Rgb = traylit.core.Rgb { r: 96, g: 229, b: 160 }
+priv const FIELD_RGB: bloodtray.core.Rgb = bloodtray.core.Rgb { r: 25, g: 25, b: 29 }
+priv const INK: bloodtray.core.Rgb = bloodtray.core.Rgb { r: 247, g: 247, b: 250 }
+priv const MUTED: bloodtray.core.Rgb = bloodtray.core.Rgb { r: 182, g: 182, b: 191 }
+/// Blood: what is filled, such as a button, and the mark. Words on it are light.
+priv const ACCENT: bloodtray.core.Rgb = bloodtray.core.Rgb { r: 210, g: 10, b: 34 }
+/// The same for words, small icons and thin lines on the dark page, where blood itself is hard to read.
+priv const ACCENT_INK: bloodtray.core.Rgb = bloodtray.core.Rgb { r: 245, g: 38, b: 58 }
+/// What went well. The accent would look like a failure.
+priv const GOOD: bloodtray.core.Rgb = bloodtray.core.Rgb { r: 126, g: 211, b: 162 }
 /// An entry of the sidebar that is not selected, and a tab that is not chosen.
-priv const NAV_INK: traylit.core.Rgb = traylit.core.Rgb { r: 205, g: 205, b: 214 }
+priv const NAV_INK: bloodtray.core.Rgb = bloodtray.core.Rgb { r: 205, g: 205, b: 214 }
 /// A button of the header, without a frame and in one.
-priv const BUTTON_INK: traylit.core.Rgb = traylit.core.Rgb { r: 183, g: 183, b: 193 }
-priv const FRAMED_INK: traylit.core.Rgb = traylit.core.Rgb { r: 212, g: 212, b: 219 }
+priv const BUTTON_INK: bloodtray.core.Rgb = bloodtray.core.Rgb { r: 183, g: 183, b: 193 }
+priv const FRAMED_INK: bloodtray.core.Rgb = bloodtray.core.Rgb { r: 212, g: 212, b: 219 }
 /// The star of a card, empty and of a favorite.
-priv const STAR: traylit.core.Rgb = traylit.core.Rgb { r: 145, g: 145, b: 159 }
-priv const STARRED: traylit.core.Rgb = traylit.core.Rgb { r: 255, g: 205, b: 118 }
+priv const STAR: bloodtray.core.Rgb = bloodtray.core.Rgb { r: 145, g: 145, b: 159 }
+priv const STARRED: bloodtray.core.Rgb = bloodtray.core.Rgb { r: 255, g: 205, b: 118 }
 
 priv fn rgb(r: u8, g: u8, b: u8) -> ui.Color {
     ui.Color.srgb(r, g, b, 1.0)
 }
 
-priv fn paint(c: traylit.core.Rgb) -> ui.Color {
+priv fn paint(c: bloodtray.core.Rgb) -> ui.Color {
     rgb(c.r, c.g, c.b)
 }
 
@@ -59,8 +64,23 @@ priv fn accent() -> ui.Color {
     paint(ACCENT)
 }
 
-priv fn red() -> ui.Color {
-    rgb(255, 116, 126)
+/// The accent under the pointer.
+priv fn accent_lit() -> ui.Color {
+    rgb(224, 21, 44)
+}
+
+/// The accent of words and thin lines on the dark page.
+priv fn accent_ink() -> ui.Color {
+    paint(ACCENT_INK)
+}
+
+priv fn good() -> ui.Color {
+    paint(GOOD)
+}
+
+/// What went wrong: amber, as red is the colour of the app itself.
+priv fn alarm() -> ui.Color {
+    rgb(255, 178, 84)
 }
 
 priv fn sidebar_fill() -> ui.Color {
@@ -78,28 +98,28 @@ priv fn hover_fill() -> ui.Color {
 }
 
 /// The colour of a tool's icon, by what it works on.
-priv fn tool_tint(t: traylit.core.Tool) -> traylit.core.Rgb {
+priv fn tool_tint(t: bloodtray.core.Tool) -> bloodtray.core.Rgb {
     let kind = if t.category == "online" && t.id.ends_with("audio") { "audio" } else { t.group.clone() }
     match kind {
-        "audio" => traylit.core.Rgb { r: 240, g: 185, b: 119 },
-        "video" => traylit.core.Rgb { r: 133, g: 188, b: 255 },
-        "utils" => ACCENT,
-        "time" => traylit.core.Rgb { r: 114, g: 216, b: 224 },
-        "text" => traylit.core.Rgb { r: 188, g: 178, b: 255 },
-        _ => if t.category == "images" { traylit.core.Rgb { r: 218, g: 162, b: 241 } } else { traylit.core.Rgb { r: 252, g: 156, b: 165 } },
+        "audio" => bloodtray.core.Rgb { r: 240, g: 185, b: 119 },
+        "video" => bloodtray.core.Rgb { r: 133, g: 188, b: 255 },
+        "utils" => ACCENT_INK,
+        "time" => bloodtray.core.Rgb { r: 114, g: 216, b: 224 },
+        "text" => bloodtray.core.Rgb { r: 188, g: 178, b: 255 },
+        _ => if t.category == "images" { bloodtray.core.Rgb { r: 218, g: 162, b: 241 } } else { bloodtray.core.Rgb { r: 252, g: 156, b: 165 } },
     }
 }
 
 /// The colour of a platform of the Online category.
-priv fn platform_tint(key: str) -> traylit.core.Rgb {
+priv fn platform_tint(key: str) -> bloodtray.core.Rgb {
     match key.clone() {
-        "yt" => traylit.core.Rgb { r: 255, g: 97, b: 103 },
-        "tiktok" => traylit.core.Rgb { r: 88, g: 230, b: 226 },
-        "twitch" => traylit.core.Rgb { r: 179, g: 135, b: 255 },
-        "kick" => traylit.core.Rgb { r: 111, g: 231, b: 76 },
-        "instagram" => traylit.core.Rgb { r: 255, g: 129, b: 178 },
-        "streamable" => traylit.core.Rgb { r: 73, g: 201, b: 245 },
-        "dailymotion" => traylit.core.Rgb { r: 122, g: 164, b: 255 },
+        "yt" => bloodtray.core.Rgb { r: 255, g: 97, b: 103 },
+        "tiktok" => bloodtray.core.Rgb { r: 88, g: 230, b: 226 },
+        "twitch" => bloodtray.core.Rgb { r: 179, g: 135, b: 255 },
+        "kick" => bloodtray.core.Rgb { r: 111, g: 231, b: 76 },
+        "instagram" => bloodtray.core.Rgb { r: 255, g: 129, b: 178 },
+        "streamable" => bloodtray.core.Rgb { r: 73, g: 201, b: 245 },
+        "dailymotion" => bloodtray.core.Rgb { r: 122, g: 164, b: 255 },
         _ => INK,
     }
 }
@@ -111,7 +131,7 @@ priv fn tr(en: bool, cs: str, english: str) -> str {
 
 /// Whether a window of this width shows the compact layout. A window that sizes freely picks its
 /// layout by its width alone.
-priv fn is_compact(prefs: traylit.core.Prefs, width: f32) -> bool {
+priv fn is_compact(prefs: bloodtray.core.Prefs, width: f32) -> bool {
     width < NARROW || (prefs.compact && !prefs.free_size)
 }
 
@@ -131,7 +151,7 @@ priv fn page_pad(compact: bool, width: f32) -> f32 {
 }
 
 /// How wide a page between its margins can be. The line next to the sidebar takes one point.
-priv fn page_room(prefs: traylit.core.Prefs, width: f32) -> f32 {
+priv fn page_room(prefs: bloodtray.core.Prefs, width: f32) -> f32 {
     let compact = is_compact(prefs, width)
     width - sidebar_width(width, compact) - 1.0 - 2.0 * page_pad(compact, width)
 }

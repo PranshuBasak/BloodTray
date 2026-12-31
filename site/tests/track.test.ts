@@ -4,7 +4,7 @@ import { browserOf, detailsOf, type Glance, hit, labelOf, systemOf } from "@/lib
 
 const CHROME = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36";
 const glance: Glance = {
-  url: "https://traylit.pranshubasak.site/about?utm_source=reddit&utm_campaign=launch&token=secret#why",
+  url: "https://bloodtray.pranshubasak.site/about?utm_source=reddit&utm_campaign=launch&token=secret#why",
   referrer: "https://www.reddit.com/r/windows/comments/abc",
   agent: CHROME,
   languages: ["en-IN", "hi"],
@@ -40,10 +40,10 @@ describe("the label of a link", () => {
     ["?utm_source=me@mail.com", undefined],
     [`?utm_source=${"a".repeat(41)}`, undefined],
     ["", undefined],
-  ])("in %s", (query, label) => expect(labelOf(`https://traylit.pranshubasak.site/${query}`)).toBe(label));
+  ])("in %s", (query, label) => expect(labelOf(`https://bloodtray.pranshubasak.site/${query}`)).toBe(label));
 
   test("a ref label is the session's source too, so that a visit is not counted twice", () => {
-    expect(detailsOf({ ...glance, url: "https://traylit.pranshubasak.site/?ref=producthunt" }).utm_source).toBe("producthunt");
+    expect(detailsOf({ ...glance, url: "https://bloodtray.pranshubasak.site/?ref=producthunt" }).utm_source).toBe("producthunt");
   });
 });
 
@@ -86,7 +86,7 @@ describe("with a yes", () => {
   });
 
   test("the site itself is no referrer", () => {
-    expect(detailsOf({ ...glance, referrer: "https://traylit.pranshubasak.site/" })).not.toHaveProperty("referrer");
+    expect(detailsOf({ ...glance, referrer: "https://bloodtray.pranshubasak.site/" })).not.toHaveProperty("referrer");
   });
 });
 

@@ -54,5 +54,5 @@ All are CC0, from Wikimedia Commons, and need no credit. With thanks to:
 | [Red fox](https://commons.wikimedia.org/wiki/File:Red_fox_(2230731).jpg) | a Pixabay user |
 | [Park in Quebec City](https://commons.wikimedia.org/wiki/File:Snow-covered_park_at_night_in_Quebec_City.jpg) | Wilfredo Rodríguez |
 
-Traylit itself cut out the kingfisher, compressed the lighthouse, made the fox gray and the Whiteford
+BloodTray itself cut out the kingfisher, compressed the lighthouse, made the fox gray and the Whiteford
 lighthouse coarse.

@@ -1,4 +1,4 @@
-namespace traylit.kit
+namespace bloodtray.kit
 
 // The tools that work together with a phone. It opens a page of this app in its browser: files go over
 // plain HTTP under an address that nobody can guess, everything else over HTTPS and only after the code
@@ -103,7 +103,7 @@ priv struct Phone {
     monitor: str = "",
     output: str = "",
     loud: i64 = 45,
-    monitors: Vec<traylit.win.Monitor> = [],
+    monitors: Vec<bloodtray.win.Monitor> = [],
     outputs: Vec<(str, str)> = [],
 }
 
@@ -151,7 +151,7 @@ priv fn safe_name(name: str) -> str {
     if out.is_empty() {
         return "file"
     }
-    if traylit.engine.is_reserved("${std.text.split(out, ".")[0].trim()}") {
+    if bloodtray.engine.is_reserved("${std.text.split(out, ".")[0].trim()}") {
         out = "_$out"
     }
     let low = out.lower()
@@ -259,7 +259,7 @@ priv fn file_plan(mut s: Phone, r: Request, what: str, need: u64) -> Plan needs 
     }
     let from = head_of(r, "origin")
     // Another page in the same browser cannot send this line without asking, and is not allowed to.
-    if head_of(r, "x-traylit") != "1" || !from.is_empty() && from != "http://${s.name}" {
+    if head_of(r, "x-bloodtray") != "1" || !from.is_empty() && from != "http://${s.name}" {
         return .Answer(text_reply("403 Forbidden"))
     }
     let given = ""
@@ -359,7 +359,7 @@ priv fn page_plan(mut s: Phone, r: Request, what: str, now: u64) -> Plan {
         let page = std.text.replace(std.text.replace(std.text.replace(s.html, "__MODE__", s.id), "__LANG__", if s.en { "en" } else { "cs" }), "__API__", s.route)
         return .Answer(Reply { kind: "text/html; charset=utf-8", body: std.bytes.of_str(page) })
     }
-    let id = head_of(r, "x-traylit")
+    let id = head_of(r, "x-bloodtray")
     if r.method != "POST" || head_of(r, "origin") != "https://${s.name}" || !is_client(id) {
         return .Answer(text_reply("403 Forbidden"))
     }
@@ -489,20 +489,20 @@ priv fn typed_text(text: str) -> str {
     out
 }
 
-priv fn do_move(one: PadMove) needs { traylit.win.ScreenSys } {
+priv fn do_move(one: PadMove) needs { bloodtray.win.ScreenSys } {
     match one.k.clone() {
-        "move" => traylit.win.mouse_move(within(one.x, -300, 300).to_i32(), within(one.y, -300, 300).to_i32()),
+        "move" => bloodtray.win.mouse_move(within(one.x, -300, 300).to_i32(), within(one.y, -300, 300).to_i32()),
         "left" | "right" => {
-            let button: traylit.win.MouseButton = if one.k == "left" { .Left } else { .Right }
-            let _ = traylit.win.mouse_button(button, true)
-            let _ = traylit.win.mouse_button(button, false)
+            let button: bloodtray.win.MouseButton = if one.k == "left" { .Left } else { .Right }
+            let _ = bloodtray.win.mouse_button(button, true)
+            let _ = bloodtray.win.mouse_button(button, false)
         }
-        "up" => traylit.win.mouse_wheel(120, false),
-        "down" => traylit.win.mouse_wheel(-120, false),
-        "text" => traylit.win.type_text(typed_text(one.text)),
+        "up" => bloodtray.win.mouse_wheel(120, false),
+        "down" => bloodtray.win.mouse_wheel(-120, false),
+        "text" => bloodtray.win.type_text(typed_text(one.text)),
         _ => if pad_key(one.k) is .Some(code) {
-            let _ = traylit.win.key_input(code, true, false)
-            let _ = traylit.win.key_input(code, false, false)
+            let _ = bloodtray.win.key_input(code, true, false)
+            let _ = bloodtray.win.key_input(code, false, false)
         },
     }
 }
@@ -548,13 +548,13 @@ priv fn fresh_talk(own: bool, now: u64) -> Talk {
 priv const LINES_MOST: u64 = 16
 
 /// Takes the connections that wait at the door.
-priv fn let_in(listener: std.os.Fd, server: Option<tls.TlsServer>, own: bool, now: u64, mut conns: Vec<Conn>) needs { std.sys.Net, std.sys.Random } {
+priv fn let_in(listener: std.os.Fd, server: Option<tls.Server>, own: bool, now: u64, mut conns: Vec<Conn>) needs { std.sys.Net, std.sys.Random, tls.Tls } {
     while conns.len() < LINES_MOST {
         let came = try std.sys.Net.accept_nonblocking(listener)
         if move came is .Ok(fd) {
             // The view of the camera is asked for on this computer only.
             let link = if !own && server is .Some(s) {
-                if random_key() is .Some(seed) { Link.Greeting(tls.io.Handshake.server_manual(s, move fd, seed)) } else { Link.Plain(fd) }
+                greeting(s, move fd)
             } else {
                 Link.Plain(fd)
             }
@@ -565,8 +565,20 @@ priv fn let_in(listener: std.os.Fd, server: Option<tls.TlsServer>, own: bool, no
     }
 }
 
+/// Begins TLS with a phone. What cannot begin is closed.
+priv fn greeting(server: tls.Server, move fd: std.os.Fd) -> Link needs { std.sys.Net, std.sys.Random, tls.Tls } {
+    let .Some(seed) = random_key() else {
+        std.sys.Net.close_quiet(move fd)
+        return dead_link()
+    }
+    match move (try tls.io.Handshake.server_manual(server, move fd, seed)) {
+        .Ok(hs) => Link.Greeting(hs),
+        .Err(_) => dead_link(),
+    }
+}
+
 /// Goes on with all connections. True if there was something to do.
-priv fn talk_to_all(mut conns: Vec<Conn>, mut s: Phone, now: u64) -> bool needs { std.sys.Fs, std.sys.Net } {
+priv fn talk_to_all(mut conns: Vec<Conn>, mut s: Phone, now: u64) -> bool needs { std.sys.Fs, std.sys.Net, tls.Tls } {
     let busy = false
     let count = conns.len()
     let next = Vec.new_linear<Conn>()
@@ -592,15 +604,15 @@ priv fn talk_to_all(mut conns: Vec<Conn>, mut s: Phone, now: u64) -> bool needs 
     busy
 }
 
-priv fn close_conn(move c: Conn) needs { std.sys.Net } {
+priv fn close_conn(move c: Conn) needs { std.sys.Net, tls.Tls } {
     let Conn { link, talk: _ } = move c
     close_link(move link)
 }
 
 /// What a session needs of Windows while it runs.
 priv struct Gear {
-    tap: Option<traylit.win.Tap> = .None,
-    player: Option<traylit.win.Player> = .None,
+    tap: Option<bloodtray.win.Tap> = .None,
+    player: Option<bloodtray.win.Player> = .None,
     waiting: Vec<f32> = [],
     clipboard: u32 = 0,
     looked: u64 = 0,
@@ -608,7 +620,7 @@ priv struct Gear {
 }
 
 /// Does what the tool is for, once the phone was let in. False if that is over.
-priv fn work_for_phone(mut s: Phone, mut g: Gear, now: u64) -> bool needs { traylit.win.ComSys, traylit.win.ScreenSys, traylit.win.SoundSys } {
+priv fn work_for_phone(mut s: Phone, mut g: Gear, now: u64) -> bool needs { bloodtray.win.ComSys, bloodtray.win.ScreenSys, bloodtray.win.SoundSys } {
     match s.tool {
         .Touchpad => {
             for one in std.mem.replace(mut s.moves, []) {
@@ -616,13 +628,13 @@ priv fn work_for_phone(mut s: Phone, mut g: Gear, now: u64) -> bool needs { tray
             }
         }
         .Clipboard => {
-            if s.copied is .Some(text) && traylit.win.copy_text(text) {
+            if s.copied is .Some(text) && bloodtray.win.copy_text(text) {
                 s.copied = .None
             }
-            let turn = traylit.win.clipboard_turn()
+            let turn = bloodtray.win.clipboard_turn()
             if now > g.looked + SECOND / 3 && turn != g.clipboard {
                 g.looked = now
-                if traylit.win.clipboard_text() is .Some(text) {
+                if bloodtray.win.clipboard_text() is .Some(text) {
                     g.clipboard = turn
                     let short = if text.len() > 65_536 { "" } else { text.clone() }
                     if short != s.text {
@@ -639,9 +651,9 @@ priv fn work_for_phone(mut s: Phone, mut g: Gear, now: u64) -> bool needs { tray
                     s.fault = .Some(.Display)
                     return false
                 }
-                if traylit.win.grab(area) is .Some(pixels) && pixels != g.picture {
+                if bloodtray.win.grab(area) is .Some(pixels) && pixels != g.picture {
                     let img = image.Image { w: area.w.to_u32(), h: area.h.to_u32(), pixels: pixels.clone() }
-                    if (try traylit.pictures.small_copy(img)).ok() is .Some(small) && (try traylit.pictures.save(small, "jpg", 72)).ok() is .Some(jpeg) {
+                    if (try bloodtray.pictures.small_copy(img)).ok() is .Some(small) && (try bloodtray.pictures.save(small, "jpg", 72)).ok() is .Some(jpeg) {
                         s.frame = jpeg.clone()
                         s.revision += 1
                         s.counted += 1
@@ -686,14 +698,14 @@ priv fn work_for_phone(mut s: Phone, mut g: Gear, now: u64) -> bool needs { tray
 }
 
 /// The monitor that is shared, none once it is gone.
-priv fn shared_area(s: Phone) -> Option<traylit.win.Area> needs { traylit.win.ScreenSys } {
-    let list = traylit.win.monitors()
+priv fn shared_area(s: Phone) -> Option<bloodtray.win.Area> needs { bloodtray.win.ScreenSys } {
+    let list = bloodtray.win.monitors()
     let at = if s.monitor.is_empty() { list.find_index({ m => m.main }) } else { list.find_index({ m => m.name == s.monitor }) }
     if at is .Some(i) { .Some(list[i].area) } else { .None }
 }
 
 /// The certificate and what talks TLS with it. Files go without: no page asks the phone for anything there.
-priv fn server_for(mut s: Phone, places: Places) -> Option<tls.TlsServer> needs { std.sys.Clock, std.sys.Fs, std.sys.Random } {
+priv fn server_for(mut s: Phone, places: Places) -> Option<tls.Server> needs { std.sys.Clock, std.sys.Fs, std.sys.Random, tls.Tls } {
     if s.tool == .Files {
         return .None
     }
@@ -703,7 +715,7 @@ priv fn server_for(mut s: Phone, places: Places) -> Option<tls.TlsServer> needs 
 }
 
 /// One session, from its address to its end. False if the app ends.
-priv fn phone_session(mut s: Phone, places: Places) -> bool needs { Desk, std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Random, traylit.win.ComSys, traylit.win.ScreenSys, traylit.win.SoundSys, traylit.win.WinSys } {
+priv fn phone_session(mut s: Phone, places: Places) -> bool needs { Desk, std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Random, bloodtray.win.ComSys, bloodtray.win.ScreenSys, bloodtray.win.SoundSys, bloodtray.win.WinSys, tls.Tls } {
     s.fault = .Some(.Network)
     let files = s.tool == .Files
     if files {
@@ -734,7 +746,7 @@ priv fn phone_session(mut s: Phone, places: Places) -> bool needs { Desk, std.sy
         std.sys.Net.close_quiet(move listener)
     }
     if move server is .Some(one) {
-        one.close()
+        tls.Tls.close_server(move one)
     }
     s.on = false
     s.url = ""
@@ -744,7 +756,7 @@ priv fn phone_session(mut s: Phone, places: Places) -> bool needs { Desk, std.sy
     more
 }
 
-priv fn run_session(mut s: Phone, places: Places, listener: std.os.Fd, server: Option<tls.TlsServer>) -> bool needs { Desk, std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Random, traylit.win.ComSys, traylit.win.ScreenSys, traylit.win.SoundSys, traylit.win.WinSys } {
+priv fn run_session(mut s: Phone, places: Places, listener: std.os.Fd, server: Option<tls.Server>) -> bool needs { Desk, std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Random, bloodtray.win.ComSys, bloodtray.win.ScreenSys, bloodtray.win.SoundSys, bloodtray.win.WinSys, tls.Tls } {
     let begun = std.sys.Clock.now()
     s.fault = .None
     s.on = true
@@ -770,10 +782,10 @@ priv fn run_session(mut s: Phone, places: Places, listener: std.os.Fd, server: O
     }
     let gear = Gear {}
     if s.tool == .Speaker {
-        gear.tap = traylit.win.open_tap(.Output(""))
+        gear.tap = bloodtray.win.open_tap(.Output(""))
     }
     if s.tool == .Microphone {
-        gear.player = traylit.win.open_player(s.output)
+        gear.player = bloodtray.win.open_player(s.output)
     }
     let good = !(s.tool == .Speaker && gear.tap.is_none()) && !(s.tool == .Microphone && gear.player.is_none())
     if !good {
@@ -859,7 +871,7 @@ priv fn run_session(mut s: Phone, places: Places, listener: std.os.Fd, server: O
 }
 
 /// Closes a connection in the middle of whatever it does.
-priv fn forget_conn(move c: Conn) needs { std.sys.Fs, std.sys.Net } {
+priv fn forget_conn(move c: Conn) needs { std.sys.Fs, std.sys.Net, tls.Tls } {
     if c.talk.stage is .Store && !c.talk.path.is_empty() {
         let _ = try std.sys.Fs.remove(c.talk.path)
     }
@@ -867,7 +879,7 @@ priv fn forget_conn(move c: Conn) needs { std.sys.Fs, std.sys.Net } {
 }
 
 /// An order that means the same with and without a session.
-priv fn hear_phone(mut s: Phone, places: Places, key: str, value: str) needs { Desk, std.sys.Fs, std.sys.Net, traylit.win.ComSys, traylit.win.ScreenSys, traylit.win.SoundSys, traylit.win.WinSys } {
+priv fn hear_phone(mut s: Phone, places: Places, key: str, value: str) needs { Desk, std.sys.Fs, std.sys.Net, bloodtray.win.ComSys, bloodtray.win.ScreenSys, bloodtray.win.SoundSys, bloodtray.win.WinSys } {
     match key {
         "open" => {
             s.en = value == "en"
@@ -876,7 +888,7 @@ priv fn hear_phone(mut s: Phone, places: Places, key: str, value: str) needs { D
             if !s.hosts.contains(s.host) {
                 s.host = if s.hosts.is_empty() { "" } else { s.hosts[0].clone() }
             }
-            s.monitors = traylit.win.monitors()
+            s.monitors = bloodtray.win.monitors()
             if s.tool == .Microphone {
                 s.outputs = device_options(s.en, false)
             }
@@ -902,11 +914,11 @@ priv fn hear_phone(mut s: Phone, places: Places, key: str, value: str) needs { D
         // A phone gets in only if the firewall of Windows lets it. One question to the user is refused
         // for good by one wrong click, and this takes that back.
         "firewall" => {
-            let program = join(places.beside, "Traylit.exe")
+            let program = join(places.beside, "BloodTray.exe")
             if !program.contains("\"") && !program.contains("%") {
                 let netsh = join(places.programs.system_dir, "netsh.exe")
-                let rule = "advfirewall firewall add rule name=\"Traylit\" dir=in action=allow protocol=TCP remoteip=localsubnet profile=any program=\"$program\""
-                let _ = traylit.win.shell_as_admin(join(places.programs.system_dir, "cmd.exe"), "/s /c \"\"$netsh\" advfirewall firewall delete rule name=all dir=in program=\"$program\" & \"$netsh\" $rule\"")
+                let rule = "advfirewall firewall add rule name=\"BloodTray\" dir=in action=allow protocol=TCP remoteip=localsubnet profile=any program=\"$program\""
+                let _ = bloodtray.win.shell_as_admin(join(places.programs.system_dir, "cmd.exe"), "/s /c \"\"$netsh\" advfirewall firewall delete rule name=all dir=in program=\"$program\" & \"$netsh\" $rule\"")
             }
         }
         _ => {}
@@ -914,7 +926,7 @@ priv fn hear_phone(mut s: Phone, places: Places, key: str, value: str) needs { D
 }
 
 /// Runs one of the tools for a phone.
-pub fn run_phone(places: Places, id: str) needs { Desk, std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Random, traylit.win.ComSys, traylit.win.ScreenSys, traylit.win.SoundSys, traylit.win.WinSys } {
+pub fn run_phone(places: Places, id: str) needs { Desk, std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Random, bloodtray.win.ComSys, bloodtray.win.ScreenSys, bloodtray.win.SoundSys, bloodtray.win.WinSys, tls.Tls } {
     let notes = load_notes(places, id)
     let s = Phone { tool: phone_tool(id), id: id.clone(), host: notes.lookup("host") ?? "", monitor: notes.lookup("monitor") ?? "", output: notes.lookup("output") ?? "", loud: whole(notes.lookup("loud") ?? "45", 0, 100) }
     loop {

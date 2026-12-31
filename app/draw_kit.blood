@@ -1,16 +1,16 @@
-namespace traylit.app
+namespace bloodtray.app
 
-// The page of a tool of `traylit.kit`: its rows, one under the other.
+// The page of a tool of `bloodtray.kit`: its rows, one under the other.
 
 /// The most things of a list that a page shows. A tool with more has a way to find them.
 priv const KIT_ROWS: u64 = 120
 
-priv fn tone_color(tone: traylit.kit.Tone) -> ui.Color {
+priv fn tone_color(tone: bloodtray.kit.Tone) -> ui.Color {
     match tone {
         .Plain | .Strong => ink(),
         .Muted => muted(),
         .Good => accent(),
-        .Bad => red(),
+        .Bad => alarm(),
     }
 }
 
@@ -37,7 +37,7 @@ priv fn draw_kit(s: State, mut v: ui.View<Msg>, compact: bool, width: f32) {
     }
 }
 
-priv fn draw_kit_row(s: State, mut v: ui.View<Msg>, at: str, row: traylit.kit.Row, compact: bool, width: f32) {
+priv fn draw_kit_row(s: State, mut v: ui.View<Msg>, at: str, row: bloodtray.kit.Row, compact: bool, width: f32) {
     match row {
         .Say { words, tone } => {
             let size = body_size(compact)
@@ -132,7 +132,7 @@ priv fn draw_kit_number(mut v: ui.View<Msg>, at: str, key: str, label: str, valu
     }
 }
 
-priv fn draw_presses(mut v: ui.View<Msg>, at: str, list: Vec<traylit.kit.Press>, compact: bool, height: f32) {
+priv fn draw_presses(mut v: ui.View<Msg>, at: str, list: Vec<bloodtray.kit.Press>, compact: bool, height: f32) {
     v.row(at, ui.Box { gap: BUTTON_GAP }) { mut v =>
         for i in 0..list.len() {
             let one = list[i].clone()
@@ -144,7 +144,7 @@ priv fn draw_presses(mut v: ui.View<Msg>, at: str, list: Vec<traylit.kit.Press>,
 }
 
 /// A thing of a list: its name, what there is to say of it, and its buttons beside that.
-priv fn draw_item(mut v: ui.View<Msg>, at: str, title: str, detail: str, share: f32, presses: Vec<traylit.kit.Press>, compact: bool, width: f32) {
+priv fn draw_item(mut v: ui.View<Msg>, at: str, title: str, detail: str, share: f32, presses: Vec<bloodtray.kit.Press>, compact: bool, width: f32) {
     let each: f32 = if compact { 74.0 } else { 98.0 }
     let taken = presses.len().to_f32() * (each + CHOICE_GAP)
     let room = std.f32.max(width - taken - 22.0, 60.0)
@@ -198,7 +198,7 @@ priv fn draw_graph(mut v: ui.View<Msg>, at: str, lines: Vec<Vec<f32>>, width: f3
     }
 }
 
-priv fn draw_tiles(mut v: ui.View<Msg>, at: str, tiles: Vec<traylit.kit.Tile>, width: f32, height: f32) {
+priv fn draw_tiles(mut v: ui.View<Msg>, at: str, tiles: Vec<bloodtray.kit.Tile>, width: f32, height: f32) {
     v.stack(at, ui.Box { h: .Fixed(height) }) { mut v =>
         for i in 0..tiles.len() {
             let t = tiles[i].clone()
@@ -217,7 +217,7 @@ priv fn draw_tiles(mut v: ui.View<Msg>, at: str, tiles: Vec<traylit.kit.Tile>, w
     }
 }
 
-priv fn draw_piece(mut v: ui.View<Msg>, t: traylit.kit.Tile, w: f32, h: f32) {
+priv fn draw_piece(mut v: ui.View<Msg>, t: bloodtray.kit.Tile, w: f32, h: f32) {
     let color = shade_color(t.shade.to_u64())
     let look = ui.Style { bg: .Some(color), hover_bg: .Some(ink()), pressed_bg: .Some(ink()), radius: 4.0 }
     let font = bold(12.0)
@@ -244,7 +244,7 @@ priv fn draw_piece(mut v: ui.View<Msg>, t: traylit.kit.Tile, w: f32, h: f32) {
 }
 
 priv fn draw_code(mut v: ui.View<Msg>, at: str, text: str, compact: bool) {
-    let modules = (try traylit.pictures.qr_modules(text)).ok() ?? []
+    let modules = (try bloodtray.pictures.qr_modules(text)).ok() ?? []
     let st = text_style(mut v, regular(13.0), muted())
     if modules.is_empty() {
         v.text(at, text, st)

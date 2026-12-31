@@ -1,4 +1,4 @@
-namespace traylit.core
+namespace bloodtray.core
 
 // What the updater has to know of GitHub: how a repository and a version are written, and which of a
 // repository's releases is worth offering.
@@ -184,7 +184,7 @@ priv fn setup_of(entry: std.json.Value) -> Option<(str, str)> {
         let name = member_as<str>(file, "name") ?? ""
         let digest = member_as<str>(file, "digest") ?? ""
         let size = member_as<u64>(file, "size") ?? 0
-        let right = name.starts_with("Traylit-") && name.ends_with("-setup.exe") && is_repo_name(name)
+        let right = name.starts_with("BloodTray-") && name.ends_with("-setup.exe") && is_repo_name(name)
         if right && size > 0 && size <= MAX_SETUP_BYTES && digest.starts_with("sha256:") && is_digest(digest[7..].clone()) {
             return .Some((name, digest[7..].clone()))
         }

@@ -1,4 +1,4 @@
-namespace traylit.kit
+namespace bloodtray.kit
 
 // Pictures of an area, a window or the whole screen, and the colour of a dot.
 
@@ -21,17 +21,17 @@ priv fn hex_color(c: (u8, u8, u8)) -> str {
     "#${std.enc.hex_str([c.0, c.1, c.2]).upper()}"
 }
 
-pub fn run_screenshot(places: Places) needs { Desk, std.sys.Clock, std.sys.Fs, traylit.win.ScreenSys } {
+pub fn run_screenshot(places: Places) needs { Desk, std.sys.Clock, std.sys.Fs, bloodtray.win.ScreenSys } {
     let notes = load_notes(places, "screenshot")
     let s = Shots { copy: noted<bool>(notes, "copy") ?? true, save: noted<bool>(notes, "save") ?? true, delay: noted<i64>(notes, "delay") ?? 0, key: noted<bool>(notes, "key") ?? false }
     if s.key && !places.still {
-        s.key = traylit.win.take_hotkey(SHOT_KEY, 3, 0x53)
+        s.key = bloodtray.win.take_hotkey(SHOT_KEY, 3, 0x53)
     }
     loop {
         match Desk.next(if s.key { 60_000_000 } else { 3600 * SECOND }) {
             .Over => return,
             .Quiet => {
-                if s.key && !places.still && traylit.win.pump().contains(SHOT_KEY) {
+                if s.key && !places.still && bloodtray.win.pump().contains(SHOT_KEY) {
                     take_shot(mut s, places, pick_area(s.en))
                     Desk.send(.Tell(if s.said.is_empty() { tr(s.en, "Zrušeno", "Cancelled") } else { s.said.clone() }))
                     show(shot_rows(s), false)
@@ -40,15 +40,24 @@ pub fn run_screenshot(places: Places) needs { Desk, std.sys.Clock, std.sys.Fs, t
             .Order(order) => {
                 match order.key.clone() {
                     "open" => s.en = order.value == "en",
+                    "language" => {
+                        s.en = order.value == "en"
+                        continue
+                    }
+                    "now" => {
+                        // From the tray: there is no page to come back to.
+                        take_shot(mut s, places, pick_area(s.en))
+                        Desk.send(.Tell(if s.said.is_empty() { tr(s.en, "Zrušeno", "Cancelled") } else { s.said.clone() }))
+                    }
                     "shut" => continue,
                     "copy" => s.copy = order.value == "on",
                     "save" => s.save = order.value == "on",
                     "delay" => s.delay = whole(order.value, 0, 10),
                     "key" => {
                         if s.key {
-                            traylit.win.drop_hotkey(SHOT_KEY)
+                            bloodtray.win.drop_hotkey(SHOT_KEY)
                         }
-                        s.key = order.value == "on" && traylit.win.take_hotkey(SHOT_KEY, 3, 0x53)
+                        s.key = order.value == "on" && bloodtray.win.take_hotkey(SHOT_KEY, 3, 0x53)
                         s.said = if s.key == (order.value == "on") { "" } else { tr(s.en, "Zkratku už používá jiný program.", "Another program uses this shortcut.") }
                     }
                     "reveal" => Desk.send(.Reveal(s.path.clone())),
@@ -59,9 +68,9 @@ pub fn run_screenshot(places: Places) needs { Desk, std.sys.Clock, std.sys.Fs, t
                     }
                     "screen" => {
                         step_aside(s.delay)
-                        let (x, y) = traylit.win.cursor()
+                        let (x, y) = bloodtray.win.cursor()
                         let area = monitor_with(x, y)
-                        take_shot(mut s, places, if traylit.win.grab(area) is .Some(pixels) { .Some(Picked { area, desktop: area, pixels: pixels.clone() }) } else { .None })
+                        take_shot(mut s, places, if bloodtray.win.grab(area) is .Some(pixels) { .Some(Picked { area, desktop: area, pixels: pixels.clone() }) } else { .None })
                         s.failed = s.said.is_empty()
                         Desk.send(.Window(true))
                     }
@@ -82,7 +91,7 @@ pub fn run_screenshot(places: Places) needs { Desk, std.sys.Clock, std.sys.Fs, t
 }
 
 /// Does with what was chosen what the settings say.
-priv fn take_shot(mut s: Shots, places: Places, picked: Option<Picked>) needs { Desk, std.sys.Clock, std.sys.Fs, traylit.win.ScreenSys } {
+priv fn take_shot(mut s: Shots, places: Places, picked: Option<Picked>) needs { Desk, std.sys.Clock, std.sys.Fs, bloodtray.win.ScreenSys } {
     s.said = ""
     s.failed = false
     s.color = .None
@@ -98,11 +107,11 @@ priv fn take_shot(mut s: Shots, places: Places, picked: Option<Picked>) needs { 
         s.failed = true
         return
     }
-    let .Some(png) = (try traylit.pictures.save(img, "png", 90)).ok() else {
+    let .Some(png) = (try bloodtray.pictures.save(img, "png", 90)).ok() else {
         s.failed = true
         return
     }
-    let copied = s.copy && traylit.win.copy_picture(png.view_of(), img.w, img.h, img.pixels.view_of())
+    let copied = s.copy && bloodtray.win.copy_picture(png.view_of(), img.w, img.h, img.pixels.view_of())
     s.path = ""
     // Never lost: what could not be copied is saved.
     if s.save || !copied {

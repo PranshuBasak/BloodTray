@@ -1,8 +1,8 @@
-namespace traylit.kit
+namespace bloodtray.kit
 
 test "a request is read, and a strange one is not" {
-    let r = parse_request("POST /a/b HTTP/1.1\r\nHost: 10.0.0.2:80\r\nX-Traylit:  1 \r\n") ?? Request {}
-    assert r.method == "POST" && r.path == "/a/b" && head_of(r, "host") == "10.0.0.2:80" && head_of(r, "x-traylit") == "1" && head_of(r, "none") == ""
+    let r = parse_request("POST /a/b HTTP/1.1\r\nHost: 10.0.0.2:80\r\nX-BloodTray:  1 \r\n") ?? Request {}
+    assert r.method == "POST" && r.path == "/a/b" && head_of(r, "host") == "10.0.0.2:80" && head_of(r, "x-bloodtray") == "1" && head_of(r, "none") == ""
     for bad in ["", "GET /", "GET a HTTP/1.1", "GET / FTP/1.1", "GET / HTTP/1.1\r\nHost: a\r\nhost: b", "GET / HTTP/1.1\r\nHost : a", "GET / HTTP/1.1\r\nnothing"] {
         assert parse_request(bad).is_none()
     }
@@ -28,7 +28,7 @@ test "the keys and the text of the touchpad" {
 }
 
 /// Sends this and answers with all that comes until the reply is whole.
-priv fn ask_phone(mut client: Link, server: Option<tls.TlsServer>, listener: std.os.Fd, mut conns: Vec<Conn>, mut s: Phone, request: Vec<u8>) -> str needs { std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Random } {
+priv fn ask_phone(mut client: Link, server: Option<tls.Server>, listener: std.os.Fd, mut conns: Vec<Conn>, mut s: Phone, request: Vec<u8>) -> str needs { std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Random, tls.Tls } {
     let out = std.bytes.Bytes.new()
     out.push_bytes(request.view_of())
     let inbox = std.bytes.Bytes.new()
@@ -73,8 +73,16 @@ priv fn words(text: str) -> Vec<u8> {
     std.bytes.of_str(text)
 }
 
+/// What a phone does first.
+priv fn greeted(move config: tls.ClientConfig, port: u16) -> Link needs { std.sys.Clock, std.sys.Net, std.sys.Random, tls.Tls } {
+    match move (try tls.io.Handshake.client_manual(move config, plain_fd(port), random_key() ?? [7; 32], std.sys.Clock.wall())) {
+        .Ok(hs) => Link.Greeting(hs),
+        .Err(_) => dead_link(),
+    }
+}
+
 test "files go to a phone and come from it" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, tls.Unaudited } {
         let dir = test_folder()?
         let mine = join(dir, "mine.bin")
         // More than one piece, so it goes out in steps.
@@ -88,19 +96,19 @@ test "files go to a phone and come from it" {
         let host = "Host: ${s.name}\r\n"
         let client = Link.Plain(plain_fd(port))
         let conns = Vec.new_linear<Conn>()
-        let nobody: Option<tls.TlsServer> = .None
+        let nobody: Option<tls.Server> = .None
         let page = ask_phone(mut client, nobody, listener, mut conns, mut s, words("GET /secret/ HTTP/1.1\r\n$host\r\n"))
         let wrong = ask_phone(mut client, nobody, listener, mut conns, mut s, words("GET /other/ HTTP/1.1\r\n$host\r\n"))
         let list = ask_phone(mut client, nobody, listener, mut conns, mut s, words("GET /secret/files HTTP/1.1\r\n$host\r\n"))
         let file = ask_phone(mut client, nobody, listener, mut conns, mut s, words("GET /secret/file/${s.files[0].id} HTTP/1.1\r\n$host\r\n"))
-        let taken = ask_phone(mut client, nobody, listener, mut conns, mut s, words("POST /secret/upload/my%20cat.txt HTTP/1.1\r\n${host}X-Traylit: 1\r\nOrigin: http://${s.name}\r\nContent-Length: 4\r\n\r\nmeow"))
-        let again = ask_phone(mut client, nobody, listener, mut conns, mut s, words("POST /secret/upload/my%20cat.txt HTTP/1.1\r\n${host}X-Traylit: 1\r\nContent-Length: 2\r\n\r\nno"))
-        let foreign = ask_phone(mut client, nobody, listener, mut conns, mut s, words("POST /secret/upload/a HTTP/1.1\r\n${host}X-Traylit: 1\r\nOrigin: http://evil.example\r\nContent-Length: 0\r\n\r\n"))
+        let taken = ask_phone(mut client, nobody, listener, mut conns, mut s, words("POST /secret/upload/my%20cat.txt HTTP/1.1\r\n${host}X-BloodTray: 1\r\nOrigin: http://${s.name}\r\nContent-Length: 4\r\n\r\nmeow"))
+        let again = ask_phone(mut client, nobody, listener, mut conns, mut s, words("POST /secret/upload/my%20cat.txt HTTP/1.1\r\n${host}X-BloodTray: 1\r\nContent-Length: 2\r\n\r\nno"))
+        let foreign = ask_phone(mut client, nobody, listener, mut conns, mut s, words("POST /secret/upload/a HTTP/1.1\r\n${host}X-BloodTray: 1\r\nOrigin: http://evil.example\r\nContent-Length: 0\r\n\r\n"))
         close_link(move client)
         Vec.drain_with<Conn>(move conns) { move c => forget_conn(move c) }
         std.sys.Net.close_quiet(move listener)
         if move nobody is .Some(one) {
-            one.close()
+            tls.Tls.close_server(move one)
         }
         let first = std.sys.Fs.read_text(join(dir, "my cat.txt"))?
         let second = std.sys.Fs.read_text(join(dir, "my cat (1).txt"))?
@@ -116,7 +124,7 @@ test "files go to a phone and come from it" {
 }
 
 test "a phone is let in by its code, over TLS" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, tls.Unaudited } {
         let dir = test_folder()?
         let places = Places { data: dir.clone() }
         let .Some(identity) = identity_for(places, "127.0.0.1") else { fail std.sys.io(.Invalid, "no certificate") }
@@ -132,10 +140,10 @@ test "a phone is let in by its code, over TLS" {
         s.name = "127.0.0.1:$port"
         let roots = tls.TrustStore.new()
         let _ = try roots.insert_der(unhex(identity.authority).view_of())
-        let client = Link.Greeting(tls.io.Handshake.client_manual(tls.ClientConfig { server_name: name, roots }, plain_fd(port), random_key() ?? [7; 32], std.sys.Clock.wall()))
+        let client = greeted(tls.ClientConfig { server_name: name, roots }, port)
         let conns = Vec.new_linear<Conn>()
-        let id = "X-Traylit: 0123456789abcdef0123456789abcdef\r\n"
-        let other = "X-Traylit: 1123456789abcdef0123456789abcdef\r\n"
+        let id = "X-BloodTray: 0123456789abcdef0123456789abcdef\r\n"
+        let other = "X-BloodTray: 1123456789abcdef0123456789abcdef\r\n"
         let head = "HTTP/1.1\r\nHost: ${s.name}\r\nOrigin: https://${s.name}\r\n"
         let page = ask_phone(mut client, server, listener, mut conns, mut s, words("GET /secret/ $head\r\n"))
         let early = ask_phone(mut client, server, listener, mut conns, mut s, words("POST /secret/get $head${id}Content-Length: 0\r\n\r\n"))
@@ -153,7 +161,7 @@ test "a phone is let in by its code, over TLS" {
         Vec.drain_with<Conn>(move conns) { move c => forget_conn(move c) }
         std.sys.Net.close_quiet(move listener)
         if move server is .Some(one) {
-            one.close()
+            tls.Tls.close_server(move one)
         }
         assert page.ends_with("clipboard en /secret/")
         assert early.starts_with("HTTP/1.1 403") && still.starts_with("HTTP/1.1 403")

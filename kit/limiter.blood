@@ -1,4 +1,4 @@
-namespace traylit.kit
+namespace bloodtray.kit
 
 // The speed limiter: downloads of one program, or of the whole computer, come in no faster than this.
 // The page starts a helper as an administrator, which does it with the driver WinDivert.
@@ -69,15 +69,15 @@ priv fn driver_folder(places: Places) -> Option<str> needs { Desk, std.sys.Fs, s
 }
 
 /// The programs with connections, by name.
-priv fn online_programs() -> Vec<str> needs { traylit.win.SoundSys, traylit.win.WinSys } {
+priv fn online_programs() -> Vec<str> needs { bloodtray.win.SoundSys, bloodtray.win.WinSys } {
     let owners: Map<u32, bool> = Map.new()
-    for one in traylit.win.ports() {
+    for one in bloodtray.win.ports() {
         if one.tcp {
             owners.insert(one.process, true)
         }
     }
     let names: Vec<str> = []
-    for (id, _, name) in traylit.win.processes() {
+    for (id, _, name) in bloodtray.win.processes() {
         // System and its like are no programs that download.
         if owners.contains(id) && name.lower().ends_with(".exe") && !names.contains(name) {
             names.push(name.clone())
@@ -139,7 +139,7 @@ priv fn keep_limiter(s: Limiter, places: Places) needs { std.sys.Fs } {
     save_notes(places, "limiter", kept)
 }
 
-pub fn run_limiter(places: Places) needs { Desk, std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Process, std.sys.Random, traylit.win.SoundSys, traylit.win.WinSys } {
+pub fn run_limiter(places: Places) needs { Desk, std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Process, std.sys.Random, bloodtray.win.SoundSys, bloodtray.win.WinSys } {
     let notes = load_notes(places, "limiter")
     let s = Limiter { program: notes.lookup("program") ?? "", amount: whole(notes.lookup("amount") ?? "25", 1, 10_000), bytes: notes.lookup("unit") == .Some("bytes") }
     let (counts, counted): (Vec<(u32, u32)>, u64) = ([], 0)
@@ -160,7 +160,7 @@ pub fn run_limiter(places: Places) needs { Desk, std.sys.Clock, std.sys.Fs, std.
         if s.open {
             let now = std.sys.Clock.now()
             if now > counted + SECOND * 9 / 10 {
-                let next = traylit.win.received()
+                let next = bloodtray.win.received()
                 if !counts.is_empty() {
                     add_speed(mut s, came_in(counts, next), now - counted)
                 }
@@ -174,7 +174,7 @@ pub fn run_limiter(places: Places) needs { Desk, std.sys.Clock, std.sys.Fs, std.
 }
 
 /// Limits until the user, the helper or the app ends it. False if the app does.
-priv fn limit_now(mut s: Limiter, places: Places) -> bool needs { Desk, std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Process, std.sys.Random, traylit.win.WinSys } {
+priv fn limit_now(mut s: Limiter, places: Places) -> bool needs { Desk, std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Process, std.sys.Random, bloodtray.win.WinSys } {
     s.fault = .Some(.Fetch)
     s.preparing = true
     s.graph = []
@@ -190,7 +190,7 @@ priv fn limit_now(mut s: Limiter, places: Places) -> bool needs { Desk, std.sys.
     if move opened is .Some(pair) {
         let (listener, port) = move pair
         // The question of Windows is answered here, and this waits for it.
-        if !token.is_empty() && traylit.win.shell_as_admin(places.programs.worker, "$SHAPER_FLAG $port") {
+        if !token.is_empty() && bloodtray.win.shell_as_admin(places.programs.worker, "$SHAPER_FLAG $port") {
             let helper = helper_line(listener, Task { token, program: s.program.clone(), files, rate: limit_rate(s) })
             if move helper is .Some(fd) {
                 s.fault = .None
@@ -324,6 +324,6 @@ priv fn limiter_rows(s: Limiter) -> Vec<Row> {
         }, .Bad))
     }
     rows.push(.Presses([if s.on { press("stop", tr(en, "Vypnout limit", "Stop limiting")) } else { main_press("start", if s.preparing { tr(en, "Připravuji WinDivert…", "Preparing WinDivert…") } else { tr(en, "Zapnout limit", "Start limiting") }, !s.preparing) }]))
-    rows.push(say(if s.on { tr(en, "Limit skončí s Traylitem.", "The limit ends with Traylit.") } else { tr(en, "Poprvé stáhne ovladač WinDivert z GitHubu. Pokaždé se Windows zeptají na souhlas správce. Obsah dat se nečte.", "The first time it fetches the driver WinDivert from GitHub. Windows asks for an administrator's consent every time. What is in the data is not read.") }, .Muted))
+    rows.push(say(if s.on { tr(en, "Limit skončí s BloodTrayem.", "The limit ends with BloodTray.") } else { tr(en, "Poprvé stáhne ovladač WinDivert z GitHubu. Pokaždé se Windows zeptají na souhlas správce. Obsah dat se nečte.", "The first time it fetches the driver WinDivert from GitHub. Windows asks for an administrator's consent every time. What is in the data is not read.") }, .Muted))
     rows
 }

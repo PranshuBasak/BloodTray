@@ -1,4 +1,4 @@
-namespace traylit.win
+namespace bloodtray.win
 
 test "text goes to Windows and back" {
     assert wide("až") == [97, 382, 0]

@@ -1,4 +1,4 @@
-namespace traylit.app
+namespace bloodtray.app
 
 // The home page and the Favorites page: a card for every tool. The tabs are in `draw_tabs`.
 
@@ -14,7 +14,7 @@ priv fn has_tabs(s: State) -> bool {
 
 /// Whether the home page or the Favorites page has a card for `t`. `tabs` is `chosen_tabs(s)`
 /// where the page shows its tabs.
-priv fn listed_on_page(s: State, t: traylit.core.Tool, tabs: Option<Filter>) -> bool {
+priv fn listed_on_page(s: State, t: bloodtray.core.Tool, tabs: Option<Filter>) -> bool {
     if s.page == .Favorites && !s.prefs.favs.contains(t.id) {
         return false
     }
@@ -25,14 +25,14 @@ priv fn listed_on_page(s: State, t: traylit.core.Tool, tabs: Option<Filter>) -> 
     if tabs is .Some(filter) && !passes(filter, t) {
         return false
     }
-    s.search.is_empty() || traylit.core.matches(t, s.search)
+    s.search.is_empty() || bloodtray.core.matches(t, s.search)
 }
 
 /// The tools the page has a card for, in their order. A search has its closest matches first.
 priv fn shown_tools(s: State, tabs: Option<Filter>) -> Vec<u64> {
-    let order = traylit.core.ordered(s.tools, s.prefs, s.page == .Tools && s.search.is_empty())
+    let order = bloodtray.core.ordered(s.tools, s.prefs, s.page == .Tools && s.search.is_empty())
     let shown: Vec<u64> = [i for i in order if listed_on_page(s, s.tools[i], tabs)]
-    if s.search.is_empty() { shown } else { traylit.core.ranked(s.tools, shown, s.search) }
+    if s.search.is_empty() { shown } else { bloodtray.core.ranked(s.tools, shown, s.search) }
 }
 
 /// The key of the list's scroll view. `update` numbers the list anew when it shows something else,
@@ -124,7 +124,7 @@ priv fn draw_cards(s: State, mut v: ui.View<Msg>, shown: Vec<u64>, compact: bool
 /// A tool's icon, or the first letter of its title until there is one: on a tinted tile in the
 /// wide layout, bare in the compact one. The Online tab draws all its tools with the icons of the
 /// YouTube ones, as the original does.
-priv fn draw_tile(s: State, mut v: ui.View<Msg>, t: traylit.core.Tool, compact: bool, hovered: bool) {
+priv fn draw_tile(s: State, mut v: ui.View<Msg>, t: bloodtray.core.Tool, compact: bool, hovered: bool) {
     let audio = t.category == "online" && t.id.ends_with("audio")
     let icon = if has_tabs(s) && s.category == ONLINE {
         if audio { "ytaudio" } else { "ytvideo" }
@@ -156,7 +156,7 @@ priv fn draw_tile(s: State, mut v: ui.View<Msg>, t: traylit.core.Tool, compact: 
 }
 
 /// A card is two buttons side by side: the tool, and its star.
-priv fn draw_card(s: State, mut v: ui.View<Msg>, tool: u64, t: traylit.core.Tool, compact: bool, width: f32, cell: f32, height: f32) {
+priv fn draw_card(s: State, mut v: ui.View<Msg>, tool: u64, t: bloodtray.core.Tool, compact: bool, width: f32, cell: f32, height: f32) {
     let hovered = s.hover == .Some(tool)
     let radius = card_radius(compact)
     let card = v.style(ui.Style {
@@ -176,7 +176,7 @@ priv fn draw_card(s: State, mut v: ui.View<Msg>, tool: u64, t: traylit.core.Tool
     let name_font = bold(if compact { 13.0 } else if width >= 900.0 { 16.0 } else { 14.0 })
     let about_font = regular(if width >= 900.0 { 13.0 } else { SMALL_SIZE })
     // A tool that is not there yet stands back, and says so before it is opened.
-    let ready = traylit.core.is_ported(t.id)
+    let ready = bloodtray.core.is_ported(t.id)
     let words = if ready { t.sub.clone() } else { "${tr(s.prefs.en, "Brzy", "Soon")} · ${t.sub}" }
     let name_style = text_style(mut v, name_font, if ready { ink() } else { muted() })
     let about_style = text_style(mut v, about_font, muted())
@@ -230,7 +230,7 @@ priv fn report_hover(mut v: ui.View<Msg>, tool: u64, hovered: bool, right: bool,
 
 /// The star of the card of `tool`, `area` points wide at the end of the card. The tool's button
 /// takes the `rest` of it.
-priv fn draw_star(s: State, mut v: ui.View<Msg>, tool: u64, t: traylit.core.Tool, compact: bool, area: f32, rest: f32) {
+priv fn draw_star(s: State, mut v: ui.View<Msg>, tool: u64, t: bloodtray.core.Tool, compact: bool, area: f32, rest: f32) {
     let en = s.prefs.en
     let hovered = s.hover == .Some(tool)
     let starred = s.prefs.favs.contains(t.id)

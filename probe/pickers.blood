@@ -1,5 +1,5 @@
 /// The pickers, driven through the real dialogs. Each closes by itself in about a second.
-namespace traylit.probe
+namespace bloodtray.probe
 
 /// How a scene's dialog comes to close.
 @derive(Copy, Eq)
@@ -115,11 +115,11 @@ priv fn make_scenes(root: str) -> Vec<Scene> needs { std.sys.Fs, std.sys.Stdio }
     scenes
 }
 
-priv fn open_scene(scene: Scene) -> bool needs { traylit.host.HostSys } {
+priv fn open_scene(scene: Scene) -> bool needs { bloodtray.host.HostSys } {
     if scene.folder {
-        traylit.host.pick_folder("Zkouška – ${scene.name}", scene.start)
+        bloodtray.host.pick_folder("Zkouška – ${scene.name}", scene.start)
     } else {
-        traylit.host.pick_files("Zkouška – ${scene.name}", scene.extensions, scene.many, "Všechny soubory")
+        bloodtray.host.pick_files("Zkouška – ${scene.name}", scene.extensions, scene.many, "Všechny soubory")
     }
 }
 
@@ -128,12 +128,12 @@ priv fn enter(text: str) needs { ProbeSys } {
 }
 
 /// Looks at a dialog that has just appeared.
-priv fn check_dialog(mut s: State, scene: Scene) needs { traylit.host.HostSys, ProbeSys, std.sys.Stdio } {
+priv fn check_dialog(mut s: State, scene: Scene) needs { bloodtray.host.HostSys, ProbeSys, std.sys.Stdio } {
     let title = read_text({ mut out => ProbeSys.dialog_title(mut out) })
     expect(mut s, title == "Zkouška – ${scene.name}", "${scene.name}: the title was $title")
     expect(mut s, ProbeSys.window_enabled() == 0, "${scene.name}: the window takes input beside its dialog")
-    expect(mut s, !traylit.host.pick_files("second", [], false, "All"), "a second file dialog")
-    expect(mut s, !traylit.host.pick_folder("second", ""), "a folder dialog beside a file dialog")
+    expect(mut s, !bloodtray.host.pick_files("second", [], false, "All"), "a second file dialog")
+    expect(mut s, !bloodtray.host.pick_folder("second", ""), "a folder dialog beside a file dialog")
     expect(mut s, s.script.seen <= APPEAR_TICKS, "${scene.name}: the dialog took ${s.script.seen} ticks to appear")
     if scene.name == "cancelled" {
         check_show_window(mut s)
@@ -152,9 +152,9 @@ priv fn check_dialog(mut s: State, scene: Scene) needs { traylit.host.HostSys, P
 
 /// Asking for the window while a dialog is open must put the dialog in front, not the window it
 /// has disabled. Windows lets this be seen only while the probe has the foreground.
-priv fn check_show_window(mut s: State) needs { traylit.host.HostSys, ProbeSys, std.sys.Stdio } {
+priv fn check_show_window(mut s: State) needs { bloodtray.host.HostSys, ProbeSys, std.sys.Stdio } {
     let before = ProbeSys.front()
-    traylit.host.show_window(true)
+    bloodtray.host.show_window(true)
     let after = ProbeSys.front()
     expect(mut s, ProbeSys.window_enabled() == 0, "showing the window enabled it beside its dialog")
     if before == 0 {
@@ -164,7 +164,7 @@ priv fn check_show_window(mut s: State) needs { traylit.host.HostSys, ProbeSys, 
     }
 }
 
-priv fn check_answer(mut s: State, scene: Scene, event: traylit.host.Event) needs { ProbeSys, std.sys.Stdio } {
+priv fn check_answer(mut s: State, scene: Scene, event: bloodtray.host.Event) needs { ProbeSys, std.sys.Stdio } {
     match event {
         .Picked { paths } => {
             let got = paths.clone()
@@ -194,8 +194,8 @@ priv fn next_scene(mut s: State) {
 }
 
 /// Takes the answer if it is there, and goes on to the next scene.
-priv fn take_answer(mut s: State, scene: Scene) needs { traylit.host.HostSys, ProbeSys, std.sys.Stdio } {
-    let event = traylit.host.next_event()
+priv fn take_answer(mut s: State, scene: Scene) needs { bloodtray.host.HostSys, ProbeSys, std.sys.Stdio } {
+    let event = bloodtray.host.next_event()
     let .Some(event) = event else { return }
     check_answer(mut s, scene, event)
     s.script.answered += 1
@@ -203,26 +203,26 @@ priv fn take_answer(mut s: State, scene: Scene) needs { traylit.host.HostSys, Pr
 }
 
 /// Stops the shim with a dialog open, takes the answer, and starts again for the next scene.
-priv fn stop_scene(mut s: State, scene: Scene) needs { traylit.host.HostSys, ProbeSys, std.sys.Clock, std.sys.Stdio } {
+priv fn stop_scene(mut s: State, scene: Scene) needs { bloodtray.host.HostSys, ProbeSys, std.sys.Clock, std.sys.Stdio } {
     let before = std.sys.Clock.now()
-    traylit.host.stop()
+    bloodtray.host.stop()
     let took = (std.sys.Clock.now() - before) / 1_000_000
     expect(mut s, took < 2000, "${scene.name}: stop took $took ms")
     expect(mut s, ProbeSys.dialog_up() == 0, "${scene.name}: the dialog outlived stop")
     // The answer is there when stop returns.
     take_answer(mut s, scene)
-    expect(mut s, traylit.host.next_event() == .None, "${scene.name}: more than the answer after stop")
-    expect(mut s, traylit.host.start("Traylit – znovu"), "starting after a dialog")
-    expect(mut s, traylit.host.adopt(TITLE), "adopting after a dialog")
+    expect(mut s, bloodtray.host.next_event() == .None, "${scene.name}: more than the answer after stop")
+    expect(mut s, bloodtray.host.start("BloodTray – znovu"), "starting after a dialog")
+    expect(mut s, bloodtray.host.adopt(TITLE), "adopting after a dialog")
 }
 
 /// The answer must outlive more events than the queue holds, which then has room for one fewer.
-priv fn check_full_queue(mut s: State, scene: Scene) needs { traylit.host.HostSys, ProbeSys, std.sys.Stdio } {
+priv fn check_full_queue(mut s: State, scene: Scene) needs { bloodtray.host.HostSys, ProbeSys, std.sys.Stdio } {
     take_answer(mut s, scene)
     let kept: u64 = 0
     let wanted: u32 = FLOOD_ID + QUEUE_EXTRA.to_u32() + 1
     loop {
-        let event = traylit.host.next_event()
+        let event = bloodtray.host.next_event()
         let .Some(event) = event else { break }
         expect(mut s, event == .Hotkey { id: wanted }, "the queue dropped the wrong events beside an answer")
         wanted += 1
@@ -232,7 +232,7 @@ priv fn check_full_queue(mut s: State, scene: Scene) needs { traylit.host.HostSy
 }
 
 /// One tick of the scenes. True when they are over.
-priv fn pickers_step(mut s: State) -> bool needs { traylit.host.HostSys, ProbeSys, std.sys.Clock, std.sys.Stdio } {
+priv fn pickers_step(mut s: State) -> bool needs { bloodtray.host.HostSys, ProbeSys, std.sys.Clock, std.sys.Stdio } {
     if s.script.at >= s.script.scenes.len() {
         return true
     }
@@ -240,7 +240,7 @@ priv fn pickers_step(mut s: State) -> bool needs { traylit.host.HostSys, ProbeSy
     s.script.age += 1
     if s.script.age == 1 {
         // Each dialog answers once: nothing of the last one is left.
-        expect(mut s, traylit.host.next_event() == .None, "${scene.name}: an event before its dialog")
+        expect(mut s, bloodtray.host.next_event() == .None, "${scene.name}: an event before its dialog")
         s.script.front = ProbeSys.window_front() != 0
         expect(mut s, open_scene(scene), "${scene.name}: no dialog")
         if scene.close == .StopAtOnce {

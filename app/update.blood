@@ -1,4 +1,4 @@
-namespace traylit.app
+namespace bloodtray.app
 
 /// Applies `msg` to `s` and returns what has to be done outside.
 pub fn update(mut s: State, move msg: Msg) -> Vec<Ask> {
@@ -155,6 +155,12 @@ priv fn apply(mut s: State, move msg: Msg) -> Vec<Ask> {
         .SetOption(value) => set_option(mut s, value),
         .Start => start_job(mut s),
         .Cancel => cancel_job(mut s),
+        .JobPercent(percent) => {
+            if std.mem.replace(mut s.running, .None) is .Some(run) {
+                s.running = .Some(Running { job: run.job.clone(), stopping: run.stopping, files: run.files.clone(), percent: .Some(percent) })
+            }
+            []
+        }
         .JobDone(path) => job_ended(mut s, .Done(move path)),
         .JobFailed(error) => job_ended(mut s, .Failed(move error)),
         .JobPartly(made, failed) => job_ended(mut s, .Partly(move made, move failed)),
@@ -174,6 +180,24 @@ priv fn apply(mut s: State, move msg: Msg) -> Vec<Ask> {
         .SetOrder(order) => set_order(mut s, order),
         .SetReveal(on) => set_reveal(mut s, on),
         .SetPinned(on) => set_pinned(mut s, on),
+        .SetAutostart(on) => set_autostart(mut s, on),
+        .AutostartFailed(on) => {
+            s.autostart = on
+            s.notice = .Some(autostart_failed_notice(s.prefs.en))
+            forget_cards(mut s)
+            []
+        }
+        .Moved(x, y) => if s.prefs.corner == .Some((x, y)) {
+            []
+        } else {
+            s.prefs.corner = .Some((x, y))
+            [.SavePrefs]
+        },
+        .Online(news) => update_online(mut s, move news),
+        .Missing(id, helpers) => {
+            s.online.missing = .Some((id, helpers))
+            []
+        }
         .RepoText(text) => type_repo(mut s, text),
         .SetAutoUpdate(on) => set_auto_update(mut s, on),
         .CheckUpdate(asked) => check_update(mut s, asked),
@@ -277,6 +301,8 @@ priv fn open_tool(mut s: State, tool: u64) -> Vec<Ask> {
     let asks: Vec<Ask> = [.SavePrefs]
     asks.append_move(set_up_tool(mut s))
     set_up_file_tool(mut s)
+    let opened = open_id(s)
+    asks.append_move(online_opened(mut s, opened))
     asks
 }
 

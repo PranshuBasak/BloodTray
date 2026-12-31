@@ -1,4 +1,4 @@
-namespace traylit.app
+namespace bloodtray.app
 
 // The editing of a multi-line text, without any drawing. `draw_area` lays it out and turns the
 // pointer and the keys into the edits below. Offsets are bytes, and a caret stands only between

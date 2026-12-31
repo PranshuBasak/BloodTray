@@ -1,4 +1,4 @@
-namespace traylit.engine
+namespace bloodtray.engine
 
 /// How many threads x264 gets. QUANT gives it 4; 8 are about a sixth faster on 12 processors, and
 /// still leave some of them to the rest of the PC.
@@ -36,7 +36,7 @@ pub fn output_name(kind: str, option: str, stem: str, en: bool) -> str fails { E
             _ => "${kind}.png",
         },
         .Own => match kind {
-            "mega" => "Traylit.${mega_choice(option)?.0}",
+            "mega" => "BloodTray.${mega_choice(option)?.0}",
             "fit" | "reframe" => "$kind.mp4",
             "cutout" => tr(en, "bez pozadi.png", "no background.png"),
             _ => fail .UnknownTool,
@@ -97,8 +97,7 @@ priv fn family(kind: str) -> Family {
         "crop" | "effects" | "blur" | "jpeg" | "pixel" | "sharpen" | "avatar" | "border" | "rotate"
         | "convert" | "resize" => .Picture,
         "qr" | "mega" | "paper" | "fit" | "reframe" | "cutout" | "voicesplit" => .Own,
-        _ if is_link_kind(kind) => .Own,
-        _ => .Single,
+        _ => if is_download(kind) { .Own } else { .Single },
     }
 }
 
