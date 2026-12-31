@@ -42,7 +42,7 @@ export function Numbers({ onSignedOut }: { onSignedOut: () => void }) {
       <header className="flex flex-wrap items-center gap-x-6 gap-y-4">
         <h1 className="mr-auto flex items-center gap-3 text-2xl">
           <Mark className="size-6 text-primary" />
-          Traylit admin
+          BloodTray admin
         </h1>
         <div role="group" aria-label="Time" className="flex rounded-lg border bg-card p-1">
           {TIMES.map(([name, length]) => (

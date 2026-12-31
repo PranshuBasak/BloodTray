@@ -7,7 +7,7 @@ const origin = new URL(url).origin, id = 'e'.repeat(32);
 
 function ask(at, method, body, key = id) {
   return new Promise((resolve, reject) => {
-    const req = https.request(origin + at, {method, ca, headers: {Origin: origin, 'X-Traylit': key}}, res => {
+    const req = https.request(origin + at, {method, ca, headers: {Origin: origin, 'X-BloodTray': key}}, res => {
       const parts = [];
       res.on('data', part => parts.push(part));
       res.on('end', () => resolve({status: res.statusCode, text: Buffer.concat(parts).toString()}));

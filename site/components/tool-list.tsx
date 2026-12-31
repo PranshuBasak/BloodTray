@@ -93,7 +93,7 @@ export function ToolList({ working, planned }: { working: Tool[]; planned: Tool[
               {!tool.working && <span className="ml-auto shrink-0 text-sm sm:hidden">Soon</span>}
             </button>
             {open === tool.id && tool.shot && (
-              <Image src={tool.shot} alt={`The page of ${tool.title} in Traylit`} width={1000} height={672} unoptimized className="mb-4 w-full rounded-xl border" />
+              <Image src={tool.shot} alt={`The page of ${tool.title} in BloodTray`} width={1000} height={672} unoptimized className="mb-4 w-full rounded-xl border" />
             )}
           </li>
         ))}

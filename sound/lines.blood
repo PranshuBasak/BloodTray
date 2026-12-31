@@ -1,6 +1,6 @@
-namespace traylit.sound
+namespace bloodtray.sound
 
-// The sound that goes through Traylit while it plays: one thread that takes each block of 10 ms from the
+// The sound that goes through BloodTray while it plays: one thread that takes each block of 10 ms from the
 // queue of its line, works on it and puts it into the next. It has numbers and queues for company and
 // nothing else: no lock, no file and no new memory.
 

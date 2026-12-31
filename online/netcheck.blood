@@ -1,4 +1,4 @@
-namespace traylit.online
+namespace bloodtray.online
 
 // The speed test: how long an answer takes, then how much comes and how much goes a second. It asks the
 // closest of several public test files, and Cloudflare's public endpoint. What it does next is decided

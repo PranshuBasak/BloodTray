@@ -1,5 +1,5 @@
-// A helper program without a window that Traylit talks to over its stdin and stdout. It is in a job that
-// Windows ends with the last handle to it, so it is gone when Traylit is, also after a crash of Traylit.
+// A helper program without a window that BloodTray talks to over its stdin and stdout. It is in a job that
+// Windows ends with the last handle to it, so it is gone when BloodTray is, also after a crash of BloodTray.
 //
 // A thread reads what it says and one writes what it is told, so nobody who asks here ever waits.
 #include "common.h"
@@ -135,7 +135,7 @@ void finish(Helper& h) {
 }  // namespace
 
 // Starts `program` with the command line `line`. `environment` is `NAME=value` texts, each ended by a zero.
-extern "C" uint64_t traylit_link_helper_start(const uint8_t* program, size_t program_length, const uint8_t* line, size_t line_length,
+extern "C" uint64_t bloodtray_link_helper_start(const uint8_t* program, size_t program_length, const uint8_t* line, size_t line_length,
                                               const uint8_t* environment, size_t environment_length) {
     auto h = std::make_shared<Helper>();
     std::wstring all = wide(environment, environment_length);
@@ -149,7 +149,7 @@ extern "C" uint64_t traylit_link_helper_start(const uint8_t* program, size_t pro
 }
 
 // Takes what it has said, at most as much as there is room for. -1 once it is gone and all is taken.
-extern "C" int64_t traylit_link_helper_read(uint64_t number, uint8_t* out, size_t room) {
+extern "C" int64_t bloodtray_link_helper_read(uint64_t number, uint8_t* out, size_t room) {
     const auto h = find(number);
     if (!h) return -1;
     std::lock_guard guard(h->lock);
@@ -162,7 +162,7 @@ extern "C" int64_t traylit_link_helper_read(uint64_t number, uint8_t* out, size_
 }
 
 // Has `text` written to it. 0 if so much waits already that this is not taken, or it is gone.
-extern "C" uint32_t traylit_link_helper_write(uint64_t number, const uint8_t* text, size_t length) {
+extern "C" uint32_t bloodtray_link_helper_write(uint64_t number, const uint8_t* text, size_t length) {
     const auto h = find(number);
     if (!h) return 0;
     std::lock_guard guard(h->lock);
@@ -174,20 +174,20 @@ extern "C" uint32_t traylit_link_helper_write(uint64_t number, const uint8_t* te
 }
 
 // How many bytes wait to be written to it.
-extern "C" uint64_t traylit_link_helper_waiting(uint64_t number) {
+extern "C" uint64_t bloodtray_link_helper_waiting(uint64_t number) {
     const auto h = find(number);
     if (!h) return 0;
     std::lock_guard guard(h->lock);
     return h->telling;
 }
 
-extern "C" uint32_t traylit_link_helper_pid(uint64_t number) {
+extern "C" uint32_t bloodtray_link_helper_pid(uint64_t number) {
     const auto h = find(number);
     return h ? GetProcessId(h->process.h) : 0;
 }
 
 // Ends it. It is gone when this returns.
-extern "C" void traylit_link_helper_stop(uint64_t number) {
+extern "C" void bloodtray_link_helper_stop(uint64_t number) {
     std::shared_ptr<Helper> h;
     {
         std::lock_guard guard(table);

@@ -12,11 +12,11 @@ const martian = Martian_Mono({ variable: "--font-martian", subsets: ["latin"] })
 
 export const metadata: Metadata = {
   metadataBase: new URL("https://traylit.pranshubasak.site"),
-  title: "Traylit: sixty small tools in the Windows tray",
+  title: "BloodTray: sixty small tools in the Windows tray",
   description:
-    "Convert a photo, cut a clip, tidy a text. Traylit sits beside the clock in Windows, works on your PC and needs no account.",
+    "Convert a photo, cut a clip, tidy a text. BloodTray sits beside the clock in Windows, works on your PC and needs no account.",
   alternates: { canonical: "/" },
-  openGraph: { type: "website", url: "/", siteName: "Traylit", locale: "en" },
+  openGraph: { type: "website", url: "/", siteName: "BloodTray", locale: "en" },
   twitter: { card: "summary_large_image" },
 };
 
@@ -24,7 +24,7 @@ export const viewport: Viewport = { themeColor: "#0b0b0e", colorScheme: "dark" }
 
 /** Says at once that scripts run, so that the scenes have their height from the first paint. If the
  * page's own scripts have not come after a while, the scenes become ordinary sections again. */
-const LIVE = `(function(d){d.classList.add("live");setTimeout(function(){window.traylit||d.classList.remove("live")},6000)})(document.documentElement)`;
+const LIVE = `(function(d){d.classList.add("live");setTimeout(function(){window.bloodtray||d.classList.remove("live")},6000)})(document.documentElement)`;
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (

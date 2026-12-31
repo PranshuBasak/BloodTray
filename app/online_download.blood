@@ -1,4 +1,4 @@
-namespace traylit.app
+namespace bloodtray.app
 
 // The page of a tool that downloads: the address, the quality, and before the first download the programs
 // that it needs from the internet.
@@ -18,7 +18,7 @@ priv fn draw_download(s: State, mut v: ui.View<Msg>, compact: bool, width: f32) 
     draw_address(s, mut v, compact)
     if is_wrong_address(s) {
         let st = text_style(mut v, regular(body_size(compact)), alarm())
-        v.text("wrong", traylit.engine.message(.BadAddress, en), st)
+        v.text("wrong", bloodtray.engine.message(.BadAddress, en), st)
     }
     draw_option(s, mut v, compact, width)
     if !t.hint.is_empty() {
@@ -28,7 +28,7 @@ priv fn draw_download(s: State, mut v: ui.View<Msg>, compact: bool, width: f32) 
     if missing_now(s).is_empty() {
         draw_start(s, mut v, compact)
     } else {
-        draw_helpers(s, mut v, compact, width, tr(en, "Stahování potřebuje pomocné programy. Traylit je stáhne jednou od jejich autorů, ověří a uloží do své složky. Nic se neinstaluje.", "Downloading needs helper programs. Traylit gets them once from their makers, checks them and keeps them in its own folder. Nothing is installed."))
+        draw_helpers(s, mut v, compact, width, tr(en, "Stahování potřebuje pomocné programy. BloodTray je stáhne jednou od jejich autorů, ověří a uloží do své složky. Nic se neinstaluje.", "Downloading needs helper programs. BloodTray gets them once from their makers, checks them and keeps them in its own folder. Nothing is installed."))
     }
     draw_outcome(s, mut v, compact, width)
 }
@@ -78,10 +78,10 @@ priv fn draw_helpers(s: State, mut v: ui.View<Msg>, compact: bool, width: f32, w
     if s.online.failed is .Some(error) {
         // The banner has no room for all of it.
         let wrong = text_style(mut v, regular(body_size(compact)), alarm())
-        v.text("failed", traylit.engine.message(error, en), wrong)
+        v.text("failed", bloodtray.engine.message(error, en), wrong)
     }
     let height = button_height(compact)
-    if s.running is .Some(run) && run.job.kind == traylit.engine.HELPERS {
+    if s.running is .Some(run) && run.job.kind == bloodtray.engine.HELPERS {
         if run.stopping {
             action(mut v, "stopping", tr(en, "Zastavuji…", "Stopping…"), .Plain, false, height, compact, .Cancel)
         } else {

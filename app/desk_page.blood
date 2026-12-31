@@ -1,4 +1,4 @@
-namespace traylit.app
+namespace bloodtray.app
 
 // The pages of the area "desk": the display, the clicker, the cover, the screenshot and what reads the screen.
 // `areas.blood` calls what is here, and here it is passed on to the file of each tool.
@@ -124,7 +124,7 @@ priv fn desk_page(s: State, mut v: ui.View<Msg>, id: str, compact: bool, width: 
 }
 
 /// On the window's thread, on every turn of the loop (20 times a second), so it has to be quick.
-priv fn desk_turn(mut s: State) -> Vec<Msg> needs { traylit.desk.DeskSys } {
+priv fn desk_turn(mut s: State) -> Vec<Msg> needs { bloodtray.desk.DeskSys } {
     let news: Vec<Msg> = []
     if !s.desk.display.began {
         news.push(.Desk(.Began))
@@ -132,10 +132,10 @@ priv fn desk_turn(mut s: State) -> Vec<Msg> needs { traylit.desk.DeskSys } {
     if desk_color_settles(mut s) {
         news.push(.Desk(.Display(.Settle)))
     }
-    if traylit.desk.pressed() & (1u32 << DESK_SHOT_HOTKEY) != 0 {
+    if bloodtray.desk.pressed() & (1u32 << DESK_SHOT_HOTKEY) != 0 {
         news.push(.Desk(.Shot(.Hotkey)))
     }
-    let covered = traylit.desk.covered()
+    let covered = bloodtray.desk.covered()
     if covered != s.desk.cover.on {
         news.push(.Desk(.CoverNews(.Seen(covered))))
     }
@@ -143,15 +143,15 @@ priv fn desk_turn(mut s: State) -> Vec<Msg> needs { traylit.desk.DeskSys } {
 }
 
 /// The app ends: gives back everything that was changed in Windows. On the window's thread.
-priv fn desk_closed(mut s: State) needs { traylit.desk.DeskSys } {
+priv fn desk_closed(mut s: State) needs { bloodtray.desk.DeskSys } {
     s.desk.cover.on = false
-    traylit.desk.close()
+    bloodtray.desk.close()
 }
 
 /// The whole of a run that only watches over a display.
-priv fn desk_watch(args: Vec<str>) -> u8 needs { traylit.desk.DeskSys } {
-    provide { traylit.desk.Screens.Windows, traylit.desk.Vigil.Windows } {
-        traylit.desk.watch(args)
+priv fn desk_watch(args: Vec<str>) -> u8 needs { bloodtray.desk.DeskSys } {
+    provide { bloodtray.desk.Screens.Windows, bloodtray.desk.Vigil.Windows } {
+        bloodtray.desk.watch(args)
     }
 }
 
@@ -165,8 +165,8 @@ priv fn desk_look_key(s: State, width: f32, height: f32, dots: f32) -> Option<Lo
         "screenshot" => {
             let .Some(photo) = s.desk.shot.photo else { return .None }
             let (w, h) = desk_shot_room(s, width)
-            let room = traylit.pictures.Room { across: photo.img.w.to_f64(), down: photo.img.h.to_f64(), w: w.to_f64(), h: h.to_f64() }
-            .Some(LookKey { turn: s.desk.shot.turn, lens: traylit.pictures.fitted(room), room, dots: dots.to_f64(), aim: .None })
+            let room = bloodtray.pictures.Room { across: photo.img.w.to_f64(), down: photo.img.h.to_f64(), w: w.to_f64(), h: h.to_f64() }
+            .Some(LookKey { turn: s.desk.shot.turn, lens: bloodtray.pictures.fitted(room), room, dots: dots.to_f64(), aim: .None })
         }
         "ocr" => desk_read_look_key(s, s.desk.ocr, false, width, height, dots),
         "translate" => desk_read_look_key(s, s.desk.translate, true, width, height, dots),

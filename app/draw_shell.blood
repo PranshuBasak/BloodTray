@@ -1,4 +1,4 @@
-namespace traylit.app
+namespace bloodtray.app
 
 // The frame around every page: the sidebar, the header and the window's shortcuts. The banners
 // are in `draw_banner`, the card menu in `draw_menu`, the tool page in `draw_tool`.
@@ -92,7 +92,7 @@ priv fn draw_brand(s: State, mut v: ui.View<Msg>, compact: bool, narrow: bool, h
         if s.icons.lookup("brand") is .Some(image) {
             v.image("mark", ui.Size { w: mark, h: mark }, image)
         }
-        v.text("name", "Traylit", name)
+        v.text("name", "BloodTray", name)
     }
 }
 

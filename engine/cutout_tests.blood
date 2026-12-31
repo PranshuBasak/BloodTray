@@ -1,4 +1,4 @@
-namespace traylit.engine
+namespace bloodtray.engine
 
 /// A picture `w` × `h` of one colour.
 priv fn plain(w: u32, h: u32, color: Vec<u8>) -> image.Image {
@@ -49,12 +49,12 @@ test "the mask becomes transparency and leaves the colours alone" {
 }
 
 test "the background of a red disc goes" {
-    provide { std.sys.Host, traylit.vision.VisionSys } {
+    provide { std.sys.Host, bloodtray.vision.VisionSys } {
         if !std.sys.Fs.exists("$MODELS/$CUT_MODEL")? {
             std.sys.Stdio.eprintln("Skipped: run tools\\setup.ps1 for the model.")
             return
         }
-        let temp = std.r#test.TempDir.with_prefix("traylit-cutout")?
+        let temp = std.r#test.TempDir.with_prefix("bloodtray-cutout")?
         defer std.r#test.TempDir.close_quiet(move temp)
         let root = std.r#test.TempDir.path(temp)
         let disc = plain(600, 400, [255, 255, 255, 255])

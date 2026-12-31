@@ -1,4 +1,4 @@
-namespace traylit.core
+namespace bloodtray.core
 
 test "every group of QUANT is there, whole and in order" {
     // English name, Czech name, how many symbols, the first and the last.

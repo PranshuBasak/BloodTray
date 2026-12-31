@@ -7,7 +7,7 @@
 #include <string.h>
 #include <string>
 
-namespace traylit_files {
+namespace bloodtray_files {
 
 inline std::wstring wide(const uint8_t* text, size_t len) {
     if (len == 0) return std::wstring();
@@ -55,4 +55,4 @@ inline uint32_t told_attributes(uint32_t attributes, uint32_t tag) {
 
 inline std::wstring long_path(const uint8_t* path, size_t len) { return any_length(wide(path, len)); }
 
-}  // namespace traylit_files
+}  // namespace bloodtray_files

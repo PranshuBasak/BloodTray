@@ -1,4 +1,4 @@
-namespace traylit.app
+namespace bloodtray.app
 
 // What the page of the disk map keeps and does. The map itself, which can have millions of files, stays with
 // the worker. It sends what of it shows.
@@ -21,7 +21,7 @@ pub struct DiskState {
     pub asked: Option<DiskWish> = .None,
     /// The folder that shows.
     pub here: u64 = 0,
-    pub sight: traylit.files.Sight = traylit.files.Sight { w: 0.0, h: 0.0 },
+    pub sight: bloodtray.files.Sight = bloodtray.files.Sight { w: 0.0, h: 0.0 },
     /// Where the pointer is on the map.
     pub pointer: Option<(f32, f32)> = .None,
     /// Where the button went down, and whether the pointer has moved since.
@@ -44,7 +44,7 @@ pub struct DiskScan {
     pub turn: u64,
     pub root: str,
     pub since_ns: u64,
-    pub progress: traylit.files.Progress,
+    pub progress: bloodtray.files.Progress,
 }
 
 /// What there is to say of a whole scan.
@@ -63,7 +63,7 @@ pub struct TreeInfo {
 @derive(Eq)
 pub struct DiskWish {
     pub here: u64,
-    pub sight: traylit.files.Sight,
+    pub sight: bloodtray.files.Sight,
     pub query: str,
     pub largest: bool,
     pub rows: u64,
@@ -76,8 +76,8 @@ pub struct DiskView {
     pub name: str,
     pub size: u64,
     pub parent: u64,
-    pub tiles: Vec<traylit.files.Tile>,
-    pub lines: Vec<traylit.files.Row>,
+    pub tiles: Vec<bloodtray.files.Tile>,
+    pub lines: Vec<bloodtray.files.Row>,
     /// How many lines there would be.
     pub all: u64,
 }
@@ -92,11 +92,11 @@ pub struct DiskDetail {
     /// How many files and folders are in it.
     pub inside: u64,
     /// What it was when it was looked at. None if it may not be moved.
-    pub stamp: Option<traylit.files.Stamp>,
+    pub stamp: Option<bloodtray.files.Stamp>,
     /// Why it may not.
-    pub why: Option<traylit.files.Kept> = .None,
+    pub why: Option<bloodtray.files.Kept> = .None,
     /// The program whose folder it is in.
-    pub owner: Option<traylit.files.Program>,
+    pub owner: Option<bloodtray.files.Program>,
     /// How many programs have their folders in it.
     pub programs: u64 = 0,
 }
@@ -105,7 +105,7 @@ pub struct DiskDetail {
 pub enum DiskTrouble {
     /// The folder of the scan cannot be read.
     Unreadable,
-    Kept(traylit.files.Kept),
+    Kept(bloodtray.files.Kept),
 }
 
 pub enum DiskEdit {
@@ -156,17 +156,17 @@ pub enum DiskOrder {
     Show(DiskWish),
     Look(u64),
     /// Move this to the Recycle Bin, if it is still what it was.
-    Recycle { id: u64, stamp: traylit.files.Stamp },
+    Recycle { id: u64, stamp: bloodtray.files.Stamp },
 }
 
 pub enum DiskNews {
-    Progress { turn: u64, progress: traylit.files.Progress },
+    Progress { turn: u64, progress: bloodtray.files.Progress },
     Scanned { turn: u64, info: TreeInfo },
-    Failed { turn: u64, error: traylit.files.WalkError },
+    Failed { turn: u64, error: bloodtray.files.WalkError },
     Shown(DiskView),
     Looked(DiskDetail),
     /// How the way into the Recycle Bin ended, and what there is to say of the map since.
-    Recycled { id: u64, kept: Option<traylit.files.Kept>, info: TreeInfo },
+    Recycled { id: u64, kept: Option<bloodtray.files.Kept>, info: TreeInfo },
 }
 
 priv fn disk_order(order: DiskOrder) -> Vec<Ask> {
@@ -198,7 +198,7 @@ priv fn start_scan(mut s: State, root: str) -> Vec<Ask> {
     clear_disk(mut s)
     s.files.turn += 1
     let turn = s.files.turn
-    let progress = traylit.files.Progress { path: root.clone() }
+    let progress = bloodtray.files.Progress { path: root.clone() }
     s.files.disk.scan = .Some(DiskScan { turn, root: root.clone(), since_ns: s.now_ns, progress })
     disk_order(.Scan { turn, root: root.clone() })
 }
@@ -221,10 +221,10 @@ priv fn disk_wish(s: State) -> Option<DiskWish> {
         return .None
     }
     let (w, h) = map_room(s)
-    let sight = traylit.files.Sight { w, h, ..d.sight }
+    let sight = bloodtray.files.Sight { w, h, ..d.sight }
     // A window of another size shows the whole map again.
     if d.sight.w != w || d.sight.h != h {
-        sight = traylit.files.Sight { w, h }
+        sight = bloodtray.files.Sight { w, h }
     }
     .Some(DiskWish { here: d.here, sight, query: d.query.clone(), largest: d.largest, rows: d.rows })
 }
@@ -249,7 +249,7 @@ priv fn follow_disk(mut s: State) -> Vec<Ask> {
 /// Shows the folder `id`.
 priv fn enter_folder(mut s: State, id: u64) {
     s.files.disk.here = id
-    s.files.disk.sight = traylit.files.Sight { w: s.files.disk.sight.w, h: s.files.disk.sight.h }
+    s.files.disk.sight = bloodtray.files.Sight { w: s.files.disk.sight.w, h: s.files.disk.sight.h }
     s.files.disk.detail = .None
     s.files.disk.sure = false
     s.files.disk.query = ""
@@ -335,7 +335,7 @@ priv fn edit_disk(mut s: State, move edit: DiskEdit) -> Vec<Ask> {
             let sight = s.files.disk.sight
             s.files.disk.sight = sight.closer(factor, sight.w / 2.0, sight.h / 2.0)
         }
-        .Whole => s.files.disk.sight = traylit.files.Sight { w: s.files.disk.sight.w, h: s.files.disk.sight.h },
+        .Whole => s.files.disk.sight = bloodtray.files.Sight { w: s.files.disk.sight.w, h: s.files.disk.sight.h },
         .Query(query) => {
             s.files.disk.query = move query
             s.files.disk.rows = LIST_STEP

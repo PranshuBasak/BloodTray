@@ -12,7 +12,7 @@
 
 #include <vector>
 
-using namespace traylit_desk;
+using namespace bloodtray_desk;
 using winrt::Windows::Globalization::Language;
 using winrt::Windows::Graphics::Imaging::BitmapPixelFormat;
 using winrt::Windows::Graphics::Imaging::SoftwareBitmap;
@@ -67,7 +67,7 @@ std::string read_text(const uint8_t* rgba, uint32_t w, uint32_t h, const std::ws
 // Reads the text of a picture, in `language` if Windows has it. The answer begins with 0 and has the text, line
 // by line, or is 1 if Windows has no language to read, 2 if the picture is too large, or 3 if it failed.
 // Returns how long it is.
-extern "C" size_t traylit_desk_read(const uint8_t* rgba, size_t len, uint32_t w, uint32_t h, const uint8_t* language, size_t language_len, uint8_t* out, size_t room) {
+extern "C" size_t bloodtray_desk_read(const uint8_t* rgba, size_t len, uint32_t w, uint32_t h, const uint8_t* language, size_t language_len, uint8_t* out, size_t room) {
     std::string answer = "3";
     try {
         if (w > 0 && h > 0 && w <= 32767 && h <= 32767 && len >= static_cast<size_t>(w) * h * 4) {
@@ -80,7 +80,7 @@ extern "C" size_t traylit_desk_read(const uint8_t* rgba, size_t len, uint32_t w,
 }
 
 // The longest side of a picture that can be read.
-extern "C" uint32_t traylit_desk_read_most() {
+extern "C" uint32_t bloodtray_desk_read_most() {
     try {
         Runtime runtime;
         return OcrEngine::MaxImageDimension();

@@ -1,4 +1,4 @@
-namespace traylit.app
+namespace bloodtray.app
 
 // What `update` does for the window itself: its size, the steps back, hiding and showing it, and
 // what Windows reports from outside.
@@ -95,7 +95,7 @@ priv fn output_failed(mut s: State) -> Vec<Ask> {
     if in_sight(s) { [] } else { show_window(mut s) }
 }
 
-priv fn handle_host(mut s: State, event: traylit.host.Event) -> Vec<Ask> {
+priv fn handle_host(mut s: State, event: bloodtray.host.Event) -> Vec<Ask> {
     match event {
         .Tray { action } => match action.clone() {
             "show" => show_window(mut s),

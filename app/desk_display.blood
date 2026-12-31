@@ -1,4 +1,4 @@
-namespace traylit.app
+namespace bloodtray.app
 
 // The colours of the displays: what their page keeps and does. A change waits for a moment, so that a drag of a
 // slider is one change; the worker then has the display show it.
@@ -9,7 +9,7 @@ priv const DESK_SETTLE_TURNS: u64 = 4
 /// A display as the worker found it.
 @derive(Eq)
 pub struct DeskScreen {
-    pub monitor: traylit.desk.Monitor,
+    pub monitor: bloodtray.desk.Monitor,
     /// NVIDIA's vibrance in percent, if there is one.
     pub vibrance: Option<i64> = .None,
     /// Its curve is locked, and a filter shows the colours about right.
@@ -37,7 +37,7 @@ pub struct DisplayState {
     /// Whether the worker has been told to keep the colours of the settings.
     pub began: bool = false,
     /// As in the settings.
-    pub kept: traylit.desk.Displays = traylit.desk.Displays {},
+    pub kept: bloodtray.desk.Displays = bloodtray.desk.Displays {},
     /// The attached displays, once they are known, and the one on the page.
     pub screens: Option<Vec<DeskScreen>> = .None,
     pub at: u64 = 0,
@@ -45,12 +45,12 @@ pub struct DisplayState {
     /// All channels, the red, the green or the blue one.
     pub channel: u64 = 0,
     /// A change that waits, for so many turns of the loop.
-    pub pending: Option<(traylit.desk.Color, u64)> = .None,
+    pub pending: Option<(bloodtray.desk.Color, u64)> = .None,
     /// A change that the worker does.
-    pub doing: Option<traylit.desk.Color> = .None,
+    pub doing: Option<bloodtray.desk.Color> = .None,
     /// How the display `0` was before the last change.
-    pub undo: Option<(str, traylit.desk.Color)> = .None,
-    pub error: Option<traylit.desk.DisplayError> = .None,
+    pub undo: Option<(str, bloodtray.desk.Color)> = .None,
+    pub error: Option<bloodtray.desk.DisplayError> = .None,
     pub asking: Option<DeskProfileAsk> = .None,
     pub said: Option<DeskProfileSaid> = .None,
     /// The profile that is chosen, and the name of a new one.
@@ -82,23 +82,23 @@ pub enum DisplayEdit {
 @derive(Eq)
 pub enum DisplayOrder {
     /// Keep these colours from now on.
-    Keep(traylit.desk.Displays),
+    Keep(bloodtray.desk.Displays),
     /// Tell which displays there are.
     Look,
-    Set { device: str, before: traylit.desk.Color, color: traylit.desk.Color },
+    Set { device: str, before: bloodtray.desk.Color, color: bloodtray.desk.Color },
     FullRange,
 }
 
 pub enum DisplayNews {
     Screens(Vec<DeskScreen>),
-    Set { device: str, before: traylit.desk.Color, color: traylit.desk.Color, error: Option<traylit.desk.DisplayError> },
+    Set { device: str, before: bloodtray.desk.Color, color: bloodtray.desk.Color, error: Option<bloodtray.desk.DisplayError> },
     /// The keys gave the displays back.
     GivenBack,
     FullRange(bool),
 }
 
-priv fn displays_kept(s: State) -> traylit.desk.Displays {
-    traylit.desk.displays_from(s.prefs.options.lookup("display") ?? "")
+priv fn displays_kept(s: State) -> bloodtray.desk.Displays {
+    bloodtray.desk.displays_from(s.prefs.options.lookup("display") ?? "")
 }
 
 /// The first turn of the loop: the colours of the settings are shown again.
@@ -115,7 +115,7 @@ priv fn display_opened(mut s: State) -> Vec<Ask> {
 }
 
 priv fn keep_displays(mut s: State) -> Vec<Ask> {
-    s.prefs.options.insert("display", traylit.desk.displays_text(s.desk.display.kept))
+    s.prefs.options.insert("display", bloodtray.desk.displays_text(s.desk.display.kept))
     [.SavePrefs]
 }
 
@@ -129,7 +129,7 @@ priv fn desk_single_screen(s: State) -> bool {
 }
 
 /// The colours that the display on the page has, or will have in a moment.
-priv fn desk_open_color(s: State) -> traylit.desk.Color {
+priv fn desk_open_color(s: State) -> bloodtray.desk.Color {
     let d = s.desk.display
     if d.pending is .Some((color, _)) {
         return color
@@ -137,12 +137,12 @@ priv fn desk_open_color(s: State) -> traylit.desk.Color {
     if d.doing is .Some(color) {
         return color
     }
-    let .Some(screen) = desk_open_screen(s) else { return traylit.desk.Color {} }
-    d.kept.displays.lookup(screen.monitor.device) ?? traylit.desk.Color { vibrance: screen.vibrance ?? 50 }
+    let .Some(screen) = desk_open_screen(s) else { return bloodtray.desk.Color {} }
+    d.kept.displays.lookup(screen.monitor.device) ?? bloodtray.desk.Color { vibrance: screen.vibrance ?? 50 }
 }
 
 /// Has the display on the page get `color` after so many turns of the loop.
-priv fn desk_change_color(mut s: State, color: traylit.desk.Color, turns: u64) {
+priv fn desk_change_color(mut s: State, color: bloodtray.desk.Color, turns: u64) {
     if desk_open_screen(s).is_none() || color == desk_open_color(s) {
         return
     }
@@ -172,7 +172,7 @@ priv fn desk_tint_range(at: u64) -> (i64, i64) {
     }
 }
 
-priv fn desk_tint_of(c: traylit.desk.Color, at: u64) -> i64 {
+priv fn desk_tint_of(c: bloodtray.desk.Color, at: u64) -> i64 {
     match at {
         0 => c.vibrance,
         1 => c.saturation,
@@ -201,7 +201,7 @@ priv fn desk_set_tint(mut s: State, at: u64, n: i64) {
 }
 
 /// The channel that the second tab shows: for all of them the red one.
-priv fn desk_open_channel(s: State) -> traylit.desk.Channel {
+priv fn desk_open_channel(s: State) -> bloodtray.desk.Channel {
     desk_open_color(s).channel(std.u64.saturating_sub(s.desk.display.channel, 1))
 }
 
@@ -212,18 +212,18 @@ priv fn desk_set_level(mut s: State, at: u64, n: i64) {
         1 => channel.contrast = n,
         _ => channel.gamma = n,
     }
-    let color = traylit.desk.with_channel(desk_open_color(s), s.desk.display.channel, channel)
+    let color = bloodtray.desk.with_channel(desk_open_color(s), s.desk.display.channel, channel)
     desk_change_color(mut s, color, DESK_SETTLE_TURNS)
 }
 
 /// `color` as far as the display on the page can show it.
-priv fn desk_suited_here(s: State, color: traylit.desk.Color) -> traylit.desk.Color {
+priv fn desk_suited_here(s: State, color: bloodtray.desk.Color) -> bloodtray.desk.Color {
     let nvidia = desk_open_screen(s) is .Some(screen) && screen.vibrance.is_some()
-    traylit.desk.suited(color, nvidia, desk_single_screen(s))
+    bloodtray.desk.suited(color, nvidia, desk_single_screen(s))
 }
 
 /// The saved profile that is chosen, the first one if none is.
-priv fn desk_chosen_profile(s: State) -> Option<traylit.desk.Profile> {
+priv fn desk_chosen_profile(s: State) -> Option<bloodtray.desk.Profile> {
     let d = s.desk.display
     for p in d.kept.profiles {
         if p.name == d.chosen {
@@ -266,7 +266,7 @@ priv fn edit_display(mut s: State, move edit: DisplayEdit) -> Vec<Ask> {
             }
         }
         .Channel(channel) => s.desk.display.channel = channel,
-        .Preset(at) => desk_change_color(mut s, desk_suited_here(s, traylit.desk.preset(at)), 0),
+        .Preset(at) => desk_change_color(mut s, desk_suited_here(s, bloodtray.desk.preset(at)), 0),
         .Undo => if s.desk.display.undo is .Some((device, color)) {
             if desk_open_screen(s) is .Some(screen) && screen.monitor.device == device {
                 desk_change_color(mut s, color, 0)
@@ -275,7 +275,7 @@ priv fn edit_display(mut s: State, move edit: DisplayEdit) -> Vec<Ask> {
         .Reset => {
             // Also when the page shows them already: Windows may show something else.
             if desk_open_screen(s).is_some() {
-                s.desk.display.pending = .Some((traylit.desk.Color {}, 0))
+                s.desk.display.pending = .Some((bloodtray.desk.Color {}, 0))
                 s.desk.display.error = .None
                 s.desk.display.said = .None
             }
@@ -314,13 +314,13 @@ priv fn edit_display(mut s: State, move edit: DisplayEdit) -> Vec<Ask> {
         .Name(text) => {
             s.desk.display.asking = .None
             s.desk.display.said = .None
-            let end = text.floor_char_boundary(std.num.min(text.len(), 2 * traylit.desk.MAX_NAME))
+            let end = text.floor_char_boundary(std.num.min(text.len(), 2 * bloodtray.desk.MAX_NAME))
             s.desk.display.name = text[..end].clone()
         }
         .Save => {
             let name = s.desk.display.name.trim()
             let taken = s.desk.display.kept.profile(name).is_some()
-            if name.is_empty() || (!taken && s.desk.display.kept.profiles.len() >= traylit.desk.MAX_PROFILES) {
+            if name.is_empty() || (!taken && s.desk.display.kept.profiles.len() >= bloodtray.desk.MAX_PROFILES) {
                 return []
             }
             if !taken || desk_confirmed(mut s, .Save(name.clone())) {

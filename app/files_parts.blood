@@ -1,4 +1,4 @@
-namespace traylit.app
+namespace bloodtray.app
 
 // What the pages of the area "files" share: lines of text, long lists, paths, and rows of buttons.
 
@@ -178,10 +178,10 @@ priv fn since_in_words(s: State, since_ns: u64) -> str {
 }
 
 /// Why something is still where it was, and what to do.
-priv fn kept_in_words(why: traylit.files.Kept, en: bool) -> str {
+priv fn kept_in_words(why: bloodtray.files.Kept, en: bool) -> str {
     match why {
         .Online => tr(en, "Je to na OneDrivu nebo v jiném online úložišti a zmizelo by i odtud. Smaž to v Průzkumníku.", "This is in OneDrive or another online storage and would go from there too. Delete it in Explorer."),
-        .Protected => tr(en, "Tohle patří Windows, programu nebo jinému uživateli. Traylit to nepřesune.", "This belongs to Windows, a program or another user. Traylit won't move it."),
+        .Protected => tr(en, "Tohle patří Windows, programu nebo jinému uživateli. BloodTray to nepřesune.", "This belongs to Windows, a program or another user. BloodTray won't move it."),
         .Changed => tr(en, "Mezitím se to změnilo. Obnov seznam a zkus to znovu.", "This has changed in the meantime. Refresh and try again."),
         .NoBin => tr(en, "Tahle jednotka nemá koš, soubory by zmizely natrvalo. Nic se nepřesunulo.", "This drive has no Recycle Bin, so it would be gone for good. Nothing was moved."),
         .TooLarge => tr(en, "Tohle je větší než koš a zmizelo by natrvalo. Nic se nepřesunulo.", "This is larger than the Recycle Bin and would be gone for good. Nothing was moved."),

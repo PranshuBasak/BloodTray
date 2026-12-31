@@ -1,4 +1,4 @@
-namespace traylit.app
+namespace bloodtray.app
 
 // The pages of the area "link": what joins the PC and a phone, and a file and somebody elsewhere.
 // `areas.blood` calls what is here. What the user does is in `link_update.blood`, the pages are in
@@ -45,8 +45,8 @@ pub struct LinkSession {
 pub struct LinkState {
     /// The networks, the displays and the devices that play sound, once they have been looked for.
     pub looked: bool = false,
-    pub places: Vec<traylit.link.Place> = [],
-    pub screens: Vec<traylit.link.Screen> = [],
+    pub places: Vec<bloodtray.link.Place> = [],
+    pub screens: Vec<bloodtray.link.Screen> = [],
     pub outputs: Vec<(str, str)> = [],
     /// Which of the displays is chosen.
     pub screen: u64 = 0,
@@ -54,7 +54,7 @@ pub struct LinkState {
     /// How many sessions there have been.
     pub sessions: u64 = 0,
     /// How the last session of this tool ended, until the next.
-    pub ended: Option<(str, traylit.link.End)> = .None,
+    pub ended: Option<(str, bloodtray.link.End)> = .None,
     pub phone: LinkPhoneState = LinkPhoneState {},
     pub share: LinkShareState = LinkShareState {},
     /// The last picture of the camera, and the number of what is shown as a picture.
@@ -89,20 +89,20 @@ pub enum LinkEdit {
 /// What `link_work` or `link_turn` has to tell, or what the user did.
 pub enum LinkMsg {
     Edit(LinkEdit),
-    Found(Vec<traylit.link.Place>, Vec<traylit.link.Screen>, Vec<(str, str)>),
+    Found(Vec<bloodtray.link.Place>, Vec<bloodtray.link.Screen>, Vec<(str, str)>),
     /// The session with this number has something to tell.
-    News(u64, traylit.link.News),
+    News(u64, bloodtray.link.News),
     Blocked(u64, bool),
     Preview(u64, Photo, u64),
     /// A file of the phone was kept, at this path, or not: its name and why.
     Kept(u64, str),
-    NotKept(u64, str, traylit.engine.Error),
+    NotKept(u64, str, bloodtray.engine.Error),
     /// A new secret for a link that stays the same.
     Bookmark(str),
     /// These files are there, and so many bytes long; so many others cannot be sent.
     Checked(str, Vec<(str, u64)>, u64),
     /// The link for a file, and how it stands.
-    Stand(u64, str, traylit.link.Stand),
+    Stand(u64, str, bloodtray.link.Stand),
 }
 
 /// What `link_work` is to do, on its own thread.
@@ -110,10 +110,10 @@ pub enum LinkMsg {
 pub enum LinkOrder {
     Look,
     /// Start the session with this number. What a phone sends goes into this folder.
-    Start(u64, traylit.link.Setup, str),
+    Start(u64, bloodtray.link.Setup, str),
     Allow(str),
     Stop,
-    Offer(Vec<traylit.link.Offer>),
+    Offer(Vec<bloodtray.link.Offer>),
     Note(str),
     Extend,
     Loud(u32),

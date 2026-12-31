@@ -1,4 +1,4 @@
-namespace traylit.sound
+namespace bloodtray.sound
 
 // The C++ side with the real Windows, as far as that is allowed: devices and programs are only listed, no
 // microphone is opened, and the only sound is this test's own, 100 dB below full scale, which nobody hears.

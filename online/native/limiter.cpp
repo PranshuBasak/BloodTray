@@ -1,9 +1,9 @@
 // The limiter: QUANT's bandwidth shaper over WinDivert 2.2, and what its page asks Windows. Only inbound
 // TCP and UDP data is paced. No packet contents leave the receive buffer, and packets go on unchanged.
 //
-// Two processes work together. Traylit itself starts a copy of itself with administrator rights, which
+// Two processes work together. BloodTray itself starts a copy of itself with administrator rights, which
 // Windows asks the user about, and shares a little memory with it: the limit goes one way, the counts
-// the other. The copy ends when the limit is taken away or when Traylit is gone.
+// the other. The copy ends when the limit is taken away or when BloodTray is gone.
 #include <initguid.h>
 #include <winsock2.h>
 #include <ws2tcpip.h>
@@ -94,7 +94,7 @@ void publish(Traffic& traffic,Meter& meter,UINT64 elapsed) {
 }
 
 int measure(Shared* data,HANDLE parent,const wchar_t* key) {
-    const std::wstring name=std::wstring(L"Traylit-Downloads-")+key;
+    const std::wstring name=std::wstring(L"BloodTray-Downloads-")+key;
     struct Properties { EVENT_TRACE_PROPERTIES props; wchar_t logger[128]; } p{};
     p.props.Wnode.BufferSize=sizeof(p);
     p.props.Wnode.Flags=WNODE_FLAG_TRACED_GUID;
@@ -152,7 +152,7 @@ struct Session {
     }
 };
 std::wstring channel(const wchar_t* key) {
-    return std::wstring(L"Local\\TraylitLimiter-") + key;
+    return std::wstring(L"Local\\BloodTrayLimiter-") + key;
 }
 
 struct Api {
@@ -376,7 +376,7 @@ std::shared_ptr<Question>& asked(uint64_t handle) {return *reinterpret_cast<std:
 
 // Read interface counters without starting WinDivert or an elevated trace: pairs of an adapter's id and
 // the bytes it has received. Prefer hardware adapters so a VPN and its transport are not counted twice.
-extern "C" int32_t traylit_online_adapters(uint8_t* out,uint64_t room) {
+extern "C" int32_t bloodtray_online_adapters(uint8_t* out,uint64_t room) {
     MIB_IF_TABLE2* table = nullptr;
     if (GetIfTable2(&table) != NO_ERROR) return -1;
     uint64_t count = 0;
@@ -396,7 +396,7 @@ extern "C" int32_t traylit_online_adapters(uint8_t* out,uint64_t room) {
 }
 
 // The programs that run, each as a line of its number, its parent's number and its name.
-extern "C" uint64_t traylit_online_processes(uint8_t* out,uint64_t room) {
+extern "C" uint64_t bloodtray_online_processes(uint8_t* out,uint64_t room) {
     std::string lines;
     HANDLE h = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS,0);
     if (h == INVALID_HANDLE_VALUE) return 0;
@@ -410,7 +410,7 @@ extern "C" uint64_t traylit_online_processes(uint8_t* out,uint64_t room) {
 }
 
 // When the process started, 0 if it is gone or protected. With its number that names it for good.
-extern "C" uint64_t traylit_online_birth(uint32_t pid) {
+extern "C" uint64_t bloodtray_online_birth(uint32_t pid) {
     auto h=OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION,FALSE,pid);
     if (!h) return 0;
     auto time=birth(h);
@@ -420,8 +420,8 @@ extern "C" uint64_t traylit_online_birth(uint32_t pid) {
 
 // Asks the user, through Windows, for a copy of this program with administrator rights that limits, or
 // with a negative `rate` only measures. `folder` is where the driver was fetched to. Returns the question,
-// which `traylit_online_limiter_take` ends, or 0 if it cannot be put.
-extern "C" uint64_t traylit_online_limiter_start(const uint8_t* image,uint64_t image_length,const uint8_t* folder,uint64_t folder_length,int64_t rate,uint32_t pid,uint64_t created) {
+// which `bloodtray_online_limiter_take` ends, or 0 if it cannot be put.
+extern "C" uint64_t bloodtray_online_limiter_start(const uint8_t* image,uint64_t image_length,const uint8_t* folder,uint64_t folder_length,int64_t rate,uint32_t pid,uint64_t created) {
     const auto name=wide(image,image_length), from=wide(folder,folder_length), key=new_key();
     // A quote ends an argument, and a backslash before the last one takes its meaning. No folder here has
     // either.
@@ -454,14 +454,14 @@ extern "C" uint64_t traylit_online_limiter_start(const uint8_t* image,uint64_t i
 }
 
 // Waits up to `ms` for the user's answer. 0 once there is one.
-extern "C" uint32_t traylit_online_limiter_asks(uint64_t question,uint32_t ms) {
+extern "C" uint32_t bloodtray_online_limiter_asks(uint64_t question,uint32_t ms) {
     auto& q=*asked(question);
     std::unique_lock guard(q.lock);
     return q.answered.wait_for(guard,milliseconds(ms),[&]{return q.over;})?0:1;
 }
 
 // Ends the question. Returns the limit that was allowed, or 0 if it was refused or not answered.
-extern "C" uint64_t traylit_online_limiter_take(uint64_t question) {
+extern "C" uint64_t bloodtray_online_limiter_take(uint64_t question) {
     auto q=asked(question);
     delete &asked(question);
     std::lock_guard guard(q->lock);
@@ -472,7 +472,7 @@ extern "C" uint64_t traylit_online_limiter_take(uint64_t question) {
 
 // Sets the limit and says how things stand: -1 the copy has ended, 0 it starts, 1 it limits, 2 there is
 // nothing to limit. `total` gets the bytes let through so far.
-extern "C" int32_t traylit_online_limiter_poll(uint64_t handle,int64_t rate,int64_t* total) {
+extern "C" int32_t bloodtray_online_limiter_poll(uint64_t handle,int64_t rate,int64_t* total) {
     auto s=of(handle);
     if (WaitForSingleObject(s->process,0)!=WAIT_TIMEOUT) return -1;
     InterlockedExchange64(&s->data->rate,rate);
@@ -482,7 +482,7 @@ extern "C" int32_t traylit_online_limiter_poll(uint64_t handle,int64_t rate,int6
 
 // What each process receives a second, pairs of its number and the bytes. -1 the copy has ended, -2
 // there is nothing new to read just now.
-extern "C" int32_t traylit_online_limiter_rates(uint64_t handle,uint8_t* out,uint64_t room) {
+extern "C" int32_t bloodtray_online_limiter_rates(uint64_t handle,uint8_t* out,uint64_t room) {
     auto s=of(handle);
     if (WaitForSingleObject(s->process,0)!=WAIT_TIMEOUT) return -1;
     auto& m=s->data->meter;
@@ -498,10 +498,10 @@ extern "C" int32_t traylit_online_limiter_rates(uint64_t handle,uint8_t* out,uin
 }
 
 // Takes the limit away. The copy sees it at once and ends by itself.
-extern "C" void traylit_online_limiter_stop(uint64_t handle) {delete of(handle);}
+extern "C" void bloodtray_online_limiter_stop(uint64_t handle) {delete of(handle);}
 
 // Program Files, where only administrators can write.
-extern "C" uint64_t traylit_online_program_files(uint8_t* out,uint64_t room) {
+extern "C" uint64_t bloodtray_online_program_files(uint8_t* out,uint64_t room) {
     PWSTR path=nullptr;
     std::string found;
     if (SUCCEEDED(SHGetKnownFolderPath(FOLDERID_ProgramFiles,KF_FLAG_DEFAULT,nullptr,&path))) found=narrow(path);
@@ -510,7 +510,7 @@ extern "C" uint64_t traylit_online_program_files(uint8_t* out,uint64_t room) {
 }
 
 // What the copy does: measures, or with the path of the driver's DLL limits, until it is no longer wanted.
-extern "C" int32_t traylit_online_limiter_work(const uint8_t* key_text,uint64_t key_length,const uint8_t* dll_text,uint64_t dll_length) {
+extern "C" int32_t bloodtray_online_limiter_work(const uint8_t* key_text,uint64_t key_length,const uint8_t* dll_text,uint64_t dll_length) {
     const auto key=wide(key_text,key_length), path=wide(dll_text,dll_length);
     HANDLE mapping=OpenFileMappingW(FILE_MAP_ALL_ACCESS,FALSE,channel(key.c_str()).c_str());
     if (!mapping) return 2;
@@ -542,8 +542,8 @@ extern "C" int32_t traylit_online_limiter_work(const uint8_t* key_text,uint64_t 
 
 // For the tests, which never start the copy: the filter for a process, or for the ports in `mine` and
 // `others`, each three bytes, 0 for TCP or 1 for UDP and the port.
-extern "C" uint64_t traylit_online_limiter_filter(uint32_t pid,uint8_t* out,uint64_t room) {return give(filter({},pid),out,room);}
-extern "C" uint64_t traylit_online_limiter_rules(const uint8_t* mine,uint64_t mine_length,const uint8_t* others,uint64_t others_length,uint8_t* out,uint64_t room) {
+extern "C" uint64_t bloodtray_online_limiter_filter(uint32_t pid,uint8_t* out,uint64_t room) {return give(filter({},pid),out,room);}
+extern "C" uint64_t bloodtray_online_limiter_rules(const uint8_t* mine,uint64_t mine_length,const uint8_t* others,uint64_t others_length,uint8_t* out,uint64_t room) {
     std::set<USHORT> sets[2][2];
     auto read=[](const uint8_t* list,uint64_t length,std::set<USHORT>* into) {
         for (uint64_t i=0;i+3<=length;i+=3) into[list[i]&1].insert(static_cast<USHORT>(list[i+1]|list[i+2]<<8));
@@ -553,7 +553,7 @@ extern "C" uint64_t traylit_online_limiter_rules(const uint8_t* mine,uint64_t mi
     return give(rules_for(sets[0][0],sets[0][1],sets[1][0],sets[1][1]),out,room);
 }
 // And how long the shaper holds `bytes` back at `rate` bytes a second, in microseconds.
-extern "C" uint64_t traylit_online_limiter_pace(uint32_t bytes,int64_t rate) {
+extern "C" uint64_t bloodtray_online_limiter_pace(uint32_t bytes,int64_t rate) {
     const auto begun=steady_clock::now();
     Pacer p;
     for (UINT n=0;n<bytes;n+=1250) p.wait(std::min(1250u,bytes-n),rate,[]{return false;});

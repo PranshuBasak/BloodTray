@@ -1,4 +1,4 @@
-# Checks the installed build tools, then fetches what Traylit needs besides them:
+# Checks the installed build tools, then fetches what BloodTray needs besides them:
 # the Windows SDK (into .toolchain) and the QUANT source (into .reference).
 # Windows PowerShell 5.1. Safe to run again: finished work is not repeated.
 

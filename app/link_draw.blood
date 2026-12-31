@@ -1,4 +1,4 @@
-namespace traylit.app
+namespace bloodtray.app
 
 // The pages of the tools that a phone works with: what is chosen before, the code to scan, the question
 // whether this phone may, and the session.
@@ -8,7 +8,7 @@ priv fn link_about(id: str, en: bool) -> str {
     match id.clone() {
         "phone" => tr(en, "Pošli soubory a text do telefonu, nebo je z něj přijmi. Telefon uvidí jen to, co mu tady vybereš.", "Send files and text to your phone, or receive them from it. The phone only sees what you choose here."),
         "speaker" => tr(en, "Telefon přehraje všechno, co hraje výchozí výstup PC. V telefonu klepni na Přehrát.", "Your phone plays everything that the default output of the PC plays. Tap Play on the phone."),
-        "second" => tr(en, "Telefon nebo tablet ukáže vybranou obrazovku. Plochu rozšíří jen tehdy, když druhou obrazovku přidáš ve Windows, a k tomu je potřeba kabel, HDMI maketa nebo ovladač virtuální obrazovky. Traylit žádný neinstaluje.", "Your phone or tablet shows the chosen display. It only extends the desktop if Windows has a second display to show, which takes a cable, an HDMI dummy plug or a virtual display driver. Traylit installs none."),
+        "second" => tr(en, "Telefon nebo tablet ukáže vybranou obrazovku. Plochu rozšíří jen tehdy, když druhou obrazovku přidáš ve Windows, a k tomu je potřeba kabel, HDMI maketa nebo ovladač virtuální obrazovky. BloodTray žádný neinstaluje.", "Your phone or tablet shows the chosen display. It only extends the desktop if Windows has a second display to show, which takes a cable, an HDMI dummy plug or a virtual display driver. BloodTray installs none."),
         "wifimic" => tr(en, "Zvuk mikrofonu telefonu hraje na vybraném výstupu PC. Aby ho Discord nebo hra viděly jako mikrofon, musíš si nainstalovat virtuální kabel VB-CABLE (vb-audio.com): zde vyber CABLE Input a v druhém programu CABLE Output. Windows žádný takový nemají.", "The sound of your phone's microphone plays on the chosen output of the PC. For Discord or a game to see it as a microphone, you have to install the virtual cable VB-CABLE (vb-audio.com): choose CABLE Input here and CABLE Output in the other program. Windows has none of its own."),
         "wificam" => tr(en, "Obraz telefonu uvidíš tady a v programu OBS Studio (obsproject.com), který si musíš nainstalovat: přidej zdroj Prohlížeč s místní adresou z této stránky a zapni virtuální kameru. Teprve OBS udělá z obrazu kameru pro ostatní programy.", "You see the phone's picture here and in OBS Studio (obsproject.com), which you have to install: add a Browser source with the local address from this page and start its virtual camera. Only OBS makes it a camera for other programs."),
         "touchpad" => tr(en, "Telefon bude hýbat kurzorem, klikat, psát do aktivního okna a ovládat hudbu. Povol jen vlastní telefon.", "Your phone will move the pointer, click, type into the active window and control music. Only allow your own phone."),
@@ -17,7 +17,7 @@ priv fn link_about(id: str, en: bool) -> str {
 }
 
 /// How the session of a tool ended, and what to do next.
-priv fn link_end_words(end: traylit.link.End, en: bool) -> (str, bool) {
+priv fn link_end_words(end: bloodtray.link.End, en: bool) -> (str, bool) {
     match end {
         .Bye => (tr(en, "Telefon se odpojil.", "The phone has disconnected."), false),
         .Time => (tr(en, "Čas vypršel. Spusť párování znovu.", "The time is up. Start pairing again."), false),
@@ -40,7 +40,7 @@ priv fn draw_link_helpers(s: State, mut v: ui.View<Msg>, compact: bool, width: f
     if missing_now(s).is_empty() {
         return false
     }
-    draw_helpers(s, mut v, compact, width, tr(s.prefs.en, "Spojení obstará program Node.js. Traylit ho stáhne jednou od jeho autorů, ověří a uloží do své složky. Nic se neinstaluje.", "The connection is run by the program Node.js. Traylit gets it once from its makers, checks it and keeps it in its own folder. Nothing is installed."))
+    draw_helpers(s, mut v, compact, width, tr(s.prefs.en, "Spojení obstará program Node.js. BloodTray ho stáhne jednou od jeho autorů, ověří a uloží do své složky. Nic se neinstaluje.", "The connection is run by the program Node.js. BloodTray gets it once from its makers, checks it and keeps it in its own folder. Nothing is installed."))
     true
 }
 
@@ -266,12 +266,12 @@ priv fn draw_link_code(s: State, mut v: ui.View<Msg>, session: LinkSession, comp
     remark(mut v, "print", "${tr(en, "Otisk certifikátu", "Certificate fingerprint")} (SHA-256): ${session.fingerprint.replace(":", " ")}", true)
 }
 
-/// What to do when Windows' firewall stops the phone. Traylit does not change it.
+/// What to do when Windows' firewall stops the phone. BloodTray does not change it.
 priv fn draw_link_blocked(mut v: ui.View<Msg>, en: bool, compact: bool) {
     let look = v.style(ui.Style { bg: .Some(field_fill()), border_w: 1.0, border: .Some(alarm()), radius: WIDGET_RADIUS })
     v.col("blocked", ui.Box { gap: 5.0, pad: ui.Insets.all(10.0), style: look }) { mut v =>
         say(mut v, "what", tr(en, "Firewall Windows teď telefon nepustí. Stránka by se jen načítala.", "Windows Firewall is blocking phones now. The page would load forever."), alarm(), compact)
-        remark(mut v, "how", tr(en, "Pokud se Windows ptá na Node.js, zvol Povolit. Jinak otevři Nastavení › Soukromí a zabezpečení › Zabezpečení Windows › Firewall a ochrana sítě › Povolit aplikaci v bráně firewall a povol Node.js pro svůj druh sítě. Traylit bránu firewall sám nemění.", "If Windows asks about Node.js, choose Allow. Otherwise open Settings › Privacy & security › Windows Security › Firewall & network protection › Allow an app through firewall, and allow Node.js for your kind of network. Traylit does not change the firewall itself."), compact)
+        remark(mut v, "how", tr(en, "Pokud se Windows ptá na Node.js, zvol Povolit. Jinak otevři Nastavení › Soukromí a zabezpečení › Zabezpečení Windows › Firewall a ochrana sítě › Povolit aplikaci v bráně firewall a povol Node.js pro svůj druh sítě. BloodTray bránu firewall sám nemění.", "If Windows asks about Node.js, choose Allow. Otherwise open Settings › Privacy & security › Windows Security › Firewall & network protection › Allow an app through firewall, and allow Node.js for your kind of network. BloodTray does not change the firewall itself."), compact)
     }
 }
 
@@ -358,8 +358,8 @@ priv fn link_look_key(s: State, width: f32, dots: f32) -> Option<LookKey> {
         return .None
     }
     let across = if s.link.preview is .Some(photo) && session.stage == .Here { (photo.img.w.to_f64(), photo.img.h.to_f64()) } else { (1.0f64, 1.0f64) }
-    let room = traylit.pictures.Room { across: across.0, down: across.1, w: w.to_f64(), h: h.to_f64() }
-    .Some(LookKey { turn: s.link.shown, lens: traylit.pictures.fitted(room), room, dots: dots.to_f64(), aim: .None })
+    let room = bloodtray.pictures.Room { across: across.0, down: across.1, w: w.to_f64(), h: h.to_f64() }
+    .Some(LookKey { turn: s.link.shown, lens: bloodtray.pictures.fitted(room), room, dots: dots.to_f64(), aim: .None })
 }
 
 /// The picture that `key` stands for.
@@ -370,13 +370,13 @@ priv fn link_look_picture(s: State, key: LookKey) -> Option<image.Image> {
     }
     let .Some(photo) = s.link.preview else { return .None }
     let ground = FIELD_RGB
-    .Some(traylit.pictures.render_view(photo.img, photo.small, key.lens, key.room, key.dots, (ground.r, ground.g, ground.b), .None))
+    .Some(bloodtray.pictures.render_view(photo.img, photo.small, key.lens, key.room, key.dots, (ground.r, ground.g, ground.b), .None))
 }
 
 /// The QR code of `text`, `side` dots wide with its white edge. Each module is a whole number of dots, so
 /// that a camera reads it well; what is left over goes to the edge.
 priv fn link_code_picture(text: str, side: u64) -> Option<image.Image> {
-    let .Ok(modules) = (try traylit.pictures.qr_modules(text)) else { return .None }
+    let .Ok(modules) = (try bloodtray.pictures.qr_modules(text)) else { return .None }
     let count = modules.len()
     let scale = std.num.max<u64>(side / (count + 8), 1)
     let whole = std.num.max(side, scale * (count + 8))

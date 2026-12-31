@@ -1,4 +1,4 @@
-namespace traylit.desk
+namespace bloodtray.desk
 
 priv fn rising(r: Vec<u16>) -> bool {
     for i in 1..256u64 {

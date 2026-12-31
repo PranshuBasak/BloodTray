@@ -51,11 +51,11 @@ void run(HANDLE ready) {
     kind.lpfnWndProc = proc;
     kind.hInstance = GetModuleHandleW(nullptr);
     kind.hCursor = LoadCursorW(nullptr, IDC_ARROW);
-    kind.lpszClassName = L"TraylitDeskTrial";
+    kind.lpszClassName = L"BloodTrayDeskTrial";
     RegisterClassW(&kind);
     RECT work;
     SystemParametersInfoW(SPI_GETWORKAREA, 0, &work, 0);
-    g_window = CreateWindowExW(WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, kind.lpszClassName, L"Traylit trial", WS_POPUP, work.right - kWidth - 40,
+    g_window = CreateWindowExW(WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, kind.lpszClassName, L"BloodTray trial", WS_POPUP, work.right - kWidth - 40,
                                work.bottom - kHeight - 40, kWidth, kHeight, nullptr, nullptr, kind.hInstance, nullptr);
     if (g_window) {
         ShowWindow(g_window, SW_SHOWNOACTIVATE);
@@ -70,7 +70,7 @@ void run(HANDLE ready) {
 
 // Opens the window. Its left, top, width and height go to `at`. False if it cannot be seen whole, as when the
 // PC is locked: then nothing is to be tried.
-extern "C" uint32_t traylit_probe_desk_open(int32_t* at, size_t len) {
+extern "C" uint32_t bloodtray_probe_desk_open(int32_t* at, size_t len) {
     if (len < 4) return 0;
     SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
     HANDLE ready = CreateEventW(nullptr, TRUE, FALSE, nullptr);
@@ -86,7 +86,7 @@ extern "C" uint32_t traylit_probe_desk_open(int32_t* at, size_t len) {
 }
 
 // Whether every part of the window is on top at its place.
-extern "C" uint32_t traylit_probe_desk_on_top() {
+extern "C" uint32_t bloodtray_probe_desk_on_top() {
     RECT r;
     if (!g_window || !GetWindowRect(g_window, &r)) return 0;
     for (int y = r.top; y < r.bottom; y += 10) {
@@ -97,10 +97,10 @@ extern "C" uint32_t traylit_probe_desk_on_top() {
     return 1;
 }
 
-extern "C" uint32_t traylit_probe_desk_clicks(uint32_t button) { return button < 3 ? g_clicks[button].load() : 0; }
+extern "C" uint32_t bloodtray_probe_desk_clicks(uint32_t button) { return button < 3 ? g_clicks[button].load() : 0; }
 
 // Puts the pointer back where it was, and closes the window.
-extern "C" void traylit_probe_desk_close() {
+extern "C" void bloodtray_probe_desk_close() {
     SetCursorPos(g_pointer.x, g_pointer.y);
     if (g_window) PostMessageW(g_window, WM_CLOSE, 0, 0);
     if (g_thread.joinable()) g_thread.join();
@@ -108,11 +108,11 @@ extern "C" void traylit_probe_desk_close() {
 
 // After a moment, sends the picker what a mouse or a key would: a drag from one point of its window to another,
 // or for a `key` only that.
-extern "C" void traylit_probe_desk_answer(uint32_t key, int32_t x0, int32_t y0, int32_t x1, int32_t y1) {
+extern "C" void bloodtray_probe_desk_answer(uint32_t key, int32_t x0, int32_t y0, int32_t x1, int32_t y1) {
     std::thread([=] {
         for (int i = 0; i < 300; ++i) {
             Sleep(10);
-            HWND picker = FindWindowW(L"TraylitDeskPicker", nullptr);
+            HWND picker = FindWindowW(L"BloodTrayDeskPicker", nullptr);
             DWORD process = 0;
             if (picker) GetWindowThreadProcessId(picker, &process);
             if (!picker || process != GetCurrentProcessId()) continue;
@@ -131,8 +131,8 @@ extern "C" void traylit_probe_desk_answer(uint32_t key, int32_t x0, int32_t y0, 
 }
 
 // Says to the watches of this process that the displays are to be given back, as the keys would.
-extern "C" uint32_t traylit_probe_desk_give_back() {
-    HANDLE back = OpenEventW(EVENT_MODIFY_STATE, FALSE, (L"Local\\TraylitDisplayBack-" + std::to_wstring(GetCurrentProcessId())).c_str());
+extern "C" uint32_t bloodtray_probe_desk_give_back() {
+    HANDLE back = OpenEventW(EVENT_MODIFY_STATE, FALSE, (L"Local\\BloodTrayDisplayBack-" + std::to_wstring(GetCurrentProcessId())).c_str());
     if (!back) return 0;
     SetEvent(back);
     CloseHandle(back);
@@ -140,4 +140,4 @@ extern "C" uint32_t traylit_probe_desk_give_back() {
 }
 
 // Ends this process as a crash would.
-extern "C" void traylit_probe_desk_die() { TerminateProcess(GetCurrentProcess(), 99); }
+extern "C" void bloodtray_probe_desk_die() { TerminateProcess(GetCurrentProcess(), 99); }

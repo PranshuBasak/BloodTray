@@ -15,7 +15,7 @@ const QUESTIONS = [
   ],
   [
     "How do I update or remove it?",
-    "Run the newer setup over the old one: it closes Traylit first and keeps your settings. To remove it, use Installed apps in the Windows settings.",
+    "Run the newer setup over the old one: it closes BloodTray first and keeps your settings. To remove it, use Installed apps in the Windows settings.",
   ],
   [
     "Does it need anything else?",
@@ -27,7 +27,7 @@ const QUESTIONS = [
   ],
   [
     "What is Blood?",
-    "A very young programming language. Traylit is written in it to see how it does in a real Windows app.",
+    "A very young programming language. BloodTray is written in it to see how it does in a real Windows app.",
   ],
 ];
 

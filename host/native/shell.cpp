@@ -19,7 +19,7 @@
 
 #include "host.h"
 
-using namespace traylit_host;
+using namespace bloodtray_host;
 
 namespace {
 
@@ -424,7 +424,7 @@ bool put_on_clipboard(UINT format, const void* data, size_t bytes) {
 
 }  // namespace
 
-namespace traylit_host {
+namespace bloodtray_host {
 
 void cancel_dialog() {
     if (g_dialog) g_dialog->cancel = true;
@@ -441,10 +441,10 @@ void close_dialog() {
     g_dialog.reset();
 }
 
-}  // namespace traylit_host
+}  // namespace bloodtray_host
 
 // `extensions` holds one after another, each followed by a zero byte.
-extern "C" uint32_t traylit_host_pick_files(const uint8_t* title, size_t title_len,
+extern "C" uint32_t bloodtray_host_pick_files(const uint8_t* title, size_t title_len,
                                             const uint8_t* extensions, size_t extensions_len,
                                             const uint8_t* all_files, size_t all_files_len,
                                             uint32_t many) {
@@ -466,7 +466,7 @@ extern "C" uint32_t traylit_host_pick_files(const uint8_t* title, size_t title_l
     }
 }
 
-extern "C" uint32_t traylit_host_pick_folder(const uint8_t* title, size_t title_len,
+extern "C" uint32_t bloodtray_host_pick_folder(const uint8_t* title, size_t title_len,
                                              const uint8_t* start, size_t start_len) {
     try {
         auto dialog = std::make_shared<Dialog>();
@@ -479,19 +479,19 @@ extern "C" uint32_t traylit_host_pick_folder(const uint8_t* title, size_t title_
     }
 }
 
-extern "C" uint32_t traylit_host_reveal(const uint8_t* path, size_t len) {
+extern "C" uint32_t bloodtray_host_reveal(const uint8_t* path, size_t len) {
     return show(path, len, Wish::kSelect);
 }
 
-extern "C" uint32_t traylit_host_open_folder(const uint8_t* path, size_t len) {
+extern "C" uint32_t bloodtray_host_open_folder(const uint8_t* path, size_t len) {
     return show(path, len, Wish::kOpenFolder);
 }
 
-extern "C" uint32_t traylit_host_open_file(const uint8_t* path, size_t len) {
+extern "C" uint32_t bloodtray_host_open_file(const uint8_t* path, size_t len) {
     return show(path, len, Wish::kOpenFile);
 }
 
-extern "C" uint32_t traylit_host_copy(const uint8_t* text, size_t len) {
+extern "C" uint32_t bloodtray_host_copy(const uint8_t* text, size_t len) {
     try {
         std::wstring wide = to_utf16(text, len);
         return put_on_clipboard(CF_UNICODETEXT, wide.c_str(), (wide.size() + 1) * sizeof(wchar_t));
@@ -502,7 +502,7 @@ extern "C" uint32_t traylit_host_copy(const uint8_t* text, size_t len) {
 
 // `paths` holds one after another, each followed by a zero byte. They go on the clipboard as Explorer
 // puts files there.
-extern "C" uint32_t traylit_host_copy_files(const uint8_t* paths, size_t len) {
+extern "C" uint32_t bloodtray_host_copy_files(const uint8_t* paths, size_t len) {
     try {
         // The zero bytes stay where they are, and one more ends the list.
         std::wstring names = to_utf16(paths, len);

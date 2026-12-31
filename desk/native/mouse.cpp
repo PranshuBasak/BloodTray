@@ -17,12 +17,12 @@ INPUT button_input(DWORD flags) {
 }  // namespace
 
 // Whether the key is down, or has been since the last call.
-extern "C" uint32_t traylit_desk_key_held(uint32_t vk) {
+extern "C" uint32_t bloodtray_desk_key_held(uint32_t vk) {
     SHORT state = GetAsyncKeyState(static_cast<int>(vk));
     return (state & 0x8000) != 0 || (state & 1) != 0 ? 1 : 0;
 }
 
-extern "C" uint32_t traylit_desk_pointer(int32_t* at, size_t len) {
+extern "C" uint32_t bloodtray_desk_pointer(int32_t* at, size_t len) {
     POINT p;
     if (len < 2 || !pointer(&p)) return 0;
     at[0] = p.x;
@@ -34,7 +34,7 @@ extern "C" uint32_t traylit_desk_pointer(int32_t* at, size_t len) {
 // pointer is, and 2, which only the trial sets, to click windows of this program too. 0 if it is done, 1 if
 // the place is on no screen, 2 if it is in a window of this program, 3 if the pointer cannot be read or
 // moved, 4 if Windows blocks the click.
-extern "C" uint32_t traylit_desk_click(int32_t x, int32_t y, uint32_t how, uint32_t button) {
+extern "C" uint32_t bloodtray_desk_click(int32_t x, int32_t y, uint32_t how, uint32_t button) {
     POINT at{x, y};
     if (!(how & 1) && !pointer(&at)) return 3;
     if (!MonitorFromPoint(at, MONITOR_DEFAULTTONULL)) return 1;

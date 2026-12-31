@@ -1,4 +1,4 @@
-namespace traylit.engine
+namespace bloodtray.engine
 
 priv fn stop_flag() -> std.sync.Shared<std.sync.Atomic<u64>> {
     std.sync.Shared.new_atomic<u64>(0)
@@ -60,7 +60,7 @@ priv fn shared_by(root: str, sound: Vec<f32>, tracks: u64, says: (f32, f32)) -> 
 
 test "what the models call voice goes to the voice, and all else to the background" {
     provide { std.sys.Host } {
-        let temp = std.r#test.TempDir.with_prefix("traylit-split")?
+        let temp = std.r#test.TempDir.with_prefix("bloodtray-split")?
         defer std.r#test.TempDir.close_quiet(move temp)
         let root = std.r#test.TempDir.path(temp)
         // Over two blocks, and no whole number of hops.
@@ -75,7 +75,7 @@ test "what the models call voice goes to the voice, and all else to the backgrou
 
 test "held tones are music, clicks are effects, and the tracks add up to the sound" {
     provide { std.sys.Host } {
-        let temp = std.r#test.TempDir.with_prefix("traylit-split-3")?
+        let temp = std.r#test.TempDir.with_prefix("bloodtray-split-3")?
         defer std.r#test.TempDir.close_quiet(move temp)
         let root = std.r#test.TempDir.path(temp)
         let sound = tones(100_001)
@@ -143,7 +143,7 @@ priv fn why_not(archive: Archive, programs: Programs) -> Option<Error> needs { s
 
 test "models are fetched once, and again when one is damaged" {
     provide { std.sys.Host } {
-        let temp = std.r#test.TempDir.with_prefix("traylit fetch ž")?
+        let temp = std.r#test.TempDir.with_prefix("bloodtray fetch ž")?
         defer std.r#test.TempDir.close_quiet(move temp)
         let root = std.r#test.TempDir.path(temp)
         let cancel = stop_flag()
@@ -164,7 +164,7 @@ test "models are fetched once, and again when one is damaged" {
 
 test "a download that fails or is not what it should be leaves nothing behind" {
     provide { std.sys.Host } {
-        let temp = std.r#test.TempDir.with_prefix("traylit-no-fetch")?
+        let temp = std.r#test.TempDir.with_prefix("bloodtray-no-fetch")?
         defer std.r#test.TempDir.close_quiet(move temp)
         let root = std.r#test.TempDir.path(temp)
         let programs = fetching_into(root)
@@ -187,8 +187,8 @@ test "a download that fails or is not what it should be leaves nothing behind" {
 }
 
 test "a file without sound is refused before anything is fetched" {
-    provide { std.sys.Host, traylit.vision.VisionSys } {
-        let temp = std.r#test.TempDir.with_prefix("traylit-no-sound")?
+    provide { std.sys.Host, bloodtray.vision.VisionSys } {
+        let temp = std.r#test.TempDir.with_prefix("bloodtray-no-sound")?
         defer std.r#test.TempDir.close_quiet(move temp)
         let root = std.r#test.TempDir.path(temp)
         let source = inside(root, "a.png")

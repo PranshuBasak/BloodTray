@@ -10,11 +10,11 @@
 #include <memory>
 #include <vector>
 
-using namespace traylit_desk;
+using namespace bloodtray_desk;
 
 namespace {
 
-constexpr wchar_t kPickerClass[] = L"TraylitDeskPicker";
+constexpr wchar_t kPickerClass[] = L"BloodTrayDeskPicker";
 // How far the pointer has to go with the button down before it drags.
 constexpr int kDragFrom = 4;
 
@@ -308,7 +308,7 @@ COLORREF windows_color(uint32_t rgb) { return RGB(rgb >> 16 & 255, rgb >> 8 & 25
 }  // namespace
 
 // Copies all screens. Returns the copy, to be freed, or 0; `area` gets its left, top, right and bottom.
-extern "C" uint64_t traylit_desk_freeze(int32_t* area, size_t len) {
+extern "C" uint64_t bloodtray_desk_freeze(int32_t* area, size_t len) {
     if (len < 4) return 0;
     try {
         Dots dots;
@@ -325,7 +325,7 @@ extern "C" uint64_t traylit_desk_freeze(int32_t* area, size_t len) {
 }
 
 // A copy that is not one of the screens but this picture, at `x`, `y`: for the tests.
-extern "C" uint64_t traylit_desk_frozen_from(const uint8_t* rgba, size_t len, int32_t x, int32_t y, uint32_t w, uint32_t h) {
+extern "C" uint64_t bloodtray_desk_frozen_from(const uint8_t* rgba, size_t len, int32_t x, int32_t y, uint32_t w, uint32_t h) {
     try {
         if (w > 32767 || h > 32767 || len < static_cast<size_t>(w) * h * 4) return 0;
         auto frozen = std::make_unique<Frozen>();
@@ -342,12 +342,12 @@ extern "C" uint64_t traylit_desk_frozen_from(const uint8_t* rgba, size_t len, in
     }
 }
 
-extern "C" void traylit_desk_frozen_free(uint64_t handle) {
+extern "C" void bloodtray_desk_frozen_free(uint64_t handle) {
     delete frozen_of(handle);
 }
 
 // Copies the area out, 4 bytes a dot. False if it is not wholly in the picture, or `out` has another size.
-extern "C" uint32_t traylit_desk_frozen_crop(uint64_t handle, int32_t x, int32_t y, uint32_t w, uint32_t h, uint8_t* out, size_t len) {
+extern "C" uint32_t bloodtray_desk_frozen_crop(uint64_t handle, int32_t x, int32_t y, uint32_t w, uint32_t h, uint8_t* out, size_t len) {
     const Frozen* f = frozen_of(handle);
     if (!f || w == 0 || h == 0 || w > 32767 || h > 32767 || len != static_cast<size_t>(w) * h * 4) return 0;
     RECT r = {x, y, x + static_cast<int>(w), y + static_cast<int>(h)};
@@ -361,7 +361,7 @@ extern "C" uint32_t traylit_desk_frozen_crop(uint64_t handle, int32_t x, int32_t
 // Has the user pick something of the copy. Returns 0 if that was cancelled, 1 for an area, with its left, top,
 // right and bottom in `out`, 2 for a colour, with its red, green and blue as one number there, and 3 if there is
 // no window for it. Blocks its thread until then. Meant for one at a time.
-extern "C" uint32_t traylit_desk_pick(uint64_t handle, uint32_t accent, int32_t* out, size_t len) {
+extern "C" uint32_t bloodtray_desk_pick(uint64_t handle, uint32_t accent, int32_t* out, size_t len) {
     const Frozen* f = frozen_of(handle);
     if (!f || len < 4) return 3;
     try {
@@ -406,7 +406,7 @@ extern "C" uint32_t traylit_desk_pick(uint64_t handle, uint32_t accent, int32_t*
 }
 
 // Ends the picker, if it is open, as if the user had cancelled it, and has none open any more.
-extern "C" void traylit_desk_pick_stop() {
+extern "C" void bloodtray_desk_pick_stop() {
     g_pick_over = true;
     HWND window = g_picker;
     if (window) PostMessageW(window, WM_CLOSE, 0, 0);
@@ -415,7 +415,7 @@ extern "C" void traylit_desk_pick_stop() {
 // What the picker does without its window, for the tests: starts with the pointer at `x`, `y` over one window at
 // `win` on one screen as large as the copy, takes the `keys`, and tells as `pick` what was picked, with 4 for
 // nothing yet. If `len` is the size of the copy in dots times 4, `picture` gets what shows.
-extern "C" uint32_t traylit_desk_pick_dry(uint64_t handle, uint32_t accent, int32_t x, int32_t y, const int32_t* win, size_t win_len,
+extern "C" uint32_t bloodtray_desk_pick_dry(uint64_t handle, uint32_t accent, int32_t x, int32_t y, const int32_t* win, size_t win_len,
                                           const uint32_t* keys, size_t key_count, int32_t* out, size_t out_len, uint8_t* picture, size_t len) {
     const Frozen* f = frozen_of(handle);
     if (!f || out_len < 4) return 3;
@@ -440,7 +440,7 @@ extern "C" uint32_t traylit_desk_pick_dry(uint64_t handle, uint32_t accent, int3
 }
 
 // The left, top, right and bottom of each screen, the main one first. Returns how many there are.
-extern "C" size_t traylit_desk_screens(int32_t* out, size_t len) {
+extern "C" size_t bloodtray_desk_screens(int32_t* out, size_t len) {
     try {
         Dots dots;
         std::vector<RECT> all = screens();
@@ -452,7 +452,7 @@ extern "C" size_t traylit_desk_screens(int32_t* out, size_t len) {
 }
 
 // Copies this area of the screens as it is now, made to `to_w` x `to_h` dots, 4 bytes a dot.
-extern "C" uint32_t traylit_desk_grab(int32_t x, int32_t y, uint32_t w, uint32_t h, uint32_t to_w, uint32_t to_h, uint8_t* out, size_t len) {
+extern "C" uint32_t bloodtray_desk_grab(int32_t x, int32_t y, uint32_t w, uint32_t h, uint32_t to_w, uint32_t to_h, uint8_t* out, size_t len) {
     if (w == 0 || h == 0 || w > 32767 || h > 32767 || to_w == 0 || to_h == 0 || to_w > w || to_h > h || len != static_cast<size_t>(to_w) * to_h * 4) return 0;
     try {
         Dots dots;

@@ -1,12 +1,12 @@
-namespace traylit.engine
+namespace bloodtray.engine
 
 test "a file from a phone gets a free name and leaves nothing behind" {
     provide { std.sys.Host } {
-        let temp = std.r#test.TempDir.with_prefix("traylit-receive")?
+        let temp = std.r#test.TempDir.with_prefix("bloodtray-receive")?
         defer std.r#test.TempDir.close_quiet(move temp)
         let root = std.path.normalize(std.r#test.TempDir.path(temp)).replace("/", "\\")
         let work = open_receiving(root)?
-        assert work.contains(".traylit-") && std.sys.Fs.exists(join(work, LOG_NAME))?
+        assert work.contains(".bloodtray-") && std.sys.Fs.exists(join(work, LOG_NAME))?
         let folder = join(root, "Phone")
         for (id, text) in [(1u64, "one"), (2, "two")] {
             std.sys.write_text(join(work, "$id"), text)?

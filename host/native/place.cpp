@@ -1,4 +1,4 @@
-// Where the main window stands when it comes, and whether Traylit starts with Windows.
+// Where the main window stands when it comes, and whether BloodTray starts with Windows.
 
 #include <windows.h>
 #include <dwmapi.h>
@@ -8,11 +8,11 @@
 
 #include "host.h"
 
-using namespace traylit_host;
+using namespace bloodtray_host;
 
 namespace {
 
-// What `traylit_host_prepare` asked for, until the window is there.
+// What `bloodtray_host_prepare` asked for, until the window is there.
 bool g_prepared = false;
 bool g_placed = false;
 bool g_hidden = false;
@@ -43,7 +43,7 @@ void unhook() {
 
 }  // namespace
 
-namespace traylit_host {
+namespace bloodtray_host {
 
 // Puts the window that has come where it is to be, and lets it be seen.
 void settle(HWND window) {
@@ -72,11 +72,11 @@ void settle(HWND window) {
     cloak(window, FALSE);
 }
 
-}  // namespace traylit_host
+}  // namespace bloodtray_host
 
 // Before the window opens: `flags` 1 says that `x` and `y` are where its corner was last, and 2 that
 // it is to stay hidden.
-extern "C" void traylit_host_prepare(int32_t x, int32_t y, uint32_t flags) {
+extern "C" void bloodtray_host_prepare(int32_t x, int32_t y, uint32_t flags) {
     g_prepared = true;
     g_placed = (flags & 1) != 0;
     g_hidden = (flags & 2) != 0;
@@ -86,7 +86,7 @@ extern "C" void traylit_host_prepare(int32_t x, int32_t y, uint32_t flags) {
 
 // The corner of the main window, x above y, while it is neither maximized, minimized nor hidden.
 // Else, and before adopt(), the least number for both, where no window is.
-extern "C" uint64_t traylit_host_corner(void) {
+extern "C" uint64_t bloodtray_host_corner(void) {
     RECT at{};
     HWND window = main_window();
     if (!window || !IsWindowVisible(window) || IsIconic(window) || IsZoomed(window) ||
@@ -96,13 +96,13 @@ extern "C" uint64_t traylit_host_corner(void) {
     return static_cast<uint64_t>(static_cast<uint32_t>(at.left)) << 32 | static_cast<uint32_t>(at.top);
 }
 
-// The command line under the value "Traylit" of the user's registry key `key`. Its length, 0 if there
+// The command line under the value "BloodTray" of the user's registry key `key`. Its length, 0 if there
 // is none.
-extern "C" uint64_t traylit_host_autostart(const uint8_t* key, size_t key_len, uint8_t* out, size_t cap) {
+extern "C" uint64_t bloodtray_host_autostart(const uint8_t* key, size_t key_len, uint8_t* out, size_t cap) {
     try {
         wchar_t text[2048];
         DWORD size = sizeof text;
-        if (RegGetValueW(HKEY_CURRENT_USER, to_utf16(key, key_len).c_str(), L"Traylit", RRF_RT_REG_SZ, nullptr,
+        if (RegGetValueW(HKEY_CURRENT_USER, to_utf16(key, key_len).c_str(), L"BloodTray", RRF_RT_REG_SZ, nullptr,
                          text, &size) != ERROR_SUCCESS) {
             return 0;
         }
@@ -116,15 +116,15 @@ extern "C" uint64_t traylit_host_autostart(const uint8_t* key, size_t key_len, u
 }
 
 // Writes that value, or takes it away if `line` is empty. 1 if it is so now.
-extern "C" uint32_t traylit_host_set_autostart(const uint8_t* key, size_t key_len, const uint8_t* line, size_t line_len) {
+extern "C" uint32_t bloodtray_host_set_autostart(const uint8_t* key, size_t key_len, const uint8_t* line, size_t line_len) {
     try {
         std::wstring path = to_utf16(key, key_len);
         if (line_len == 0) {
-            LSTATUS gone = RegDeleteKeyValueW(HKEY_CURRENT_USER, path.c_str(), L"Traylit");
+            LSTATUS gone = RegDeleteKeyValueW(HKEY_CURRENT_USER, path.c_str(), L"BloodTray");
             return gone == ERROR_SUCCESS || gone == ERROR_FILE_NOT_FOUND;
         }
         std::wstring text = to_utf16(line, line_len);
-        return RegSetKeyValueW(HKEY_CURRENT_USER, path.c_str(), L"Traylit", REG_SZ, text.c_str(),
+        return RegSetKeyValueW(HKEY_CURRENT_USER, path.c_str(), L"BloodTray", REG_SZ, text.c_str(),
                                static_cast<DWORD>((text.size() + 1) * sizeof(wchar_t))) == ERROR_SUCCESS;
     } catch (...) {
         return 0;

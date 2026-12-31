@@ -2,19 +2,19 @@ import { expect, test } from "@playwright/test";
 
 test("search engines and shared links get what they need", async ({ page, request }) => {
   await page.goto("/");
-  await expect(page).toHaveTitle("Traylit: sixty small tools in the Windows tray");
+  await expect(page).toHaveTitle("BloodTray: sixty small tools in the Windows tray");
   const meta = (name: string) => page.locator(`meta[property="${name}"], meta[name="${name}"]`).first().getAttribute("content");
   expect((await meta("description"))!.length).toBeGreaterThan(60);
-  expect(await meta("og:title")).toContain("Traylit");
+  expect(await meta("og:title")).toContain("BloodTray");
   expect(await meta("twitter:card")).toBe("summary_large_image");
   const picture = new URL((await meta("og:image"))!);
   expect(picture.origin).toBe("https://traylit.pranshubasak.site");
   const got = await request.get(picture.pathname);
   expect(got.status()).toBe(200);
   expect(got.headers()["content-type"]).toBe("image/png");
-  await expect(page.locator('link[rel="canonical"]')).toHaveAttribute("href", /^https:\/\/traylit\.pranshubasak\.site\/?$/);
+  await expect(page.locator('link[rel="canonical"]')).toHaveAttribute("href", /^https:\/\/bloodtray\.pranshubasak\.site\/?$/);
   const data = JSON.parse((await page.locator('script[type="application/ld+json"]').textContent())!);
-  expect(data).toMatchObject({ "@type": "SoftwareApplication", name: "Traylit", operatingSystem: "Windows 10, Windows 11" });
+  expect(data).toMatchObject({ "@type": "SoftwareApplication", name: "BloodTray", operatingSystem: "Windows 10, Windows 11" });
   expect(data).not.toHaveProperty("aggregateRating");
   expect(await (await request.get("/robots.txt")).text()).toContain("https://traylit.pranshubasak.site/sitemap.xml");
   expect(await (await request.get("/sitemap.xml")).text()).toContain("https://traylit.pranshubasak.site");

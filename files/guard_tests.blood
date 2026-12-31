@@ -1,4 +1,4 @@
-namespace traylit.files
+namespace bloodtray.files
 
 /// The places of a PC, all of them within `root`, so that nothing real is among them.
 priv fn made_up(root: str) -> Places {
@@ -13,7 +13,7 @@ priv fn made_up(root: str) -> Places {
         local: "$root\\People\\me\\AppData\\Local",
         desktop: "$root\\People\\me\\Desktop",
         downloads: "$root\\People\\me\\Downloads",
-        exe: "$root\\People\\me\\Apps\\Traylit\\Traylit.exe",
+        exe: "$root\\People\\me\\Apps\\BloodTray\\BloodTray.exe",
     }
 }
 
@@ -29,7 +29,7 @@ priv fn usual() -> Places {
         local: r"C:\Users\me\AppData\Local",
         desktop: r"C:\Users\me\Desktop",
         downloads: r"C:\Users\me\Downloads",
-        exe: r"C:\Users\me\AppData\Local\Programs\Traylit\Traylit.exe",
+        exe: r"C:\Users\me\AppData\Local\Programs\BloodTray\BloodTray.exe",
     }
 }
 
@@ -46,10 +46,10 @@ test "windows, programs, other users and the root of a drive are protected" {
         r"C:\", r"C:", r"c:\windows", r"C:\WINDOWS\System32\x.dll", r"C:\Program Files\App", r"C:\program files (X86)\App\a.exe",
         r"C:\ProgramData\x", r"C:\Users", r"C:\Users\other", r"C:\Users\other\Desktop\a.txt", r"C:\Users\Public\a.txt",
         r"C:\Users\me", r"C:\Users\me\AppData", r"C:\Users\me\AppData\Local", r"C:\Users\me\AppData\Roaming",
-        r"C:\Users\me\Desktop", r"C:\Users\me\Downloads", r"C:\Users\me\AppData\Roaming\Traylit\preferences.json",
+        r"C:\Users\me\Desktop", r"C:\Users\me\Downloads", r"C:\Users\me\AppData\Roaming\BloodTray\preferences.json",
         r"C:\Users\me\AppData\Roaming\Microsoft\Windows", r"C:\Users\me\AppData\Local\Microsoft", r"C:\Users\me\AppData\Local\Packages\x",
-        r"C:\Users\me\AppData\Local\Programs", r"C:\Users\me\AppData\Local\Programs\Traylit", r"C:\Users\me\AppData\Local\Programs\Traylit\Traylit.exe",
-        r"C:\Users\me\AppData\Local\Programs\Traylit\models\u2netp.onnx",
+        r"C:\Users\me\AppData\Local\Programs", r"C:\Users\me\AppData\Local\Programs\BloodTray", r"C:\Users\me\AppData\Local\Programs\BloodTray\BloodTray.exe",
+        r"C:\Users\me\AppData\Local\Programs\BloodTray\models\u2netp.onnx",
         r"D:\$RECYCLE.BIN\S-1-5\x", r"D:\System Volume Information\x", r"D:\Windows\x", r"D:\Program Files\x", r"E:\WindowsApps",
         r"C:\Recovery\x", r"C:\boot", r"D:\$Windows.~BT\Sources", r"C:\Windows.old\Users\me\a.txt",
     ] {
@@ -117,7 +117,7 @@ test "the real places are known, and the real windows folder is protected" {
 
 test "nothing behind a junction, a short name or a link may be recycled" {
     provide { std.sys.Host, FilesSys } {
-        let temp = std.r#test.TempDir.with_prefix("traylit-guard")?
+        let temp = std.r#test.TempDir.with_prefix("bloodtray-guard")?
         defer std.r#test.TempDir.close_quiet(move temp)
         let root = resolve(std.r#test.TempDir.path(temp))
         let p = made_up(root)
@@ -142,17 +142,17 @@ test "nothing behind a junction, a short name or a link may be recycled" {
 
 test "the sorter takes the user's own folders, and by the way without links" {
     provide { std.sys.Host, FilesSys } {
-        let temp = std.r#test.TempDir.with_prefix("traylit-sortable")?
+        let temp = std.r#test.TempDir.with_prefix("bloodtray-sortable")?
         defer std.r#test.TempDir.close_quiet(move temp)
         let root = resolve(std.r#test.TempDir.path(temp))
         let p = made_up(root)
-        for folder in [r"People\me\Desktop", r"People\me\Apps\Traylit", r"People\me\AppData\Local\Game", r"People\me\AppData\Roaming", r"People\other", r"Win\x", "Programs", "Data", r"stuff\inner"] {
+        for folder in [r"People\me\Desktop", r"People\me\Apps\BloodTray", r"People\me\AppData\Local\Game", r"People\me\AppData\Roaming", r"People\other", r"Win\x", "Programs", "Data", r"stuff\inner"] {
             std.sys.Fs.make_dir_all("$root\\$folder")?
         }
         std.sys.write_text("$root\\stuff\\a.txt", "x")?
         assert sortable("$root\\People\\me\\Desktop", p) == .Some("$root\\People\\me\\Desktop")
         assert sortable("$root\\STUFF", p) == .Some("$root\\stuff")
-        for folder in [r"People\me", r"People\me\Apps\Traylit", r"People\me\AppData\Local\Game", r"People\me\AppData", r"People\other", r"Win\x", "Programs", "Data", r"stuff\a.txt", "gone"] {
+        for folder in [r"People\me", r"People\me\Apps\BloodTray", r"People\me\AppData\Local\Game", r"People\me\AppData", r"People\other", r"Win\x", "Programs", "Data", r"stuff\a.txt", "gone"] {
             assert sortable("$root\\$folder", p).is_none()
         }
         let drive = root[..3].clone()
@@ -167,7 +167,7 @@ test "the sorter takes the user's own folders, and by the way without links" {
 
 test "what changed since it was agreed to stays" {
     provide { std.sys.Host, FilesSys } {
-        let temp = std.r#test.TempDir.with_prefix("traylit-agreed")?
+        let temp = std.r#test.TempDir.with_prefix("bloodtray-agreed")?
         defer std.r#test.TempDir.close_quiet(move temp)
         let root = resolve(std.r#test.TempDir.path(temp))
         let p = made_up(root)
@@ -206,7 +206,7 @@ test "only what can lead somewhere else is a link, and a folder of OneDrive is n
 
 test "what is online stays, and so does a folder with something online in it" {
     provide { std.sys.Host, FilesSys } {
-        let temp = std.r#test.TempDir.with_prefix("traylit-online")?
+        let temp = std.r#test.TempDir.with_prefix("bloodtray-online")?
         defer std.r#test.TempDir.close_quiet(move temp)
         let root = resolve(std.r#test.TempDir.path(temp))
         let p = made_up(root)

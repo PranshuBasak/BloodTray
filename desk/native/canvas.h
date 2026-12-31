@@ -5,7 +5,7 @@
 
 #include <stdint.h>
 
-namespace traylit_desk {
+namespace bloodtray_desk {
 
 // The most dots of a picture: more than sixteen screens of 3840 x 2160.
 constexpr int64_t kMostDots = 160'000'000;
@@ -52,4 +52,4 @@ inline void copy_out(const Canvas& from, const RECT& r, uint8_t* out) {
     }
 }
 
-}  // namespace traylit_desk
+}  // namespace bloodtray_desk

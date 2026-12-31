@@ -8,7 +8,7 @@
 #include <mutex>
 #include <thread>
 
-using namespace traylit_desk;
+using namespace bloodtray_desk;
 
 namespace {
 
@@ -57,7 +57,7 @@ int32_t ask(Question& q, const std::wstring& url) {
     // Without encryption only to this PC, where the tests have a service of their own.
     if (!secure && wcscmp(host, L"127.0.0.1") != 0) return 0;
     std::wstring path(parts.lpszUrlPath);
-    if (!q.keep(q.session, WinHttpOpen(L"Traylit", secure ? WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY : WINHTTP_ACCESS_TYPE_NO_PROXY, nullptr, nullptr, 0))) return 0;
+    if (!q.keep(q.session, WinHttpOpen(L"BloodTray", secure ? WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY : WINHTTP_ACCESS_TYPE_NO_PROXY, nullptr, nullptr, 0))) return 0;
     WinHttpSetTimeouts(q.session, kWaitMs, kWaitMs, kWaitMs, kWaitMs);
     if (!q.keep(q.connection, WinHttpConnect(q.session, host, parts.nPort, 0))) return 0;
     if (!q.keep(q.request, WinHttpOpenRequest(q.connection, L"GET", path.c_str(), nullptr, nullptr, nullptr, secure ? WINHTTP_FLAG_SECURE : 0))) return 0;
@@ -82,7 +82,7 @@ Shared* question_of(uint64_t handle) { return reinterpret_cast<Shared*>(handle);
 }  // namespace
 
 // Asks for `url`. Returns the question, to be closed, or 0.
-extern "C" uint64_t traylit_desk_ask(const uint8_t* url, size_t len) {
+extern "C" uint64_t bloodtray_desk_ask(const uint8_t* url, size_t len) {
     try {
         auto question = std::make_shared<Question>();
         std::wstring address = wide(url, len);
@@ -101,18 +101,18 @@ extern "C" uint64_t traylit_desk_ask(const uint8_t* url, size_t len) {
 }
 
 // -1 while there is no answer, 0 if there is none, else the number the service gave with it.
-extern "C" int32_t traylit_desk_answered(uint64_t question) {
+extern "C" int32_t bloodtray_desk_answered(uint64_t question) {
     return question ? (*question_of(question))->status.load() : 0;
 }
 
 // The text of an answer that has come.
-extern "C" size_t traylit_desk_answer(uint64_t question, uint8_t* out, size_t room) {
+extern "C" size_t bloodtray_desk_answer(uint64_t question, uint8_t* out, size_t room) {
     if (!question || (*question_of(question))->status <= 0) return 0;
     return give((*question_of(question))->body, out, room);
 }
 
 // Ends the question. One without an answer is given up.
-extern "C" void traylit_desk_ask_close(uint64_t question) {
+extern "C" void bloodtray_desk_ask_close(uint64_t question) {
     if (!question) return;
     (*question_of(question))->close();
     delete question_of(question);

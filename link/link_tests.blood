@@ -1,4 +1,4 @@
-namespace traylit.link
+namespace bloodtray.link
 
 /// The Node.js that this PC has for its tests.
 priv const NODE: str = "node"

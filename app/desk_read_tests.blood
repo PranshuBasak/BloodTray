@@ -1,8 +1,8 @@
-namespace traylit.app
+namespace bloodtray.app
 
 // The pages of Live OCR and of the translator, and their threads with a made-up screen and a made-up internet.
 
-priv const DESK_SCREEN: traylit.desk.Area = traylit.desk.Area { x: -400, y: 0, w: 400, h: 200 }
+priv const DESK_SCREEN: bloodtray.desk.Area = bloodtray.desk.Area { x: -400, y: 0, w: 400, h: 200 }
 
 priv fn desk_photo(w: u32, h: u32) -> Photo {
     Photo { img: desk_dotted(w, h), small: desk_dotted(w, h), colors: [] }
@@ -61,8 +61,8 @@ priv fn desk_drag(mut rig: Rig, translate: bool, from: (i64, i64), to: (i64, i64
     }
 }
 
-priv fn desk_ocr_area(rig: Rig) -> traylit.desk.Area {
-    if rig.app.state.desk.ocr.still is .Some(p) { p.area } else { traylit.desk.Area {} }
+priv fn desk_ocr_area(rig: Rig) -> bloodtray.desk.Area {
+    if rig.app.state.desk.ocr.still is .Some(p) { p.area } else { bloodtray.desk.Area {} }
 }
 
 test "the window goes away for the picture of the screen and comes back with it" {
@@ -70,7 +70,7 @@ test "the window goes away for the picture of the screen and comes back with it"
         let rig = open_rig(state_in(true, true)?, 980.0, DESK_TALL)
         deliver(mut rig, .Open(index_of(rig, "ocr")))
         assert desk_orders(mut rig) == [DeskOrder.Read(.Screens { translate: false })]
-        let second = traylit.desk.Area { w: 1920, h: 1080 }
+        let second = bloodtray.desk.Area { w: 1920, h: 1080 }
         deliver(mut rig, .Desk(.ReadNews(.Screens { translate: false, screens: [DESK_SCREEN, second] })))
         activate(mut rig, "Display 2  ·  1920 × 1080")
         activate(mut rig, "3 second delay to switch windows")
@@ -95,17 +95,17 @@ test "an area is dragged, moved, resized and nudged, and the picture zooms and m
     provide { std.sys.SystemFs } {
         let rig = desk_read_rig(false, true, 980.0, 660.0)?
         desk_drag(mut rig, false, (100, 50), (200, 100), .Left, ui.Mods {})
-        assert desk_ocr_area(rig) == traylit.desk.Area { x: 100, y: 50, w: 100, h: 50 } && shows(rig, "100 × 50")
+        assert desk_ocr_area(rig) == bloodtray.desk.Area { x: 100, y: 50, w: 100, h: 50 } && shows(rig, "100 × 50")
         // Inside it moves, at a corner it is resized, and with Shift a new one begins.
         desk_drag(mut rig, false, (150, 70), (160, 90), .Left, ui.Mods {})
-        assert desk_ocr_area(rig) == traylit.desk.Area { x: 110, y: 70, w: 100, h: 50 }
+        assert desk_ocr_area(rig) == bloodtray.desk.Area { x: 110, y: 70, w: 100, h: 50 }
         desk_drag(mut rig, false, (210, 120), (300, 180), .Left, ui.Mods {})
-        assert desk_ocr_area(rig) == traylit.desk.Area { x: 110, y: 70, w: 190, h: 110 }
+        assert desk_ocr_area(rig) == bloodtray.desk.Area { x: 110, y: 70, w: 190, h: 110 }
         desk_drag(mut rig, false, (150, 100), (180, 110), .Left, ui.Mods { shift: true })
-        assert desk_ocr_area(rig) == traylit.desk.Area { x: 150, y: 100, w: 30, h: 10 }
+        assert desk_ocr_area(rig) == bloodtray.desk.Area { x: 150, y: 100, w: 30, h: 10 }
         press(mut rig, .Right, ui.Mods {})
         press(mut rig, .Up, ui.Mods { shift: true })
-        assert desk_ocr_area(rig) == traylit.desk.Area { x: 151, y: 90, w: 30, h: 10 }
+        assert desk_ocr_area(rig) == bloodtray.desk.Area { x: 151, y: 90, w: 30, h: 10 }
         // Closer, to what is chosen; the area stays, and is dragged as exactly as before.
         activate(mut rig, "Zoom in")
         activate(mut rig, "Zoom in")
@@ -115,9 +115,9 @@ test "an area is dragged, moved, resized and nudged, and the picture zooms and m
         let after = desk_dot_at(rig, false, (150, 90))
         assert after.0 > before.0 && after.1 > before.1 && desk_ocr_area(rig).x == 151
         desk_drag(mut rig, false, (120, 80), (170, 105), .Left, ui.Mods { shift: true })
-        assert desk_ocr_area(rig) == traylit.desk.Area { x: 120, y: 80, w: 50, h: 25 }
+        assert desk_ocr_area(rig) == bloodtray.desk.Area { x: 120, y: 80, w: 50, h: 25 }
         activate(mut rig, "Select entire image")
-        assert desk_ocr_area(rig) == traylit.desk.whole(400, 200) && has_button(rig, "Fit image, 100%")
+        assert desk_ocr_area(rig) == bloodtray.desk.whole(400, 200) && has_button(rig, "Fit image, 100%")
         // What is uploaded for it has the size of its box.
         assert look_key(rig.app.state, 980.0, 660.0, 1.5) is .Some(key) && look_picture(rig.app.state, key).is_some()
     }
@@ -132,24 +132,24 @@ test "the larger view takes numbers, and Cancel leaves the area as it was" {
         desk_fill_field(mut rig, "X", "999")
         desk_fill_field(mut rig, "Y", "7")
         // As far as the picture goes.
-        assert desk_ocr_area(rig) == traylit.desk.Area { x: 280, y: 7, w: 120, h: 40 }
+        assert desk_ocr_area(rig) == bloodtray.desk.Area { x: 280, y: 7, w: 120, h: 40 }
         activate(mut rig, "Done")
         assert has_button(rig, "OCR")
         activate(mut rig, "Edit")
         desk_fill_field(mut rig, "Width", "1")
         activate(mut rig, "Cancel")
-        assert desk_ocr_area(rig) == traylit.desk.Area { x: 280, y: 7, w: 120, h: 40 }
+        assert desk_ocr_area(rig) == bloodtray.desk.Area { x: 280, y: 7, w: 120, h: 40 }
     }
 }
 
-priv fn desk_reading(source: str, result: str, count: u64) -> traylit.desk.Reading {
-    traylit.desk.Reading { source: source.clone(), result: result.clone(), detected: if result.is_empty() { "" } else { "de" }, count, copied: result.is_empty(), shortened: false, img: .Some(desk_dotted(40, 20)) }
+priv fn desk_reading(source: str, result: str, count: u64) -> bloodtray.desk.Reading {
+    bloodtray.desk.Reading { source: source.clone(), result: result.clone(), detected: if result.is_empty() { "" } else { "de" }, count, copied: result.is_empty(), shortened: false, img: .Some(desk_dotted(40, 20)) }
 }
 
 test "an area is read once or again and again, and its text can be copied" {
     provide { std.sys.SystemFs } {
         let rig = desk_read_rig(false, true, 980.0, DESK_TALL)?
-        let area = traylit.desk.Area { x: 100, y: 50, w: 2, h: 1 }
+        let area = bloodtray.desk.Area { x: 100, y: 50, w: 2, h: 1 }
         rig.app.state.desk.ocr.still = if rig.app.state.desk.ocr.still.is_some() { .Some(DeskStill { area, ..new_desk_still(desk_photo(400, 200), .Some(DESK_SCREEN), 90) }) } else { .None }
         activate(mut rig, "OCR")
         let turn = rig.app.state.desk.ocr.job
@@ -167,7 +167,7 @@ test "an area is read once or again and again, and its text can be copied" {
         // Live, the area is one of the screen, which lies left of the main one.
         activate(mut rig, "Live")
         let turn = rig.app.state.desk.ocr.job
-        assert desk_orders(mut rig) == [DeskOrder.Read(.Read { translate: false, turn, img: .None, area: traylit.desk.Area { x: -300, y: 50, w: 2, h: 1 }, screen: DESK_SCREEN, pair: .None, caption: false })]
+        assert desk_orders(mut rig) == [DeskOrder.Read(.Read { translate: false, turn, img: .None, area: bloodtray.desk.Area { x: -300, y: 50, w: 2, h: 1 }, screen: DESK_SCREEN, pair: .None, caption: false })]
         assert output_of_desk(rig) == ""
         deliver(mut rig, .Desk(.ReadNews(.Came { translate: false, turn: turn - 1, reading: desk_reading("old", "", 9) })))
         assert output_of_desk(rig) == ""
@@ -215,7 +215,7 @@ test "nothing is sent before the user allows it, and nothing after it is taken b
         assert taken(mut rig) == [Ask.SavePrefs] && translate_agreed(rig.app.state)
         activate(mut rig, "Translate")
         let turn = rig.app.state.desk.translate.reply.asked
-        assert desk_orders(mut rig) == [DeskOrder.Read(.Reply { turn, text: "hello", pair: traylit.desk.Pair { source: "en", target: "cs" } })]
+        assert desk_orders(mut rig) == [DeskOrder.Read(.Reply { turn, text: "hello", pair: bloodtray.desk.Pair { source: "en", target: "cs" } })]
         deliver(mut rig, .Desk(.Reader(true, .Mode(0))))
         activate(mut rig, "Live")
         let _ = taken(mut rig)
@@ -238,7 +238,7 @@ test "the languages are chosen from a list and swapped, and an answer goes the o
         activate(mut rig, "Live")
         let turn = rig.app.state.desk.translate.job
         let orders = desk_orders(mut rig)
-        assert orders.len() == 1 && orders[0] is .Read(.Read { translate: true, caption: true, pair: .Some(pair), .. }) && pair == traylit.desk.Pair { target: "cs" }
+        assert orders.len() == 1 && orders[0] is .Read(.Read { translate: true, caption: true, pair: .Some(pair), .. }) && pair == bloodtray.desk.Pair { target: "cs" }
         deliver(mut rig, .Desk(.ReadNews(.Came { translate: true, turn, reading: desk_reading("Hallo", "Ahoj", 2) })))
         assert output_of_desk(rig) == "Ahoj" && shows(rig, "Hallo") && shows(rig, "Live  ·  #2")
         activate(mut rig, "Reply")
@@ -248,7 +248,7 @@ test "the languages are chosen from a list and swapped, and an answer goes the o
         frame(mut rig)
         activate(mut rig, "Translate")
         let turn = rig.app.state.desk.translate.reply.asked
-        assert desk_orders(mut rig) == [DeskOrder.Read(.Reply { turn, text: "dobrý den", pair: traylit.desk.Pair { source: "cs", target: "de" } })]
+        assert desk_orders(mut rig) == [DeskOrder.Read(.Reply { turn, text: "dobrý den", pair: bloodtray.desk.Pair { source: "cs", target: "de" } })]
         deliver(mut rig, .Desk(.ReadNews(.Reply { turn, text: "guten Tag", failure: .None })))
         assert shows(rig, "guten Tag")
         activate(mut rig, "Copy translation")
@@ -267,7 +267,7 @@ test "the languages are chosen from a list and swapped, and an answer goes the o
         frame(mut rig)
         assert shows(rig, "At most 1,200 characters can be translated at once.") && !has_button(rig, "Translate")
         let czech = desk_read_rig(true, false, 980.0, DESK_TALL)?
-        assert czech.app.state.desk.translate.pair == traylit.desk.Pair { target: "cs" }
+        assert czech.app.state.desk.translate.pair == bloodtray.desk.Pair { target: "cs" }
     }
 }
 
@@ -304,7 +304,7 @@ test "a picture of a file or of the clipboard is translated too" {
 }
 
 /// An internet that translates everything into the same words.
-priv layer DeskMadeWeb(move asked: std.sync.Shared<std.sync.Atomic<u64>>): traylit.desk.Web needs { std.sys.Clock } {
+priv layer DeskMadeWeb(move asked: std.sync.Shared<std.sync.Atomic<u64>>): bloodtray.desk.Web needs { std.sys.Clock } {
     fn ask(url: str) -> u64 {
         assert url.starts_with("https://stand-in/")
         asked.with { a => a.fetch_add(1, .SeqCst) } + 1
@@ -329,7 +329,7 @@ priv layer DeskMadeWeb(move asked: std.sync.Shared<std.sync.Atomic<u64>>): trayl
 
 test "the threads take pictures, read them, translate and stop at once" {
     provide { std.sys.Host, std.tasks.PoolTasks } {
-        let temp = std.r#test.TempDir.with_prefix("traylit-read")?
+        let temp = std.r#test.TempDir.with_prefix("bloodtray-read")?
         defer std.r#test.TempDir.close_quiet(move temp)
         let root = std.r#test.TempDir.path(temp)
         let made = desk_eyes_on(desk_dotted(80, 60))
@@ -344,13 +344,13 @@ test "the threads take pictures, read them, translate and stop at once" {
         defer std.sync.Channel.release(move news)
         let service = "https://stand-in/single"
         provide { DeskMadeEyes(eyes.share()), DeskMadeWeb(asked.share()) } {
-            let screen = traylit.desk.Area { w: 80, h: 60 }
+            let screen = bloodtray.desk.Area { w: 80, h: 60 }
             assert do_desk_side(.Screens { translate: true }, wanted, wanted, service) is .Some(.Screens { translate: true, screens }) && screens == [screen]
             assert do_desk_side(.Look { translate: false, turn: 4, screen, wait_ms: 0 }, wanted, wanted, service) is .Some(.Still { turn: 4, photo, screen: .Some(_), .. }) && photo.img.w == 80
             assert do_desk_side(.Look { translate: false, turn: 4, screen: DESK_SCREEN, wait_ms: 0 }, wanted, wanted, service) is .Some(.NoStill { failure: .Read(.ScreenGone), .. })
             assert do_desk_side(.Paste { turn: 5 }, wanted, wanted, service) is .Some(.NoStill { failure: .NoClipboard, .. })
             let file = "$root\\a.png"
-            std.sys.Fs.write(file, traylit.pictures.save(desk_dotted(30, 20), "png", 100)?)?
+            std.sys.Fs.write(file, bloodtray.pictures.save(desk_dotted(30, 20), "png", 100)?)?
             assert do_desk_side(.Open { turn: 6, path: file.clone() }, wanted, wanted, service) is .Some(.Still { photo, screen: .None, .. }) && photo.img.w == 30
             std.sys.Fs.write(file, [1, 2, 3])?
             for path in [file.clone(), "$root\\none.png", root.clone()] {
@@ -359,9 +359,9 @@ test "the threads take pictures, read them, translate and stop at once" {
             let img = DeskPixels { w: 2, h: 1, pixels: [1, 2, 3, 255, 4, 5, 6, 255] }
             assert do_desk_side(.SaveCrop { img: img.clone(), folder: root.clone() }, wanted, wanted, service) is .Some(.Saved(true))
             let saved = std.sys.Fs.list("$root\\Images")?
-            assert saved.len() == 1 && saved[0].name.starts_with("Traylit OCR ")
+            assert saved.len() == 1 && saved[0].name.starts_with("BloodTray OCR ")
             assert do_desk_side(.SaveCrop { img: img.clone(), folder: file }, wanted, wanted, service) is .Some(.Saved(false))
-            let pair = traylit.desk.Pair { target: "cs" }
+            let pair = bloodtray.desk.Pair { target: "cs" }
             want_desk_read(wanted, 7)
             assert do_desk_side(.Reply { turn: 7, text: "hello", pair: pair.clone() }, wanted, wanted, service) is .Some(.Reply { text: "ahoj", failure: .None, .. })
             // Once.
@@ -370,7 +370,7 @@ test "the threads take pictures, read them, translate and stop at once" {
             assert news.recv_timeout(1_000_000_000) is .Ok(.ReadNews(.Ended { failure: .None, .. }))
             // Again and again, until another number is wanted.
             let took = scope {
-                let thread = fork { do_desk_read(.Read { translate: true, turn: 7, img: .None, area: traylit.desk.Area { x: 5, y: 5, w: 20, h: 10 }, screen, pair: .Some(pair.clone()), caption: true }, news, wanted, service) }
+                let thread = fork { do_desk_read(.Read { translate: true, turn: 7, img: .None, area: bloodtray.desk.Area { x: 5, y: 5, w: 20, h: 10 }, screen, pair: .Some(pair.clone()), caption: true }, news, wanted, service) }
                 for _ in 0..2u64 {
                     assert news.recv_timeout(5_000_000_000) is .Ok(.ReadNews(.Came { .. }))
                 }
@@ -381,7 +381,7 @@ test "the threads take pictures, read them, translate and stop at once" {
             }
             assert took < 500_000_000
             let after = eyes.with_mutex { mut e => (e.captions.clone(), e.grabbed[e.grabbed.len() - 1]) }
-            assert after.0.contains("ahoj") && after.0[after.0.len() - 1] == "" && after.1 == traylit.desk.Area { x: 5, y: 5, w: 20, h: 10 }
+            assert after.0.contains("ahoj") && after.0[after.0.len() - 1] == "" && after.1 == bloodtray.desk.Area { x: 5, y: 5, w: 20, h: 10 }
         }
     }
 }
@@ -394,7 +394,7 @@ test "the layout check finds nothing on the pages that read the screen" {
                     let id: str = if translate { "translate" } else { "ocr" }
                     let first = desk_rig(id, en, width, height)?
                     expect_clean(first)
-                    deliver(mut first, .Desk(.ReadNews(.Screens { translate, screens: [DESK_SCREEN, traylit.desk.Area { w: 3840, h: 2160 }] })))
+                    deliver(mut first, .Desk(.ReadNews(.Screens { translate, screens: [DESK_SCREEN, bloodtray.desk.Area { w: 3840, h: 2160 }] })))
                     expect_clean(first)
                     let state = first.app.state.clone()
                     state.prefs.options.insert("translate.agreed", "yes")

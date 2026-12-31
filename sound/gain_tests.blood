@@ -1,4 +1,4 @@
-namespace traylit.sound
+namespace bloodtray.sound
 
 // The gain of a microphone, first by arithmetic and then against the stand-in for Windows.
 
@@ -10,7 +10,7 @@ priv fn planned(p: Plan, db: f32) -> Plan {
     p.for_total(db) ?? Plan { extra: -1.0, ..p }
 }
 
-test "every gain up to the limit of Windows is met within half a step, and more is Traylit's" {
+test "every gain up to the limit of Windows is met within half a step, and more is BloodTray's" {
     let p = fresh_plan()
     for i in 0u64..=300 {
         let wanted = i.to_f32() / 10.0
@@ -82,7 +82,7 @@ test "a microphone is set as planned, and not if it has changed since" {
         // The plan was made for how it stood before.
         let late = try mic_turn("mic-1", .Apply(planned(now, 10.0)))
         assert late is .Err(why) && why == .Changed
-        // Without an amplifier only Traylit can do something, and nothing of Windows is touched.
+        // Without an amplifier only BloodTray can do something, and nothing of Windows is touched.
         asked(room, { mut r => r.amplifier = .None })
         let plain = mic_turn("mic-1", .Look)?
         let own = plan_now(NO_AMPLIFIER, plain.input, .None, 0.0)

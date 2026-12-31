@@ -1,4 +1,4 @@
-namespace traylit.app
+namespace bloodtray.app
 
 // The pages of the area "sound": the mixer, the microphone, the voice changer and the recording of speech.
 // `areas.blood` calls what is here. What a page shows comes from the worker in `sound_work.blood`; what the
@@ -20,8 +20,8 @@ pub struct SoundState {
     /// What is typed into the box of a number, until it is left.
     pub typed: Option<(SoundKnob, str)> = .None,
     /// All devices, for the pages that only choose one.
-    pub inputs: Vec<traylit.sound.Device> = [],
-    pub outputs: Vec<traylit.sound.Device> = [],
+    pub inputs: Vec<bloodtray.sound.Device> = [],
+    pub outputs: Vec<bloodtray.sound.Device> = [],
     pub listed: bool = false,
     pub mixer: MixerState,
     pub microphone: MicrophoneState,
@@ -49,7 +49,7 @@ pub enum SoundKnob {
 /// How a line of sound stands, and how loud it was since the last time.
 @derive(Copy, Eq)
 pub struct SoundLive {
-    pub standing: traylit.sound.Standing,
+    pub standing: bloodtray.sound.Standing,
     pub peak: f32 = 0.0,
 }
 
@@ -73,40 +73,40 @@ pub enum SoundMsg {
     Voice(VoiceMsg),
     Narration(NarrationMsg),
     /// The worker's answers.
-    Mixed(Result<traylit.sound.MixerView, traylit.sound.Trouble>),
-    Measured(Result<traylit.sound.MicView, traylit.sound.Trouble>),
-    Listed(Vec<traylit.sound.Device>, Vec<traylit.sound.Device>),
+    Mixed(Result<bloodtray.sound.MixerView, bloodtray.sound.Trouble>),
+    Measured(Result<bloodtray.sound.MicView, bloodtray.sound.Trouble>),
+    Listed(Vec<bloodtray.sound.Device>, Vec<bloodtray.sound.Device>),
 }
 
 /// What `sound_work` is to do, on its own thread.
 @derive(Eq)
 pub enum SoundOrder {
     /// Change a program on this device, and list them all.
-    Mixer(str, traylit.sound.Change),
+    Mixer(str, bloodtray.sound.Change),
     /// Change this microphone, and tell how it stands.
-    Microphone(str, traylit.sound.MicChange),
+    Microphone(str, bloodtray.sound.MicChange),
     /// List the devices.
     List,
     /// The page of this tool is in sight, or none with "": only it is told how loud its line is.
     Watch(str),
     /// Let the user hear the microphone on the output: in per cent, the gain in decibels, the noise filter.
     Listen { mic: str, output: str, percent: u32, gain: f32, hush: bool },
-    ListenKnob(traylit.sound.Knob, f32),
+    ListenKnob(bloodtray.sound.Knob, f32),
     StopListening,
     /// Play the changed voice from the microphone on the output.
     Voice { mic: str, output: str, percent: u32, halftones: f32, tone: f32 },
-    VoiceKnob(traylit.sound.Knob, f32),
+    VoiceKnob(bloodtray.sound.Knob, f32),
     StopVoice,
     /// Watch how loud this microphone is, for a recording in the output folder.
-    Narrate(str, traylit.sound.Care, str),
-    NarrationCare(traylit.sound.Care),
+    Narrate(str, bloodtray.sound.Care, str),
+    NarrationCare(bloodtray.sound.Care),
     /// Listen for some seconds, and suggest a gain.
     Tune,
     Record,
     StopRecording,
     StopNarrating,
     /// Move this recording to the Recycle Bin.
-    Recycle(traylit.engine.Entry, str),
+    Recycle(bloodtray.engine.Entry, str),
 }
 
 /// How many turns of the loop lie between two questions to Windows: 800 ms, as in the original.
@@ -197,7 +197,7 @@ priv fn sound_refresh(mut s: State) -> Vec<Ask> {
 }
 
 /// Whether a device of the list has this number.
-priv fn sound_has(list: Vec<traylit.sound.Device>, id: str) -> bool {
+priv fn sound_has(list: Vec<bloodtray.sound.Device>, id: str) -> bool {
     for one in list {
         if one.id == id {
             return true
@@ -206,7 +206,7 @@ priv fn sound_has(list: Vec<traylit.sound.Device>, id: str) -> bool {
     false
 }
 
-priv fn sound_listed(mut s: State, inputs: Vec<traylit.sound.Device>, outputs: Vec<traylit.sound.Device>) -> Vec<Ask> {
+priv fn sound_listed(mut s: State, inputs: Vec<bloodtray.sound.Device>, outputs: Vec<bloodtray.sound.Device>) -> Vec<Ask> {
     s.sound.waiting = false
     s.sound.listed = true
     s.sound.inputs = inputs.clone()
@@ -254,7 +254,7 @@ priv fn sound_kept(s: State, name: str, usual: i64, least: i64, most: i64) -> i6
 /// The least and the most of a number, in its steps.
 priv fn sound_range(s: State, k: SoundKnob) -> (i64, i64) {
     match k {
-        .App(pid) => (0, if mixer_can_boost(s, pid) { traylit.sound.MOST_PERCENT.to_i64() } else { 100 }),
+        .App(pid) => (0, if mixer_can_boost(s, pid) { bloodtray.sound.MOST_PERCENT.to_i64() } else { 100 }),
         .MicrophoneLevel | .ListenLevel | .VoiceLevel => (0, 100),
         .Halftones => (-18, 18),
         .Tone => (-15, 15),
@@ -294,13 +294,13 @@ priv fn sound_value(s: State, k: SoundKnob) -> i64 {
 
 /// `value` steps as they are shown, without the unit.
 priv fn sound_shown(k: SoundKnob, value: i64) -> str {
-    traylit.core.show_f64(value.to_f64() * sound_step(k))
+    bloodtray.core.show_f64(value.to_f64() * sound_step(k))
 }
 
 /// The steps that a typed number stands for. None if it is no number.
 priv fn sound_read(k: SoundKnob, text: str) -> Option<i64> {
     let words = text.replace("%", "").replace("dB", "")
-    let x = traylit.core.parse_number(words)?
+    let x = bloodtray.core.parse_number(words)?
     .Some(std.f64.round(std.f64.clamp(x, -10_000.0, 10_000.0) / sound_step(k)).to_i64())
 }
 

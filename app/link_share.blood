@@ -1,4 +1,4 @@
-namespace traylit.app
+namespace bloodtray.app
 
 // File link: one file for somebody elsewhere, through a relay on the internet, by a link that works once.
 
@@ -9,7 +9,7 @@ pub struct LinkShareState {
     pub number: u64 = 0,
     pub link: str = "",
     /// How the link stands, once there is one.
-    pub stand: Option<traylit.link.Stand> = .None,
+    pub stand: Option<bloodtray.link.Stand> = .None,
     /// The user has taken the link back.
     pub stopped: bool = false,
     /// The chosen file is empty or cannot be read.
@@ -71,7 +71,7 @@ priv fn edit_link_share(mut s: State, move edit: LinkShareEdit) -> Vec<Ask> {
 }
 
 /// The link with this number stands so now.
-priv fn link_stands(mut s: State, number: u64, link: str, stand: traylit.link.Stand) -> Vec<Ask> {
+priv fn link_stands(mut s: State, number: u64, link: str, stand: bloodtray.link.Stand) -> Vec<Ask> {
     if number != s.link.share.number || !s.link.share.running() {
         return []
     }
@@ -84,10 +84,10 @@ priv fn link_stands(mut s: State, number: u64, link: str, stand: traylit.link.St
     []
 }
 
-priv fn link_stand_words(s: State, stand: traylit.link.Stand) -> str {
+priv fn link_stand_words(s: State, stand: bloodtray.link.Stand) -> str {
     let en = s.prefs.en
     match stand {
-        .Connects => "${tr(en, "Připojuji se k", "Connecting to")} ${traylit.link.RELAY}…",
+        .Connects => "${tr(en, "Připojuji se k", "Connecting to")} ${bloodtray.link.RELAY}…",
         .Waits => tr(en, "Čekám na stažení", "Waiting for download"),
         .Sends(_) => tr(en, "Odesílám", "Sending"),
         .Done => tr(en, "Přenos dokončen. Odkaz už neplatí.", "Transfer complete. The link no longer works."),
@@ -106,7 +106,7 @@ priv fn draw_link_share(s: State, mut v: ui.View<Msg>, compact: bool, width: f32
     }
     draw_link_drop(s, mut v, compact, width)
     say(mut v, "what", tr(en, "Jednorázový odkaz · bez účtu", "One-time link · no account"), ink(), compact)
-    remark(mut v, "relay", tr(en, "Soubor jde přes internet, přes veřejnou službu ${traylit.link.RELAY}. Stáhne ho první, kdo odkaz otevře. Služba vidí obsah i název souboru. Nesdílej nic citlivého.", "The file goes over the internet, through the public service ${traylit.link.RELAY}. The first to open the link gets it. The service can see the file and its name. Don't share anything sensitive."), compact)
+    remark(mut v, "relay", tr(en, "Soubor jde přes internet, přes veřejnou službu ${bloodtray.link.RELAY}. Stáhne ho první, kdo odkaz otevře. Služba vidí obsah i název souboru. Nesdílej nic citlivého.", "The file goes over the internet, through the public service ${bloodtray.link.RELAY}. The first to open the link gets it. The service can see the file and its name. Don't share anything sensitive."), compact)
     if p.unfit {
         say(mut v, "unfit", tr(en, "Vyber neprázdný soubor, který jde přečíst.", "Choose a file that is not empty and can be read."), alarm(), compact)
     }
@@ -120,7 +120,7 @@ priv fn draw_link_share(s: State, mut v: ui.View<Msg>, compact: bool, width: f32
         return
     }
     action(mut v, "start", tr(en, "Vytvořit odkaz", "Create link"), .Primary, p.file.is_some() && link_helpers_known(s, "filelink"), button_height(compact), compact, .Link(.Edit(.Share(.Start))))
-    remark(mut v, "stay", tr(en, "Nech Traylit spuštěný. Příjemce má 30 minut na zahájení stahování.", "Keep Traylit running. The recipient has 30 minutes to start the download."), compact)
+    remark(mut v, "stay", tr(en, "Nech BloodTray spuštěný. Příjemce má 30 minut na zahájení stahování.", "Keep BloodTray running. The recipient has 30 minutes to start the download."), compact)
 }
 
 /// Where a file is dropped or asked for, or the one there is.
@@ -176,5 +176,5 @@ priv fn draw_link_sending(s: State, mut v: ui.View<Msg>, compact: bool, width: f
         remark(mut v, "amount", "${size_in_words(sent)} / ${size_in_words(size)}", compact)
     }
     action(mut v, "stop", tr(en, "Ukončit sdílení", "Stop sharing"), .Plain, true, button_height(compact), compact, .Link(.Edit(.Share(.Stop))))
-    remark(mut v, "stay", tr(en, "Sdílení běží i na jiných stránkách a skončí s Traylitem.", "Sharing goes on while other pages show, and ends with Traylit."), compact)
+    remark(mut v, "stay", tr(en, "Sdílení běží i na jiných stránkách a skončí s BloodTrayem.", "Sharing goes on while other pages show, and ends with BloodTray."), compact)
 }

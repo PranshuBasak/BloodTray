@@ -1,4 +1,4 @@
-namespace traylit.app
+namespace bloodtray.app
 
 /// Applies `msg` to `s` and returns what has to be done outside.
 pub fn update(mut s: State, move msg: Msg) -> Vec<Ask> {

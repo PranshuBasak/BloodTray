@@ -8,7 +8,7 @@
 #include <functional>
 #include <string>
 
-namespace traylit_desk {
+namespace bloodtray_desk {
 
 std::wstring wide(const uint8_t* text, size_t len);
 std::string narrow(const std::wstring& text);
@@ -26,4 +26,4 @@ UINT dots_of(HMONITOR monitor);
 // The font of what lies over the screen, `size` dots high. The caller deletes it.
 HFONT screen_font(int size);
 
-}  // namespace traylit_desk
+}  // namespace bloodtray_desk

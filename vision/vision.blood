@@ -1,4 +1,4 @@
-namespace traylit.vision
+namespace bloodtray.vision
 
 // What Windows can do with files without a window: draw PDF pages and read their text, run
 // models, and use the Recycle Bin.
@@ -6,18 +6,18 @@ namespace traylit.vision
 /// The C++ side, in `native/`, which `main` provides. Any thread may call it: the calls share nothing
 /// but the `Pdf` or `Model` they are given, which has one owner, and ONNX Runtime, which has a lock.
 pub shareable extern service VisionSys {
-    fn pdf_open(path: [u8]) -> u64 = "traylit_vision_pdf_open"
-    fn pdf_pages(pdf: u64) -> u32 = "traylit_vision_pdf_pages"
-    fn pdf_draw(pdf: u64, page: u32, path: [u8]) -> u32 = "traylit_vision_pdf_draw"
-    fn pdf_read(pdf: u64, page: u32) -> u32 = "traylit_vision_pdf_read"
-    fn pdf_text(pdf: u64, mut out: [u8]) -> u64 = "traylit_vision_pdf_text"
-    fn pdf_close(pdf: u64) = "traylit_vision_pdf_close"
-    fn runtime(folder: [u8]) -> u32 = "traylit_vision_runtime"
-    fn model_open(path: [u8]) -> u64 = "traylit_vision_model_open"
-    fn model_run(model: u64, shape: [u64], input: [f32], mut out: [f32]) -> u32 = "traylit_vision_model_run"
-    fn model_close(model: u64) = "traylit_vision_model_close"
-    fn trash(path: [u8]) -> u32 = "traylit_vision_trash"
-    fn move_file(from: [u8], to: [u8]) -> u32 = "traylit_vision_move"
+    fn pdf_open(path: [u8]) -> u64 = "bloodtray_vision_pdf_open"
+    fn pdf_pages(pdf: u64) -> u32 = "bloodtray_vision_pdf_pages"
+    fn pdf_draw(pdf: u64, page: u32, path: [u8]) -> u32 = "bloodtray_vision_pdf_draw"
+    fn pdf_read(pdf: u64, page: u32) -> u32 = "bloodtray_vision_pdf_read"
+    fn pdf_text(pdf: u64, mut out: [u8]) -> u64 = "bloodtray_vision_pdf_text"
+    fn pdf_close(pdf: u64) = "bloodtray_vision_pdf_close"
+    fn runtime(folder: [u8]) -> u32 = "bloodtray_vision_runtime"
+    fn model_open(path: [u8]) -> u64 = "bloodtray_vision_model_open"
+    fn model_run(model: u64, shape: [u64], input: [f32], mut out: [f32]) -> u32 = "bloodtray_vision_model_run"
+    fn model_close(model: u64) = "bloodtray_vision_model_close"
+    fn trash(path: [u8]) -> u32 = "bloodtray_vision_trash"
+    fn move_file(from: [u8], to: [u8]) -> u32 = "bloodtray_vision_move"
 }
 
 @derive(Copy, Eq)

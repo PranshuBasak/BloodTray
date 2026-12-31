@@ -1,4 +1,4 @@
-namespace traylit.app
+namespace bloodtray.app
 
 // The page of a tool that turns a file into another one: the file, the option, the button and
 // what came of it.
@@ -181,7 +181,7 @@ priv fn draw_option(s: State, mut v: ui.View<Msg>, compact: bool, width: f32) {
         let (least, most) = slider_ends(s)
         let row = NumberRow {
             label: t.label.clone(),
-            value: traylit.core.parse_number(s.form.mode) ?? 0.0,
+            value: bloodtray.core.parse_number(s.form.mode) ?? 0.0,
             least,
             most,
             typed: s.form.typed.clone(),
@@ -267,7 +267,7 @@ priv fn draw_outcome(s: State, mut v: ui.View<Msg>, compact: bool, width: f32) {
             // A cancelled job did what it was told.
             let color = if error == .Cancelled { muted() } else { alarm() }
             let st = text_style(mut v, regular(body_size(compact)), color)
-            v.text("failed", traylit.engine.message(error, s.prefs.en), st)
+            v.text("failed", bloodtray.engine.message(error, s.prefs.en), st)
         }
     }
 }

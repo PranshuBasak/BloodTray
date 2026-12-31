@@ -1,4 +1,4 @@
-namespace traylit.app
+namespace bloodtray.app
 
 // A stand-in for what Windows and the internet do for the area "online": nothing is measured, asked or
 // limited, and the tests see what would have been.
@@ -54,7 +54,7 @@ priv fn line_kind(line: u64) -> u64 {
     line % 4
 }
 
-priv layer Pretended(move side: std.sync.Shared<std.sync.Mutex<Outside>>): traylit.online.OnlineSys {
+priv layer Pretended(move side: std.sync.Shared<std.sync.Mutex<Outside>>): bloodtray.online.OnlineSys {
     fn now() -> u64 {
         std.sync.Shared.with_mutex<Outside, u64>(side) { mut o => o.now }
     }

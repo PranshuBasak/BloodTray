@@ -1,12 +1,12 @@
-namespace traylit.app
+namespace bloodtray.app
 
 // The mixer's page: the programs that play on a device, their volume, a boost above it, and their device.
 
 pub struct MixerState {
     /// The device whose programs are listed, "" for the default one.
     pub device: str = "",
-    pub view: Option<traylit.sound.MixerView> = .None,
-    pub trouble: Option<traylit.sound.Trouble> = .None,
+    pub view: Option<bloodtray.sound.MixerView> = .None,
+    pub trouble: Option<bloodtray.sound.Trouble> = .None,
     /// Only list what plays now.
     pub only_active: bool = false,
     /// The volume that was set last, for which program and when. Until Windows says the same, an older answer
@@ -26,7 +26,7 @@ priv const MIXER_WISH_TURNS: u64 = 12
 /// How the button is called that opens the list of devices for a program, before its number.
 priv const MIXER_ROUTE: str = "route "
 
-priv fn mixer_row(s: State, pid: u32) -> Option<traylit.sound.Row> {
+priv fn mixer_row(s: State, pid: u32) -> Option<bloodtray.sound.Row> {
     let .Some(view) = s.sound.mixer.view else { return .None }
     for row in view.rows {
         if row.pid == pid {
@@ -44,7 +44,7 @@ priv fn mixer_can_boost(s: State, pid: u32) -> bool {
     mixer_row(s, pid) is .Some(row) && row.boostable
 }
 
-priv fn mixer_order(s: State, move change: traylit.sound.Change) -> Vec<Ask> {
+priv fn mixer_order(s: State, move change: bloodtray.sound.Change) -> Vec<Ask> {
     let .Some(view) = s.sound.mixer.view else { return [] }
     [.Sound(.Mixer(view.id.clone(), change))]
 }
@@ -96,7 +96,7 @@ priv fn pick_mixer_route(mut s: State, list: str, id: str) -> Vec<Ask> {
     if mixer_row(s, pid).is_none() || pid == 0 { [] } else { mixer_order(s, .Route(pid, id.clone())) }
 }
 
-priv fn mixer_answered(mut s: State, move answer: Result<traylit.sound.MixerView, traylit.sound.Trouble>) {
+priv fn mixer_answered(mut s: State, move answer: Result<bloodtray.sound.MixerView, bloodtray.sound.Trouble>) {
     match move answer {
         .Ok(view) => {
             s.sound.mixer.device = view.id.clone()
@@ -152,11 +152,11 @@ priv fn draw_mixer(s: State, mut v: ui.View<Msg>, compact: bool, width: f32) {
     if shown == 0 {
         sound_note(mut v, "empty", tr(en, "Spusť v aplikaci zvuk nebo vyber jiný výstup.", "Play audio in an app or select another output."), ink(), compact)
     }
-    sound_hint(mut v, "hint", tr(en, "Bílá čárka značí 100 %. Do 100 % platí hlasitost Windows a zůstane i po ukončení Traylitu. Nad 100 % Traylit přimíchá zvuk programu a jeho podprocesů ještě jednou a limiter hlídá, aby se nepřebudil. Může vzniknout krátká ozvěna. Zesílení skončí při ztlumení, změně výstupu a s Traylitem.", "The white mark is 100%. Up to 100% this is the volume of Windows, which stays after Traylit exits. Above 100% Traylit adds the sound of the program and its children once more, and a limiter keeps it from clipping. It may cause a short echo. A boost ends when you mute, switch outputs or exit Traylit."), compact)
+    sound_hint(mut v, "hint", tr(en, "Bílá čárka značí 100 %. Do 100 % platí hlasitost Windows a zůstane i po ukončení BloodTrayu. Nad 100 % BloodTray přimíchá zvuk programu a jeho podprocesů ještě jednou a limiter hlídá, aby se nepřebudil. Může vzniknout krátká ozvěna. Zesílení skončí při ztlumení, změně výstupu a s BloodTrayem.", "The white mark is 100%. Up to 100% this is the volume of Windows, which stays after BloodTray exits. Above 100% BloodTray adds the sound of the program and its children once more, and a limiter keeps it from clipping. It may cause a short echo. A boost ends when you mute, switch outputs or exit BloodTray."), compact)
 }
 
 /// One program: its name, its device, the mute, and the volume as a box and a slider.
-priv fn draw_mixer_row(s: State, mut v: ui.View<Msg>, row: traylit.sound.Row, devices: Vec<traylit.sound.Device>, compact: bool, width: f32) {
+priv fn draw_mixer_row(s: State, mut v: ui.View<Msg>, row: bloodtray.sound.Row, devices: Vec<bloodtray.sound.Device>, compact: bool, width: f32) {
     let en = s.prefs.en
     let name = if row.pid == 0 { tr(en, "Systémové zvuky", "System sounds") } else { "${row.name}  ·  ${row.pid}" }
     let key = "$MIXER_ROUTE${row.pid}"
@@ -180,10 +180,10 @@ priv fn draw_mixer_row(s: State, mut v: ui.View<Msg>, row: traylit.sound.Row, de
             sound_toggle(mut v, "mute", mute, "$mute: $name", row.muted, small, height, compact, .Sound(.Mixer(.Mute(row.pid, !row.muted))))
             sound_box(s, mut v, .App(row.pid), "${tr(en, "Hlasitost", "Volume")}: $name", small, compact)
         }
-        sound_slider(s, mut v, .App(row.pid), "${tr(en, "Hlasitost", "Volume")}: $name", traylit.sound.MOST_PERCENT.to_i64(), 100, row.muted, width)
+        sound_slider(s, mut v, .App(row.pid), "${tr(en, "Hlasitost", "Volume")}: $name", bloodtray.sound.MOST_PERCENT.to_i64(), 100, row.muted, width)
         if open {
             draw_sound_list(mut v, devices, row.route, tr(en, "Jako Windows", "Same as Windows"), compact, width)
-            sound_hint(mut v, "about", tr(en, "Windows si výstup programu pamatuje i po ukončení Traylitu. Některé programy ho použijí až po restartu.", "Windows remembers the output of a program after Traylit exits. Some programs only use it after a restart."), compact)
+            sound_hint(mut v, "about", tr(en, "Windows si výstup programu pamatuje i po ukončení BloodTrayu. Některé programy ho použijí až po restartu.", "Windows remembers the output of a program after BloodTray exits. Some programs only use it after a restart."), compact)
         }
     }
 }

@@ -1,4 +1,4 @@
-namespace traylit.app
+namespace bloodtray.app
 
 // The controls that the tool pages share: buttons, choices, fields, sliders and the number row.
 

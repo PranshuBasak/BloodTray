@@ -1,4 +1,4 @@
-namespace traylit.app
+namespace bloodtray.app
 
 // How the rules of the sorter look, their profiles, and the page on which one is changed.
 
@@ -52,7 +52,7 @@ priv fn draw_profiles(s: State, mut v: ui.View<Msg>, compact: bool, width: f32) 
 }
 
 /// A rule: whether it is on, its subfolder, and the buttons that change its place.
-priv fn draw_rule(s: State, mut v: ui.View<Msg>, rule: traylit.files.Rule, place: u64, compact: bool, width: f32) {
+priv fn draw_rule(s: State, mut v: ui.View<Msg>, rule: bloodtray.files.Rule, place: u64, compact: bool, width: f32) {
     let en = s.prefs.en
     let high = list_height(compact)
     let title = if rule.ignore { "${tr(en, "Nechat na místě", "Keep in place")}: ${rule.folder}" } else { rule.folder.clone() }
@@ -81,7 +81,7 @@ priv fn part_msg(part: RulePart) -> Msg {
 priv fn draw_rule_edit(s: State, mut v: ui.View<Msg>, edit: RuleEdit, compact: bool, width: f32) {
     let en = s.prefs.en
     let rule = edit.rule
-    let wrong = !rule.folder.trim().is_empty() && !traylit.files.is_subfolder(rule.folder.trim())
+    let wrong = !rule.folder.trim().is_empty() && !bloodtray.files.is_subfolder(rule.folder.trim())
     labelled(mut v, "folder", (if rule.ignore { tr(en, "Název pravidla", "Name of the rule") } else { tr(en, "Podsložka", "Subfolder") }, tr(en, "Fotky/Rodina", "Photos/Family")), rule.folder, wrong, compact, { move text => part_msg(.Folder(move text)) })
     if wrong {
         say(mut v, "wrong", tr(en, "Použij jen názvy podsložek, například Fotky/Rodina.", "Use only names of subfolders, such as Photos/Family."), alarm(), compact)
@@ -111,5 +111,5 @@ priv fn draw_rule_edit(s: State, mut v: ui.View<Msg>, edit: RuleEdit, compact: b
             action(mut v, "remove", tr(en, "Smazat pravidlo…", "Delete rule…"), .Plain, true, list_height(compact), compact, .Files(.Sorter(.Ask(.RemoveRule))))
         }
     }
-    answers(mut v, tr(en, "Zrušit", "Cancel"), tr(en, "Uložit pravidlo", "Save rule"), traylit.files.is_whole(rule), compact, .Files(.Sorter(.Leave)), .Files(.Sorter(.Save)))
+    answers(mut v, tr(en, "Zrušit", "Cancel"), tr(en, "Uložit pravidlo", "Save rule"), bloodtray.files.is_whole(rule), compact, .Files(.Sorter(.Leave)), .Files(.Sorter(.Save)))
 }

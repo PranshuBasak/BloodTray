@@ -1,4 +1,4 @@
-namespace traylit.desk
+namespace bloodtray.desk
 
 test "shortcuts are read as they are written" {
     assert shortcut("Ctrl+Alt+S") == .Some((3u32, 0x53u32)) && shortcut("Shift+F9") == .Some((4u32, 0x78u32)) && shortcut("F7") == .Some((0u32, 0x76u32)) && shortcut("Alt+Insert") == .Some((1u32, 0x2Du32))

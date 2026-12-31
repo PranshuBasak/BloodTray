@@ -1,4 +1,4 @@
-namespace traylit.app
+namespace bloodtray.app
 
 // The pages of the duplicates and of restoring.
 
@@ -21,7 +21,7 @@ test "duplicates are looked for in the folder chosen, and shown in Explorer" {
         let rig = picked_twins(true)?
         assert taken(mut rig) == [Ask.Files(.Twins(.Find { turn: 1, folder: r"C:\Users\Demo\Pictures", near: true }))]
         assert shows(rig, "Looking for files") && files_ticks(rig.app.state, "duplicate")
-        deliver(mut rig, .Files(.TwinsNews(.Progress { turn: 1, progress: traylit.files.TwinProgress { files: 4218, done: .Some(1200), path: r"C:\Users\Demo\Pictures\a.jpg" } })))
+        deliver(mut rig, .Files(.TwinsNews(.Progress { turn: 1, progress: bloodtray.files.TwinProgress { files: 4218, done: .Some(1200), path: r"C:\Users\Demo\Pictures\a.jpg" } })))
         assert shows(rig, "Comparing files") && shows(rig, "4 218") && shows(rig, "1 200")
         // An answer to another search.
         deliver(mut rig, .Files(.TwinsNews(.Found { turn: 7, report: demo_report() })))
@@ -59,7 +59,7 @@ test "a search for duplicates can be stopped, and says when a folder cannot be r
         deliver(mut rig, .Host(.Drop { paths: ["D:\\x"] }))
         assert rig.app.state.files.twins.folder == "D:\\x" && !shows(rig, "This folder can't be read. Choose another one.")
         activate(mut rig, "Compare files")
-        deliver(mut rig, .Files(.TwinsNews(.Found { turn: 3, report: traylit.files.TwinReport { checked: 2 } })))
+        deliver(mut rig, .Files(.TwinsNews(.Found { turn: 3, report: bloodtray.files.TwinReport { checked: 2 } })))
         assert shows(rig, "No duplicates.")
     }
 }
@@ -67,11 +67,11 @@ test "a search for duplicates can be stopped, and says when a folder cannot be r
 test "many groups show some at a time" {
     provide { std.sys.SystemFs } {
         let rig = picked_twins(false)?
-        let groups: Vec<traylit.files.Twins> = []
+        let groups: Vec<bloodtray.files.Twins> = []
         for i in 0u64..120 {
-            groups.push(traylit.files.Twins { exact: true, size: 10, paths: ["C:\\a$i", "C:\\b$i"] })
+            groups.push(bloodtray.files.Twins { exact: true, size: 10, paths: ["C:\\a$i", "C:\\b$i"] })
         }
-        deliver(mut rig, .Files(.TwinsNews(.Found { turn: 1, report: traylit.files.TwinReport { groups, checked: 240 } })))
+        deliver(mut rig, .Files(.TwinsNews(.Found { turn: 1, report: bloodtray.files.TwinReport { groups, checked: 240 } })))
         assert shows(rig, "Same 50  ·  2 ×  ·  10 B") && !shows(rig, "Same 51  ·  2 ×  ·  10 B")
         activate(mut rig, "Show more (50 / 120)")
         activate(mut rig, "Show more (100 / 120)")

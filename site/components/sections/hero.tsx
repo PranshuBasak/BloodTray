@@ -15,7 +15,7 @@ export function Hero() {
             Sixty small tools, one click from the clock.
           </h1>
           <p className="lead mt-8 text-foreground/85">
-            Traylit sits in the Windows tray and does the small jobs: convert a photo, cut a clip, tidy a text. It works
+            BloodTray sits in the Windows tray and does the small jobs: convert a photo, cut a clip, tidy a text. It works
             on your PC and needs no account.
           </p>
           <div className="mt-10 flex flex-wrap gap-3">

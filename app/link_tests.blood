@@ -1,4 +1,4 @@
-namespace traylit.app
+namespace bloodtray.app
 
 // What the user does on the pages of the area "link", and what the pages do with what they are told. Nothing
 // here starts a server.
@@ -9,8 +9,8 @@ priv fn link_rig(id: str, en: bool, width: f32, height: f32) -> Rig needs { std.
     open_page(mut rig, id)
     let _ = taken(mut rig)
     deliver(mut rig, .Online(.Missing(id.clone(), [])))
-    let screens: Vec<traylit.link.Screen> = [traylit.link.Screen { left: 0, top: 0, width: 1920, height: 1080, main: true }, traylit.link.Screen { left: 1920, top: 0, width: 1280, height: 720 }]
-    deliver(mut rig, .Link(.Found([traylit.link.Place { ip: "192.168.1.40", name: "Wi-Fi" }, traylit.link.Place { ip: "10.0.0.7", name: "Ethernet" }], screens, [("a", "Speakers"), ("b", "CABLE Input (VB-Audio)")])))
+    let screens: Vec<bloodtray.link.Screen> = [bloodtray.link.Screen { left: 0, top: 0, width: 1920, height: 1080, main: true }, bloodtray.link.Screen { left: 1920, top: 0, width: 1280, height: 720 }]
+    deliver(mut rig, .Link(.Found([bloodtray.link.Place { ip: "192.168.1.40", name: "Wi-Fi" }, bloodtray.link.Place { ip: "10.0.0.7", name: "Ethernet" }], screens, [("a", "Speakers"), ("b", "CABLE Input (VB-Audio)")])))
     rig
 }
 
@@ -25,7 +25,7 @@ priv fn link_orders(mut rig: Rig) -> Vec<LinkOrder> {
 }
 
 /// Tells the page what the session that runs has to tell.
-priv fn link_hears(mut rig: Rig, news: traylit.link.News) {
+priv fn link_hears(mut rig: Rig, news: bloodtray.link.News) {
     deliver(mut rig, .Link(.News(rig.app.state.link.sessions, news.clone())))
 }
 
@@ -94,7 +94,7 @@ test "nothing starts without Node.js, a network, an output or a display" {
     provide { std.sys.SystemFs } {
         for id in LINK_PHONE_IDS {
             let rig = link_rig(id, true, 980.0, 1000.0)?
-            deliver(mut rig, .Online(.Missing(id.clone(), traylit.engine.helpers_for(id))))
+            deliver(mut rig, .Online(.Missing(id.clone(), bloodtray.engine.helpers_for(id))))
             let said = drawn_all(rig)
             assert said.contains("Node.js v26.15.1") && said.contains("nodejs.org") && !has_button(rig, "Create pairing QR")
             deliver(mut rig, link_edit(.Start))
@@ -108,7 +108,7 @@ test "nothing starts without Node.js, a network, an output or a display" {
             deliver(mut rig, link_edit(.Start))
             assert link_orders(mut rig).is_empty() && drawn_all(rig).contains("No local network")
             // With a network, only the microphone and the display still miss something.
-            deliver(mut rig, .Link(.Found([traylit.link.Place { ip: "10.0.0.7", name: "x" }], [], [("a", "Speakers")])))
+            deliver(mut rig, .Link(.Found([bloodtray.link.Place { ip: "10.0.0.7", name: "x" }], [], [("a", "Speakers")])))
             deliver(mut rig, link_edit(.Start))
             assert link_orders(mut rig).len() == (if id == "wifimic" || id == "second" { 0u64 } else { 1 })
         }
@@ -205,7 +205,7 @@ test "every end of a session says what to do next, in both languages" {
     provide { std.sys.SystemFs } {
         for en in [true, false] {
             let rig = link_rig("second", en, 980.0, 1200.0)?
-            for end in [traylit.link.End.Bye, .Silence, .Nobody, .Time, .Port, .Network, .Broken, .Sound, .Picture] {
+            for end in [bloodtray.link.End.Bye, .Silence, .Nobody, .Time, .Port, .Network, .Broken, .Sound, .Picture] {
                 deliver(mut rig, link_edit(.Start))
                 link_joins(mut rig)
                 link_hears(mut rig, .Ended(end))
@@ -275,7 +275,7 @@ test "what the phone sends shows, and nothing of it opens or is copied by itself
         deliver(mut rig, link_edit(.Start))
         link_joins(mut rig)
         let _ = taken(mut rig)
-        link_hears(mut rig, .Counts(traylit.link.Counts { seconds: 754, received: 1, busy: 1, done: 512, total: 1024 }, "IMG_1.jpg"))
+        link_hears(mut rig, .Counts(bloodtray.link.Counts { seconds: 754, received: 1, busy: 1, done: 512, total: 1024 }, "IMG_1.jpg"))
         assert drawn_all(rig).contains("12:34") && drawn_all(rig).contains("512 B / 1.0 KB")
         link_hears(mut rig, .Note("https://example.org\nsecond line"))
         deliver(mut rig, .Link(.Kept(1, r"C:\out\Phone\IMG_1.jpg")))
@@ -285,7 +285,7 @@ test "what the phone sends shows, and nothing of it opens or is copied by itself
         activate(mut rig, "Received files")
         assert taken(mut rig) == [Ask.Reveal(r"C:\out\Phone\IMG_1.jpg")]
         deliver(mut rig, .Link(.NotKept(1, "big.mov", .DiskFull)))
-        assert drawn_all(rig).contains("big.mov: ${traylit.engine.message(.DiskFull, true)}")
+        assert drawn_all(rig).contains("big.mov: ${bloodtray.engine.message(.DiskFull, true)}")
         activate(mut rig, "Reset to 15 minutes")
         assert link_orders(mut rig) == [LinkOrder.Extend]
         // The next session knows nothing of this one.
@@ -350,7 +350,7 @@ test "a link is taken back, and one that failed says why" {
             assert link_orders(mut rig) == [LinkOrder.StopSending] && !drawn_all(rig).contains("ppng.io/x")
             deliver(mut rig, .Link(.Stand(1, "https://ppng.io/x", .Done)))
             assert rig.app.state.link.share.stand.is_none()
-            for fault in [traylit.link.Fault.Expired, .Changed, .Network] {
+            for fault in [bloodtray.link.Fault.Expired, .Changed, .Network] {
                 deliver(mut rig, .Link(.Edit(.Share(.Start))))
                 deliver(mut rig, .Link(.Stand(rig.app.state.link.share.number, "", .Failed(fault))))
                 assert shows(rig, link_stand_words(rig.app.state, .Failed(fault)))
@@ -386,7 +386,7 @@ test "the camera shows its picture, and none once it has stopped" {
 test "the code is sharp at every size, and holds the address" {
     for side in [146u64, 236, 354, 40] {
         let .Some(picture) = link_code_picture(LINK_URL, side) else { fail std.NotFound {} }
-        let modules = traylit.pictures.qr_modules(LINK_URL)?
+        let modules = bloodtray.pictures.qr_modules(LINK_URL)?
         let count = modules.len()
         let whole = picture.w.to_u64()
         assert picture.h == picture.w && whole >= side && picture.pixels.len() == whole * whole * 4

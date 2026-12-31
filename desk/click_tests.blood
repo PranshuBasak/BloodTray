@@ -1,4 +1,4 @@
-namespace traylit.desk
+namespace bloodtray.desk
 
 /// A mouse, keys and a clock that are none. A key is down for a while from a time on.
 priv struct Pretend {

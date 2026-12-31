@@ -1,23 +1,23 @@
 /// Tries what the area "desk" does with Windows for real, on a small window of its own at the lower right of
 /// the screen: it is looked at, read, covered and clicked, and nothing else is. No display is changed: the
 /// watch that would put one back only writes down that it woke. Build it with
-/// `blood build traylit.probe.desk.main -o out\desk-trial.exe` and give it a folder for its pictures and notes.
+/// `blood build bloodtray.probe.desk.main -o out\desk-trial.exe` and give it a folder for its pictures and notes.
 /// With `--die` before the folder it has a display watched and ends as a crash would.
-namespace traylit.probe.desk
+namespace bloodtray.probe.desk
 
 extern service TrialSys {
-    fn open(mut at: [i32]) -> u32 = "traylit_probe_desk_open"
-    fn on_top() -> u32 = "traylit_probe_desk_on_top"
-    fn clicks(button: u32) -> u32 = "traylit_probe_desk_clicks"
-    fn close() = "traylit_probe_desk_close"
-    fn answer(key: u32, x0: i32, y0: i32, x1: i32, y1: i32) = "traylit_probe_desk_answer"
-    fn give_back() -> u32 = "traylit_probe_desk_give_back"
-    fn die() = "traylit_probe_desk_die"
+    fn open(mut at: [i32]) -> u32 = "bloodtray_probe_desk_open"
+    fn on_top() -> u32 = "bloodtray_probe_desk_on_top"
+    fn clicks(button: u32) -> u32 = "bloodtray_probe_desk_clicks"
+    fn close() = "bloodtray_probe_desk_close"
+    fn answer(key: u32, x0: i32, y0: i32, x1: i32, y1: i32) = "bloodtray_probe_desk_answer"
+    fn give_back() -> u32 = "bloodtray_probe_desk_give_back"
+    fn die() = "bloodtray_probe_desk_die"
 }
 
 /// Reads the displays, and only writes down what it would change.
-layer OnlyLooks(notes: str): traylit.desk.Screens needs { traylit.desk.Screens, std.sys.Fs } {
-    fn set_ramp(device: str, ramp: Vec<u16>) -> traylit.desk.Put {
+layer OnlyLooks(notes: str): bloodtray.desk.Screens needs { bloodtray.desk.Screens, std.sys.Fs } {
+    fn set_ramp(device: str, ramp: Vec<u16>) -> bloodtray.desk.Put {
         note(notes, "would set the curve of $device, ${ramp.len()} numbers")
         .Taken
     }
@@ -45,13 +45,13 @@ fn say(ok: bool, what: str) -> u64 needs { std.sys.Stdio } {
 }
 
 pub fn main() -> u8 {
-    provide { std.sys.Host, traylit.desk.DeskSys, TrialSys } {
+    provide { std.sys.Host, bloodtray.desk.DeskSys, TrialSys } {
         let args = std.os.args()
-        if traylit.desk.is_watch(args) {
-            return provide { traylit.desk.Screens.Windows, traylit.desk.Vigil.Windows } {
-                let notes = "${std.sys.Env.var("TEMP") ?? "."}\\traylit-desk-trial.txt"
+        if bloodtray.desk.is_watch(args) {
+            return provide { bloodtray.desk.Screens.Windows, bloodtray.desk.Vigil.Windows } {
+                let notes = "${std.sys.Env.var("TEMP") ?? "."}\\bloodtray-desk-trial.txt"
                 provide { OnlyLooks(notes.clone()) } {
-                    let status = traylit.desk.watch(args)
+                    let status = bloodtray.desk.watch(args)
                     note(notes, "a watch over ${args[args.len() - 1]} ended with $status")
                     status
                 }
@@ -65,16 +65,16 @@ pub fn main() -> u8 {
             return 2
         }
         let failed = trial(args[0])
-        traylit.desk.close()
+        bloodtray.desk.close()
         std.sys.Stdio.eprintln("$failed failed")
         if failed == 0 { 0 } else { 1 }
     }
 }
 
-fn die() -> u8 needs { traylit.desk.DeskSys, TrialSys, std.sys.Stdio } {
-    provide { traylit.desk.Screens.Windows } {
-        let screens = traylit.desk.Screens.list()
-        let watched = screens.len() > 0 && traylit.desk.Screens.guard(screens[0].device, false)
+fn die() -> u8 needs { bloodtray.desk.DeskSys, TrialSys, std.sys.Stdio } {
+    provide { bloodtray.desk.Screens.Windows } {
+        let screens = bloodtray.desk.Screens.list()
+        let watched = screens.len() > 0 && bloodtray.desk.Screens.guard(screens[0].device, false)
         let _ = say(watched, "a watch is there; now this process dies")
     }
     TrialSys.die()
@@ -96,7 +96,7 @@ fn is_black(img: image.Image) -> bool {
     true
 }
 
-fn trial(folder: str) -> u64 needs { traylit.desk.DeskSys, TrialSys, std.sys.Clock, std.sys.Fs, std.sys.Stdio } {
+fn trial(folder: str) -> u64 needs { bloodtray.desk.DeskSys, TrialSys, std.sys.Clock, std.sys.Fs, std.sys.Stdio } {
     let at: [i32; 4] = [0, 0, 0, 0]
     let opened = TrialSys.open(mut at) != 0
     if !opened || TrialSys.on_top() == 0 {
@@ -104,9 +104,9 @@ fn trial(folder: str) -> u64 needs { traylit.desk.DeskSys, TrialSys, std.sys.Clo
         TrialSys.close()
         return 1
     }
-    let area = traylit.desk.Area { x: at[0].to_i64(), y: at[1].to_i64(), w: at[2].to_i64(), h: at[3].to_i64() }
+    let area = bloodtray.desk.Area { x: at[0].to_i64(), y: at[1].to_i64(), w: at[2].to_i64(), h: at[3].to_i64() }
     let failed: u64 = 0
-    provide { traylit.desk.Eye.Windows, traylit.desk.Hand.Windows } {
+    provide { bloodtray.desk.Eye.Windows, bloodtray.desk.Hand.Windows } {
         failed = looks(folder, area) + clicks(area) + picks(area) + draws(folder)
     }
     TrialSys.close()
@@ -114,70 +114,70 @@ fn trial(folder: str) -> u64 needs { traylit.desk.DeskSys, TrialSys, std.sys.Clo
 }
 
 /// Looks at the window, reads it, covers it, and has a line of text over it.
-fn looks(folder: str, area: traylit.desk.Area) -> u64 needs { traylit.desk.Eye, traylit.desk.DeskSys, TrialSys, std.sys.Clock, std.sys.Fs, std.sys.Stdio } {
+fn looks(folder: str, area: bloodtray.desk.Area) -> u64 needs { bloodtray.desk.Eye, bloodtray.desk.DeskSys, TrialSys, std.sys.Clock, std.sys.Fs, std.sys.Stdio } {
     let failed: u64 = 0
-    let .Some(seen) = traylit.desk.Eye.grab(area) else { return say(false, "the window is looked at") }
+    let .Some(seen) = bloodtray.desk.Eye.grab(area) else { return say(false, "the window is looked at") }
     picture(folder, "window", seen)
     let before = std.sys.Clock.now()
-    let text = (try traylit.desk.Eye.read(seen, "")).ok() ?? ""
+    let text = (try bloodtray.desk.Eye.read(seen, "")).ok() ?? ""
     failed += say(text.contains("12345"), "its text is read in ${(std.sys.Clock.now() - before) / 1_000_000} ms: $text")
     let (x, y, w, h) = (area.x.to_i32(), area.y.to_i32(), area.w.to_i32(), area.h.to_i32())
-    let up = traylit.desk.DeskSys.cover(x, y, w, h)
+    let up = bloodtray.desk.DeskSys.cover(x, y, w, h)
     std.sys.Clock.sleep(std.time.millis(300))
-    failed += say(up == 0 && traylit.desk.covered(), "the cover is up ($up)")
-    let hidden = traylit.desk.Eye.grab(area)
+    failed += say(up == 0 && bloodtray.desk.covered(), "the cover is up ($up)")
+    let hidden = bloodtray.desk.Eye.grab(area)
     failed += say(hidden is .Some(img) && is_black(img), "a capture gets black under it")
     failed += say(TrialSys.on_top() != 0, "clicks go through it")
-    traylit.desk.uncover()
+    bloodtray.desk.uncover()
     std.sys.Clock.sleep(std.time.millis(300))
-    let again = traylit.desk.Eye.grab(area)
-    failed += say(!traylit.desk.covered() && again is .Some(img) && img.pixels == seen.pixels, "it is gone, and the window is seen as before")
+    let again = bloodtray.desk.Eye.grab(area)
+    failed += say(!bloodtray.desk.covered() && again is .Some(img) && img.pixels == seen.pixels, "it is gone, and the window is seen as before")
     // The line lies over the window, and no capture has it.
-    traylit.desk.DeskSys.hint(std.bytes.of_str("F7 Add   ·   3/100"), x, y + 20, 1)
+    bloodtray.desk.DeskSys.hint(std.bytes.of_str("F7 Add   ·   3/100"), x, y + 20, 1)
     std.sys.Clock.sleep(std.time.millis(300))
     failed += say(TrialSys.on_top() != 0, "clicks go through a line of text")
-    let under = traylit.desk.Eye.grab(area)
+    let under = bloodtray.desk.Eye.grab(area)
     failed += say(under is .Some(img) && img.pixels == seen.pixels, "no capture has it")
-    traylit.desk.DeskSys.hint([], 0, 0, 0)
+    bloodtray.desk.DeskSys.hint([], 0, 0, 0)
     std.sys.Clock.sleep(std.time.millis(100))
     failed
 }
 
-fn clicks(area: traylit.desk.Area) -> u64 needs { traylit.desk.Hand, traylit.desk.DeskSys, TrialSys, std.sys.Clock, std.sys.Stdio } {
+fn clicks(area: bloodtray.desk.Area) -> u64 needs { bloodtray.desk.Hand, bloodtray.desk.DeskSys, TrialSys, std.sys.Clock, std.sys.Stdio } {
     let failed: u64 = 0
     let (x, y) = (area.x + 40, area.y + 40)
-    let plan = traylit.desk.Plan { points: [traylit.desk.Point { x, y }], cycles: 1, countdown: 1 }
-    failed += say(traylit.desk.run_plan(plan, true, { => false }, { _ => () }) == .Some(.Ourselves) && TrialSys.clicks(0) == 0, "the clicker does not click its own program")
+    let plan = bloodtray.desk.Plan { points: [bloodtray.desk.Point { x, y }], cycles: 1, countdown: 1 }
+    failed += say(bloodtray.desk.run_plan(plan, true, { => false }, { _ => () }) == .Some(.Ourselves) && TrialSys.clicks(0) == 0, "the clicker does not click its own program")
     if TrialSys.on_top() == 0 {
         return failed + say(false, "the window is still on top")
     }
     for button in 0u32..3 {
-        failed += say(traylit.desk.DeskSys.click(x.to_i32(), y.to_i32(), 3, button) == 0, "button $button is clicked")
+        failed += say(bloodtray.desk.DeskSys.click(x.to_i32(), y.to_i32(), 3, button) == 0, "button $button is clicked")
     }
     std.sys.Clock.sleep(std.time.millis(200))
     failed + say(TrialSys.clicks(0) == 1 && TrialSys.clicks(1) == 1 && TrialSys.clicks(2) == 1, "each button came once")
 }
 
 /// Has things picked of a made-up picture that lies over the window.
-fn picks(area: traylit.desk.Area) -> u64 needs { traylit.desk.Eye, traylit.desk.DeskSys, TrialSys, std.sys.Stdio } {
+fn picks(area: bloodtray.desk.Area) -> u64 needs { bloodtray.desk.Eye, bloodtray.desk.DeskSys, TrialSys, std.sys.Stdio } {
     let pixels = Vec.filled<u8>((area.w * area.h * 4).to_u64(), 120)
-    let handle = traylit.desk.DeskSys.frozen_from(pixels, area.x.to_i32(), area.y.to_i32(), area.w.to_u32(), area.h.to_u32())
-    let frozen = traylit.desk.Frozen { handle, area }
+    let handle = bloodtray.desk.DeskSys.frozen_from(pixels, area.x.to_i32(), area.y.to_i32(), area.w.to_u32(), area.h.to_u32())
+    let frozen = bloodtray.desk.Frozen { handle, area }
     let failed: u64 = 0
     TrialSys.answer(0, 100, 50, 300, 120)
-    failed += say(traylit.desk.Eye.pick(frozen, 0xFF4258) == .Area(traylit.desk.Area { x: area.x + 100, y: area.y + 50, w: 201, h: 71 }), "a dragged area is picked")
+    failed += say(bloodtray.desk.Eye.pick(frozen, 0xFF4258) == .Area(bloodtray.desk.Area { x: area.x + 100, y: area.y + 50, w: 201, h: 71 }), "a dragged area is picked")
     TrialSys.answer(0, 30, 30, 30, 30)
-    failed += say(traylit.desk.Eye.pick(frozen, 0xFF4258) == .Area(area), "a click takes the window under it")
+    failed += say(bloodtray.desk.Eye.pick(frozen, 0xFF4258) == .Area(area), "a click takes the window under it")
     TrialSys.answer(0x43, 0, 0, 0, 0)
-    failed += say(traylit.desk.Eye.pick(frozen, 0xFF4258) == .Color { r: 120, g: 120, b: 120 }, "C takes a colour")
+    failed += say(bloodtray.desk.Eye.pick(frozen, 0xFF4258) == .Color { r: 120, g: 120, b: 120 }, "C takes a colour")
     TrialSys.answer(0x1B, 0, 0, 0, 0)
-    failed += say(traylit.desk.Eye.pick(frozen, 0xFF4258) == .Cancelled, "Escape cancels")
-    traylit.desk.Eye.release(frozen)
+    failed += say(bloodtray.desk.Eye.pick(frozen, 0xFF4258) == .Cancelled, "Escape cancels")
+    bloodtray.desk.Eye.release(frozen)
     failed
 }
 
 /// Saves what the picker shows over a made-up picture, for looking at. It opens no window.
-fn draws(folder: str) -> u64 needs { traylit.desk.DeskSys, std.sys.Fs, std.sys.Stdio } {
+fn draws(folder: str) -> u64 needs { bloodtray.desk.DeskSys, std.sys.Fs, std.sys.Stdio } {
     let (w, h) = (900u32, 500u32)
     let pixels: Vec<u8> = []
     for y in 0..h {
@@ -186,7 +186,7 @@ fn draws(folder: str) -> u64 needs { traylit.desk.DeskSys, std.sys.Fs, std.sys.S
             pixels.append_move([(x * 255 / w).to_u8(), if light { 150 } else { 90 }, (y * 255 / h).to_u8(), 255])
         }
     }
-    let handle = traylit.desk.DeskSys.frozen_from(pixels, 0, 0, w, h)
+    let handle = bloodtray.desk.DeskSys.frozen_from(pixels, 0, 0, w, h)
     let out: [i32; 4] = [0, 0, 0, 0]
     let shown = Vec.filled<u8>(pixels.len(), 0)
     let window: [i32; 4] = [120, 90, 520, 380]
@@ -198,21 +198,21 @@ fn draws(folder: str) -> u64 needs { traylit.desk.DeskSys, std.sys.Fs, std.sys.S
     for _ in 0..16u64 {
         keys.push(0x128)
     }
-    let drawn = traylit.desk.DeskSys.pick_dry(handle, 0xFF4258, 200, 120, window, keys, mut out, mut shown)
-    traylit.desk.DeskSys.frozen_free(handle)
+    let drawn = bloodtray.desk.DeskSys.pick_dry(handle, 0xFF4258, 200, 120, window, keys, mut out, mut shown)
+    bloodtray.desk.DeskSys.frozen_free(handle)
     picture(folder, "picker", image.Image { w, h, pixels: shown })
     say(drawn == 4, "the picker is drawn")
 }
 
 /// Has a display watched, and gives it back. Nothing is changed.
-fn watches() -> u64 needs { traylit.desk.DeskSys, TrialSys, std.sys.Clock, std.sys.Stdio } {
+fn watches() -> u64 needs { bloodtray.desk.DeskSys, TrialSys, std.sys.Clock, std.sys.Stdio } {
     let failed: u64 = 0
-    provide { traylit.desk.Screens.Windows } {
-        for one in traylit.desk.Screens.list() {
+    provide { bloodtray.desk.Screens.Windows } {
+        for one in bloodtray.desk.Screens.list() {
             let before = std.sys.Clock.now()
-            failed += say(traylit.desk.Screens.guard(one.device, false), "${one.device} is watched after ${(std.sys.Clock.now() - before) / 1_000_000} ms")
+            failed += say(bloodtray.desk.Screens.guard(one.device, false), "${one.device} is watched after ${(std.sys.Clock.now() - before) / 1_000_000} ms")
         }
-        failed += say(!traylit.desk.Screens.given_back() && TrialSys.give_back() != 0 && traylit.desk.Screens.given_back(), "the watches are told to give the displays back")
+        failed += say(!bloodtray.desk.Screens.given_back() && TrialSys.give_back() != 0 && bloodtray.desk.Screens.given_back(), "the watches are told to give the displays back")
     }
     std.sys.Clock.sleep(std.time.millis(500))
     failed

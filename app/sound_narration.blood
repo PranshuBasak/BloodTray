@@ -1,6 +1,6 @@
-namespace traylit.app
+namespace bloodtray.app
 
-// The page that records speech for a video: a bar that shows how loud it is, a gain that Traylit can choose,
+// The page that records speech for a video: a bar that shows how loud it is, a gain that BloodTray can choose,
 // the noise filter and the leveler, and the recording. The microphone is open while the page is in sight, as
 // the bar shows, and as long as a recording goes on.
 
@@ -23,16 +23,16 @@ pub struct NarrationState {
     pub starting: bool = false,
     /// For how many more seconds the user is to speak, for the gain.
     pub tuning: Option<u64> = .None,
-    pub last: Option<traylit.engine.Entry> = .None,
+    pub last: Option<bloodtray.engine.Entry> = .None,
     pub note: Option<NarrationNote> = .None,
 }
 
 /// What the page says about what happened last.
 @derive(Copy)
 pub enum NarrationNote {
-    Tuned(traylit.sound.Tuned),
+    Tuned(bloodtray.sound.Tuned),
     NotHeard,
-    Broken(traylit.sound.Trouble),
+    Broken(bloodtray.sound.Trouble),
     /// The file could not be written.
     NoFile,
     /// The drive was too slow, and a part is missing.
@@ -55,18 +55,18 @@ pub enum NarrationMsg {
     Recycle,
     /// The worker: how it stands, the seconds recorded, and those left to speak.
     Heard { live: SoundLive, recorded: Option<f64>, left: Option<u64> },
-    TuneDone(Option<traylit.sound.Tuned>),
+    TuneDone(Option<bloodtray.sound.Tuned>),
     /// The recording has ended: where it is, or none if there is no file. With what is to be said about it.
-    Saved(Option<traylit.engine.Entry>, Option<NarrationNote>),
+    Saved(Option<bloodtray.engine.Entry>, Option<NarrationNote>),
     RecycleDone(bool),
 }
 
 /// For how many turns of the loop the bar says that it was too loud: two seconds.
 priv const NARRATION_CLIP_TURNS: u64 = 40
 
-priv fn narration_care(s: State) -> traylit.sound.Care {
+priv fn narration_care(s: State) -> bloodtray.sound.Care {
     let n = s.sound.narration
-    traylit.sound.Care { gain: n.gain.to_f32() / 2.0, hush: n.hush, low_cut: n.low_cut, leveler: n.leveler }
+    bloodtray.sound.Care { gain: n.gain.to_f32() / 2.0, hush: n.hush, low_cut: n.low_cut, leveler: n.leveler }
 }
 
 /// The settings of the recording were changed: they are kept, and hold at once.
@@ -247,7 +247,7 @@ priv fn narration_heard(mut s: State, live: SoundLive, recorded: Option<f64>, le
 priv fn narration_words(note: NarrationNote, en: bool) -> (str, bool) {
     match note {
         .Tuned(t) => {
-            let (voice, noise, gain) = (std.f32.round(t.voice).to_i64(), std.f32.round(t.noise).to_i64(), traylit.core.show_f64(t.gain.to_f64()))
+            let (voice, noise, gain) = (std.f32.round(t.voice).to_i64(), std.f32.round(t.noise).to_i64(), bloodtray.core.show_f64(t.gain.to_f64()))
             let sign = if t.gain > 0.0 { "+" } else { "" }
             let quiet = if t.gain >= 30.0 { tr(en, " Mikrofon je velmi tichý, zvyš ho v nástroji Mikrofon.", " The microphone is very quiet. Raise it in the Microphone tool.") } else { "" }
             ("${tr(en, "Hlas", "Voice")} $voice dB, ${tr(en, "šum", "noise")} $noise dB. ${tr(en, "Zesílení", "Gain set to")} $sign$gain dB.$quiet", true)
@@ -313,7 +313,7 @@ priv fn draw_narration(s: State, mut v: ui.View<Msg>, compact: bool, width: f32)
         }
     }
     if recording {
-        sound_hint(mut v, "goes on", tr(en, "Nahrávání pokračuje i na jiných stránkách. Při ukončení Traylitu se záznam uloží.", "Recording goes on while other pages show. If you exit Traylit, the take is saved."), compact)
+        sound_hint(mut v, "goes on", tr(en, "Nahrávání pokračuje i na jiných stránkách. Při ukončení BloodTrayu se záznam uloží.", "Recording goes on while other pages show. If you exit BloodTray, the take is saved."), compact)
     }
     sound_hint(mut v, "hint", tr(en, "Mluv normálně. Ukazatel má končit v zelené zóně, plný znamená přebuzení. Mikrofon je otevřený, jen když je tahle stránka vidět nebo se nahrává. WAV 48 kHz vlož rovnou do střihu.", "Speak normally. The meter should end in the green zone; a full one means clipping. The microphone is only open while this page is in sight or a recording goes on. Drop the 48 kHz WAV straight into your editor."), compact)
 }

@@ -1,4 +1,4 @@
-namespace traylit.app
+namespace bloodtray.app
 
 // A stand-in for Windows for the area "link": a helper that says what the test has it say, and a PC whose
 // keys, clipboard, sound and display are only noted. No server listens and nothing leaves the PC.
@@ -38,7 +38,7 @@ priv fn put_link_bytes(mut out: [u8], bytes: [u8]) -> u64 {
     bytes.len()
 }
 
-priv layer LinkPretending(move side: std.sync.Shared<std.sync.Mutex<LinkPretend>>): traylit.link.LinkSys {
+priv layer LinkPretending(move side: std.sync.Shared<std.sync.Mutex<LinkPretend>>): bloodtray.link.LinkSys {
     fn random(mut out: [u8]) -> u32 {
         for i in 0..out.len() {
             out[i] = 171

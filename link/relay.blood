@@ -1,4 +1,4 @@
-namespace traylit.link
+namespace bloodtray.link
 
 // A file for somebody elsewhere. A relay on the internet waits until somebody opens the link, and hands the
 // file on to whoever is first. It keeps nothing, but it sees what goes through.

@@ -9,7 +9,7 @@ const ENDS = '[INFO] All receiver(s) was/were received successfully.\n';
 
 /** A folder, a relay that does `act` with each request, and the script told to send `sample` to it. */
 async function rig(t, sample, act, url) {
-  const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'traylit-send-'));
+  const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'bloodtray-send-'));
   const file = path.join(folder, 'Příběh #1.dat');
   fs.writeFileSync(file, sample);
   const relay = http.createServer((req, res) => act(req, res, file));
@@ -98,7 +98,7 @@ test('only HTTPS, or this PC', async t => {
   }
 });
 
-test('it ends with Traylit', async t => {
+test('it ends with BloodTray', async t => {
   const run = await rig(t, Buffer.from('hello'), (req, res) => { res.writeHead(200); res.write(WAITS); });
   while (!run.said.length) await pause(10);
   run.child.stdin.destroy();

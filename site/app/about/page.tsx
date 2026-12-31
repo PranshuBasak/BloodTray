@@ -5,16 +5,16 @@ import { pageMetadata } from "@/lib/page-metadata";
 import { creator, site } from "@/lib/site";
 import { planned, working } from "@/lib/tools";
 
-export const metadata = pageMetadata("/about", "About", "What Traylit is, why it exists, what it is built with, and what it owes to QUANT by noqter.");
+export const metadata = pageMetadata("/about", "About", "What BloodTray is, why it exists, what it is built with, and what it owes to QUANT by noqter.");
 
 export default function About() {
   const all = working.length + planned.length;
   return (
     <Doc
-      title="About Traylit"
+      title="About BloodTray"
       intro={
         <p>
-          Traylit is a Windows app that sits beside the clock and does small jobs. It is also an experiment: how far
+          BloodTray is a Windows app that sits beside the clock and does small jobs. It is also an experiment: how far
           does a brand-new programming language carry a real app?
         </p>
       }
@@ -33,7 +33,7 @@ export default function About() {
                 {all} tools are planned. The {planned.length} that are missing, such as screen recording, are marked
                 “Soon” in the app and on this site.
               </p>
-              <Image src="/shots/window.webp" alt="Traylit's window with its image tools." width={1960} height={1320} sizes="(min-width: 1024px) 50rem, 92vw" className="mt-8 w-full max-w-[52rem] rounded-xl border" />
+              <Image src="/shots/window.webp" alt="BloodTray's window with its image tools." width={1960} height={1320} sizes="(min-width: 1024px) 50rem, 92vw" className="mt-8 w-full max-w-[52rem] rounded-xl border" />
             </>
           ),
         },
@@ -63,10 +63,10 @@ export default function About() {
             <>
               <p>
                 That app is <a href={site.quant}>QUANT</a> by <a href={site.noqter}>noqter</a> and its contributors. The
-                idea, the choice of tools, the look, the icons and most of the words are theirs. The code of Traylit is
+                idea, the choice of tools, the look, the icons and most of the words are theirs. The code of BloodTray is
                 written anew. Both are under the MIT licence.
               </p>
-              <p>QUANT does more than Traylit does today. If Traylit is missing something you need, have a look at it.</p>
+              <p>QUANT does more than BloodTray does today. If BloodTray is missing something you need, have a look at it.</p>
             </>
           ),
         },
@@ -90,7 +90,7 @@ export default function About() {
           title: "Who makes it",
           body: (
             <p>
-              Traylit is made by <a href="/creator">{creator.name}</a>. Problems and ideas are welcome{" "}
+              BloodTray is made by <a href="/creator">{creator.name}</a>. Problems and ideas are welcome{" "}
               <a href={site.issues}>on GitHub</a> or <a href="/contact">by email</a>.
             </p>
           ),

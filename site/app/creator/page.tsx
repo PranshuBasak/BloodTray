@@ -2,7 +2,7 @@ import { Doc } from "@/components/pages/doc";
 import { pageMetadata } from "@/lib/page-metadata";
 import { creator, site } from "@/lib/site";
 
-export const metadata = pageMetadata("/creator", "Pranshu Basak", "The maker of Traylit: a full-stack developer and CRM systems architect from India, with other projects and where to find them.");
+export const metadata = pageMetadata("/creator", "Pranshu Basak", "The maker of BloodTray: a full-stack developer and CRM systems architect from India, with other projects and where to find them.");
 
 const person = {
   "@context": "https://schema.org",
@@ -21,7 +21,7 @@ export default function Creator() {
     <>
       <Doc
         title={creator.name}
-        intro={<p>Full-stack developer and CRM systems architect from India, and the maker of Traylit.</p>}
+        intro={<p>Full-stack developer and CRM systems architect from India, and the maker of BloodTray.</p>}
         sections={[
           {
             id: "work",
@@ -32,13 +32,13 @@ export default function Creator() {
                   I build enterprise software, most of it around Creatio CRM: business processes, integrations between
                   systems, and the interfaces people use them through. I work in C#, TypeScript, JavaScript, React and SQL.
                 </p>
-                <p>I like solutions that are simple, reliable and effective. Traylit is the same idea in a small window.</p>
+                <p>I like solutions that are simple, reliable and effective. BloodTray is the same idea in a small window.</p>
               </>
             ),
           },
           {
-            id: "traylit",
-            title: "Why I made Traylit",
+            id: "bloodtray",
+            title: "Why I made BloodTray",
             body: (
               <p>
                 To see what <a href={site.blood}>Blood</a>, a brand-new language, can do in a real app, by rebuilding{" "}

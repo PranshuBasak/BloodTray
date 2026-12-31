@@ -1,4 +1,4 @@
-namespace traylit.core
+namespace bloodtray.core
 
 /// A named group of the symbol library, in both languages.
 pub struct SymbolGroup {

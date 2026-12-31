@@ -1,4 +1,4 @@
-namespace traylit.engine
+namespace bloodtray.engine
 
 /// `kind` makes `wanted` of `typed`, for the video and for the sound. `""` is for a refusal.
 priv fn check_address(platform: str, typed: str, wanted: str) {

@@ -196,7 +196,7 @@ HRESULT play(Stream& s) {
 }  // namespace
 
 // The devices that play, the default one first: its number and its name.
-extern "C" uint64_t traylit_link_outputs(uint8_t* out, size_t room) {
+extern "C" uint64_t bloodtray_link_outputs(uint8_t* out, size_t room) {
     const Apartment com;
     ComPtr<IMMDeviceEnumerator> all;
     ComPtr<IMMDeviceCollection> list;
@@ -226,7 +226,7 @@ extern "C" uint64_t traylit_link_outputs(uint8_t* out, size_t room) {
 
 // Begins to play on the device `id`, or to hear what it plays, the default one for "". With `pid` only
 // what that program plays is heard.
-extern "C" uint64_t traylit_link_sound_open(uint32_t plays, const uint8_t* id, size_t length, uint32_t pid) {
+extern "C" uint64_t bloodtray_link_sound_open(uint32_t plays, const uint8_t* id, size_t length, uint32_t pid) {
     auto s = std::make_shared<Stream>();
     s->plays = plays != 0;
     s->pid = pid;
@@ -242,13 +242,13 @@ extern "C" uint64_t traylit_link_sound_open(uint32_t plays, const uint8_t* id, s
 }
 
 // 0 while it starts, 1 once it runs, less than 0 when it has failed.
-extern "C" int32_t traylit_link_sound_state(uint64_t number) {
+extern "C" int32_t bloodtray_link_sound_state(uint64_t number) {
     const auto s = find(number);
     return s ? s->state.load() : -1;
 }
 
 // Takes what has been heard, 16 bits a sample, left and right in turns. Gives the count of bytes.
-extern "C" uint64_t traylit_link_sound_read(uint64_t number, uint8_t* out, size_t room) {
+extern "C" uint64_t bloodtray_link_sound_read(uint64_t number, uint8_t* out, size_t room) {
     const auto s = find(number);
     if (!s || s->plays) return 0;
     std::lock_guard guard(s->lock);
@@ -260,7 +260,7 @@ extern "C" uint64_t traylit_link_sound_read(uint64_t number, uint8_t* out, size_
 }
 
 // Has these samples of 16 bits, one a frame, played `per_cent` as loud.
-extern "C" void traylit_link_sound_write(uint64_t number, const uint8_t* from, size_t length, uint32_t per_cent) {
+extern "C" void bloodtray_link_sound_write(uint64_t number, const uint8_t* from, size_t length, uint32_t per_cent) {
     const auto s = find(number);
     if (!s || !s->plays) return;
     const int32_t loud = per_cent < 100 ? static_cast<int32_t>(per_cent) : 100;
@@ -271,7 +271,7 @@ extern "C" void traylit_link_sound_write(uint64_t number, const uint8_t* from, s
     }
 }
 
-extern "C" void traylit_link_sound_close(uint64_t number) {
+extern "C" void bloodtray_link_sound_close(uint64_t number) {
     std::shared_ptr<Stream> s;
     {
         std::lock_guard guard(table);
@@ -287,4 +287,4 @@ extern "C" void traylit_link_sound_close(uint64_t number) {
     if (s->thread.joinable()) s->thread.join();
 }
 
-extern "C" uint32_t traylit_link_own_pid() { return GetCurrentProcessId(); }
+extern "C" uint32_t bloodtray_link_own_pid() { return GetCurrentProcessId(); }

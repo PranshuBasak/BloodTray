@@ -1,4 +1,4 @@
-namespace traylit.desk
+namespace bloodtray.desk
 
 // Reading the text of a picture once, or that of an area of the screen again and again, and translating it if
 // that is wanted. `Eye` looks and reads, `Web` translates.

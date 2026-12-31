@@ -1,4 +1,4 @@
-namespace traylit.app
+namespace bloodtray.app
 
 // What `update` does for the settings page, and for a reveal that failed.
 
@@ -12,7 +12,7 @@ priv fn set_language(mut s: State, en: bool) -> Vec<Ask> {
     if en == s.prefs.en { [] } else { toggle_language(mut s) }
 }
 
-priv fn set_order(mut s: State, order: traylit.core.Order) -> Vec<Ask> {
+priv fn set_order(mut s: State, order: bloodtray.core.Order) -> Vec<Ask> {
     if order == s.prefs.look.order {
         return []
     }

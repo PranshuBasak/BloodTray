@@ -13,7 +13,7 @@ export function Cutout() {
       <MaskReveal photo="/photos/kingfisher.webp" cutout="/photos/kingfisher-cut.webp" alt="A kingfisher on a branch, cut out of its photo.">
         <h2>Take the background away.</h2>
         <p className="lead mt-6">
-          Drop a photo, get the subject alone on a transparent PNG. Traylit made this one, without going online.
+          Drop a photo, get the subject alone on a transparent PNG. BloodTray made this one, without going online.
         </p>
       </MaskReveal>
       <div className="wide mt-24 grid items-center gap-10 md:mt-36 lg:grid-cols-[1.7fr_1fr]">

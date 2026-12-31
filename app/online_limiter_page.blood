@@ -1,4 +1,4 @@
-namespace traylit.app
+namespace bloodtray.app
 
 // The limiter's page: the graph, what is limited, the limit and its button, or the list to choose from.
 
@@ -44,7 +44,7 @@ priv fn draw_limiter(s: State, mut v: ui.View<Msg>, compact: bool, width: f32) {
     let note = text_style(mut v, regular(12.0), muted())
     if l.handle != 0 {
         action(mut v, "stop", tr(en, "Vypnout limit", "Stop limiting"), .Plain, true, height, compact, .Online(.Limiter(.Stop)))
-        v.text("note", tr(en, "Limit platí i na jiných stránkách a vypne se při ukončení Traylitu.", "The limit goes on while other pages show, and stops when Traylit exits."), note)
+        v.text("note", tr(en, "Limit platí i na jiných stránkách a vypne se při ukončení BloodTrayu.", "The limit goes on while other pages show, and stops when BloodTray exits."), note)
         return
     }
     if l.starting {
@@ -52,7 +52,7 @@ priv fn draw_limiter(s: State, mut v: ui.View<Msg>, compact: bool, width: f32) {
         return
     }
     if !missing_now(s).is_empty() {
-        draw_helpers(s, mut v, compact, width, tr(en, "Omezení potřebuje síťový ovladač WinDivert. Traylit ho stáhne jednou od jeho autora a ověří. Windows ho načte, jen dokud je limit zapnutý, a pokaždé se zeptá správce. Některé antiviry před ním varují.", "Limiting needs the network driver WinDivert. Traylit gets it once from its maker and checks it. Windows loads it only while a limit is on, and asks an administrator each time. Some antivirus programs warn about it."))
+        draw_helpers(s, mut v, compact, width, tr(en, "Omezení potřebuje síťový ovladač WinDivert. BloodTray ho stáhne jednou od jeho autora a ověří. Windows ho načte, jen dokud je limit zapnutý, a pokaždé se zeptá správce. Některé antiviry před ním varují.", "Limiting needs the network driver WinDivert. BloodTray gets it once from its maker and checks it. Windows loads it only while a limit is on, and asks an administrator each time. Some antivirus programs warn about it."))
         return
     }
     let known = s.online.missing.is_some()
@@ -105,7 +105,7 @@ priv fn draw_traffic(s: State, mut v: ui.View<Msg>, compact: bool, width: f32) {
                 let end = points[points.len() - 1].0
                 let way: Vec<ui.canvas.Pt> = []
                 for point in points {
-                    let ago = (end - point.0).to_f64() / traylit.online.WINDOW_NS.to_f64()
+                    let ago = (end - point.0).to_f64() / bloodtray.online.WINDOW_NS.to_f64()
                     way.push(ui.canvas.Pt { x: wide - wide * ago.to_f32(), y: high - high * point.1 / scale })
                 }
                 curve(mut g, way, high, state_ink)
@@ -157,10 +157,10 @@ priv fn draw_limit(s: State, mut v: ui.View<Msg>, compact: bool, width: f32) {
     let name = tr(en, "Limit stahování", "Download limit")
     let label = text_style(mut v, bold(if compact { 13.0 } else { 15.0 }), ink())
     let value = l.limit.kbps.to_f64() / l.limit.divisor()
-    let typed = if l.typed is .Some(text) { text.clone() } else { traylit.core.show_f64(value) }
+    let typed = if l.typed is .Some(text) { text.clone() } else { bloodtray.core.show_f64(value) }
     let wrong = if l.typed is .Some(text) {
         let trial = l.limit.clone()
-        let number = traylit.core.parse_number(text)
+        let number = bloodtray.core.parse_number(text)
         !(number is .Some(x) && trial.take(x))
     } else {
         false
@@ -244,7 +244,7 @@ priv fn draw_list(s: State, mut v: ui.View<Msg>, compact: bool, width: f32) {
 
 priv fn draw_limiter_programs(s: State, mut v: ui.View<Msg>, compact: bool, width: f32, live: bool) {
     let l = s.online.limiter
-    let rows = traylit.online.listed(l.runs, l.single, l.query)
+    let rows = bloodtray.online.listed(l.runs, l.single, l.query)
     if rows.is_empty() {
         let st = text_style(mut v, regular(body_size(compact)), muted())
         v.text("none", tr(s.prefs.en, "Žádná shoda", "No matches"), st)

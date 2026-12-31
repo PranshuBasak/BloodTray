@@ -2,6 +2,6 @@
 #include <windows.h>
 #include <cstdint>
 
-extern "C" uint32_t traylit_record_ready() {
+extern "C" uint32_t bloodtray_record_ready() {
     return 1;
 }

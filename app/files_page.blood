@@ -1,4 +1,4 @@
-namespace traylit.app
+namespace bloodtray.app
 
 // The pages of the area "files": the disk map, the uninstaller, duplicates, restoring and the sorter.
 // `areas.blood` calls what is here, and here it is passed on to the file of each tool.
@@ -8,7 +8,7 @@ pub struct FilesState {
     /// How many orders have been given that have an answer. An answer to an older one is not shown.
     pub turn: u64 = 0,
     /// The drives of this PC, once they are known.
-    pub drives: Option<Vec<traylit.files.Drive>> = .None,
+    pub drives: Option<Vec<bloodtray.files.Drive>> = .None,
     pub disk: DiskState = DiskState {},
     pub apps: AppsState = AppsState {},
     pub twins: TwinsState = TwinsState {},
@@ -22,7 +22,7 @@ pub fn new_files() -> FilesState {
 
 /// What the user did on a page of this area, or what `files_work` or `files_turn` has to tell.
 pub enum FilesMsg {
-    Drives(Vec<traylit.files.Drive>),
+    Drives(Vec<bloodtray.files.Drive>),
     Disk(DiskEdit),
     DiskNews(DiskNews),
     Apps(AppsEdit),
@@ -127,14 +127,14 @@ priv fn files_page(s: State, mut v: ui.View<Msg>, id: str, compact: bool, width:
 }
 
 /// On the window's thread, on every turn of the loop (20 times a second), so it has to be quick.
-priv fn files_turn(mut s: State) -> Vec<Msg> needs { traylit.files.FilesSys } {
+priv fn files_turn(mut s: State) -> Vec<Msg> needs { bloodtray.files.FilesSys } {
     // The window may have another size since the map was drawn.
     if disk_is_stale(s) { [.Files(.Disk(.Resized))] } else { [] }
 }
 
 /// The app ends. Nothing in Windows was changed that would have to be put back: the workers stop by
 /// themselves, and what the sorter has moved is written down.
-priv fn files_closed(mut s: State) needs { traylit.files.FilesSys } {
+priv fn files_closed(mut s: State) needs { bloodtray.files.FilesSys } {
     s.files.disk.scan = .None
     s.files.twins.running = .None
 }

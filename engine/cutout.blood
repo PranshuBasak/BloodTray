@@ -1,4 +1,4 @@
-namespace traylit.engine
+namespace bloodtray.engine
 
 // Remove background. U-2-Net says for a small copy of the picture how much each place belongs to what
 // the picture is of, and that becomes the transparency.
@@ -14,7 +14,7 @@ priv const CUT_MEAN: [f32; 3] = [0.485, 0.456, 0.406]
 priv const CUT_SPREAD: [f32; 3] = [0.229, 0.224, 0.225]
 
 /// Makes the result of Remove background in the folder `made`.
-priv fn cut_out(job: Job, made: str, programs: Programs) needs { std.sys.Fs, traylit.vision.VisionSys } fails { std.sys.IoError, Error } {
+priv fn cut_out(job: Job, made: str, programs: Programs) needs { std.sys.Fs, bloodtray.vision.VisionSys } fails { std.sys.IoError, Error } {
     let img = open_picture(job.source)?
     let input = cutout_input(img)?
     let mask = predict(join(programs.models_dir, CUT_MODEL), programs.tools_dir, input.view_of())?
@@ -23,10 +23,10 @@ priv fn cut_out(job: Job, made: str, programs: Programs) needs { std.sys.Fs, tra
     std.sys.Fs.write(join(made, name), saved_picture(cut, "png", JPEG_QUALITY)?)?
 }
 
-priv fn predict(path: str, tools_dir: str, input: [f32]) -> Vec<f32> needs { traylit.vision.VisionSys } fails { Error } {
+priv fn predict(path: str, tools_dir: str, input: [f32]) -> Vec<f32> needs { bloodtray.vision.VisionSys } fails { Error } {
     let side = CUT_SIDE.to_u64()
     try {
-        let model = traylit.vision.open_model(path, tools_dir)?
+        let model = bloodtray.vision.open_model(path, tools_dir)?
         defer model.close()
         model.run([1, 3, side, side], input, side * side)?
     } catch {
@@ -34,7 +34,7 @@ priv fn predict(path: str, tools_dir: str, input: [f32]) -> Vec<f32> needs { tra
     }
 }
 
-priv fn model_error(e: traylit.vision.ModelError) -> Error {
+priv fn model_error(e: bloodtray.vision.ModelError) -> Error {
     match e {
         .NoRuntime => .NoRuntime,
         .BadModel | .Failed => .BadModel,

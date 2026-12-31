@@ -1,4 +1,4 @@
-namespace traylit.sound
+namespace bloodtray.sound
 
 // The files of recorded speech, in a folder of the test's own.
 
@@ -22,7 +22,7 @@ priv fn size_at(bytes: Vec<u8>, at: u64) -> u64 {
 
 test "a recording is a whole WAV file, and one that broke off is made whole" {
     provide { std.sys.Host } {
-        let dir = std.r#test.TempDir.with_prefix("traylit-take")?
+        let dir = std.r#test.TempDir.with_prefix("bloodtray-take")?
         defer std.r#test.TempDir.close_quiet(move dir)
         let path = std.path.join_in(std.path.host_flavor(), dir.path(), "a.wav")
         let take = start_file(path)?

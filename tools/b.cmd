@@ -1,5 +1,5 @@
 @echo off
-rem Runs a command in Traylit's build environment, for example: tools\b.cmd blood test
+rem Runs a command in BloodTray's build environment, for example: tools\b.cmd blood test
 rem Run tools\setup.ps1 once first.
 setlocal
 for %%i in ("%~dp0..") do set "ROOT=%%~fi"

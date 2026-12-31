@@ -1,4 +1,4 @@
-namespace traylit.app
+namespace bloodtray.app
 
 // What the pages of the area "sound" ask for, and what the worker does with it, against a stand-in for
 // Windows. Nothing here plays, records or changes anything on the PC.
@@ -22,7 +22,7 @@ priv fn sound_orders(asks: Vec<Ask>) -> Vec<SoundOrder> {
 }
 
 /// Some turns of the loop: the window's thread, the worker and its news, one after the other.
-priv fn sound_steps(mut rig: Rig, mut desk: SoundDesk, news: std.sync.Channel<SoundMsg>, turns: u64) needs { traylit.sound.SoundSys, traylit.vision.VisionSys, std.sys.Clock, std.sys.Fs } {
+priv fn sound_steps(mut rig: Rig, mut desk: SoundDesk, news: std.sync.Channel<SoundMsg>, turns: u64) needs { bloodtray.sound.SoundSys, bloodtray.vision.VisionSys, std.sys.Clock, std.sys.Fs } {
     for _ in 0..turns {
         for msg in sound_turn(mut rig.app.state) {
             deliver(mut rig, msg.clone())
@@ -45,7 +45,7 @@ test "the mixer lists programs, sets one volume, boosts it and gives the boost u
     defer std.sync.Shared.release_mutex(move room)
     let news = std.sync.Channel.new<SoundMsg>(0)
     defer std.sync.Channel.release(move news)
-    provide { std.sys.Host, traylit.vision.VisionSys, SoundPretend(room.share()) } {
+    provide { std.sys.Host, bloodtray.vision.VisionSys, SoundPretend(room.share()) } {
         let rig = sound_rig("mixer", true, 980.0, 660.0)?
         let desk = new_sound_desk()
         assert shows(rig, "Loading audio devices…")
@@ -80,7 +80,7 @@ test "a program gets a device of its own and the one of Windows again, and only 
     defer std.sync.Shared.release_mutex(move room)
     let news = std.sync.Channel.new<SoundMsg>(0)
     defer std.sync.Channel.release(move news)
-    provide { std.sys.Host, traylit.vision.VisionSys, SoundPretend(room.share()) } {
+    provide { std.sys.Host, bloodtray.vision.VisionSys, SoundPretend(room.share()) } {
         let rig = sound_rig("mixer", true, 980.0, 900.0)?
         let desk = new_sound_desk()
         sound_steps(mut rig, mut desk, news, 3)
@@ -106,7 +106,7 @@ test "a mixer whose device goes away, or that Windows refuses, says so and goes 
     defer std.sync.Shared.release_mutex(move room)
     let news = std.sync.Channel.new<SoundMsg>(0)
     defer std.sync.Channel.release(move news)
-    provide { std.sys.Host, traylit.vision.VisionSys, SoundPretend(room.share()) } {
+    provide { std.sys.Host, bloodtray.vision.VisionSys, SoundPretend(room.share()) } {
         let rig = sound_rig("mixer", true, 980.0, 660.0)?
         let desk = new_sound_desk()
         sound_steps(mut rig, mut desk, news, 3)
@@ -148,7 +148,7 @@ test "a boost of the microphone is only made when it is applied, and is remember
     defer std.sync.Shared.release_mutex(move room)
     let news = std.sync.Channel.new<SoundMsg>(0)
     defer std.sync.Channel.release(move news)
-    provide { std.sys.Host, traylit.vision.VisionSys, SoundPretend(room.share()) } {
+    provide { std.sys.Host, bloodtray.vision.VisionSys, SoundPretend(room.share()) } {
         let rig = sound_rig("microphone", true, 980.0, 660.0)?
         let desk = new_sound_desk()
         sound_steps(mut rig, mut desk, news, 3)
@@ -163,9 +163,9 @@ test "a boost of the microphone is only made when it is applied, and is remember
         sound_steps(mut rig, mut desk, news, 1)
         assert sound_in(room, { mut r => (r.input.now, (r.amplifier ?? r.input).now) }) == (7.5f32, 20.0f32)
         assert shows(rig, "Now  15.5 dB") && rig.app.state.prefs.options.lookup("microphone.trim.mic-1").is_some()
-        // Beyond Windows it is Traylit's, and is kept for this microphone.
+        // Beyond Windows it is BloodTray's, and is kept for this microphone.
         deliver(mut rig, .Sound(.Microphone(.Draft("45"))))
-        assert drawn_all(rig).contains("Extra gain only affects listening in Traylit.")
+        assert drawn_all(rig).contains("Extra gain only affects listening in BloodTray.")
         activate(mut rig, "Apply")
         sound_steps(mut rig, mut desk, news, 1)
         assert rig.app.state.prefs.options.lookup("microphone.extra.mic-1") == .Some("15") && shows(rig, "Now  45 dB")
@@ -189,7 +189,7 @@ test "the user hears the microphone until it is stopped, muted or out of sight" 
     defer std.sync.Shared.release_mutex(move room)
     let news = std.sync.Channel.new<SoundMsg>(0)
     defer std.sync.Channel.release(move news)
-    provide { std.sys.Host, traylit.vision.VisionSys, SoundPretend(room.share()) } {
+    provide { std.sys.Host, bloodtray.vision.VisionSys, SoundPretend(room.share()) } {
         for way in 0u64..5 {
             let rig = sound_rig("microphone", true, 980.0, 660.0)?
             let desk = new_sound_desk()
@@ -230,18 +230,18 @@ test "the user hears the microphone until it is stopped, muted or out of sight" 
     }
 }
 
-test "listening begins quietly when Traylit makes the microphone louder than Windows can" {
+test "listening begins quietly when BloodTray makes the microphone louder than Windows can" {
     let room = new_sound_room()
     defer std.sync.Shared.release_mutex(move room)
     let news = std.sync.Channel.new<SoundMsg>(0)
     defer std.sync.Channel.release(move news)
-    provide { std.sys.Host, traylit.vision.VisionSys, SoundPretend(room.share()) } {
+    provide { std.sys.Host, bloodtray.vision.VisionSys, SoundPretend(room.share()) } {
         let rig = sound_rig("microphone", true, 980.0, 660.0)?
         rig.app.state.prefs.options.insert("microphone.extra.mic-1", "24")
         let desk = new_sound_desk()
         sound_steps(mut rig, mut desk, news, 3)
         activate(mut rig, "Listen")
-        assert shows(rig, "Traylit +24 dB  ·  Start at low volume")
+        assert shows(rig, "BloodTray +24 dB  ·  Start at low volume")
         activate(mut rig, "Listen to myself")
         sound_steps(mut rig, mut desk, news, 1)
         assert sound_in(room, { mut r => (r.lines[0].numbers[1], r.lines[0].numbers[2]) }) == (5.0f32, 24.0f32)
@@ -253,7 +253,7 @@ test "the voice changer goes on while other pages show, follows its sliders and 
     defer std.sync.Shared.release_mutex(move room)
     let news = std.sync.Channel.new<SoundMsg>(0)
     defer std.sync.Channel.release(move news)
-    provide { std.sys.Host, traylit.vision.VisionSys, SoundPretend(room.share()) } {
+    provide { std.sys.Host, bloodtray.vision.VisionSys, SoundPretend(room.share()) } {
         let rig = sound_rig("voice", true, 980.0, 900.0)?
         let desk = new_sound_desk()
         sound_steps(mut rig, mut desk, news, 2)
@@ -296,11 +296,11 @@ test "the voice changer goes on while other pages show, follows its sliders and 
 }
 
 /// So many blocks of 10 ms for the last line, worked on as the thread for the sound does.
-priv fn sound_feed(room: std.sync.Shared<std.sync.Mutex<SoundRoom>>, mut studio: traylit.sound.Studio, blocks: u64, level: f32) needs { traylit.sound.SoundSys, std.sys.Clock } {
+priv fn sound_feed(room: std.sync.Shared<std.sync.Mutex<SoundRoom>>, mut studio: bloodtray.sound.Studio, blocks: u64, level: f32) needs { bloodtray.sound.SoundSys, std.sys.Clock } {
     sound_in(room, { mut r =>
         let last = r.lines.len() - 1
         for _ in 0..blocks {
-            r.lines[last].blocks.push(Vec.filled<f32>(2 * traylit.sound.BLOCK, level))
+            r.lines[last].blocks.push(Vec.filled<f32>(2 * bloodtray.sound.BLOCK, level))
         }
     })
     while studio.turn() > 0 {}
@@ -311,13 +311,13 @@ test "speech is recorded into a file of its own, also while another page shows" 
     defer std.sync.Shared.release_mutex(move room)
     let news = std.sync.Channel.new<SoundMsg>(0)
     defer std.sync.Channel.release(move news)
-    provide { std.sys.Host, traylit.vision.VisionSys, SoundPretend(room.share()) } {
-        let dir = std.r#test.TempDir.with_prefix("traylit-voice")?
+    provide { std.sys.Host, bloodtray.vision.VisionSys, SoundPretend(room.share()) } {
+        let dir = std.r#test.TempDir.with_prefix("bloodtray-voice")?
         defer std.r#test.TempDir.close_quiet(move dir)
         let rig = sound_rig("narration", true, 980.0, 900.0)?
         rig.app.state.prefs.folder = dir.path().clone()
         let desk = new_sound_desk()
-        let studio = traylit.sound.new_studio()
+        let studio = bloodtray.sound.new_studio()
         sound_steps(mut rig, mut desk, news, 2)
         assert sound_in(room, { mut r => (r.lines.len(), r.lines[0].source.clone(), r.lines[0].target.is_empty()) }) == (1u64, "mic-1", true)
         sound_feed(room, mut studio, 5, 0.1)
@@ -336,8 +336,8 @@ test "speech is recorded into a file of its own, also while another page shows" 
         activate(mut rig, "Stop · 0:01")
         sound_steps(mut rig, mut desk, news, 1)
         let .Some(entry) = rig.app.state.sound.narration.last.clone() else { fail std.Malformed { at: 0 } }
-        assert entry.name.starts_with("Traylit Voice 20") && entry.path == inside(inside(dir.path(), "Voice"), entry.name)
-        assert entry.size == 44 + 120 * 960 && traylit.engine.unchanged(dir.path(), entry)
+        assert entry.name.starts_with("BloodTray Voice 20") && entry.path == inside(inside(dir.path(), "Voice"), entry.name)
+        assert entry.size == 44 + 120 * 960 && bloodtray.engine.unchanged(dir.path(), entry)
         assert std.sys.Fs.list(dir.path())?.len() == 1 && shows(rig, entry.name)
         activate(mut rig, "Play")
         activate(mut rig, "Show in folder")
@@ -360,13 +360,13 @@ test "a recording is saved when the microphone goes away, when the app ends, and
         defer std.sync.Shared.release_mutex(move room)
         let news = std.sync.Channel.new<SoundMsg>(0)
         defer std.sync.Channel.release(move news)
-        provide { std.sys.Host, traylit.vision.VisionSys, SoundPretend(room.share()) } {
-            let dir = std.r#test.TempDir.with_prefix("traylit-voice")?
+        provide { std.sys.Host, bloodtray.vision.VisionSys, SoundPretend(room.share()) } {
+            let dir = std.r#test.TempDir.with_prefix("bloodtray-voice")?
             defer std.r#test.TempDir.close_quiet(move dir)
             let rig = sound_rig("narration", true, 980.0, 900.0)?
             rig.app.state.prefs.folder = dir.path().clone()
             let desk = new_sound_desk()
-            let studio = traylit.sound.new_studio()
+            let studio = bloodtray.sound.new_studio()
             sound_steps(mut rig, mut desk, news, 2)
             activate(mut rig, "Record")
             sound_steps(mut rig, mut desk, news, 1)
@@ -397,11 +397,11 @@ test "a recording is saved when the microphone goes away, when the app ends, and
 
 test "only what a recording left is taken for one" {
     provide { std.sys.Host } {
-        let dir = std.r#test.TempDir.with_prefix("traylit-voice")?
+        let dir = std.r#test.TempDir.with_prefix("bloodtray-voice")?
         defer std.r#test.TempDir.close_quiet(move dir)
-        let other = inside(dir.path(), ".traylit-voice-7")
+        let other = inside(dir.path(), ".bloodtray-voice-7")
         std.sys.Fs.make_dir_all(other)?
-        std.sys.Fs.write(inside(other, "Traylit Voice 1.wav"), Vec.filled<u8>(100, 0))?
+        std.sys.Fs.write(inside(other, "BloodTray Voice 1.wav"), Vec.filled<u8>(100, 0))?
         std.sys.Fs.write(inside(other, "notes.txt"), [1u8])?
         assert !mend_narrations(dir.path()) && std.sys.Fs.list(other)?.len() == 2
         assert !mend_narrations("") && !mend_narrations(inside(dir.path(), "nowhere"))
@@ -413,8 +413,8 @@ test "a recording that cannot be written says so, and what the drive was too slo
     defer std.sync.Shared.release_mutex(move room)
     let news = std.sync.Channel.new<SoundMsg>(0)
     defer std.sync.Channel.release(move news)
-    provide { std.sys.Host, traylit.vision.VisionSys, SoundPretend(room.share()) } {
-        let dir = std.r#test.TempDir.with_prefix("traylit-voice")?
+    provide { std.sys.Host, bloodtray.vision.VisionSys, SoundPretend(room.share()) } {
+        let dir = std.r#test.TempDir.with_prefix("bloodtray-voice")?
         defer std.r#test.TempDir.close_quiet(move dir)
         let rig = sound_rig("narration", true, 980.0, 900.0)?
         // The output folder is a file.
@@ -422,7 +422,7 @@ test "a recording that cannot be written says so, and what the drive was too slo
         std.sys.Fs.write(file, [1u8])?
         rig.app.state.prefs.folder = file
         let desk = new_sound_desk()
-        let studio = traylit.sound.new_studio()
+        let studio = bloodtray.sound.new_studio()
         sound_steps(mut rig, mut desk, news, 2)
         activate(mut rig, "Record")
         sound_steps(mut rig, mut desk, news, 1)
@@ -451,12 +451,12 @@ test "a gain is chosen after five seconds of speech, and a bad one is not" {
     defer std.sync.Shared.release_mutex(move room)
     let news = std.sync.Channel.new<SoundMsg>(0)
     defer std.sync.Channel.release(move news)
-    provide { std.sys.Host, traylit.vision.VisionSys, SoundPretend(room.share()) } {
+    provide { std.sys.Host, bloodtray.vision.VisionSys, SoundPretend(room.share()) } {
         let rig = sound_rig("narration", true, 980.0, 900.0)?
         rig.app.state.prefs.options.insert("narration.denoise", "false")
         rig.app.state.prefs.options.insert("narration.lowcut", "false")
         let desk = new_sound_desk()
-        let studio = traylit.sound.new_studio()
+        let studio = bloodtray.sound.new_studio()
         sound_steps(mut rig, mut desk, news, 2)
         assert !rig.app.state.sound.narration.hush
         activate(mut rig, "Auto-tune")
@@ -483,7 +483,7 @@ test "without a microphone, and with one that Windows keeps to itself, the pages
     defer std.sync.Shared.release_mutex(move room)
     let news = std.sync.Channel.new<SoundMsg>(0)
     defer std.sync.Channel.release(move news)
-    provide { std.sys.Host, traylit.vision.VisionSys, SoundPretend(room.share()) } {
+    provide { std.sys.Host, bloodtray.vision.VisionSys, SoundPretend(room.share()) } {
         sound_in(room, { mut r => r.breaks = 0x80070005u32.to_i32() })
         let rig = sound_rig("narration", true, 980.0, 660.0)?
         let desk = new_sound_desk()
@@ -506,7 +506,7 @@ test "a page that is pictured asks nothing of Windows" {
     let room = new_sound_room()
     defer std.sync.Shared.release_mutex(move room)
     provide { std.sys.Host, SoundPretend(room.share()) } {
-        for id in traylit.core.SOUND_PORTED {
+        for id in bloodtray.core.SOUND_PORTED {
             let rig = sound_rig(id, true, 980.0, 660.0)?
             sound_pictured(mut rig.app.state)
             let _ = taken(mut rig)
@@ -531,7 +531,7 @@ priv fn wait_for_sound_lines(room: std.sync.Shared<std.sync.Mutex<SoundRoom>>, c
 test "the worker ends what goes on when the app quits, within a second" {
     let room = new_sound_room()
     defer std.sync.Shared.release_mutex(move room)
-    provide { std.sys.Host, std.tasks.PoolTasks, traylit.vision.VisionSys, SoundPretend(room.share()) } {
+    provide { std.sys.Host, std.tasks.PoolTasks, bloodtray.vision.VisionSys, SoundPretend(room.share()) } {
         let todo = std.sync.Channel.new<SoundOrder>(0)
         let news = std.sync.Channel.new<SoundMsg>(0)
         let quit: std.sync.Shared<std.sync.Atomic<u64>> = std.sync.Shared.new_atomic<u64>(0)
@@ -540,7 +540,7 @@ test "the worker ends what goes on when the app quits, within a second" {
         let _ = todo.try_send(.Listen { mic: "mic-1", output: "out-1", percent: 10, gain: 0.0, hush: false })
         let took: u64 = 0
         scope {
-            let worker = fork { sound_work(todo, news, traylit.engine.Programs {}, quit) }
+            let worker = fork { sound_work(todo, news, bloodtray.engine.Programs {}, quit) }
             wait_for_sound_lines(room, 3)
             assert sound_in(room, { mut r => r.lines.len() }) == 3
             let begun = std.sys.Clock.now()

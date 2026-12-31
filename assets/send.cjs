@@ -1,6 +1,6 @@
 'use strict';
 // Sends one file through a relay that hands it on to whoever opens the link first, and keeps nothing.
-// An open stdin belongs to Traylit: when Traylit goes, however it goes, so does this.
+// An open stdin belongs to BloodTray: when BloodTray goes, however it goes, so does this.
 const fs = require('node:fs');
 const http = require('node:http');
 const https = require('node:https');

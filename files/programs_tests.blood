@@ -1,4 +1,4 @@
-namespace traylit.files
+namespace bloodtray.files
 
 /// Notes what it is asked to open and opens nothing.
 pub layer Launcher.Notes(move notes: std.sync.Shared<std.sync.Mutex<Vec<str>>>): Launcher {
@@ -64,7 +64,7 @@ test "the folder of a program is the one it names, or that of its icon or uninst
 
 test "only an uninstaller in the program's own folder is started, and only one that Windows lists" {
     provide { std.sys.Host, FilesSys } {
-        let temp = std.r#test.TempDir.with_prefix("traylit-removal")?
+        let temp = std.r#test.TempDir.with_prefix("bloodtray-removal")?
         defer std.r#test.TempDir.close_quiet(move temp)
         let root = resolve(std.r#test.TempDir.path(temp))
         let p = made_up(root)
@@ -116,7 +116,7 @@ test "a path belongs to the program with the nearest folder, and to none if two 
 
 test "leftovers are folders with exactly the name of a program that is gone" {
     provide { std.sys.Host, FilesSys } {
-        let temp = std.r#test.TempDir.with_prefix("traylit-leftovers")?
+        let temp = std.r#test.TempDir.with_prefix("bloodtray-leftovers")?
         defer std.r#test.TempDir.close_quiet(move temp)
         let root = resolve(std.r#test.TempDir.path(temp))
         let p = made_up(root)

@@ -1,4 +1,4 @@
-namespace traylit.core
+namespace bloodtray.core
 
 /// A stopwatch and a countdown in one. The caller passes in readings of a monotonic clock in
 /// nanoseconds, so nothing here reads the time itself.

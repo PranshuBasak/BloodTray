@@ -1,4 +1,4 @@
-namespace traylit.link
+namespace bloodtray.link
 
 // One session with one phone: the server for it, and what goes on beside it for as long as it lasts.
 
@@ -32,12 +32,12 @@ pub struct Screen {
     pub main: bool = false,
 }
 
-/// Where Traylit finds what a session needs.
+/// Where BloodTray finds what a session needs.
 pub struct Tools {
     /// The program Node.js, and the folder with the scripts and pages.
     pub node: str,
     pub scripts: str,
-    /// The environment of Traylit, each `NAME=value`.
+    /// The environment of BloodTray, each `NAME=value`.
     pub env: Vec<str> = [],
 }
 

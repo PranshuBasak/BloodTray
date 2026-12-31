@@ -1,38 +1,38 @@
-namespace traylit.app
+namespace bloodtray.app
 
 // Made-up devices and programs for pictures of these pages, and for their tests. A picture shows nothing of
 // the PC it is taken on, and nothing on it is opened.
 
-priv fn sound_demo_device(id: str, name: str) -> traylit.sound.Device {
-    traylit.sound.Device { id: id.clone(), name: name.clone() }
+priv fn sound_demo_device(id: str, name: str) -> bloodtray.sound.Device {
+    bloodtray.sound.Device { id: id.clone(), name: name.clone() }
 }
 
-priv fn sound_demo_outputs() -> Vec<traylit.sound.Device> {
+priv fn sound_demo_outputs() -> Vec<bloodtray.sound.Device> {
     [sound_demo_device("out-1", "Speakers (High Definition Audio Device)"), sound_demo_device("out-2", "Headphones (USB Audio)"), sound_demo_device("out-3", "CABLE Input (VB-Audio Virtual Cable)")]
 }
 
-priv fn sound_demo_inputs() -> Vec<traylit.sound.Device> {
+priv fn sound_demo_inputs() -> Vec<bloodtray.sound.Device> {
     [sound_demo_device("mic-1", "Microphone (High Definition Audio Device)"), sound_demo_device("mic-2", "Headset (USB Audio)")]
 }
 
-priv fn mixer_demo() -> traylit.sound.MixerView {
-    let rows: Vec<traylit.sound.Row> = [
-        traylit.sound.Row { pid: 9420, name: "browser", level: 90, muted: true },
-        traylit.sound.Row { pid: 8132, name: "chat", level: 80, active: true, boostable: true, route: "out-2" },
-        traylit.sound.Row { pid: 1284, name: "music", level: 145, active: true, boostable: true },
-        traylit.sound.Row { pid: 0, name: "", level: 100 },
+priv fn mixer_demo() -> bloodtray.sound.MixerView {
+    let rows: Vec<bloodtray.sound.Row> = [
+        bloodtray.sound.Row { pid: 9420, name: "browser", level: 90, muted: true },
+        bloodtray.sound.Row { pid: 8132, name: "chat", level: 80, active: true, boostable: true, route: "out-2" },
+        bloodtray.sound.Row { pid: 1284, name: "music", level: 145, active: true, boostable: true },
+        bloodtray.sound.Row { pid: 0, name: "", level: 100 },
     ]
-    traylit.sound.MixerView { id: "out-1", devices: sound_demo_outputs(), rows }
+    bloodtray.sound.MixerView { id: "out-1", devices: sound_demo_outputs(), rows }
 }
 
-priv fn microphone_demo() -> traylit.sound.MicView {
-    traylit.sound.MicView {
+priv fn microphone_demo() -> bloodtray.sound.MicView {
+    bloodtray.sound.MicView {
         id: "mic-1",
         devices: sound_demo_inputs(),
         outputs: sound_demo_outputs(),
         level: 100,
-        input: .Some(traylit.sound.Range { least: -34.5, most: 12.0, step: 1.5, now: 12.0 }),
-        amplifier: .Some(traylit.sound.Range { least: 0.0, most: 30.0, step: 10.0, now: 10.0 }),
+        input: .Some(bloodtray.sound.Range { least: -34.5, most: 12.0, step: 1.5, now: 12.0 }),
+        amplifier: .Some(bloodtray.sound.Range { least: 0.0, most: 30.0, step: 10.0, now: 10.0 }),
     }
 }
 

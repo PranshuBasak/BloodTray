@@ -1,4 +1,4 @@
-namespace traylit.app
+namespace bloodtray.app
 
 // The areas that have pages, a worker and a package of their own. This file only passes things on.
 
@@ -14,22 +14,22 @@ priv enum Area {
 
 /// The area of the tool `id`, if it is a tool of one and works.
 priv fn area_of(id: str) -> Option<Area> {
-    if traylit.core.in_online(id) {
+    if bloodtray.core.in_online(id) {
         return .Some(.Online)
     }
-    if traylit.core.in_files(id) {
+    if bloodtray.core.in_files(id) {
         return .Some(.Files)
     }
-    if traylit.core.in_desk(id) {
+    if bloodtray.core.in_desk(id) {
         return .Some(.Desk)
     }
-    if traylit.core.in_record(id) {
+    if bloodtray.core.in_record(id) {
         return .Some(.Record)
     }
-    if traylit.core.in_sound(id) {
+    if bloodtray.core.in_sound(id) {
         return .Some(.Sound)
     }
-    if traylit.core.in_link(id) {
+    if bloodtray.core.in_link(id) {
         return .Some(.Link)
     }
     .None

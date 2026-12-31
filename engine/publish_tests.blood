@@ -1,4 +1,4 @@
-namespace traylit.engine
+namespace bloodtray.engine
 
 /// The path of `rel` inside `dir`, written the way this system writes paths.
 priv fn inside(dir: str, rel: str) -> str {
@@ -110,8 +110,8 @@ priv layer NoNameFree: std.sys.Fs needs { std.sys.Fs } {
 }
 
 test "publishing the same name again numbers it and leaves the earlier results alone" {
-    provide { std.sys.Host, traylit.vision.VisionSys } {
-        let temp = std.r#test.TempDir.with_prefix("traylit-publish")?
+    provide { std.sys.Host, bloodtray.vision.VisionSys } {
+        let temp = std.r#test.TempDir.with_prefix("bloodtray-publish")?
         defer std.r#test.TempDir.close_quiet(move temp)
         let root = std.r#test.TempDir.path(temp)
         let out = inside(root, "out")
@@ -132,11 +132,11 @@ test "publishing the same name again numbers it and leaves the earlier results a
 }
 
 test "publishing creates the folders that are missing" {
-    provide { std.sys.Host, traylit.vision.VisionSys } {
-        let temp = std.r#test.TempDir.with_prefix("traylit-publish")?
+    provide { std.sys.Host, bloodtray.vision.VisionSys } {
+        let temp = std.r#test.TempDir.with_prefix("bloodtray-publish")?
         defer std.r#test.TempDir.close_quiet(move temp)
         let root = std.r#test.TempDir.path(temp)
-        let out = inside(inside(root, "Traylit"), "Audio")
+        let out = inside(inside(root, "BloodTray"), "Audio")
         let result = publish(make_source(root, "job", "a.mp3", "one")?, out)?
         assert result == inside(out, "a.mp3")
         check_holds(result, "one")?
@@ -144,8 +144,8 @@ test "publishing creates the folders that are missing" {
 }
 
 test "a folder that is really a file is refused and the source stays" {
-    provide { std.sys.Host, traylit.vision.VisionSys } {
-        let temp = std.r#test.TempDir.with_prefix("traylit-publish")?
+    provide { std.sys.Host, bloodtray.vision.VisionSys } {
+        let temp = std.r#test.TempDir.with_prefix("bloodtray-publish")?
         defer std.r#test.TempDir.close_quiet(move temp)
         let root = std.r#test.TempDir.path(temp)
         let source = make_source(root, "job", "a.mp3", "one")?
@@ -159,8 +159,8 @@ test "a folder that is really a file is refused and the source stays" {
 }
 
 test "a source that is gone is refused and nothing is left in the folder" {
-    provide { std.sys.Host, traylit.vision.VisionSys } {
-        let temp = std.r#test.TempDir.with_prefix("traylit-publish")?
+    provide { std.sys.Host, bloodtray.vision.VisionSys } {
+        let temp = std.r#test.TempDir.with_prefix("bloodtray-publish")?
         defer std.r#test.TempDir.close_quiet(move temp)
         let root = std.r#test.TempDir.path(temp)
         let out = inside(root, "out")
@@ -182,8 +182,8 @@ priv fn check_numbering(root: str, name: str, numbered: str) needs { std.sys.Fs 
 }
 
 test "the number goes before the last extension, whatever the name looks like" {
-    provide { std.sys.Host, traylit.vision.VisionSys } {
-        let temp = std.r#test.TempDir.with_prefix("traylit-publish")?
+    provide { std.sys.Host, bloodtray.vision.VisionSys } {
+        let temp = std.r#test.TempDir.with_prefix("bloodtray-publish")?
         defer std.r#test.TempDir.close_quiet(move temp)
         let root = std.r#test.TempDir.path(temp)
         check_numbering(root, "a.b.mp3", "a.b (2).mp3")?
@@ -195,8 +195,8 @@ test "the number goes before the last extension, whatever the name looks like" {
 }
 
 test "a name another program takes first is left to it" {
-    provide { std.sys.Host, traylit.vision.VisionSys } {
-        let temp = std.r#test.TempDir.with_prefix("traylit-publish")?
+    provide { std.sys.Host, bloodtray.vision.VisionSys } {
+        let temp = std.r#test.TempDir.with_prefix("bloodtray-publish")?
         defer std.r#test.TempDir.close_quiet(move temp)
         let root = std.r#test.TempDir.path(temp)
         let out = inside(root, "out")
@@ -209,8 +209,8 @@ test "a name another program takes first is left to it" {
 }
 
 test "without hard links the result is copied and no other file is left" {
-    provide { std.sys.Host, traylit.vision.VisionSys } {
-        let temp = std.r#test.TempDir.with_prefix("traylit-publish")?
+    provide { std.sys.Host, bloodtray.vision.VisionSys } {
+        let temp = std.r#test.TempDir.with_prefix("bloodtray-publish")?
         defer std.r#test.TempDir.close_quiet(move temp)
         let root = std.r#test.TempDir.path(temp)
         let out = inside(root, "out")
@@ -230,8 +230,8 @@ test "without hard links the result is copied and no other file is left" {
 }
 
 test "without hard links a name another program takes first is left to it" {
-    provide { std.sys.Host, traylit.vision.VisionSys } {
-        let temp = std.r#test.TempDir.with_prefix("traylit-publish")?
+    provide { std.sys.Host, bloodtray.vision.VisionSys } {
+        let temp = std.r#test.TempDir.with_prefix("bloodtray-publish")?
         defer std.r#test.TempDir.close_quiet(move temp)
         let root = std.r#test.TempDir.path(temp)
         let out = inside(root, "out")
@@ -245,8 +245,8 @@ test "without hard links a name another program takes first is left to it" {
 }
 
 test "a copy refused for any other reason does not move on to the next name" {
-    provide { std.sys.Host, traylit.vision.VisionSys } {
-        let temp = std.r#test.TempDir.with_prefix("traylit-publish")?
+    provide { std.sys.Host, bloodtray.vision.VisionSys } {
+        let temp = std.r#test.TempDir.with_prefix("bloodtray-publish")?
         defer std.r#test.TempDir.close_quiet(move temp)
         let root = std.r#test.TempDir.path(temp)
         let out = inside(root, "out")
@@ -270,8 +270,8 @@ priv fn is_read_only(path: str) -> bool needs { std.sys.Fs } fails { std.sys.IoE
 }
 
 test "without hard links the copy is flushed to the disk" {
-    provide { std.sys.Host, traylit.vision.VisionSys } {
-        let temp = std.r#test.TempDir.with_prefix("traylit-publish")?
+    provide { std.sys.Host, bloodtray.vision.VisionSys } {
+        let temp = std.r#test.TempDir.with_prefix("bloodtray-publish")?
         defer std.r#test.TempDir.close_quiet(move temp)
         let root = std.r#test.TempDir.path(temp)
         let out = inside(root, "out")
@@ -284,8 +284,8 @@ test "without hard links the copy is flushed to the disk" {
 }
 
 test "a copy that cannot be flushed is refused and removed" {
-    provide { std.sys.Host, traylit.vision.VisionSys } {
-        let temp = std.r#test.TempDir.with_prefix("traylit-publish")?
+    provide { std.sys.Host, bloodtray.vision.VisionSys } {
+        let temp = std.r#test.TempDir.with_prefix("bloodtray-publish")?
         defer std.r#test.TempDir.close_quiet(move temp)
         let root = std.r#test.TempDir.path(temp)
         let out = inside(root, "out")
@@ -298,8 +298,8 @@ test "a copy that cannot be flushed is refused and removed" {
 }
 
 test "a read-only source is copied, and the result is read-only like it" {
-    provide { std.sys.Host, traylit.vision.VisionSys } {
-        let temp = std.r#test.TempDir.with_prefix("traylit-publish")?
+    provide { std.sys.Host, bloodtray.vision.VisionSys } {
+        let temp = std.r#test.TempDir.with_prefix("bloodtray-publish")?
         defer std.r#test.TempDir.close_quiet(move temp)
         let root = std.r#test.TempDir.path(temp)
         let out = inside(root, "out")
@@ -315,8 +315,8 @@ test "a read-only source is copied, and the result is read-only like it" {
 }
 
 test "a read-only source whose copy cannot be flushed leaves nothing" {
-    provide { std.sys.Host, traylit.vision.VisionSys } {
-        let temp = std.r#test.TempDir.with_prefix("traylit-publish")?
+    provide { std.sys.Host, bloodtray.vision.VisionSys } {
+        let temp = std.r#test.TempDir.with_prefix("bloodtray-publish")?
         defer std.r#test.TempDir.close_quiet(move temp)
         let root = std.r#test.TempDir.path(temp)
         let out = inside(root, "out")
@@ -329,8 +329,8 @@ test "a read-only source whose copy cannot be flushed leaves nothing" {
 }
 
 test "the last number is 9999" {
-    provide { std.sys.Host, traylit.vision.VisionSys } {
-        let temp = std.r#test.TempDir.with_prefix("traylit-publish")?
+    provide { std.sys.Host, bloodtray.vision.VisionSys } {
+        let temp = std.r#test.TempDir.with_prefix("bloodtray-publish")?
         defer std.r#test.TempDir.close_quiet(move temp)
         let root = std.r#test.TempDir.path(temp)
         let out = inside(root, "out")
@@ -371,8 +371,8 @@ priv fn check_two_at_once(one: str, two: str, out: str) needs { std.sys.Fs, std.
 }
 
 test "two tasks publishing one name at once both keep their file" {
-    provide { std.sys.Host, std.tasks.PoolTasks, traylit.vision.VisionSys } {
-        let temp = std.r#test.TempDir.with_prefix("traylit-publish")?
+    provide { std.sys.Host, std.tasks.PoolTasks, bloodtray.vision.VisionSys } {
+        let temp = std.r#test.TempDir.with_prefix("bloodtray-publish")?
         defer std.r#test.TempDir.close_quiet(move temp)
         let root = std.r#test.TempDir.path(temp)
         let one = make_source(root, "job1", "a.mp3", big("one "))?
@@ -403,12 +403,12 @@ test "a result's name says which subfolder it belongs in" {
 }
 
 test "clips, recordings and voice notes are told by how the name starts" {
-    check_folder("Clips", ["Traylit Clip 1.mp4", "QUANT Clip 1.mp4", "Quiver Clip 1.mkv", "Vectra Clip 1.mov", "Vectra-Clip-1.webm", "Traylit Clip 1.avi"])
-    check_folder("Recordings", ["Traylit Recording 1.mp4", "QUANT Recording 1.mp4", "Quiver Recording 1.mkv", "Vectra Recording 1.mov", "Vectra-Recording-1.webm"])
-    check_folder("Voice", ["Traylit Voice 1.wav", "QUANT Voice 1.wav"])
+    check_folder("Clips", ["BloodTray Clip 1.mp4", "QUANT Clip 1.mp4", "Quiver Clip 1.mkv", "Vectra Clip 1.mov", "Vectra-Clip-1.webm", "BloodTray Clip 1.avi"])
+    check_folder("Recordings", ["BloodTray Recording 1.mp4", "QUANT Recording 1.mp4", "Quiver Recording 1.mkv", "Vectra Recording 1.mov", "Vectra-Recording-1.webm"])
+    check_folder("Voice", ["BloodTray Voice 1.wav", "QUANT Voice 1.wav"])
     // Only those spellings, and only for the kind of file that each of them is.
-    check_folder("Videos", ["my QUANT Clip 1.mp4", "Traylit-Clip-1.mp4", "quant clip 1.mp4", "Traylit Voice 1.mp4", "Traylit Clip 1.gif", "Traylit Clip 1.m4v"])
-    check_folder("Audio", ["Quiver Voice 1.wav", "Vectra Voice 1.wav", "Traylit Voice 1.mp3", "Traylit Clip 1.wav"])
+    check_folder("Videos", ["my QUANT Clip 1.mp4", "BloodTray-Clip-1.mp4", "quant clip 1.mp4", "BloodTray Voice 1.mp4", "BloodTray Clip 1.gif", "BloodTray Clip 1.m4v"])
+    check_folder("Audio", ["Quiver Voice 1.wav", "Vectra Voice 1.wav", "BloodTray Voice 1.mp3", "BloodTray Clip 1.wav"])
 }
 
 test "a name that is only an ending goes where the original put it" {
@@ -423,6 +423,6 @@ test "the case of the extension does not matter" {
     check_folder("Audio", ["x.MP3"])
     check_folder("Images", ["x.JPEG", "x.PNG"])
     check_folder("Documents", ["x.PDF", "x.Srt"])
-    check_folder("Clips", ["Traylit Clip 1.MP4"])
+    check_folder("Clips", ["BloodTray Clip 1.MP4"])
     check_folder("Voice", ["QUANT Voice 1.WAV"])
 }

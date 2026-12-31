@@ -1,4 +1,4 @@
-namespace traylit.app
+namespace bloodtray.app
 
 // The text area: its editing on its own, and then drawn and driven through `ui.Scene`.
 

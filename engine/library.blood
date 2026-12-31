@@ -1,4 +1,4 @@
-namespace traylit.engine
+namespace bloodtray.engine
 
 // The library: the results there are in the output folder, and what can be done with them.
 
@@ -159,7 +159,7 @@ priv fn is_reserved(name: str) -> bool {
 }
 
 /// Gives the file `entry` the name that was typed, and returns where it is now. Nothing is replaced.
-pub fn rename_entry(folder: str, entry: Entry, typed: str) -> str needs { std.sys.Fs, traylit.vision.VisionSys } fails { Error } {
+pub fn rename_entry(folder: str, entry: Entry, typed: str) -> str needs { std.sys.Fs, bloodtray.vision.VisionSys } fails { Error } {
     let .Some(name) = check_name(typed, split_extension(entry.name).1) else { fail .InvalidName }
     if !unchanged(folder, entry) {
         fail .FileChanged
@@ -168,7 +168,7 @@ pub fn rename_entry(folder: str, entry: Entry, typed: str) -> str needs { std.sy
     if target == entry.path {
         return target
     }
-    match traylit.vision.move_file(entry.path, target) {
+    match bloodtray.vision.move_file(entry.path, target) {
         .Moved => target,
         .Taken => fail .NameTaken,
         .Failed => fail .CannotMove,
@@ -176,23 +176,23 @@ pub fn rename_entry(folder: str, entry: Entry, typed: str) -> str needs { std.sy
 }
 
 /// Moves the file `entry` to the Recycle Bin.
-pub fn recycle_entry(folder: str, entry: Entry) needs { std.sys.Fs, traylit.vision.VisionSys } fails { Error } {
+pub fn recycle_entry(folder: str, entry: Entry) needs { std.sys.Fs, bloodtray.vision.VisionSys } fails { Error } {
     if !unchanged(folder, entry) {
         fail .FileChanged
     }
-    if !traylit.vision.trash(entry.path) {
+    if !bloodtray.vision.trash(entry.path) {
         fail .CannotRecycle
     }
 }
 
 /// Copies the file `source` into `folder` under its own name, or with a number if that is taken, and
 /// returns where the copy is. The copy has its name only once it is whole.
-priv fn copy_out(source: str, folder: str, cancel: std.sync.Shared<std.sync.Atomic<u64>>) -> str needs { std.sys.Fs, traylit.vision.VisionSys } fails { Error } {
+priv fn copy_out(source: str, folder: str, cancel: std.sync.Shared<std.sync.Atomic<u64>>) -> str needs { std.sys.Fs, bloodtray.vision.VisionSys } fails { Error } {
     if !is_local_file(source) {
         fail .MissingFile
     }
     let (_, random) = std.sys.Fs.temp_seed(folder)
-    let part = join(folder, ".traylit-${random % 1_000_000_000}.part")
+    let part = join(folder, ".bloodtray-${random % 1_000_000_000}.part")
     let copied = try copy_bytes(source, part, cancel)
     if copied is .Err(e) {
         drop_file(part)
@@ -202,7 +202,7 @@ priv fn copy_out(source: str, folder: str, cancel: std.sync.Shared<std.sync.Atom
     for number in 1..=MAX_SAME_NAME {
         let mark = if number == 1 { "" } else { " ($number)" }
         let target = join(folder, "$stem$mark$extension")
-        match traylit.vision.move_file(part, target) {
+        match bloodtray.vision.move_file(part, target) {
             .Moved => return target,
             .Taken => {}
             .Failed => {
@@ -262,7 +262,7 @@ pub fn small_picture(entry: Entry, folder: str, programs: Programs, cancel: std.
         return .None
     }
     if entry.kind == .Image && read_small(entry.path) is .Some(img) {
-        if (try traylit.pictures.save(img, "jpg", 85)).ok() is .Some(bytes) {
+        if (try bloodtray.pictures.save(img, "jpg", 85)).ok() is .Some(bytes) {
             // Without it, it is made again the next time.
             let _ = (try std.sys.Fs.write(kept, bytes)).is_ok()
         }
@@ -305,7 +305,7 @@ priv fn thumb_name(entry: Entry) -> str {
 /// The picture at `path`, no larger than a small one is, if it can be read.
 priv fn read_small(path: str) -> Option<image.Image> needs { std.sys.Fs } {
     let .Some(bytes) = (try std.sys.Fs.read(path)).ok() else { return .None }
-    let .Some(img) = (try traylit.pictures.read(bytes.view_of(), traylit.pictures.MAX_PIXELS)).ok() else { return .None }
+    let .Some(img) = (try bloodtray.pictures.read(bytes.view_of(), bloodtray.pictures.MAX_PIXELS)).ok() else { return .None }
     let part = std.f64.min(THUMB_W.to_f64() / img.w.to_f64(), THUMB_H.to_f64() / img.h.to_f64())
     if part >= 1.0 {
         return .Some(img)

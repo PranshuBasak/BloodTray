@@ -1,4 +1,4 @@
-namespace traylit.app
+namespace bloodtray.app
 
 // The page of the colours of the displays.
 
@@ -20,7 +20,7 @@ priv fn draw_desk_patches(mut v: ui.View<Msg>, width: f32) {
     }
 }
 
-priv fn desk_screen_name(at: u64, m: traylit.desk.Monitor, en: bool) -> str {
+priv fn desk_screen_name(at: u64, m: bloodtray.desk.Monitor, en: bool) -> str {
     "${tr(en, "Obrazovka", "Display")} ${at + 1}  ·  ${m.width} × ${m.height}"
 }
 
@@ -73,10 +73,10 @@ priv fn draw_display(s: State, mut v: ui.View<Msg>, compact: bool, width: f32) {
     if !words.is_empty() {
         desk_remark(mut v, "about", words, compact)
     }
-    desk_remark(mut v, "way back", tr(en, "Ctrl+Alt+F12 vrátí obrazovku hned do původního stavu, třeba když na ní nic není vidět. Po ukončení se vrátí sama a po startu Traylit barvy zase nastaví.", "Ctrl+Alt+F12 puts the display back at once, for example when nothing can be seen on it. It comes back by itself when Traylit ends, and gets its colours again when Traylit starts."), compact)
+    desk_remark(mut v, "way back", tr(en, "Ctrl+Alt+F12 vrátí obrazovku hned do původního stavu, třeba když na ní nic není vidět. Po ukončení se vrátí sama a po startu BloodTray barvy zase nastaví.", "Ctrl+Alt+F12 puts the display back at once, for example when nothing can be seen on it. It comes back by itself when BloodTray ends, and gets its colours again when BloodTray starts."), compact)
 }
 
-priv fn draw_display_error(s: State, mut v: ui.View<Msg>, error: traylit.desk.DisplayError, compact: bool, width: f32) {
+priv fn draw_display_error(s: State, mut v: ui.View<Msg>, error: bloodtray.desk.DisplayError, compact: bool, width: f32) {
     let en = s.prefs.en
     let words = match error {
         .NoWatch => tr(en, "Hlídač, který by obrazovku vrátil po pádu aplikace, se nespustil. Nic se proto nezměnilo. Zkus to znovu.", "The watch that would put the display back after a crash didn't start, so nothing was changed. Try again."),
@@ -134,7 +134,7 @@ priv fn draw_desk_profiles(s: State, mut v: ui.View<Msg>, compact: bool, width: 
         for row in 0..2u64 {
             v.row_ix(row, ui.Box { gap: CHOICE_GAP }) { mut v =>
                 for i in row * 3..row * 3 + 3 {
-                    choice(mut v, "$i", names[i], now == desk_suited_here(s, traylit.desk.preset(i)), compact, .Desk(.Display(.Preset(i))))
+                    choice(mut v, "$i", names[i], now == desk_suited_here(s, bloodtray.desk.preset(i)), compact, .Desk(.Display(.Preset(i))))
                 }
             }
         }
@@ -164,7 +164,7 @@ priv fn draw_desk_profiles(s: State, mut v: ui.View<Msg>, compact: bool, width: 
     }
     let name = d.name.trim()
     let taken = d.kept.profile(name).is_some()
-    let full = !taken && d.kept.profiles.len() >= traylit.desk.MAX_PROFILES
+    let full = !taken && d.kept.profiles.len() >= bloodtray.desk.MAX_PROFILES
     let button: f32 = if compact { 98.0 } else { 140.0 }
     v.row("new", ui.Box { gap: 7.0, align: .Center }) { mut v =>
         v.col("name", ui.Box { w: .Fixed(width - button - 7.0) }) { mut v =>

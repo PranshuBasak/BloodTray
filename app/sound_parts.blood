@@ -1,4 +1,4 @@
-namespace traylit.app
+namespace bloodtray.app
 
 // What the pages of the area "sound" share: lists of devices, sliders with a mark, boxes for numbers, switches
 // and the bar that shows how loud it is.
@@ -8,7 +8,7 @@ priv fn sound_gold() -> ui.Color {
     rgb(255, 187, 94)
 }
 
-/// What Traylit adds to a microphone by itself.
+/// What BloodTray adds to a microphone by itself.
 priv fn sound_blue() -> ui.Color {
     rgb(161, 187, 255)
 }
@@ -24,7 +24,7 @@ priv fn sound_hint(mut v: ui.View<Msg>, key: str, words: str, compact: bool) {
 }
 
 /// Why something did not work, and what to do.
-priv fn sound_trouble_words(why: traylit.sound.Trouble, en: bool) -> str {
+priv fn sound_trouble_words(why: bloodtray.sound.Trouble, en: bool) -> str {
     match why {
         .DeviceGone => tr(en, "Zvukové zařízení není připojené. Připoj ho nebo vyber jiné.", "The audio device is not connected. Connect it or choose another."),
         .NotAllowed => tr(en, "Windows nedovoluje aplikacím mikrofon. Povol ho v Nastavení → Soukromí a zabezpečení → Mikrofon.", "Windows keeps apps from the microphone. Allow it in Settings → Privacy & security → Microphone."),
@@ -47,14 +47,14 @@ priv fn sound_hex(n: u32) -> str {
 }
 
 /// The same with a button that tries again.
-priv fn draw_sound_trouble(s: State, mut v: ui.View<Msg>, why: traylit.sound.Trouble, compact: bool) {
+priv fn draw_sound_trouble(s: State, mut v: ui.View<Msg>, why: bloodtray.sound.Trouble, compact: bool) {
     let en = s.prefs.en
     sound_note(mut v, "trouble", sound_trouble_words(why, en), alarm(), compact)
     action(mut v, "again", tr(en, "Obnovit", "Refresh"), .Plain, true, if compact { 30.0 } else { 36.0 }, compact, .Sound(.Refresh))
 }
 
 /// A button that shows the chosen device of `list` and opens the list. `none` is said when none is chosen.
-priv fn draw_sound_device(s: State, mut v: ui.View<Msg>, key: str, label: str, chosen: str, list: Vec<traylit.sound.Device>, none: str, compact: bool, width: f32) {
+priv fn draw_sound_device(s: State, mut v: ui.View<Msg>, key: str, label: str, chosen: str, list: Vec<bloodtray.sound.Device>, none: str, compact: bool, width: f32) {
     let height: f32 = if compact { 32.0 } else { 40.0 }
     let open = s.sound.open_list == key
     let name = none.clone()
@@ -85,7 +85,7 @@ priv fn draw_sound_device(s: State, mut v: ui.View<Msg>, key: str, label: str, c
 }
 
 /// The devices to choose from, the one in force marked. With `none` there is one line more, for "".
-priv fn draw_sound_list(mut v: ui.View<Msg>, list: Vec<traylit.sound.Device>, chosen: str, none: str, compact: bool, width: f32) {
+priv fn draw_sound_list(mut v: ui.View<Msg>, list: Vec<bloodtray.sound.Device>, chosen: str, none: str, compact: bool, width: f32) {
     let all: Vec<(str, str)> = []
     if !none.is_empty() {
         all.push(("", none.clone()))
@@ -243,7 +243,7 @@ priv fn draw_sound_number(s: State, mut v: ui.View<Msg>, k: SoundKnob, label: st
 
 /// How loud it is: `level` with 1 for full scale, on a scale of 60 dB. Between -18 and -6 speech is at its best.
 priv fn draw_sound_meter(s: State, mut v: ui.View<Msg>, level: f32, clipped: bool, compact: bool, width: f32) {
-    let db = std.f32.clamp(traylit.sound.decibels(level), -60.0, 0.0)
+    let db = std.f32.clamp(bloodtray.sound.decibels(level), -60.0, 0.0)
     let high: f32 = if compact { 18.0 } else { 22.0 }
     let color = if clipped || db > -1.0 { alarm() } else if db > -6.0 { sound_gold() } else { good() }
     let words = if clipped { tr(s.prefs.en, "Přebuzeno", "Clipping") } else { "${std.f32.round(db).to_i64()} dB" }

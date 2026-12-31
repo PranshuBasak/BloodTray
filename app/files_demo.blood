@@ -1,21 +1,21 @@
-namespace traylit.app
+namespace bloodtray.app
 
 // Made-up files, programs and drives for pictures of these pages, and for their tests. A picture shows
 // nothing of the PC it is taken on.
 
 priv const GIB: u64 = 1_073_741_824
 
-priv fn demo_file(name: str, size: u64) -> traylit.files.Found {
-    traylit.files.Found { name: name.clone(), size }
+priv fn demo_file(name: str, size: u64) -> bloodtray.files.Found {
+    bloodtray.files.Found { name: name.clone(), size }
 }
 
-priv fn demo_folder(name: str) -> traylit.files.Found {
-    traylit.files.Found { name: name.clone(), dir: true }
+priv fn demo_folder(name: str) -> bloodtray.files.Found {
+    bloodtray.files.Found { name: name.clone(), dir: true }
 }
 
 /// A drive with what many have on theirs.
-priv fn demo_tree() -> traylit.files.Tree {
-    let t = traylit.files.new_tree("C:\\")
+priv fn demo_tree() -> bloodtray.files.Tree {
+    let t = bloodtray.files.new_tree("C:\\")
     let _ = t.fill(0, [
         demo_folder("Games"), demo_folder("Users"), demo_folder("Windows"), demo_folder("Program Files"), demo_folder("Videos"),
         demo_folder("ProgramData"), demo_file("backup 2025.zip", 12 * GIB), demo_file("notes.txt", 2048),
@@ -37,11 +37,11 @@ priv fn demo_tree() -> traylit.files.Tree {
     t
 }
 
-priv fn demo_program(name: str, publisher: str, mb: u64) -> traylit.files.Program {
-    traylit.files.Program { id: "0:$name", name: name.clone(), publisher: publisher.clone(), version: "2.4", folder: "C:\\Program Files\\$name", size: mb * 1_048_576, command: "C:\\Program Files\\$name\\unins000.exe" }
+priv fn demo_program(name: str, publisher: str, mb: u64) -> bloodtray.files.Program {
+    bloodtray.files.Program { id: "0:$name", name: name.clone(), publisher: publisher.clone(), version: "2.4", folder: "C:\\Program Files\\$name", size: mb * 1_048_576, command: "C:\\Program Files\\$name\\unins000.exe" }
 }
 
-priv fn demo_programs() -> Vec<traylit.files.Program> {
+priv fn demo_programs() -> Vec<bloodtray.files.Program> {
     [
         demo_program("Audio Studio", "Northwind", 820), demo_program("Cloud Drive", "Contoso", 310), demo_program("Editor", "Fabrikam", 96),
         demo_program("Photo Lab", "Northwind", 1430), demo_program("Racing", "Tailspin Toys", 39_200), demo_program("Video Studio", "Northwind", 2210),
@@ -49,33 +49,33 @@ priv fn demo_programs() -> Vec<traylit.files.Program> {
     ]
 }
 
-priv fn demo_drives() -> Vec<traylit.files.Drive> {
+priv fn demo_drives() -> Vec<bloodtray.files.Drive> {
     [
-        traylit.files.Drive { name: "C:", total: 512 * GIB, free: 148 * GIB },
-        traylit.files.Drive { name: "D:", total: 2048 * GIB, free: 1310 * GIB },
-        traylit.files.Drive { name: "E:", total: 64 * GIB, free: 21 * GIB },
+        bloodtray.files.Drive { name: "C:", total: 512 * GIB, free: 148 * GIB },
+        bloodtray.files.Drive { name: "D:", total: 2048 * GIB, free: 1310 * GIB },
+        bloodtray.files.Drive { name: "E:", total: 64 * GIB, free: 21 * GIB },
     ]
 }
 
-priv fn demo_report() -> traylit.files.TwinReport {
+priv fn demo_report() -> bloodtray.files.TwinReport {
     let home = "C:\\Users\\Demo\\Pictures"
-    traylit.files.TwinReport {
+    bloodtray.files.TwinReport {
         checked: 4218,
         skipped: 3,
         groups: [
-            traylit.files.Twins { exact: true, size: 734_003_200, paths: ["$home\\Travel\\lake.mov", "$home\\Travel\\copy\\lake.mov"] },
-            traylit.files.Twins { exact: true, size: 8_912_896, paths: ["$home\\Family\\garden.jpg", "$home\\Family\\garden (2).jpg", "$home\\old\\IMG_0412.jpg"] },
-            traylit.files.Twins { exact: false, size: 5_242_880, paths: ["$home\\Travel\\peak.png", "$home\\Travel\\peak small.jpg"] },
+            bloodtray.files.Twins { exact: true, size: 734_003_200, paths: ["$home\\Travel\\lake.mov", "$home\\Travel\\copy\\lake.mov"] },
+            bloodtray.files.Twins { exact: true, size: 8_912_896, paths: ["$home\\Family\\garden.jpg", "$home\\Family\\garden (2).jpg", "$home\\old\\IMG_0412.jpg"] },
+            bloodtray.files.Twins { exact: false, size: 5_242_880, paths: ["$home\\Travel\\peak.png", "$home\\Travel\\peak small.jpg"] },
         ],
     }
 }
 
-priv fn demo_preview() -> traylit.files.Preview {
-    let items: Vec<traylit.files.Item> = []
+priv fn demo_preview() -> bloodtray.files.Preview {
+    let items: Vec<bloodtray.files.Item> = []
     for (name, folder) in [("Editor.lnk", "Apps"), ("offer.pdf", "Documents"), ("Project notes.docx", "Documents"), ("Racing.lnk", "Games"), ("Family trip 2026.jpg", "Photos"), ("Screenshot 14.png", "Photos/Screenshots"), ("unknown.data", "")] {
-        items.push(traylit.files.Item { name: name.clone(), folder: folder.clone(), selected: !folder.is_empty(), stamp: traylit.files.Stamp { size: 1_258_291, index: items.len() + 1 } })
+        items.push(bloodtray.files.Item { name: name.clone(), folder: folder.clone(), selected: !folder.is_empty(), stamp: bloodtray.files.Stamp { size: 1_258_291, index: items.len() + 1 } })
     }
-    traylit.files.Preview { root: "C:\\Users\\Demo\\Desktop", items, skipped: 4, taken: ["documents/offer.pdf"] }
+    bloodtray.files.Preview { root: "C:\\Users\\Demo\\Desktop", items, skipped: 4, taken: ["documents/offer.pdf"] }
 }
 
 /// Fills the page of the open tool for a picture, if it is one of this area.

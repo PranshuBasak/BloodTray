@@ -1,4 +1,4 @@
-namespace traylit.app
+namespace bloodtray.app
 
 // The page of the library: its toolbar, the files with their small pictures, the bar for the selected
 // ones, the questions before a file is renamed or recycled, and an open picture.
@@ -83,7 +83,7 @@ priv fn draw_library(s: State, mut v: ui.View<Msg>, compact: bool, room: f32) {
 }
 
 /// What the kinds of files are called, all of them first.
-priv fn kinds(en: bool) -> Vec<(Option<traylit.engine.Kind>, str)> {
+priv fn kinds(en: bool) -> Vec<(Option<bloodtray.engine.Kind>, str)> {
     [
         (.None, tr(en, "Vše", "All")),
         (.Some(.Clip), tr(en, "Klipy", "Clips")),
@@ -101,7 +101,7 @@ priv fn shelf_orders(en: bool) -> Vec<str> {
 }
 
 /// The kind of a file as its badge says it, and the colour of the badge's dot.
-priv fn badge_of(kind: traylit.engine.Kind, en: bool) -> (str, ui.Color) {
+priv fn badge_of(kind: bloodtray.engine.Kind, en: bool) -> (str, ui.Color) {
     match kind {
         .Clip => (tr(en, "Klip", "Clip"), accent()),
         .Recording => (tr(en, "Záznam", "Recording"), rgb(255, 92, 108)),
@@ -197,14 +197,14 @@ priv fn draw_no_files(s: State, mut v: ui.View<Msg>, compact: bool) {
 }
 
 /// The choices of the toolbar, over the list.
-priv fn draw_shelf_menu(s: State, mut v: ui.View<Msg>, menu: ShelfMenu, names: Vec<(Option<traylit.engine.Kind>, str)>, width: f32) {
+priv fn draw_shelf_menu(s: State, mut v: ui.View<Msg>, menu: ShelfMenu, names: Vec<(Option<bloodtray.engine.Kind>, str)>, width: f32) {
     let look = v.style(ui.Style { bg: .Some(panel()), border_w: 1.0, border: .Some(rgb(70, 70, 80)), radius: WIDGET_RADIUS })
     v.stack("menu", ui.Box { style: v.style(ui.Style { overlay: true }) }) { mut v =>
         draw_shelf_choices(s, mut v, menu, names, width, look)
     }
 }
 
-priv fn draw_shelf_choices(s: State, mut v: ui.View<Msg>, menu: ShelfMenu, names: Vec<(Option<traylit.engine.Kind>, str)>, width: f32, look: ui.StyleId) {
+priv fn draw_shelf_choices(s: State, mut v: ui.View<Msg>, menu: ShelfMenu, names: Vec<(Option<bloodtray.engine.Kind>, str)>, width: f32, look: ui.StyleId) {
     v.col("choices", ui.Box { pad: ui.Insets.all(8.0), style: look }) { mut v =>
         if menu == .Kinds {
             let words: Vec<str> = [one.1.clone() for one in names]
@@ -295,7 +295,7 @@ priv fn draw_file_row(s: State, mut v: ui.View<Msg>, place: u64, compact: bool, 
 }
 
 /// The box that selects a file.
-priv fn draw_check(s: State, mut v: ui.View<Msg>, place: u64, entry: traylit.engine.Entry, picked: bool) {
+priv fn draw_check(s: State, mut v: ui.View<Msg>, place: u64, entry: bloodtray.engine.Entry, picked: bool) {
     v.stack("check", ui.Box { w: .Fixed(CHECK_WIDTH), h: .Fill }) { mut v =>
         hit_area(mut v, "${tr(s.prefs.en, "Vybrat", "Select")}: ${entry.name}", ui.Style { radius: 9.0 }, .Library(.Check(place)))
         v.describe(if picked { ui.SELECTABLE | ui.SELECTED } else { ui.SELECTABLE }, "")
@@ -351,7 +351,7 @@ priv fn draw_file_buttons(s: State, mut v: ui.View<Msg>, place: u64, side: f32) 
 }
 
 /// The small picture of a file, with its kind.
-priv fn draw_small(s: State, mut v: ui.View<Msg>, entry: traylit.engine.Entry, compact: bool, width: f32, height: f32) {
+priv fn draw_small(s: State, mut v: ui.View<Msg>, entry: bloodtray.engine.Entry, compact: bool, width: f32, height: f32) {
     let en = s.prefs.en
     let dark = v.style(ui.Style { bg: .Some(rgb(8, 8, 8)), radius: 6.0 })
     let (kind, dot) = badge_of(entry.kind, en)
@@ -479,7 +479,7 @@ priv fn draw_question(s: State, mut v: ui.View<Msg>, q: Question, compact: bool,
             }, quiet)
         }
         if q.error is .Some(error) {
-            v.text("error", traylit.engine.message(error, en), bad)
+            v.text("error", bloodtray.engine.message(error, en), bad)
         }
         let height = button_height(compact)
         v.row("buttons", ui.Box { gap: BUTTON_GAP }) { mut v =>
@@ -508,7 +508,7 @@ priv fn draw_view(s: State, mut v: ui.View<Msg>, path: str, compact: bool, width
     }
     if s.shelf.look.error is .Some(error) {
         let bad = text_style(mut v, regular(body_size(compact)), alarm())
-        v.text("error", traylit.engine.message(error, en), bad)
+        v.text("error", bloodtray.engine.message(error, en), bad)
     } else {
         let (w, h) = view_room(s)
         draw_picture(s, mut v, s.shelf.look, false, w, h)

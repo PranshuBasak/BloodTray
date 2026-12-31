@@ -1,4 +1,4 @@
-namespace traylit.app
+namespace bloodtray.app
 
 // The pages of the photo tools. The loader is only stood in for where a test needs a certain order.
 
@@ -13,7 +13,7 @@ priv fn chart(w: u32, h: u32) -> Photo {
         }
     }
     let small = image.Image { w, h, pixels: pixels.clone() }
-    let colors: Vec<traylit.core.Rgb> = [traylit.core.Rgb { r: 255, g: 0, b: 16 }, traylit.core.Rgb { r: 1, g: 2, b: 3 }]
+    let colors: Vec<bloodtray.core.Rgb> = [bloodtray.core.Rgb { r: 255, g: 0, b: 16 }, bloodtray.core.Rgb { r: 1, g: 2, b: 3 }]
     Photo { img: image.Image { w, h, pixels }, small, colors }
 }
 
@@ -72,7 +72,7 @@ test "a file that is no picture says why, and another can be chosen" {
         drop_on(mut rig, [r"C:\in\a.png"])
         assert take_loaded(mut rig.app.state, .NoPhoto { turn: 1, error: .PictureUnreadable }).is_some()
         frame(mut rig)
-        assert shows(rig, traylit.engine.message(.PictureUnreadable, true)) && has_button(rig, "Replace")
+        assert shows(rig, bloodtray.engine.message(.PictureUnreadable, true)) && has_button(rig, "Replace")
         assert lint(rig).is_empty()
     }
 }
@@ -125,7 +125,7 @@ test "the wheel and the buttons zoom, a drag moves and does not pick, a double c
         click_at(mut rig, x, y)
         click_at(mut rig, x, y)
         let (w, h) = photo_room(rig.app.state, 980.0, 660.0)
-        assert rig.app.state.form.look.lens == .Some(traylit.pictures.fitted(room_of(rig.app.state.form.look, w, h)))
+        assert rig.app.state.form.look.lens == .Some(bloodtray.pictures.fitted(room_of(rig.app.state.form.look, w, h)))
     }
 }
 
@@ -202,15 +202,15 @@ test "only an open picture is drawn, and anew only when something changed" {
 }
 
 test "the loader reads pictures, tells what is none, and skips to the last one wanted" {
-    provide { std.sys.Host, std.tasks.PoolTasks, traylit.vision.VisionSys } {
-        let temp = std.r#test.TempDir.with_prefix("traylit-loader")?
+    provide { std.sys.Host, std.tasks.PoolTasks, bloodtray.vision.VisionSys } {
+        let temp = std.r#test.TempDir.with_prefix("bloodtray-loader")?
         defer std.r#test.TempDir.close_quiet(move temp)
         let root = std.r#test.TempDir.path(temp)
         std.sys.Fs.write("$root\\ž.png", image.png.encode(chart(20, 10).img)?)?
         std.sys.write_text("$root\\b.png", "none")?
         let orders = std.sync.Channel.new<LoadOrder>(0)
         let loaded = std.sync.Channel.new<Loaded>(0)
-        let places = LoadPlaces { programs: traylit.engine.Programs {}, thumbs: "$root\\thumbs" }
+        let places = LoadPlaces { programs: bloodtray.engine.Programs {}, thumbs: "$root\\thumbs" }
         let quit: std.sync.Shared<std.sync.Atomic<u64>> = std.sync.Shared.new_atomic<u64>(0)
         for (turn, path) in [(1u64, "$root\\b.png"), (2, "$root\\ž.png")] {
             assert orders.try_send(LoadOrder.Photo { turn, path: path.clone() }) is .Ok(_)
@@ -219,7 +219,7 @@ test "the loader reads pictures, tells what is none, and skips to the last one w
             let loader = fork { load(orders, loaded, places, quit) }
             let came = try loaded.recv()
             assert came is .Ok(.Photo { turn: 2, photo }) && photo.img.w == 20 && photo.colors.len() > 0
-            for (name, error) in [("b.png", traylit.engine.Error.PictureUnreadable), ("gone.png", .MissingFile)] {
+            for (name, error) in [("b.png", bloodtray.engine.Error.PictureUnreadable), ("gone.png", .MissingFile)] {
                 let _ = orders.try_send(LoadOrder.Photo { turn: 3, path: "$root\\$name" })
                 let came = try loaded.recv()
                 assert came is .Ok(.NoPhoto { turn: 3, error: why }) && why == error

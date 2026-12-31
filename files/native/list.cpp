@@ -12,7 +12,7 @@
 #include <utility>
 #include <vector>
 
-using namespace traylit_files;
+using namespace bloodtray_files;
 
 namespace {
 
@@ -99,7 +99,7 @@ void serve(std::shared_ptr<Lister> l) {
 }  // namespace
 
 // 0 if no thread can be started.
-extern "C" uint64_t traylit_files_lister_open(uint32_t threads) {
+extern "C" uint64_t bloodtray_files_lister_open(uint32_t threads) {
     try {
         auto l = std::make_shared<Lister>();
         uint32_t started = 0;
@@ -119,7 +119,7 @@ extern "C" uint64_t traylit_files_lister_open(uint32_t threads) {
 }
 
 // 0 if there is no memory for it: then no list comes.
-extern "C" uint32_t traylit_files_lister_ask(uint64_t lister, uint64_t id, const uint8_t* path, size_t len) {
+extern "C" uint32_t bloodtray_files_lister_ask(uint64_t lister, uint64_t id, const uint8_t* path, size_t len) {
     auto& l = *reinterpret_cast<std::shared_ptr<Lister>*>(lister);
     try {
         Wanted w{id, wide(path, len)};
@@ -137,7 +137,7 @@ extern "C" uint32_t traylit_files_lister_ask(uint64_t lister, uint64_t id, const
 // Puts as many whole lists as fit into `out`, after waiting at most `wait_ms` for the first, and says
 // how long they are together: 0 if there is none yet. More than there is room for is the length of
 // the next list, which stays.
-extern "C" size_t traylit_files_lister_take(uint64_t lister, uint32_t wait_ms, uint8_t* out, size_t room) {
+extern "C" size_t bloodtray_files_lister_take(uint64_t lister, uint32_t wait_ms, uint8_t* out, size_t room) {
     auto& l = *reinterpret_cast<std::shared_ptr<Lister>*>(lister);
     std::unique_lock<std::mutex> hold(l->lock);
     l->answered.wait_for(hold, std::chrono::milliseconds(wait_ms), [&] { return !l->lists.empty(); });
@@ -156,7 +156,7 @@ extern "C" size_t traylit_files_lister_take(uint64_t lister, uint32_t wait_ms, u
 }
 
 // The threads end by themselves, each after the entry it is at.
-extern "C" void traylit_files_lister_close(uint64_t lister) {
+extern "C" void bloodtray_files_lister_close(uint64_t lister) {
     auto* l = reinterpret_cast<std::shared_ptr<Lister>*>(lister);
     {
         std::lock_guard<std::mutex> hold((*l)->lock);

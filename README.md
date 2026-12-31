@@ -1,10 +1,10 @@
-# Traylit
+# BloodTray
 
 [![Verified on Blood 0.0.25](https://awesome-blood.pages.dev/badges/PranshuBasak/Traylit.svg)](https://awesome-blood.pages.dev/projects/PranshuBasak/Traylit)
 [![Listed on BloodBank](https://bank.bloodpkgs.org/badge.svg)](https://bank.bloodpkgs.org/?q=traylit)
 
-[![Traylit on Product Hunt](https://api.producthunt.com/widgets/embed-image/v1/featured.svg?post_id=1384097&theme=light)](https://www.producthunt.com/products/traylit)
-[![Traylit on BloodBank](https://bank.bloodpkgs.org/badge/apps/traylit.svg)](https://bank.bloodpkgs.org/)
+[![BloodTray on Product Hunt](https://api.producthunt.com/widgets/embed-image/v1/featured.svg?post_id=1384097&theme=light)](https://www.producthunt.com/products/traylit)
+[![BloodTray on BloodBank](https://bank.bloodpkgs.org/badge/apps/traylit.svg)](https://bank.bloodpkgs.org/)
 
 A Windows tray app with many small tools, 60 of 103 so far.
 [traylit.pranshubasak.site](https://traylit.pranshubasak.site)
@@ -17,7 +17,7 @@ A Windows tray app with many small tools, 60 of 103 so far.
 [Blood](https://github.com/anomalyco/blood) is a brand-new language, and it was making waves. I wanted
 to know how it holds up in a real app, so I rebuilt one I like in it and measured the result:
 
-| | Traylit 0.1.0 preview |
+| | BloodTray 0.1.0 preview |
 |---|---|
 | From the click to the window | 0.3 s |
 | Processor while it waits | under 0.2 % of one core |
@@ -42,7 +42,7 @@ Blood is pre-alpha and changes often, so the version is pinned in `workspace.blo
 | Files | Mega Converter (34 formats), Documents & PDF |
 
 The video and audio tools need [ffmpeg](https://ffmpeg.org): a `tools\` folder beside
-`Traylit.exe` holding `ffmpeg.exe` and `ffprobe.exe` is used if there is one, else they are looked
+`BloodTray.exe` holding `ffmpeg.exe` and `ffprobe.exe` is used if there is one, else they are looked
 for on `PATH`.
 
 The **Library** page has the results: small pictures, search, order, rename, copy, export and the
@@ -53,7 +53,7 @@ What else some tools need:
 - Remove background and Voice Split use the ONNX Runtime of Windows (`System32\onnxruntime.dll`); a
   newer `onnxruntime.dll` in `tools\` goes before it.
 - Voice Split downloads the Spleeter models (49 MB) from GitHub the first time, checks them, and
-  keeps them in `%APPDATA%\Traylit\Models`. Nothing else goes online.
+  keeps them in `%APPDATA%\BloodTray\Models`. Nothing else goes online.
 - Word, Excel and PowerPoint files become PDF through [LibreOffice](https://www.libreoffice.org), and
   PDFs get smaller through [Ghostscript](https://ghostscript.com), if you have them installed.
 - Text in PDFs is read with the languages that Windows has for it (Settings > Time & language).
@@ -76,30 +76,30 @@ Windows PC does not run scripts by default.
 
 ```bat
 tools\build.cmd
-out\Traylit.exe
+out\BloodTray.exe
 ```
 
-This makes a release build, `out\Traylit.exe`, with its `assets\` and `models\` folders beside it.
+This makes a release build, `out\BloodTray.exe`, with its `assets\` and `models\` folders beside it.
 They belong together.
 
 Closing the window hides it to the tray. The tray icon, a second start and Ctrl+Alt+F11 bring it
 back; Quit is in the tray menu. A countdown that ends while the window is hidden or minimized is
 told by a Windows notification without a sound; a click on it shows the window.
 
-Settings are kept in `%APPDATA%\Traylit`. On the first start they are taken over from QUANT's
-`%APPDATA%\QUANT`, which is only read. With no saved language, Traylit is in Czech on a Windows
-shown in Czech or Slovak, and in English on any other. Results go to `Downloads\Traylit` unless the
+Settings are kept in `%APPDATA%\BloodTray`. On the first start they are taken over from QUANT's
+`%APPDATA%\QUANT`, which is only read. With no saved language, BloodTray is in Czech on a Windows
+shown in Czech or Slovak, and in English on any other. Results go to `Downloads\BloodTray` unless the
 settings name another folder, and never replace a file. A folder chosen in QUANT is kept; QUANT's
 usual `Downloads\QUANT` is not.
 
 ## Known limits
 
-- A crash during a job ends the app at once, and can leave a `.traylit-<number>` folder with an
+- A crash during a job ends the app at once, and can leave a `.bloodtray-<number>` folder with an
   unfinished file in the output folder. A start removes such folders once they are a day old.
 - Pictures can have up to 67 megapixels, the limit of Blood's `image` package.
 - Controls scrolled out of view cannot be reached with the Tab key (Blood 0.0.28).
-- ffmpeg installed while Traylit runs, with `winget install Gyan.FFmpeg`, is found only after
-  Traylit is quit from the tray and started again.
+- ffmpeg installed while BloodTray runs, with `winget install Gyan.FFmpeg`, is found only after
+  BloodTray is quit from the tray and started again.
 
 ## Test
 

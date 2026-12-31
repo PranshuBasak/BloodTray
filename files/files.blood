@@ -1,4 +1,4 @@
-namespace traylit.files
+namespace bloodtray.files
 
 // Without a window: the disk map, the uninstaller, duplicates, restoring and the sorter. This file is
 // what Windows does for them.
@@ -6,26 +6,26 @@ namespace traylit.files
 /// The C++ side, in `native/`, which `main` provides. Any thread may call it: the calls share nothing but
 /// the lister, which has a lock, and the checksum they are given, which has one owner.
 pub shareable extern service FilesSys {
-    fn ready() -> u32 = "traylit_files_ready"
-    fn told(attributes: u32, tag: u32) -> u32 = "traylit_files_told"
-    fn look(path: [u8], mut out: [u64]) -> u32 = "traylit_files_look"
-    fn resolve(path: [u8], mut out: [u8]) -> u64 = "traylit_files_resolve"
-    fn move_file(from: [u8], to: [u8]) -> u32 = "traylit_files_move"
-    fn make_dir(path: [u8]) -> u32 = "traylit_files_make_dir"
-    fn drop_empty_dir(path: [u8]) -> u32 = "traylit_files_drop_empty_dir"
-    fn recycle(path: [u8], mut out: [u8]) -> u64 = "traylit_files_recycle"
-    fn bin_room(path: [u8]) -> u64 = "traylit_files_bin_room"
-    fn folder(kind: u32, mut out: [u8]) -> u64 = "traylit_files_folder"
-    fn drives(mut out: [u64]) -> u64 = "traylit_files_drives"
-    fn sum_open(path: [u8]) -> u64 = "traylit_files_sum_open"
-    fn sum_step(sum: u64, most: u32) -> u32 = "traylit_files_sum_step"
-    fn sum_close(sum: u64, mut out: [u8]) -> u32 = "traylit_files_sum_close"
-    fn lister_open(threads: u32) -> u64 = "traylit_files_lister_open"
-    fn lister_ask(lister: u64, id: u64, path: [u8]) -> u32 = "traylit_files_lister_ask"
-    fn lister_take(lister: u64, wait_ms: u32, mut out: [u8]) -> u64 = "traylit_files_lister_take"
-    fn lister_close(lister: u64) = "traylit_files_lister_close"
-    fn programs(mut out: [u8]) -> u64 = "traylit_files_programs"
-    fn open(what: [u8], with: [u8]) -> u32 = "traylit_files_open"
+    fn ready() -> u32 = "bloodtray_files_ready"
+    fn told(attributes: u32, tag: u32) -> u32 = "bloodtray_files_told"
+    fn look(path: [u8], mut out: [u64]) -> u32 = "bloodtray_files_look"
+    fn resolve(path: [u8], mut out: [u8]) -> u64 = "bloodtray_files_resolve"
+    fn move_file(from: [u8], to: [u8]) -> u32 = "bloodtray_files_move"
+    fn make_dir(path: [u8]) -> u32 = "bloodtray_files_make_dir"
+    fn drop_empty_dir(path: [u8]) -> u32 = "bloodtray_files_drop_empty_dir"
+    fn recycle(path: [u8], mut out: [u8]) -> u64 = "bloodtray_files_recycle"
+    fn bin_room(path: [u8]) -> u64 = "bloodtray_files_bin_room"
+    fn folder(kind: u32, mut out: [u8]) -> u64 = "bloodtray_files_folder"
+    fn drives(mut out: [u64]) -> u64 = "bloodtray_files_drives"
+    fn sum_open(path: [u8]) -> u64 = "bloodtray_files_sum_open"
+    fn sum_step(sum: u64, most: u32) -> u32 = "bloodtray_files_sum_step"
+    fn sum_close(sum: u64, mut out: [u8]) -> u32 = "bloodtray_files_sum_close"
+    fn lister_open(threads: u32) -> u64 = "bloodtray_files_lister_open"
+    fn lister_ask(lister: u64, id: u64, path: [u8]) -> u32 = "bloodtray_files_lister_ask"
+    fn lister_take(lister: u64, wait_ms: u32, mut out: [u8]) -> u64 = "bloodtray_files_lister_take"
+    fn lister_close(lister: u64) = "bloodtray_files_lister_close"
+    fn programs(mut out: [u8]) -> u64 = "bloodtray_files_programs"
+    fn open(what: [u8], with: [u8]) -> u32 = "bloodtray_files_open"
 }
 
 pub fn ready() -> bool needs { FilesSys } {

@@ -1,4 +1,4 @@
-namespace traylit.vision
+namespace bloodtray.vision
 
 /// A PDF with one line of text on each page.
 priv fn sample(texts: Vec<str>) -> str {
@@ -31,7 +31,7 @@ priv fn sample(texts: Vec<str>) -> str {
 
 test "the pages of a PDF are drawn and read" {
     provide { std.sys.Host, VisionSys } {
-        let temp = std.r#test.TempDir.with_prefix("traylit-pdf")?
+        let temp = std.r#test.TempDir.with_prefix("bloodtray-pdf")?
         defer std.r#test.TempDir.close_quiet(move temp)
         let root = std.r#test.TempDir.path(temp)
         let source = "$root\\žluť 100%d.pdf"
@@ -52,7 +52,7 @@ test "the pages of a PDF are drawn and read" {
 
 test "what is no PDF cannot be opened" {
     provide { std.sys.Host, VisionSys } {
-        let temp = std.r#test.TempDir.with_prefix("traylit-nopdf")?
+        let temp = std.r#test.TempDir.with_prefix("bloodtray-nopdf")?
         defer std.r#test.TempDir.close_quiet(move temp)
         let root = std.r#test.TempDir.path(temp)
         std.sys.write_text("$root\\a.pdf", "no pdf")?
@@ -71,7 +71,7 @@ test "what is no PDF cannot be opened" {
 
 test "a model that is not there or damaged cannot be opened" {
     provide { std.sys.Host, VisionSys } {
-        let temp = std.r#test.TempDir.with_prefix("traylit-model")?
+        let temp = std.r#test.TempDir.with_prefix("bloodtray-model")?
         defer std.r#test.TempDir.close_quiet(move temp)
         let root = std.r#test.TempDir.path(temp)
         std.sys.write_text("$root\\ž.onnx", "no model")?
@@ -90,7 +90,7 @@ test "a model that is not there or damaged cannot be opened" {
 
 test "a move never replaces a file" {
     provide { std.sys.Host, VisionSys } {
-        let temp = std.r#test.TempDir.with_prefix("traylit-move")?
+        let temp = std.r#test.TempDir.with_prefix("bloodtray-move")?
         defer std.r#test.TempDir.close_quiet(move temp)
         let root = std.r#test.TempDir.path(temp)
         let (a, b) = ("$root\\žluť a.txt", "$root\\b & c.txt")

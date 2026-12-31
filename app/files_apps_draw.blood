@@ -1,4 +1,4 @@
-namespace traylit.app
+namespace bloodtray.app
 
 // How the uninstaller looks.
 
@@ -25,7 +25,7 @@ priv fn draw_apps_trouble(s: State, mut v: ui.View<Msg>, compact: bool) {
 }
 
 /// How much a program says it takes.
-priv fn program_size(one: traylit.files.Program) -> str {
+priv fn program_size(one: bloodtray.files.Program) -> str {
     if one.size > 0 { "~${size_in_words(one.size)}" } else { "" }
 }
 
@@ -97,7 +97,7 @@ priv fn draw_program(s: State, mut v: ui.View<Msg>, open: OpenProgram, compact: 
 }
 
 /// What is about to be started.
-priv fn draw_way(s: State, mut v: ui.View<Msg>, way: traylit.files.WayOut, compact: bool, width: f32) {
+priv fn draw_way(s: State, mut v: ui.View<Msg>, way: bloodtray.files.WayOut, compact: bool, width: f32) {
     let en = s.prefs.en
     if way == .Settings {
         say(mut v, "sure", tr(en, "Ve Windows vyhledej název výše a zvol Odinstalovat. Pak se vrať ke kontrole zbytků.", "Find the name above in Windows and choose Uninstall. Then come back to check for leftovers."), ink(), compact)
@@ -115,7 +115,7 @@ priv fn draw_way(s: State, mut v: ui.View<Msg>, way: traylit.files.WayOut, compa
 }
 
 /// The folders that a program may have left.
-priv fn draw_review(s: State, mut v: ui.View<Msg>, review: Review, program: traylit.files.Program, compact: bool, width: f32) {
+priv fn draw_review(s: State, mut v: ui.View<Msg>, review: Review, program: bloodtray.files.Program, compact: bool, width: f32) {
     let en = s.prefs.en
     let height = button_height(compact)
     let st = text_style(mut v, bold(if compact { 16.0 } else { 20.0 }), ink())
@@ -162,7 +162,7 @@ priv fn draw_leftover(mut v: ui.View<Msg>, left: Remains, place: u64, en: bool, 
         draw_path(mut v, "path", left.path, compact, width - 2.0 * pad)
         remark(mut v, "size", "${size_in_words(left.size)}  ·  ${tr(en, "položek uvnitř", "entries inside")}: ${grouped(left.inside)}", compact)
         if left.stamp.is_none() {
-            remark(mut v, "fixed", tr(en, "Tady Traylit nic nepřesouvá. Smaž ji sám, pokud ji nepotřebuješ.", "Traylit moves nothing here. Remove it yourself if you don't need it."), compact)
+            remark(mut v, "fixed", tr(en, "Tady BloodTray nic nepřesouvá. Smaž ji sám, pokud ji nepotřebuješ.", "BloodTray moves nothing here. Remove it yourself if you don't need it."), compact)
         }
         v.row("buttons", ui.Box { gap: BUTTON_GAP }) { mut v =>
             action(mut v, "show", tr(en, "Prohlédnout složku", "Look at the folder"), .Plain, true, list_height(compact), compact, .Files(.Apps(.ShowLeftover(place))))

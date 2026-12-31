@@ -35,10 +35,10 @@ std::wstring any_length(const std::wstring& path) {
 }  // namespace
 
 // Moves the file at the whole path `path` to the Recycle Bin. 1 if it went.
-extern "C" uint32_t traylit_vision_trash(const uint8_t* path, size_t len) {
+extern "C" uint32_t bloodtray_vision_trash(const uint8_t* path, size_t len) {
     bool done = false;
     try {
-        std::wstring file = traylit_vision::wide(path, len);
+        std::wstring file = bloodtray_vision::wide(path, len);
         // The shell works on a thread of its own kind.
         std::thread([&] {
             if (FAILED(CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE))) return;
@@ -51,10 +51,10 @@ extern "C" uint32_t traylit_vision_trash(const uint8_t* path, size_t len) {
 }
 
 // Moves a file on its drive. 0 if it went, 1 if something is at `to` already, else 2.
-extern "C" uint32_t traylit_vision_move(const uint8_t* from, size_t from_len, const uint8_t* to, size_t to_len) {
+extern "C" uint32_t bloodtray_vision_move(const uint8_t* from, size_t from_len, const uint8_t* to, size_t to_len) {
     try {
-        if (MoveFileExW(any_length(traylit_vision::wide(from, from_len)).c_str(),
-                        any_length(traylit_vision::wide(to, to_len)).c_str(), 0)) {
+        if (MoveFileExW(any_length(bloodtray_vision::wide(from, from_len)).c_str(),
+                        any_length(bloodtray_vision::wide(to, to_len)).c_str(), 0)) {
             return 0;
         }
     } catch (...) {

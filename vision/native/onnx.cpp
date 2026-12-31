@@ -1,5 +1,5 @@
 // Runs ONNX models with ONNX Runtime, which comes with Windows as System32\onnxruntime.dll. A newer
-// one beside Traylit's other programs goes before it.
+// one beside BloodTray's other programs goes before it.
 
 #include "text.h"
 
@@ -58,15 +58,15 @@ struct Model {
 }  // namespace
 
 // Loads ONNX Runtime from `folder` or from Windows, once. 0 if there is none that will do.
-extern "C" uint32_t traylit_vision_runtime(const uint8_t* folder, size_t len) {
+extern "C" uint32_t bloodtray_vision_runtime(const uint8_t* folder, size_t len) {
     std::lock_guard<std::mutex> hold(g_lock);
     if (g_runtime.env) return 1;
-    HMODULE dll = load(traylit_vision::wide(folder, len));
+    HMODULE dll = load(bloodtray_vision::wide(folder, len));
     if (!dll) return 0;
     auto base = reinterpret_cast<const OrtApiBase*(ORT_API_CALL*)()>(reinterpret_cast<void*>(GetProcAddress(dll, "OrtGetApiBase")));
     const OrtApi* api = base ? base()->GetApi(kApi) : nullptr;
     OrtEnv* env = nullptr;
-    if (!api || !ok(api, api->CreateEnv(ORT_LOGGING_LEVEL_FATAL, "traylit", &env))) {
+    if (!api || !ok(api, api->CreateEnv(ORT_LOGGING_LEVEL_FATAL, "bloodtray", &env))) {
         FreeLibrary(dll);
         return 0;
     }
@@ -75,15 +75,15 @@ extern "C" uint32_t traylit_vision_runtime(const uint8_t* folder, size_t len) {
     return 1;
 }
 
-// Opens the model at `path`, after traylit_vision_runtime. 0 if it cannot be opened.
-extern "C" uint64_t traylit_vision_model_open(const uint8_t* path, size_t len) {
+// Opens the model at `path`, after bloodtray_vision_runtime. 0 if it cannot be opened.
+extern "C" uint64_t bloodtray_vision_model_open(const uint8_t* path, size_t len) {
     const OrtApi* api = g_runtime.api;
     if (!api) return 0;
     Model* model = new Model;
     OrtSessionOptions* options = nullptr;
     bool open = ok(api, api->CreateSessionOptions(&options)) &&
                 ok(api, api->SetIntraOpNumThreads(options, kThreads)) &&
-                ok(api, api->CreateSession(g_runtime.env, traylit_vision::wide(path, len).c_str(), options, &model->session)) &&
+                ok(api, api->CreateSession(g_runtime.env, bloodtray_vision::wide(path, len).c_str(), options, &model->session)) &&
                 ok(api, api->CreateCpuMemoryInfo(OrtArenaAllocator, OrtMemTypeDefault, &model->memory)) &&
                 ok(api, api->GetAllocatorWithDefaultOptions(&model->allocator)) &&
                 ok(api, api->SessionGetInputName(model->session, 0, model->allocator, &model->input)) &&
@@ -96,7 +96,7 @@ extern "C" uint64_t traylit_vision_model_open(const uint8_t* path, size_t len) {
 
 // Runs the model on `input`, a tensor of `shape`, and copies its first result to `out`. 0 if that
 // fails or the result has not exactly `room` numbers.
-extern "C" uint32_t traylit_vision_model_run(uint64_t handle, const uint64_t* shape, size_t dims, const float* input, size_t count, float* out, size_t room) {
+extern "C" uint32_t bloodtray_vision_model_run(uint64_t handle, const uint64_t* shape, size_t dims, const float* input, size_t count, float* out, size_t room) {
     const OrtApi* api = g_runtime.api;
     Model* model = reinterpret_cast<Model*>(handle);
     std::vector<int64_t> sides(shape, shape + dims);
@@ -120,6 +120,6 @@ extern "C" uint32_t traylit_vision_model_run(uint64_t handle, const uint64_t* sh
     return done ? 1 : 0;
 }
 
-extern "C" void traylit_vision_model_close(uint64_t handle) {
+extern "C" void bloodtray_vision_model_close(uint64_t handle) {
     delete reinterpret_cast<Model*>(handle);
 }

@@ -1,4 +1,4 @@
-namespace traylit.app
+namespace bloodtray.app
 
 // The stopwatch and the countdown.
 
@@ -93,7 +93,7 @@ priv fn draw_clock(s: State, mut v: ui.View<Msg>, counting_down: bool, compact: 
         ((elapsed % MINUTE_NS).to_f64() / MINUTE_NS.to_f64()).to_f32()
     }
     let height = face_height(v.height(), counting_down, laps > 0, compact)
-    draw_face(mut v, traylit.core.clock_text(shown), counting_down && left == 0, progress, height, compact, width)
+    draw_face(mut v, bloodtray.core.clock_text(shown), counting_down && left == 0, progress, height, compact, width)
 
     let running = since.is_some()
     let start = if running {

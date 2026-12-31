@@ -1,4 +1,4 @@
-namespace traylit.engine
+namespace bloodtray.engine
 
 // The downloads. yt-dlp finds the video behind an address and fetches it, ffmpeg puts it together. It
 // is asked in up to three ways, as QUANT asks it, because what a platform offers is not always what it
@@ -16,7 +16,7 @@ priv enum Way {
 }
 
 /// What a line of yt-dlp's starts with that says how far it is.
-priv const PERCENT_MARK: str = "TRAYLIT:"
+priv const PERCENT_MARK: str = "BLOODTRAY:"
 
 /// The folder in the work folder for one try, which `leftovers.blood` knows.
 priv const TRY_FOLDER: str = "download"

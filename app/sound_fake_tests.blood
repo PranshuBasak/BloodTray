@@ -1,4 +1,4 @@
-namespace traylit.app
+namespace bloodtray.app
 
 // A stand-in for what Windows does with sound, as in `sound/fake_tests.blood`: made-up devices, programs and
 // lines, and what was done to them. No test of these pages touches the sound of the PC.
@@ -35,7 +35,7 @@ priv fn sound_one_input() -> Vec<(str, str)> {
 }
 
 priv fn sound_six_processes() -> Vec<(u32, u32, str)> {
-    [(4, 0, "System"), (100, 4, "explorer.exe"), (200, 100, "music.exe"), (201, 200, "music.exe"), (300, 100, "Browser.EXE"), (900, 100, "traylit.exe")]
+    [(4, 0, "System"), (100, 4, "explorer.exe"), (200, 100, "music.exe"), (201, 200, "music.exe"), (300, 100, "Browser.EXE"), (900, 100, "bloodtray.exe")]
 }
 
 priv fn sound_four_sessions() -> Vec<SoundFakeSession> {
@@ -51,8 +51,8 @@ priv struct SoundRoom {
     /// The microphone: per cent, mute, and both controls.
     priv level: u32 = 80,
     priv muted: bool = false,
-    priv input: traylit.sound.Range = traylit.sound.Range { least: -34.5, most: 12.0, step: 1.5, now: 12.0 },
-    priv amplifier: Option<traylit.sound.Range> = .Some(traylit.sound.Range { least: 0.0, most: 30.0, step: 10.0, now: 0.0 }),
+    priv input: bloodtray.sound.Range = bloodtray.sound.Range { least: -34.5, most: 12.0, step: 1.5, now: 12.0 },
+    priv amplifier: Option<bloodtray.sound.Range> = .Some(bloodtray.sound.Range { least: 0.0, most: 30.0, step: 10.0, now: 0.0 }),
     /// The error that every change fails with, and the one of the next line that starts.
     priv refuses: i32 = 0,
     /// The error every line has from now on.
@@ -114,7 +114,7 @@ priv fn sound_next_of(room: std.sync.Shared<std.sync.Mutex<SoundRoom>>, line: u6
     })
 }
 
-priv layer SoundPretend(move room: std.sync.Shared<std.sync.Mutex<SoundRoom>>): traylit.sound.SoundSys {
+priv layer SoundPretend(move room: std.sync.Shared<std.sync.Mutex<SoundRoom>>): bloodtray.sound.SoundSys {
     fn devices(recording: u32, mut out: [u8]) -> u64 {
         let text = sound_in(room, { mut r =>
             let text = ""
@@ -210,7 +210,7 @@ priv layer SoundPretend(move room: std.sync.Shared<std.sync.Mutex<SoundRoom>>): 
             } else if what == 2 {
                 r.input.now = value
             } else if r.amplifier is .Some(a) {
-                r.amplifier = .Some(traylit.sound.Range { now: value, ..a })
+                r.amplifier = .Some(bloodtray.sound.Range { now: value, ..a })
             }
             0
         })
@@ -244,7 +244,7 @@ priv layer SoundPretend(move room: std.sync.Shared<std.sync.Mutex<SoundRoom>>): 
         let _ = keeps
         let (from, to) = (sound_as_text(source), sound_as_text(target))
         sound_in(room, { mut r =>
-            if r.lines.len() >= traylit.sound.LINES {
+            if r.lines.len() >= bloodtray.sound.LINES {
                 return 0
             }
             r.made += 1

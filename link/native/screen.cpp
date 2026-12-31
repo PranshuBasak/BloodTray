@@ -97,7 +97,7 @@ bool as_jpeg(const void* bits, int w, int h, float quality, std::vector<uint8_t>
 }  // namespace
 
 // The displays: left, top, width, height, 1 for the main one, and the name of Windows.
-extern "C" uint64_t traylit_link_screens(uint8_t* out, size_t room) {
+extern "C" uint64_t bloodtray_link_screens(uint8_t* out, size_t room) {
     std::string text;
     EnumDisplayMonitors(nullptr, nullptr, note, reinterpret_cast<LPARAM>(&text));
     return give(text, out, room);
@@ -105,7 +105,7 @@ extern "C" uint64_t traylit_link_screens(uint8_t* out, size_t room) {
 
 // A JPEG of this part of the desktop, or, for the tests, of the `window` of this process, at most `most` dots wide and high. Gives how
 // long it is, 0 if it shows what the one with the mark `seen` did, and -1 if there is none.
-extern "C" int64_t traylit_link_picture(uint64_t window, int32_t left, int32_t top, int32_t width, int32_t height, uint32_t most, uint32_t quality,
+extern "C" int64_t bloodtray_link_picture(uint64_t window, int32_t left, int32_t top, int32_t width, int32_t height, uint32_t most, uint32_t quality,
                                         uint64_t* seen, uint8_t* out, size_t room) {
     if (width < 1 || height < 1 || width > 32768 || height > 32768 || !most) return -1;
     const double longest = width > height ? width : height, scale = longest > most ? most / longest : 1.0;
@@ -141,7 +141,7 @@ extern "C" int64_t traylit_link_picture(uint64_t window, int32_t left, int32_t t
 }
 
 // For the tests: a window that is never shown, with the text `words` in it, or the end of `window`.
-extern "C" uint64_t traylit_link_trial_window(uint64_t window, const uint8_t* words, size_t length, int32_t width, int32_t height) {
+extern "C" uint64_t bloodtray_link_trial_window(uint64_t window, const uint8_t* words, size_t length, int32_t width, int32_t height) {
     if (window) {
         DestroyWindow(reinterpret_cast<HWND>(static_cast<uintptr_t>(window)));
         return 0;

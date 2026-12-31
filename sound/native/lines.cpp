@@ -1,4 +1,4 @@
-// Sound that goes through Traylit while it plays. A line takes sound from a microphone or from a program,
+// Sound that goes through BloodTray while it plays. A line takes sound from a microphone or from a program,
 // lets Blood work on it in blocks of 10 ms, and plays it on a device or keeps it for a file. Here are only
 // the streams of Windows and the queues between the threads; what is done with the sound is Blood's.
 //
@@ -320,7 +320,7 @@ bool copy(wchar_t (&to)[512], const uint8_t* text, size_t length) {
 }  // namespace
 
 // Makes a line, which stands still until it is started. 0 if there is no place for one.
-extern "C" uint64_t traylit_sound_line_open(uint32_t from, uint32_t pid, const uint8_t* source, size_t source_length,
+extern "C" uint64_t bloodtray_sound_line_open(uint32_t from, uint32_t pid, const uint8_t* source, size_t source_length,
     const uint8_t* target, size_t target_length, uint32_t keeps) {
     Locked lock;
     for (uint32_t i = 0; i < Slots; ++i) {
@@ -346,7 +346,7 @@ extern "C" uint64_t traylit_sound_line_open(uint32_t from, uint32_t pid, const u
     return 0;
 }
 
-extern "C" uint32_t traylit_sound_line_start(uint64_t handle) {
+extern "C" uint32_t bloodtray_sound_line_start(uint64_t handle) {
     Use line(handle);
     uint32_t expected = Ready;
     if (!line || !line->state.compare_exchange_strong(expected, Starting)) return 0;
@@ -362,7 +362,7 @@ extern "C" uint32_t traylit_sound_line_start(uint64_t handle) {
 }
 
 // 0 while it starts, 1 while it goes on, 2 once it is over or unknown, or the error of Windows.
-extern "C" int32_t traylit_sound_line_state(uint64_t handle) {
+extern "C" int32_t bloodtray_sound_line_state(uint64_t handle) {
     Use line(handle);
     if (!line || line->dropped) return 2;
     const int32_t code = line->code;
@@ -372,7 +372,7 @@ extern "C" int32_t traylit_sound_line_state(uint64_t handle) {
 }
 
 // Ends the line. Its handle is worth nothing from now on, and nobody waits for its threads.
-extern "C" void traylit_sound_line_stop(uint64_t handle) {
+extern "C" void bloodtray_sound_line_stop(uint64_t handle) {
     const uint64_t place = handle & 0xff;
     if (!place || place > Slots) return;
     Locked lock;
@@ -384,9 +384,9 @@ extern "C" void traylit_sound_line_stop(uint64_t handle) {
 }
 
 // Ends all lines, and waits for their threads for at most this long. How many are left.
-extern "C" uint32_t traylit_sound_lines_end(uint32_t ms) {
+extern "C" uint32_t bloodtray_sound_lines_end(uint32_t ms) {
     for (uint32_t i = 0; i < Slots; ++i)
-        if (slots[i].state != Free) traylit_sound_line_stop(handle_of(i));
+        if (slots[i].state != Free) bloodtray_sound_line_stop(handle_of(i));
     const ULONGLONG begun = GetTickCount64();
     for (;;) {
         uint32_t left = 0;
@@ -397,35 +397,35 @@ extern "C" uint32_t traylit_sound_lines_end(uint32_t ms) {
 }
 
 // The line at this place, 0 if none goes on there.
-extern "C" uint64_t traylit_sound_line_at(uint32_t place) {
+extern "C" uint64_t bloodtray_sound_line_at(uint32_t place) {
     if (place >= Slots) return 0;
     const uint32_t state = slots[place].state;
     return (state == Starting || state == Live) && !slots[place].dropped ? handle_of(place) : 0;
 }
 
-extern "C" void traylit_sound_line_set(uint64_t handle, uint32_t which, float value) {
+extern "C" void bloodtray_sound_line_set(uint64_t handle, uint32_t which, float value) {
     Use line(handle);
     if (line && which < Params) line->params[which] = value;
 }
 
-extern "C" float traylit_sound_line_get(uint64_t handle, uint32_t which) {
+extern "C" float bloodtray_sound_line_get(uint64_t handle, uint32_t which) {
     Use line(handle);
     return line && which < Params ? line->params[which].load() : 0.0f;
 }
 
 // The highest value since this was last asked.
-extern "C" float traylit_sound_line_meter(uint64_t handle, uint32_t which) {
+extern "C" float bloodtray_sound_line_meter(uint64_t handle, uint32_t which) {
     Use line(handle);
     return line && which < Meters ? line->meters[which].exchange(0.0f) : 0.0f;
 }
 
-extern "C" void traylit_sound_line_raise(uint64_t handle, uint32_t which, float value) {
+extern "C" void bloodtray_sound_line_raise(uint64_t handle, uint32_t which, float value) {
     Use line(handle);
     if (line && which < Meters) raise(line->meters[which], value);
 }
 
 // Waits until something has come in on any line.
-extern "C" void traylit_sound_line_wait(uint32_t ms) {
+extern "C" void bloodtray_sound_line_wait(uint32_t ms) {
     thread_local DWORD index = 0;
     thread_local HANDLE fast = nullptr;
     bool live = false;
@@ -439,7 +439,7 @@ extern "C" void traylit_sound_line_wait(uint32_t ms) {
 }
 
 // The next block, two samples a frame. 0 if there is no whole one yet.
-extern "C" uint32_t traylit_sound_line_read(uint64_t handle, float* out, size_t length) {
+extern "C" uint32_t bloodtray_sound_line_read(uint64_t handle, float* out, size_t length) {
     Use line(handle);
     if (!line || length > MostWaiting) return 0;
     const uint32_t waiting = line->in.waiting();
@@ -447,20 +447,20 @@ extern "C" uint32_t traylit_sound_line_read(uint64_t handle, float* out, size_t 
     return line->in.take(out, static_cast<uint32_t>(length));
 }
 
-extern "C" uint32_t traylit_sound_line_write(uint64_t handle, const float* from, size_t length) {
+extern "C" uint32_t bloodtray_sound_line_write(uint64_t handle, const float* from, size_t length) {
     Use line(handle);
     if (!line || !line->plays || length > WaySize) return 0;
     return line->out.put(from, static_cast<uint32_t>(length));
 }
 
-extern "C" uint32_t traylit_sound_line_keep(uint64_t handle, const float* from, size_t length) {
+extern "C" uint32_t bloodtray_sound_line_keep(uint64_t handle, const float* from, size_t length) {
     Use line(handle);
     if (!line || !line->keeps || length > KeptSize) return 0;
     return line->kept.put(from, static_cast<uint32_t>(length));
 }
 
 // What was kept since the last time, as much as fits. How many samples that are.
-extern "C" uint64_t traylit_sound_line_kept(uint64_t handle, float* out, size_t length) {
+extern "C" uint64_t bloodtray_sound_line_kept(uint64_t handle, float* out, size_t length) {
     Use line(handle);
     if (!line || !line->keeps) return 0;
     const uint32_t waiting = line->kept.waiting();

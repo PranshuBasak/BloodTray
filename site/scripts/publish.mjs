@@ -65,11 +65,11 @@ async function main() {
   if (!version) throw new Error("Give the version and what is new.");
   const folder = new URL("../../out/release/", import.meta.url);
   const here = (/** @type {string} */ name) => describe(fileURLToPath(new URL(name, folder)), version, words.join(" "));
-  const setup = here(`Traylit-${version}-setup.exe`);
-  const zip = here(`Traylit-${version}-x64.zip`);
+  const setup = here(`BloodTray-${version}-setup.exe`);
+  const zip = here(`BloodTray-${version}-x64.zip`);
   const sql = releaseSql(setup.offer);
 
-  const temp = mkdtempSync(join(tmpdir(), "traylit-publish-"));
+  const temp = mkdtempSync(join(tmpdir(), "bloodtray-publish-"));
   try {
     for (const { offer, path, at } of [setup, zip]) {
       supabase("storage", "cp", path, `ss:///${at}`, "--content-type", at.endsWith(".zip") ? "application/zip" : "application/octet-stream", "--cache-control", forever);

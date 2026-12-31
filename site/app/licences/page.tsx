@@ -2,7 +2,7 @@ import { Doc } from "@/components/pages/doc";
 import { pageMetadata } from "@/lib/page-metadata";
 import { site } from "@/lib/site";
 
-export const metadata = pageMetadata("/licences", "Licences and credits", "Whose work Traylit and this website build on: QUANT, Blood, U-2-Net, ONNX Runtime, vgpu, the fonts, the photos and more.");
+export const metadata = pageMetadata("/licences", "Licences and credits", "Whose work BloodTray and this website build on: QUANT, Blood, U-2-Net, ONNX Runtime, vgpu, the fonts, the photos and more.");
 
 type Row = [what: string, href: string, licence: string, by: string];
 
@@ -70,7 +70,7 @@ export default function Licences() {
   return (
     <Doc
       title="Licences and credits"
-      intro={<p>Traylit is under the MIT licence, and so is this website. Both stand on the work of many others. Thank you.</p>}
+      intro={<p>BloodTray is under the MIT licence, and so is this website. Both stand on the work of many others. Thank you.</p>}
       sections={[
         {
           id: "app",
@@ -108,7 +108,7 @@ export default function Licences() {
         {
           id: "names",
           title: "Names",
-          body: <p>Windows is a trademark of Microsoft. Other names belong to their owners. None of them has a part in Traylit or stands behind it.</p>,
+          body: <p>Windows is a trademark of Microsoft. Other names belong to their owners. None of them has a part in BloodTray or stands behind it.</p>,
         },
       ]}
     />

@@ -1,4 +1,4 @@
-namespace traylit.app
+namespace bloodtray.app
 
 // The voice changer's page. The changed voice goes on while other pages show, until it is stopped here or the
 // app ends. It changes how high and how bright a voice is; it does not make it sound like somebody else's.
@@ -15,7 +15,7 @@ pub struct VoiceState {
     pub on: bool = false,
     pub live: Option<SoundLive> = .None,
     pub level: f32 = 0.0,
-    pub trouble: Option<traylit.sound.Trouble> = .None,
+    pub trouble: Option<bloodtray.sound.Trouble> = .None,
 }
 
 @derive(Copy, Eq)
@@ -34,7 +34,7 @@ priv const VOICES: [(i64, i64); 4] = [(-8, -8), (0, 0), (6, 8), (12, 4)]
 priv const VOICE_CABLE_PAGE: str = "vb-audio.com/Cable"
 
 /// The number of a device that goes to other programs as a microphone, if there is one.
-priv fn voice_cable(outputs: Vec<traylit.sound.Device>) -> Option<str> {
+priv fn voice_cable(outputs: Vec<bloodtray.sound.Device>) -> Option<str> {
     for one in outputs {
         if std.text.ascii_lower_str(one.name).contains("cable input") {
             return .Some(one.id.clone())
@@ -66,7 +66,7 @@ priv fn voice_listed(mut s: State) {
 }
 
 priv fn set_voice_knob(mut s: State, k: SoundKnob, n: i64) -> Vec<Ask> {
-    let (name, line, value): (str, traylit.sound.Knob, f32) = match k {
+    let (name, line, value): (str, bloodtray.sound.Knob, f32) = match k {
         .Halftones => {
             s.sound.voice.halftones = n
             ("voice.pitch", .Halftones, n.to_f32() / 2.0)
@@ -153,7 +153,7 @@ priv fn draw_voice(s: State, mut v: ui.View<Msg>, compact: bool, width: f32) {
         }
         draw_sound_meter(s, mut v, c.level, c.level >= 0.98, compact, width)
         action(mut v, "stop", tr(en, "Zastavit", "Stop"), .Plain, true, button_height(compact), compact, .Sound(.Voice(.Stop)))
-        sound_hint(mut v, "goes on", tr(en, "Hlas se mění i na jiných stránkách, dokud ho tady nezastavíš nebo neukončíš Traylit.", "Your voice stays changed on other pages, until you stop it here or exit Traylit."), compact)
+        sound_hint(mut v, "goes on", tr(en, "Hlas se mění i na jiných stránkách, dokud ho tady nezastavíš nebo neukončíš BloodTray.", "Your voice stays changed on other pages, until you stop it here or exit BloodTray."), compact)
     } else {
         if s.sound.listed && s.sound.inputs.is_empty() {
             sound_note(mut v, "no mic", tr(en, "Mikrofon nenalezen. Připoj ho a zkus to znovu.", "No microphone detected. Connect one and try again."), alarm(), compact)
@@ -190,7 +190,7 @@ priv fn draw_voice(s: State, mut v: ui.View<Msg>, compact: bool, width: f32) {
         sound_note(mut v, "trouble", sound_trouble_words(why, en), alarm(), compact)
     }
     if s.sound.listed && voice_cable(s.sound.outputs).is_none() {
-        sound_note(mut v, "cable", tr(en, "Aby tě ostatní slyšeli v Discordu nebo ve hře, je potřeba virtuální zvukový kabel VB-CABLE. Tady není nainstalovaný. Traylit ho neobsahuje ani neinstaluje, nabízí ho jeho autor na $VOICE_CABLE_PAGE.", "For others to hear you in Discord or a game, you need the virtual audio cable VB-CABLE. It is not installed here. Traylit neither contains nor installs it; its maker offers it at $VOICE_CABLE_PAGE."), sound_gold(), compact)
+        sound_note(mut v, "cable", tr(en, "Aby tě ostatní slyšeli v Discordu nebo ve hře, je potřeba virtuální zvukový kabel VB-CABLE. Tady není nainstalovaný. BloodTray ho neobsahuje ani neinstaluje, nabízí ho jeho autor na $VOICE_CABLE_PAGE.", "For others to hear you in Discord or a game, you need the virtual audio cable VB-CABLE. It is not installed here. BloodTray neither contains nor installs it; its maker offers it at $VOICE_CABLE_PAGE."), sound_gold(), compact)
     }
-    sound_hint(mut v, "about", tr(en, "Zde vyber CABLE Input a v Discordu či hře CABLE Output. Pro poslech sebe sama použij sluchátka. Traylit potlačí šum a změní výšku a barvu hlasu. Cizí hlas nenapodobuje.", "Choose CABLE Input here and CABLE Output in Discord or the game. Use headphones to hear yourself. Traylit removes noise and changes the pitch and tone of your voice. It does not imitate anybody else's."), compact)
+    sound_hint(mut v, "about", tr(en, "Zde vyber CABLE Input a v Discordu či hře CABLE Output. Pro poslech sebe sama použij sluchátka. BloodTray potlačí šum a změní výšku a barvu hlasu. Cizí hlas nenapodobuje.", "Choose CABLE Input here and CABLE Output in Discord or the game. Use headphones to hear yourself. BloodTray removes noise and changes the pitch and tone of your voice. It does not imitate anybody else's."), compact)
 }

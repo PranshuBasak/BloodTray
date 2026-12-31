@@ -1,4 +1,4 @@
-namespace traylit.desk
+namespace bloodtray.desk
 
 // The picker, the clipboard's bitmaps and the reading of text, all with pictures that are made here. Nothing of
 // the screens is copied, and the clipboard is not touched.

@@ -128,7 +128,7 @@ void run(std::shared_ptr<Line> line) {
     const std::wstring host(parts.lpszHostName, parts.dwHostNameLength);
     std::wstring path(parts.lpszUrlPath, parts.dwUrlPathLength);
     path.append(parts.lpszExtraInfo, parts.dwExtraInfoLength);
-    Handle session(WinHttpOpen(L"Traylit", WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0));
+    Handle session(WinHttpOpen(L"BloodTray", WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0));
     if (!session) return finish(false);
     WinHttpSetTimeouts(session.h, ConnectMs, ConnectMs, WaitMs, line->kind == Probe ? ConnectMs : WaitMs);
     Handle connection(WinHttpConnect(session.h, host.c_str(), parts.nPort, 0));
@@ -149,7 +149,7 @@ std::shared_ptr<Line>& of(uint64_t handle) { return *reinterpret_cast<std::share
 
 // Starts a transfer of `address`: `kind` 0 asks `most` times for its first byte and times the answers, 1
 // fetches it, 2 sends `most` bytes there. Returns its handle, or 0.
-extern "C" uint64_t traylit_online_line_start(const uint8_t* address, uint64_t length, uint32_t kind, uint64_t most) {
+extern "C" uint64_t bloodtray_online_line_start(const uint8_t* address, uint64_t length, uint32_t kind, uint64_t most) {
     if (!length || length > 2048 || kind > Up || (kind == Up && most > 1000000000)) return 0;
     auto line = std::make_shared<Line>();
     const int units = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, reinterpret_cast<const char*>(address), static_cast<int>(length), nullptr, 0);
@@ -166,18 +166,18 @@ extern "C" uint64_t traylit_online_line_start(const uint8_t* address, uint64_t l
     }
 }
 
-extern "C" int32_t traylit_online_line_state(uint64_t handle) { return of(handle)->state; }
-extern "C" uint64_t traylit_online_line_bytes(uint64_t handle) { return of(handle)->bytes; }
-extern "C" uint32_t traylit_online_line_code(uint64_t handle) { return of(handle)->code; }
-extern "C" uint64_t traylit_online_line_waited(uint64_t handle) { return of(handle)->waited; }
+extern "C" int32_t bloodtray_online_line_state(uint64_t handle) { return of(handle)->state; }
+extern "C" uint64_t bloodtray_online_line_bytes(uint64_t handle) { return of(handle)->bytes; }
+extern "C" uint32_t bloodtray_online_line_code(uint64_t handle) { return of(handle)->code; }
+extern "C" uint64_t bloodtray_online_line_waited(uint64_t handle) { return of(handle)->waited; }
 
 // Gives the handle back. A transfer that still runs ends by itself with its next piece.
-extern "C" void traylit_online_line_stop(uint64_t handle) {
+extern "C" void bloodtray_online_line_stop(uint64_t handle) {
     of(handle)->stop = true;
     delete &of(handle);
 }
 
 // Nanoseconds since some moment, from the same clock all along.
-extern "C" uint64_t traylit_online_now() {
+extern "C" uint64_t bloodtray_online_now() {
     return static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(steady_clock::now().time_since_epoch()).count());
 }

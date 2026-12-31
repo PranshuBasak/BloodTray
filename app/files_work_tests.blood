@@ -1,10 +1,10 @@
-namespace traylit.app
+namespace bloodtray.app
 
 // The threads of the area "files" with real files, all of them made here in a temporary folder. Nothing goes to
 // the Recycle Bin, no program is started, and the list of sortings is one of the test's own.
 
 /// Notes what it is asked to open and opens nothing.
-layer Unopened(move notes: std.sync.Shared<std.sync.Mutex<Vec<str>>>): traylit.files.Launcher {
+layer Unopened(move notes: std.sync.Shared<std.sync.Mutex<Vec<str>>>): bloodtray.files.Launcher {
     fn open(what: str, with: str) -> bool {
         notes.with_mutex { mut seen => seen.push("$what|$with") }
         !what.starts_with("ms-settings:")
@@ -12,11 +12,11 @@ layer Unopened(move notes: std.sync.Shared<std.sync.Mutex<Vec<str>>>): traylit.f
 }
 
 /// A PC within `root`.
-priv fn made_places(root: str) -> traylit.files.Places {
-    traylit.files.Places {
+priv fn made_places(root: str) -> bloodtray.files.Places {
+    bloodtray.files.Places {
         windows: "$root\\Win", programs: "$root\\Programs", programs_x86: "$root\\Programs86", program_data: "$root\\Data", users: "$root\\People",
         profile: "$root\\People\\me", roaming: "$root\\People\\me\\Roaming", local: "$root\\People\\me\\Local", desktop: "$root\\People\\me\\Desktop",
-        downloads: "$root\\People\\me\\Downloads", exe: "$root\\Apps\\Traylit\\Traylit.exe",
+        downloads: "$root\\People\\me\\Downloads", exe: "$root\\Apps\\BloodTray\\BloodTray.exe",
     }
 }
 
@@ -46,10 +46,10 @@ priv fn wait_for<T>(news: std.sync.Channel<FilesMsg>, wanted: (FilesMsg) -> Opti
 }
 
 test "the worker scans, shows and weighs, keeps what is not what was agreed to, and ends with the app" {
-    provide { std.sys.Host, std.tasks.PoolTasks, traylit.files.FilesSys } {
-        let temp = std.r#test.TempDir.with_prefix("traylit-fileswork")?
+    provide { std.sys.Host, std.tasks.PoolTasks, bloodtray.files.FilesSys } {
+        let temp = std.r#test.TempDir.with_prefix("bloodtray-fileswork")?
         defer std.r#test.TempDir.close_quiet(move temp)
-        let root = traylit.files.resolve(std.r#test.TempDir.path(temp))
+        let root = bloodtray.files.resolve(std.r#test.TempDir.path(temp))
         std.sys.Fs.make_dir_all("$root\\in")?
         std.sys.write_text("$root\\in\\a.txt", "12345")?
         std.sys.write_text("$root\\b.txt", "12345")?
@@ -59,8 +59,8 @@ test "the worker scans, shows and weighs, keeps what is not what was agreed to, 
         defer std.sync.Channel.release(move news)
         let quit = std.sync.Shared.new_atomic<u64>(0)
         defer std.sync.Shared.release_atomic(move quit)
-        let programs = traylit.engine.Programs { temp: root.clone() }
-        let sight = traylit.files.Sight { w: 400.0, h: 200.0 }
+        let programs = bloodtray.engine.Programs { temp: root.clone() }
+        let sight = bloodtray.files.Sight { w: 400.0, h: 200.0 }
         scope {
             let work = fork { files_work(orders, news, programs, quit) }
             let _ = orders.try_send(.Drives)
@@ -78,7 +78,7 @@ test "the worker scans, shows and weighs, keeps what is not what was agreed to, 
             let looked = wait_for(news, { msg => if msg is .DiskNews(.Looked(detail)) { .Some(detail.clone()) } else { .None } })
             assert looked is .Some(detail) && detail.path == "$root\\in" && detail.size == 5 && detail.inside == 1 && detail.stamp.is_some() && detail.why.is_none() && detail.programs == 0
             // Another thing than the one that was looked at, and the folder of the scan itself.
-            for (which, stamp) in [(id, traylit.files.Stamp { index: 1 }), (0u64, traylit.files.Stamp {}), (99u64, traylit.files.Stamp {})] {
+            for (which, stamp) in [(id, bloodtray.files.Stamp { index: 1 }), (0u64, bloodtray.files.Stamp {}), (99u64, bloodtray.files.Stamp {})] {
                 let _ = orders.try_send(.Disk(.Recycle { id: which, stamp }))
                 let kept = wait_for(news, { msg => if msg is .DiskNews(.Recycled { kept, .. }) { .Some(kept) } else { .None } })
                 assert kept == .Some(.Some(.Changed))
@@ -102,24 +102,24 @@ test "the worker scans, shows and weighs, keeps what is not what was agreed to, 
 }
 
 test "the sorter's thread looks, moves, remembers and takes back" {
-    provide { std.sys.Host, traylit.files.FilesSys } {
-        let temp = std.r#test.TempDir.with_prefix("traylit-sorterwork")?
+    provide { std.sys.Host, bloodtray.files.FilesSys } {
+        let temp = std.r#test.TempDir.with_prefix("bloodtray-sorterwork")?
         defer std.r#test.TempDir.close_quiet(move temp)
-        let root = traylit.files.resolve(std.r#test.TempDir.path(temp))
+        let root = bloodtray.files.resolve(std.r#test.TempDir.path(temp))
         let p = made_places(root)
         let news = std.sync.Channel.new<FilesMsg>(0)
         defer std.sync.Channel.release(move news)
         std.sys.Fs.make_dir_all(p.desktop)?
         std.sys.write_text("${p.desktop}\\a.txt", "x")?
-        assert sorter_history(p) == "$root\\People\\me\\Roaming\\Traylit\\sorter-history.json" && sorter_history(traylit.files.Places {}).is_empty()
-        do_sorter(.Look { turn: 1, folder: p.desktop.clone(), rules: traylit.files.default_rules(true) }, p, news, { => false })
+        assert sorter_history(p) == "$root\\People\\me\\Roaming\\BloodTray\\sorter-history.json" && sorter_history(bloodtray.files.Places {}).is_empty()
+        do_sorter(.Look { turn: 1, folder: p.desktop.clone(), rules: bloodtray.files.default_rules(true) }, p, news, { => false })
         do_sorter(.Look { turn: 2, folder: p.windows.clone(), rules: [] }, p, news, { => false })
         let said = told(news)
         assert said.len() == 2 && said[1] is .SorterNews(.Failed { turn: 2, error: .Missing })
-        let moves: Vec<traylit.files.Move> = if said[0] is .SorterNews(.Seen { preview, .. }) { traylit.files.moves_of(preview.items) } else { [] }
+        let moves: Vec<bloodtray.files.Move> = if said[0] is .SorterNews(.Seen { preview, .. }) { bloodtray.files.moves_of(preview.items) } else { [] }
         assert moves.len() == 1
         // Without a place for the list nothing is moved.
-        do_sorter(.Move { root: p.desktop.clone(), moves: moves.clone() }, traylit.files.Places { roaming: "", ..p.clone() }, news, { => false })
+        do_sorter(.Move { root: p.desktop.clone(), moves: moves.clone() }, bloodtray.files.Places { roaming: "", ..p.clone() }, news, { => false })
         assert told(news)[0] is .SorterNews(.Failed { error: .CannotSave, .. }) && std.sys.Fs.exists("${p.desktop}\\a.txt")?
         do_sorter(.Move { root: p.desktop.clone(), moves }, p, news, { => false })
         do_sorter(.Last, p, news, { => false })
@@ -141,18 +141,18 @@ test "the sorter's thread looks, moves, remembers and takes back" {
 }
 
 test "a program that is not listed is not removed, and its leftovers stay if they are not what was seen" {
-    provide { std.sys.Host, traylit.files.FilesSys } {
-        let temp = std.r#test.TempDir.with_prefix("traylit-appswork")?
+    provide { std.sys.Host, bloodtray.files.FilesSys } {
+        let temp = std.r#test.TempDir.with_prefix("bloodtray-appswork")?
         defer std.r#test.TempDir.close_quiet(move temp)
-        let root = traylit.files.resolve(std.r#test.TempDir.path(temp))
+        let root = bloodtray.files.resolve(std.r#test.TempDir.path(temp))
         let p = made_places(root)
         let news = std.sync.Channel.new<FilesMsg>(0)
         defer std.sync.Channel.release(move news)
         let notes = std.sync.Shared.new_mutex<Vec<str>>([])
         defer std.sync.Shared.release_mutex(move notes)
         // No program of this PC has this name or this key.
-        let program = traylit.files.Program { id: "9:traylit-test", name: "Traylit test 4f1c", command: "$root\\unins000.exe", folder: root.clone() }
-        let left = "${p.roaming}\\Traylit test 4f1c"
+        let program = bloodtray.files.Program { id: "9:bloodtray-test", name: "BloodTray test 4f1c", command: "$root\\unins000.exe", folder: root.clone() }
+        let left = "${p.roaming}\\BloodTray test 4f1c"
         std.sys.Fs.make_dir_all(left)?
         std.sys.write_text("$left\\save.dat", "123")?
         provide { Unopened(notes.share()) } {
@@ -166,7 +166,7 @@ test "a program that is not listed is not removed, and its leftovers stay if the
             if found.len() == 1 {
                 // Another folder with the same name, one that is no leftover, and one that may not be moved.
                 for bad in [
-                    Remains { stamp: .Some(traylit.files.Stamp { index: 1 }), ..found[0].clone() },
+                    Remains { stamp: .Some(bloodtray.files.Stamp { index: 1 }), ..found[0].clone() },
                     Remains { path: "${p.desktop}", ..found[0].clone() },
                     Remains { stamp: .None, ..found[0].clone() },
                 ] {

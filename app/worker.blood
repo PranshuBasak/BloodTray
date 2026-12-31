@@ -1,11 +1,11 @@
-namespace traylit.app
+namespace bloodtray.app
 
 // The one task that runs jobs, and how the window talks to it.
 
 /// One job and the folder its result goes to.
 @derive(Eq)
 priv struct JobOrder {
-    priv job: traylit.engine.Job,
+    priv job: bloodtray.engine.Job,
     priv output: str,
 }
 
@@ -34,12 +34,12 @@ priv fn stop_worker(orders: std.sync.Channel<JobOrder>, cancel: std.sync.Shared<
 
 /// The worker: runs one order at a time and answers each with one outcome, until `orders` is
 /// closed and empty. It never touches the flag.
-priv fn work(orders: std.sync.Channel<JobOrder>, ended: std.sync.Channel<JobNews>, cancel: std.sync.Shared<std.sync.Atomic<u64>>, programs: traylit.engine.Programs) needs { std.sys.Fs, std.sys.Process, traylit.vision.VisionSys } {
+priv fn work(orders: std.sync.Channel<JobOrder>, ended: std.sync.Channel<JobNews>, cancel: std.sync.Shared<std.sync.Atomic<u64>>, programs: bloodtray.engine.Programs) needs { std.sys.Fs, std.sys.Process, bloodtray.vision.VisionSys } {
     loop {
         let next = try orders.recv()
         let .Ok(order) = next else { return }
         let last: Option<u64> = .None
-        let batch = traylit.engine.process_all(order.job, order.output, programs, cancel, { percent =>
+        let batch = bloodtray.engine.process_all(order.job, order.output, programs, cancel, { percent =>
             if last != .Some(percent) {
                 last = .Some(percent)
                 let _ = ended.try_send(.Percent(percent))

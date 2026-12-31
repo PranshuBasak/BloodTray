@@ -1,33 +1,33 @@
-namespace traylit.sound
+namespace bloodtray.sound
 
 // Without a window: the mixer, the microphone, the voice changer and the recording of speech.
 
 /// The C++ side, in `native/`. Only `SoundSys.Live` calls it.
 pub shareable extern service SoundNative {
-    fn devices(recording: u32, mut out: [u8]) -> u64 = "traylit_sound_devices"
-    fn sessions(device: [u8], mut out: [u8]) -> u64 = "traylit_sound_sessions"
-    fn set_session(device: [u8], pid: u32, what: u32, value: u32) -> i32 = "traylit_sound_set_session"
-    fn processes(mut out: [u8]) -> u64 = "traylit_sound_processes"
-    fn own_pid() -> u32 = "traylit_sound_own_pid"
-    fn input(device: [u8], mut out: [u8]) -> u64 = "traylit_sound_input"
-    fn set_input(device: [u8], what: u32, value: f32) -> i32 = "traylit_sound_set_input"
-    fn routed(pid: u32, mut out: [u8]) -> u64 = "traylit_sound_routed"
-    fn route(pid: u32, device: [u8]) -> i32 = "traylit_sound_route"
-    fn line_open(origin: u32, pid: u32, source: [u8], target: [u8], keeps: u32) -> u64 = "traylit_sound_line_open"
-    fn line_start(line: u64) -> u32 = "traylit_sound_line_start"
-    fn line_state(line: u64) -> i32 = "traylit_sound_line_state"
-    fn line_stop(line: u64) = "traylit_sound_line_stop"
-    fn lines_end(ms: u32) -> u32 = "traylit_sound_lines_end"
-    fn line_at(place: u32) -> u64 = "traylit_sound_line_at"
-    fn line_set(line: u64, which: u32, value: f32) = "traylit_sound_line_set"
-    fn line_get(line: u64, which: u32) -> f32 = "traylit_sound_line_get"
-    fn line_meter(line: u64, which: u32) -> f32 = "traylit_sound_line_meter"
-    fn line_raise(line: u64, which: u32, value: f32) = "traylit_sound_line_raise"
-    fn line_wait(ms: u32) = "traylit_sound_line_wait"
-    fn line_read(line: u64, mut out: [f32]) -> u32 = "traylit_sound_line_read"
-    fn line_write(line: u64, block: [f32]) -> u32 = "traylit_sound_line_write"
-    fn line_keep(line: u64, block: [f32]) -> u32 = "traylit_sound_line_keep"
-    fn line_kept(line: u64, mut out: [f32]) -> u64 = "traylit_sound_line_kept"
+    fn devices(recording: u32, mut out: [u8]) -> u64 = "bloodtray_sound_devices"
+    fn sessions(device: [u8], mut out: [u8]) -> u64 = "bloodtray_sound_sessions"
+    fn set_session(device: [u8], pid: u32, what: u32, value: u32) -> i32 = "bloodtray_sound_set_session"
+    fn processes(mut out: [u8]) -> u64 = "bloodtray_sound_processes"
+    fn own_pid() -> u32 = "bloodtray_sound_own_pid"
+    fn input(device: [u8], mut out: [u8]) -> u64 = "bloodtray_sound_input"
+    fn set_input(device: [u8], what: u32, value: f32) -> i32 = "bloodtray_sound_set_input"
+    fn routed(pid: u32, mut out: [u8]) -> u64 = "bloodtray_sound_routed"
+    fn route(pid: u32, device: [u8]) -> i32 = "bloodtray_sound_route"
+    fn line_open(origin: u32, pid: u32, source: [u8], target: [u8], keeps: u32) -> u64 = "bloodtray_sound_line_open"
+    fn line_start(line: u64) -> u32 = "bloodtray_sound_line_start"
+    fn line_state(line: u64) -> i32 = "bloodtray_sound_line_state"
+    fn line_stop(line: u64) = "bloodtray_sound_line_stop"
+    fn lines_end(ms: u32) -> u32 = "bloodtray_sound_lines_end"
+    fn line_at(place: u32) -> u64 = "bloodtray_sound_line_at"
+    fn line_set(line: u64, which: u32, value: f32) = "bloodtray_sound_line_set"
+    fn line_get(line: u64, which: u32) -> f32 = "bloodtray_sound_line_get"
+    fn line_meter(line: u64, which: u32) -> f32 = "bloodtray_sound_line_meter"
+    fn line_raise(line: u64, which: u32, value: f32) = "bloodtray_sound_line_raise"
+    fn line_wait(ms: u32) = "bloodtray_sound_line_wait"
+    fn line_read(line: u64, mut out: [f32]) -> u32 = "bloodtray_sound_line_read"
+    fn line_write(line: u64, block: [f32]) -> u32 = "bloodtray_sound_line_write"
+    fn line_keep(line: u64, block: [f32]) -> u32 = "bloodtray_sound_line_keep"
+    fn line_kept(line: u64, mut out: [f32]) -> u64 = "bloodtray_sound_line_kept"
 }
 
 /// What the area asks of Windows. The app has `SoundSys.Live`, and its tests one that only pretends: no test

@@ -3,7 +3,7 @@ import { Admin } from "@/components/admin/admin";
 import { counts } from "@/lib/track";
 
 export const metadata: Metadata = {
-  title: "Admin | Traylit",
+  title: "Admin | BloodTray",
   description: "The numbers of this website, for the person who runs it.",
   alternates: { canonical: "/admin" },
   robots: { index: false, follow: false },

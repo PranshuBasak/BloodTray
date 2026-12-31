@@ -1,4 +1,4 @@
-namespace traylit.engine
+namespace bloodtray.engine
 
 /// A PDF with one line of text on each page.
 priv fn sample_pdf(texts: Vec<str>) -> str {
@@ -37,8 +37,8 @@ test "several documents can only have done what fits all of them" {
 }
 
 test "the pages of a PDF become pictures and text, in order" {
-    provide { std.sys.Host, traylit.vision.VisionSys } {
-        let temp = std.r#test.TempDir.with_prefix("traylit-pages")?
+    provide { std.sys.Host, bloodtray.vision.VisionSys } {
+        let temp = std.r#test.TempDir.with_prefix("bloodtray-pages")?
         defer std.r#test.TempDir.close_quiet(move temp)
         let root = std.r#test.TempDir.path(temp)
         let out = inside(root, "out")
@@ -57,23 +57,23 @@ test "the pages of a PDF become pictures and text, in order" {
 }
 
 test "a picture becomes a PDF that Windows opens" {
-    provide { std.sys.Host, traylit.vision.VisionSys } {
-        let temp = std.r#test.TempDir.with_prefix("traylit-to-pdf")?
+    provide { std.sys.Host, bloodtray.vision.VisionSys } {
+        let temp = std.r#test.TempDir.with_prefix("bloodtray-to-pdf")?
         defer std.r#test.TempDir.close_quiet(move temp)
         let root = std.r#test.TempDir.path(temp)
         let source = inside(root, "a.png")
         save_sample(source)?
         let made = run_job(job_for("paper", "to-pdf", source, true), inside(root, "out"))?
         assert made == [inside(inside(inside(root, "out"), "Documents"), "a.pdf")]
-        let pdf = traylit.vision.open_pdf(made[0])?
+        let pdf = bloodtray.vision.open_pdf(made[0])?
         defer pdf.close()
         assert pdf.pages() == 1
     }
 }
 
 test "what cannot be done with a document has its reason" {
-    provide { std.sys.Host, traylit.vision.VisionSys } {
-        let temp = std.r#test.TempDir.with_prefix("traylit-papers")?
+    provide { std.sys.Host, bloodtray.vision.VisionSys } {
+        let temp = std.r#test.TempDir.with_prefix("bloodtray-papers")?
         defer std.r#test.TempDir.close_quiet(move temp)
         let root = std.r#test.TempDir.path(temp)
         let out = inside(root, "out")
@@ -100,7 +100,7 @@ test "what cannot be done with a document has its reason" {
 
 test "LibreOffice and Ghostscript are found where they are installed" {
     provide { std.sys.Host } {
-        let temp = std.r#test.TempDir.with_prefix("traylit-find")?
+        let temp = std.r#test.TempDir.with_prefix("bloodtray-find")?
         defer std.r#test.TempDir.close_quiet(move temp)
         let root = std.r#test.TempDir.path(temp)
         let programs = Programs { path: [inside(root, "path")], roots: [inside(root, "none"), inside(root, "Programs")] }

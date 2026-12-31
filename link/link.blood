@@ -1,37 +1,37 @@
-namespace traylit.link
+namespace bloodtray.link
 
 // Without a window: what joins the PC and a phone. The server that the phone talks to is a script for
 // Node.js (`assets/bridge.cjs`), and so is what sends a file through a relay (`assets/send.cjs`). Here is
-// what Traylit says to them, what it makes of what they say, and what is asked of Windows.
+// what BloodTray says to them, what it makes of what they say, and what is asked of Windows.
 
 /// The C++ side, in `native/`. Only `LinkSys.Live` calls it.
 pub shareable extern service LinkNative {
-    fn random(mut out: [u8]) -> u32 = "traylit_link_random"
-    fn networks(mut out: [u8]) -> u64 = "traylit_link_networks"
-    fn certificate(ip: [u8], mut out: [u8]) -> u64 = "traylit_link_certificate"
-    fn firewall_rules(program: [u8], mut out: [u8]) -> u64 = "traylit_link_firewall_rules"
-    fn firewall_profiles() -> u32 = "traylit_link_firewall_profiles"
-    fn input(steps: [u8]) -> u32 = "traylit_link_input"
-    fn clip_stamp() -> u32 = "traylit_link_clip_stamp"
-    fn clip_read(mut out: [u8]) -> i64 = "traylit_link_clip_read"
-    fn clip_write(text: [u8]) -> u32 = "traylit_link_clip_write"
-    fn helper_start(program: [u8], line: [u8], env: [u8]) -> u64 = "traylit_link_helper_start"
-    fn helper_read(helper: u64, mut out: [u8]) -> i64 = "traylit_link_helper_read"
-    fn helper_write(helper: u64, text: [u8]) -> u32 = "traylit_link_helper_write"
-    fn helper_waiting(helper: u64) -> u64 = "traylit_link_helper_waiting"
-    fn helper_pid(helper: u64) -> u32 = "traylit_link_helper_pid"
-    fn helper_stop(helper: u64) = "traylit_link_helper_stop"
-    fn outputs(mut out: [u8]) -> u64 = "traylit_link_outputs"
-    fn sound_open(plays: u32, device: [u8], pid: u32) -> u64 = "traylit_link_sound_open"
-    fn sound_state(sound: u64) -> i32 = "traylit_link_sound_state"
-    fn sound_read(sound: u64, mut out: [u8]) -> u64 = "traylit_link_sound_read"
-    fn sound_write(sound: u64, samples: [u8], per_cent: u32) = "traylit_link_sound_write"
-    fn sound_close(sound: u64) = "traylit_link_sound_close"
-    fn own_pid() -> u32 = "traylit_link_own_pid"
-    fn screens(mut out: [u8]) -> u64 = "traylit_link_screens"
-    fn picture(window: u64, left: i32, top: i32, width: i32, height: i32, most: u32, quality: u32, mut seen: u64, mut out: [u8]) -> i64 = "traylit_link_picture"
-    fn mark(path: [u8]) -> u32 = "traylit_link_mark"
-    fn trial_window(window: u64, words: [u8], width: i32, height: i32) -> u64 = "traylit_link_trial_window"
+    fn random(mut out: [u8]) -> u32 = "bloodtray_link_random"
+    fn networks(mut out: [u8]) -> u64 = "bloodtray_link_networks"
+    fn certificate(ip: [u8], mut out: [u8]) -> u64 = "bloodtray_link_certificate"
+    fn firewall_rules(program: [u8], mut out: [u8]) -> u64 = "bloodtray_link_firewall_rules"
+    fn firewall_profiles() -> u32 = "bloodtray_link_firewall_profiles"
+    fn input(steps: [u8]) -> u32 = "bloodtray_link_input"
+    fn clip_stamp() -> u32 = "bloodtray_link_clip_stamp"
+    fn clip_read(mut out: [u8]) -> i64 = "bloodtray_link_clip_read"
+    fn clip_write(text: [u8]) -> u32 = "bloodtray_link_clip_write"
+    fn helper_start(program: [u8], line: [u8], env: [u8]) -> u64 = "bloodtray_link_helper_start"
+    fn helper_read(helper: u64, mut out: [u8]) -> i64 = "bloodtray_link_helper_read"
+    fn helper_write(helper: u64, text: [u8]) -> u32 = "bloodtray_link_helper_write"
+    fn helper_waiting(helper: u64) -> u64 = "bloodtray_link_helper_waiting"
+    fn helper_pid(helper: u64) -> u32 = "bloodtray_link_helper_pid"
+    fn helper_stop(helper: u64) = "bloodtray_link_helper_stop"
+    fn outputs(mut out: [u8]) -> u64 = "bloodtray_link_outputs"
+    fn sound_open(plays: u32, device: [u8], pid: u32) -> u64 = "bloodtray_link_sound_open"
+    fn sound_state(sound: u64) -> i32 = "bloodtray_link_sound_state"
+    fn sound_read(sound: u64, mut out: [u8]) -> u64 = "bloodtray_link_sound_read"
+    fn sound_write(sound: u64, samples: [u8], per_cent: u32) = "bloodtray_link_sound_write"
+    fn sound_close(sound: u64) = "bloodtray_link_sound_close"
+    fn own_pid() -> u32 = "bloodtray_link_own_pid"
+    fn screens(mut out: [u8]) -> u64 = "bloodtray_link_screens"
+    fn picture(window: u64, left: i32, top: i32, width: i32, height: i32, most: u32, quality: u32, mut seen: u64, mut out: [u8]) -> i64 = "bloodtray_link_picture"
+    fn mark(path: [u8]) -> u32 = "bloodtray_link_mark"
+    fn trial_window(window: u64, words: [u8], width: i32, height: i32) -> u64 = "bloodtray_link_trial_window"
 }
 
 /// What the area asks of Windows. The app has `LinkSys.Live`, and its tests one that only pretends: here

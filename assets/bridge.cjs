@@ -1,6 +1,6 @@
 'use strict';
 // The server that one phone talks to. It does one thing for one phone, once the user has allowed that
-// phone on the PC, and ends with the session or with Traylit, however that ends.
+// phone on the PC, and ends with the session or with BloodTray, however that ends.
 //
 // The rules: nothing but the first page without the secret of the session. The secrets are compared in
 // constant time. Only devices of the same private network, and after the pairing only the one phone.
@@ -53,14 +53,14 @@ function reply(res, status, data = '', type = 'text/plain; charset=utf-8') {
   res.end(data);
 }
 
-/** A picture of the phone's camera, for the programs on this PC that watch and for Traylit's page. */
+/** A picture of the phone's camera, for the programs on this PC that watch and for BloodTray's page. */
 function publish(image) {
   frame = image;
   const now = Date.now();
   if (++frames && now - since >= 1000) { fps = Math.round(1000 * frames / (now - since)); frames = 0; since = now; }
   for (const res of watchers) {
     if (res.writableNeedDrain || res.destroyed) continue;
-    res.write('--traylitframe\r\nContent-Type: image/jpeg\r\nContent-Length: ' + image.length + '\r\n\r\n');
+    res.write('--bloodtrayframe\r\nContent-Type: image/jpeg\r\nContent-Length: ' + image.length + '\r\n\r\n');
     res.write(image);
     res.write('\r\n');
   }
@@ -73,7 +73,7 @@ function publish(image) {
 /** The page with the files, whose address is a secret of its own, as a download has no header. */
 function files(suffix, req, res) {
   if (!approved || req.socket.remoteAddress !== peer) return reply(res, 403);
-  if (req.method === 'POST' && (req.headers.origin !== origin || req.headers['x-traylit'] !== '1')) return reply(res, 403);
+  if (req.method === 'POST' && (req.headers.origin !== origin || req.headers['x-bloodtray'] !== '1')) return reply(res, 403);
   last = Date.now();
   store.answer(suffix, config.pages.phone, req, res);
 }
@@ -92,7 +92,7 @@ function receive(req, res) {
   const parts = /^(\/[^/]{1,64}\/)(?:p\/([^/]{1,64}\/))?([^]*)$/.exec(req.url);
   if (!parts || !same(parts[1], route)) return done(404);
   if (parts[2] !== undefined) return mode === 'phone' && same(parts[2], filesKey) ? files(parts[3], req, res) : done(404);
-  const action = parts[3], id = req.headers['x-traylit'];
+  const action = parts[3], id = req.headers['x-bloodtray'];
   // What is short has to come at once.
   const timer = setTimeout(() => req.destroy(), 10000);
   req.on('close', () => clearTimeout(timer));
@@ -148,7 +148,7 @@ function take(mode, req, res) {
   if (Number(req.headers['content-length']) > most) { res.on('finish', () => req.destroy()); return reply(res, 413); }
   req.on('data', part => { n += part.length; if (n <= most) chunks.push(part); else req.destroy(); });
   req.on('end', () => {
-    // Traylit does not keep up: better nothing than a heap that grows.
+    // BloodTray does not keep up: better nothing than a heap that grows.
     if (n > most || process.stdout.writableLength > 1048576) return reply(res, 429);
     const body = Buffer.concat(chunks);
     if (mode === 'wificam') {
@@ -200,7 +200,7 @@ function listen() {
 /** What a program on this PC, such as OBS, shows the camera with. Only this PC reaches it. */
 function listenHere() {
   const secretPath = '/' + secret(24);
-  const page = '<!doctype html><title>Traylit</title><style>body{background:black;margin:0}img{width:100%;height:100%;object-fit:contain;position:fixed;inset:0}</style><img alt=""><script>const img=document.querySelector("img");function connect(){img.src=location.pathname+"/stream"}img.onerror=()=>{img.removeAttribute("src");setTimeout(connect,900)};connect();setInterval(async()=>{try{const r=await fetch(location.pathname+"/status");if(r.status===204){img.removeAttribute("src")}else if(!img.hasAttribute("src")){connect()}}catch{img.removeAttribute("src")}},750)</script>';
+  const page = '<!doctype html><title>BloodTray</title><style>body{background:black;margin:0}img{width:100%;height:100%;object-fit:contain;position:fixed;inset:0}</style><img alt=""><script>const img=document.querySelector("img");function connect(){img.src=location.pathname+"/stream"}img.onerror=()=>{img.removeAttribute("src");setTimeout(connect,900)};connect();setInterval(async()=>{try{const r=await fetch(location.pathname+"/status");if(r.status===204){img.removeAttribute("src")}else if(!img.hasAttribute("src")){connect()}}catch{img.removeAttribute("src")}},750)</script>';
   const local = http.createServer({headersTimeout: 8000, requestTimeout: 12000}, (req, res) => {
     const slash = req.url.indexOf('/', 1), key = slash < 0 ? req.url : req.url.slice(0, slash), what = slash < 0 ? '' : req.url.slice(slash + 1);
     if (req.headers.host !== '127.0.0.1:' + local.address().port || req.method !== 'GET' || !same(key, secretPath)) return reply(res, 404);
@@ -209,7 +209,7 @@ function listenHere() {
     if (what === 'frame') return frame ? reply(res, 200, frame, 'image/jpeg') : nothing(res);
     if (what !== 'stream') return reply(res, 404);
     if (watchers.size >= MOST_WATCHERS) return reply(res, 429);
-    res.writeHead(200, {'Content-Type': 'multipart/x-mixed-replace; boundary=traylitframe', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff'});
+    res.writeHead(200, {'Content-Type': 'multipart/x-mixed-replace; boundary=bloodtrayframe', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff'});
     res.flushHeaders();
     watchers.add(res);
     res.on('close', () => watchers.delete(res));

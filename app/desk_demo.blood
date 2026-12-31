@@ -1,4 +1,4 @@
-namespace traylit.app
+namespace bloodtray.app
 
 // Made-up displays, points and pictures for pictures of these pages. A picture shows nothing of the PC it is
 // taken on. `--compact` and `--czech` picture the other layout and language, and `--view` another state of the
@@ -6,7 +6,7 @@ namespace traylit.app
 
 /// Fills the page of the open tool for its picture.
 priv fn desk_pictured(mut s: State, args: Vec<str>) {
-    if s.page != .Tool || !traylit.core.in_desk(open_id(s)) {
+    if s.page != .Tool || !bloodtray.core.in_desk(open_id(s)) {
         return
     }
     if args.contains("--compact") {
@@ -31,8 +31,8 @@ priv fn desk_pictured(mut s: State, args: Vec<str>) {
 
 priv fn demo_clicker(mut s: State, view: u64) {
     s.desk.clicker.plan.points = [
-        traylit.desk.Point { x: 640, y: 412, delay: 100 }, traylit.desk.Point { x: 1180, y: 412, delay: 250, button: .Some(.Right) },
-        traylit.desk.Point { x: 1180, y: 860, delay: 1200 },
+        bloodtray.desk.Point { x: 640, y: 412, delay: 100 }, bloodtray.desk.Point { x: 1180, y: 412, delay: 250, button: .Some(.Right) },
+        bloodtray.desk.Point { x: 1180, y: 860, delay: 1200 },
     ]
     match view {
         1 => s.desk.clicker.tab = 1,
@@ -47,14 +47,14 @@ priv fn demo_clicker(mut s: State, view: u64) {
 
 priv fn demo_display(mut s: State, view: u64) {
     let device = "\\\\.\\DISPLAY1"
-    let screens: Vec<DeskScreen> = [DeskScreen { monitor: traylit.desk.Monitor { device: device.clone(), width: 2560, height: 1440 }, vibrance: if view == 3 { .None } else { .Some(50) } }]
+    let screens: Vec<DeskScreen> = [DeskScreen { monitor: bloodtray.desk.Monitor { device: device.clone(), width: 2560, height: 1440 }, vibrance: if view == 3 { .None } else { .Some(50) } }]
     if view == 3 {
-        screens.push(DeskScreen { monitor: traylit.desk.Monitor { device: "\\\\.\\DISPLAY2", width: 1920, height: 1080 } })
+        screens.push(DeskScreen { monitor: bloodtray.desk.Monitor { device: "\\\\.\\DISPLAY2", width: 1920, height: 1080 } })
     }
     s.desk.display.screens = .Some(screens)
-    s.desk.display.kept.displays.insert(device, traylit.desk.preset(0))
-    s.desk.display.kept.save("Night game", traylit.desk.preset(3))
-    s.desk.display.kept.save("Photos", traylit.desk.preset(1))
+    s.desk.display.kept.displays.insert(device, bloodtray.desk.preset(0))
+    s.desk.display.kept.save("Night game", bloodtray.desk.preset(3))
+    s.desk.display.kept.save("Photos", bloodtray.desk.preset(1))
     s.desk.display.tab = if view < 3 { view } else { 0 }
     if view == 3 {
         s.desk.display.error = .Some(.Range)
@@ -95,18 +95,18 @@ priv fn demo_desk_shot(mut s: State, view: u64) {
     s.desk.shot.options.keys = "Ctrl+Alt+S"
     if view == 1 {
         let img = demo_desk_picture(960, 540)
-        let _ = desk_shot_came(mut s, .Taken { path: "C:\\Users\\Demo\\Downloads\\Traylit\\Images\\Traylit Screenshot 2026-12-31 12-00-00.png", copied: true, small: move img, error: .None })
+        let _ = desk_shot_came(mut s, .Taken { path: "C:\\Users\\Demo\\Downloads\\BloodTray\\Images\\BloodTray Screenshot 2026-12-31 12-00-00.png", copied: true, small: move img, error: .None })
         s.notice = .None
     } else if view == 2 {
-        s.desk.shot.color = .Some(traylit.core.Rgb { r: 58, g: 138, b: 237 })
+        s.desk.shot.color = .Some(bloodtray.core.Rgb { r: 58, g: 138, b: 237 })
     }
 }
 
 priv fn demo_desk_read(mut s: State, translate: bool, view: u64) {
-    let screen = traylit.desk.Area { w: 1920, h: 1080 }
+    let screen = bloodtray.desk.Area { w: 1920, h: 1080 }
     if translate {
         s.desk.translate.screens = [screen]
-        s.desk.translate.pair = traylit.desk.Pair { target: if s.prefs.en { "en" } else { "cs" } }
+        s.desk.translate.pair = bloodtray.desk.Pair { target: if s.prefs.en { "en" } else { "cs" } }
         s.desk.translate.reply.fits = ""
         if view > 0 {
             s.prefs.options.insert("translate.agreed", "yes")
@@ -119,7 +119,7 @@ priv fn demo_desk_read(mut s: State, translate: bool, view: u64) {
     }
     if view == 4 {
         let _ = edit_desk_read(mut s, translate, .Mode(1))
-        s.desk.translate.reply.pair = traylit.desk.Pair { source: "en", target: "de" }
+        s.desk.translate.reply.pair = bloodtray.desk.Pair { source: "en", target: "de" }
         s.form.input.set("See you at the north gate in five minutes.")
         s.desk.translate.reply.of = "See you at the north gate in five minutes."
         s.desk.translate.reply.text = "Wir sehen uns in fünf Minuten am Nordtor."
@@ -127,10 +127,10 @@ priv fn demo_desk_read(mut s: State, translate: bool, view: u64) {
     }
     let photo = desk_photo_of(demo_desk_picture(1920, 1080))
     let still = new_desk_still(move photo, .Some(screen), 7000)
-    still.area = traylit.desk.Area { x: 80, y: 850, w: 1040, h: 210 }
+    still.area = bloodtray.desk.Area { x: 80, y: 850, w: 1040, h: 210 }
     let source = "Lena: Wir treffen uns am Nordtor\nMax: Bin in fünf Minuten da"
     let result = "Lena: We're meeting at the north gate\nMax: I'll be there in five minutes"
-    let reading = traylit.desk.Reading { source, result: if translate { result } else { "" }, detected: "de", count: 38, copied: !translate, shortened: false, img: .Some(desk_frame_of(desk_part_of(still))) }
+    let reading = bloodtray.desk.Reading { source, result: if translate { result } else { "" }, detected: "de", count: 38, copied: !translate, shortened: false, img: .Some(desk_frame_of(desk_part_of(still))) }
     if translate {
         s.desk.translate.still = .Some(move still)
         s.desk.translate.live = view == 3
@@ -156,5 +156,5 @@ priv fn demo_desk_read(mut s: State, translate: bool, view: u64) {
 }
 
 priv fn desk_part_of(p: DeskStill) -> image.Image {
-    traylit.desk.cut_out(p.photo.img, p.area) ?? image.Image { w: 1, h: 1, pixels: [0, 0, 0, 255] }
+    bloodtray.desk.cut_out(p.photo.img, p.area) ?? image.Image { w: 1, h: 1, pixels: [0, 0, 0, 255] }
 }

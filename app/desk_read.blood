@@ -1,4 +1,4 @@
-namespace traylit.app
+namespace bloodtray.app
 
 // Live OCR and the translator: what their pages keep and do. Both take a still picture of a screen, have an area
 // of it chosen, and read that once or again and again. The translator also has answers and pictures of files.
@@ -18,7 +18,7 @@ pub struct DeskPixels {
 /// Why there is no picture, no text or no translation.
 @derive(Copy, Eq)
 pub enum DeskReadFailure {
-    Read(traylit.desk.ReadFailure),
+    Read(bloodtray.desk.ReadFailure),
     NoFile,
     TooLarge,
     NoClipboard,
@@ -29,7 +29,7 @@ pub struct DeskReadState {
     /// The screen on the page and, for the translator, the picture of a file.
     pub still: Option<DeskStill> = .None,
     pub file: Option<DeskStill> = .None,
-    pub screens: Vec<traylit.desk.Area> = [],
+    pub screens: Vec<bloodtray.desk.Area> = [],
     pub screen: u64 = 0,
     pub delay: bool = false,
     /// The number of the picture that is waited for, 0 for none, and whether the window went away for it.
@@ -38,7 +38,7 @@ pub struct DeskReadState {
     /// The translator's tabs: the screen, an answer, or a picture.
     pub mode: u64 = 0,
     pub captions: bool = true,
-    pub pair: traylit.desk.Pair = traylit.desk.Pair {},
+    pub pair: bloodtray.desk.Pair = bloodtray.desk.Pair {},
     /// What was read last was found to be in this language.
     pub detected: str = "",
     /// Which list of languages is open: of the page, or of the answer; the first or the second one.
@@ -58,20 +58,20 @@ pub struct DeskReadState {
     pub failure: Option<DeskReadFailure> = .None,
     pub saved: bool = false,
     /// The area as it was when the larger view opened.
-    pub editing: Option<traylit.desk.Area> = .None,
+    pub editing: Option<bloodtray.desk.Area> = .None,
     pub reply: DeskReplyState = DeskReplyState {},
 }
 
 /// The translator's tab for answers. What is typed is in the input of the page.
 pub struct DeskReplyState {
-    pub pair: traylit.desk.Pair = traylit.desk.Pair { source: "cs" },
+    pub pair: bloodtray.desk.Pair = bloodtray.desk.Pair { source: "cs" },
     /// The language of the last text when the pair was last made to fit it.
     pub fits: str = "none",
     pub asked: u64 = 0,
     /// The text that was translated, and what came of it.
     pub of: str = "",
     pub text: str = "",
-    pub failure: Option<traylit.desk.TranslateError> = .None,
+    pub failure: Option<bloodtray.desk.TranslateError> = .None,
 }
 
 pub enum DeskReadEdit {
@@ -103,12 +103,12 @@ pub enum DeskReadEdit {
 pub enum DeskReadOrder {
     Screens { translate: bool },
     /// A still picture of the screen, after so many milliseconds.
-    Look { translate: bool, turn: u64, screen: traylit.desk.Area, wait_ms: u64 },
+    Look { translate: bool, turn: u64, screen: bloodtray.desk.Area, wait_ms: u64 },
     Open { turn: u64, path: str },
     Paste { turn: u64 },
     /// Reads the picture once, or else the area again and again.
-    Read { translate: bool, turn: u64, img: Option<DeskPixels>, area: traylit.desk.Area, screen: traylit.desk.Area, pair: Option<traylit.desk.Pair>, caption: bool },
-    Reply { turn: u64, text: str, pair: traylit.desk.Pair },
+    Read { translate: bool, turn: u64, img: Option<DeskPixels>, area: bloodtray.desk.Area, screen: bloodtray.desk.Area, pair: Option<bloodtray.desk.Pair>, caption: bool },
+    Reply { turn: u64, text: str, pair: bloodtray.desk.Pair },
     SaveCrop { img: DeskPixels, folder: str },
     /// Give up the reading, or the answer.
     Stop,
@@ -116,12 +116,12 @@ pub enum DeskReadOrder {
 }
 
 pub enum DeskReadNews {
-    Screens { translate: bool, screens: Vec<traylit.desk.Area> },
-    Still { translate: bool, turn: u64, photo: Photo, screen: Option<traylit.desk.Area> },
+    Screens { translate: bool, screens: Vec<bloodtray.desk.Area> },
+    Still { translate: bool, turn: u64, photo: Photo, screen: Option<bloodtray.desk.Area> },
     NoStill { translate: bool, turn: u64, failure: DeskReadFailure },
-    Came { translate: bool, turn: u64, reading: traylit.desk.Reading },
-    Ended { translate: bool, turn: u64, failure: Option<traylit.desk.ReadFailure> },
-    Reply { turn: u64, text: str, failure: Option<traylit.desk.TranslateError> },
+    Came { translate: bool, turn: u64, reading: bloodtray.desk.Reading },
+    Ended { translate: bool, turn: u64, failure: Option<bloodtray.desk.ReadFailure> },
+    Reply { turn: u64, text: str, failure: Option<bloodtray.desk.TranslateError> },
     Saved(bool),
 }
 
@@ -143,8 +143,8 @@ priv fn desk_read_opened(mut s: State, translate: bool) -> Vec<Ask> {
         if !s.desk.translate.pair.is_valid() || s.desk.translate.reply.fits == "none" {
             // Into the language of the window, until another one is chosen.
             let own: str = if s.prefs.en { "en" } else { "cs" }
-            s.desk.translate.pair = traylit.desk.Pair { target: own.clone() }
-            s.desk.translate.reply.pair = traylit.desk.Pair { target: own }.reversed()
+            s.desk.translate.pair = bloodtray.desk.Pair { target: own.clone() }
+            s.desk.translate.reply.pair = bloodtray.desk.Pair { target: own }.reversed()
             s.desk.translate.reply.fits = ""
         }
         s.desk.translate.choosing = .None
@@ -246,10 +246,10 @@ priv fn change_desk_read(mut s: State, mut r: DeskReadState, translate: bool, mo
         .Language(at) => {
             let .Some((reply, second)) = r.choosing else { return [] }
             r.choosing = .None
-            if at >= traylit.desk.LANGUAGES.len() || (second && at == 0) {
+            if at >= bloodtray.desk.LANGUAGES.len() || (second && at == 0) {
                 return []
             }
-            let id = traylit.desk.LANGUAGES[at].0.clone()
+            let id = bloodtray.desk.LANGUAGES[at].0.clone()
             if reply {
                 r.reply.pair = r.reply.pair.with(second, id)
                 forget_desk_reply(mut r)
@@ -310,7 +310,7 @@ priv fn change_desk_read(mut s: State, mut r: DeskReadState, translate: bool, mo
             set_desk_read_area(mut r, if keep { now } else { before })
         }
         .SaveCrop => if desk_read_still(r) is .Some(p) {
-            if traylit.desk.cut_out(p.photo.img, p.area) is .Some(img) {
+            if bloodtray.desk.cut_out(p.photo.img, p.area) is .Some(img) {
                 r.saved = false
                 r.failure = .None
                 return [.Desk(.Read(.SaveCrop { img: DeskPixels { w: img.w, h: img.h, pixels: img.pixels.clone() }, folder: desk_results_of(s) }))]
@@ -356,7 +356,7 @@ priv fn forget_desk_reply(mut r: DeskReadState) {
 }
 
 priv fn desk_reply_too_long(text: str) -> bool {
-    traylit.desk.tail(text, traylit.desk.MOST_CHARS).1
+    bloodtray.desk.tail(text, bloodtray.desk.MOST_CHARS).1
 }
 
 /// Takes the picture on the page out, for a change of it.
@@ -372,7 +372,7 @@ priv fn put_desk_still(mut r: DeskReadState, move still: DeskStill) {
     }
 }
 
-priv fn set_desk_read_area(mut r: DeskReadState, area: traylit.desk.Area) {
+priv fn set_desk_read_area(mut r: DeskReadState, area: bloodtray.desk.Area) {
     let held = take_desk_still(mut r)
     let .Some(still) = move held else { return }
     still.area = area
@@ -387,13 +387,13 @@ priv fn start_desk_read(mut s: State, mut r: DeskReadState, translate: bool, liv
     let .Some(p) = desk_read_still(r) else { return [] }
     let img: Option<DeskPixels> = .None
     let area = p.area
-    let screen = p.screen ?? traylit.desk.Area {}
+    let screen = p.screen ?? bloodtray.desk.Area {}
     if live {
         if p.screen.is_none() {
             return []
         }
-        area = traylit.desk.on_screen(screen, p.area, p.photo.img.w, p.photo.img.h)
-    } else if traylit.desk.cut_out(p.photo.img, p.area) is .Some(part) {
+        area = bloodtray.desk.on_screen(screen, p.area, p.photo.img.w, p.photo.img.h)
+    } else if bloodtray.desk.cut_out(p.photo.img, p.area) is .Some(part) {
         img = .Some(DeskPixels { w: part.w, h: part.h, pixels: part.pixels.clone() })
     } else {
         return []
@@ -412,7 +412,7 @@ priv fn start_desk_read(mut s: State, mut r: DeskReadState, translate: bool, liv
     r.job = s.looks
     r.live = live
     r.choosing = .None
-    let pair: Option<traylit.desk.Pair> = if translate { .Some(r.pair.clone()) } else { .None }
+    let pair: Option<bloodtray.desk.Pair> = if translate { .Some(r.pair.clone()) } else { .None }
     asks.push(.Desk(.Read(.Read { translate, turn: r.job, img: move img, area, screen, pair, caption: live && translate && r.captions })))
     asks
 }
@@ -554,7 +554,7 @@ priv fn desk_look_over(mut s: State, translate: bool, turn: u64) -> Vec<Ask> {
     show_window(mut s)
 }
 
-priv fn take_desk_reading(mut r: DeskReadState, move reading: traylit.desk.Reading, number: u64) {
+priv fn take_desk_reading(mut r: DeskReadState, move reading: bloodtray.desk.Reading, number: u64) {
     r.read = true
     r.count = reading.count
     r.copied = reading.copied
@@ -569,7 +569,7 @@ priv fn take_desk_reading(mut r: DeskReadState, move reading: traylit.desk.Readi
     }
 }
 
-priv fn end_desk_reading(mut r: DeskReadState, failure: Option<traylit.desk.ReadFailure>) {
+priv fn end_desk_reading(mut r: DeskReadState, failure: Option<bloodtray.desk.ReadFailure>) {
     r.job = 0
     r.live = false
     r.frame = .None

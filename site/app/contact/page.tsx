@@ -2,7 +2,7 @@ import { Doc } from "@/components/pages/doc";
 import { pageMetadata } from "@/lib/page-metadata";
 import { creator, site } from "@/lib/site";
 
-export const metadata = pageMetadata("/contact", "Contact", "How to report a problem with Traylit, suggest a tool, tell about a security hole or write to its maker.");
+export const metadata = pageMetadata("/contact", "Contact", "How to report a problem with BloodTray, suggest a tool, tell about a security hole or write to its maker.");
 
 const Mail = () => <a href={`mailto:${creator.email}`}>{creator.email}</a>;
 
@@ -10,7 +10,7 @@ export default function Contact() {
   return (
     <Doc
       title="Contact"
-      intro={<p>One person makes Traylit and reads what you send. An answer can take a few days.</p>}
+      intro={<p>One person makes BloodTray and reads what you send. An answer can take a few days.</p>}
       sections={[
         {
           id: "problem",

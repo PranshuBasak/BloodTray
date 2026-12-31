@@ -1,4 +1,4 @@
-namespace traylit.files
+namespace bloodtray.files
 
 // Where each file and folder lies on the disk map: a rectangle as large as its share of the folder it is
 // in. As in the original, the row of them is halved by size again and again, along the longer side.

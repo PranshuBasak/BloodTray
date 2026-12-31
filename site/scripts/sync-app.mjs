@@ -56,7 +56,7 @@ export const COVERS = {
   video: ["frame", "coast.mp4"],
   audio: ["normalize", "interview.mp3"],
   utils: ["symbols", ""],
-  text: ["json", '{"name":"Traylit","tools":60,"tray":true,"kinds":["images","video","audio"]}'],
+  text: ["json", '{"name":"BloodTray","tools":60,"tray":true,"kinds":["images","video","audio"]}'],
   time: ["countdown", ""],
 };
 
@@ -84,12 +84,12 @@ async function main() {
   const shots = join(site, "public", "shots");
   await mkdir(shots, { recursive: true });
   await mkdir(join(site, "content"), { recursive: true });
-  const temp = await mkdtemp(join(tmpdir(), "traylit-shots-"));
+  const temp = await mkdtemp(join(tmpdir(), "bloodtray-shots-"));
   // A file takes the app a while to read, and its picture is taken after so many frames.
   const picture = async (/** @type {string} */ page, given = "", frames = 2) => {
     const png = join(temp, `${page}${given && "-given"}.png`);
     await promisify(execFile)(
-      join(repo, "out", "Traylit.exe"),
+      join(repo, "out", "BloodTray.exe"),
       ["--headless-render", png, "--frames", String(frames), "--open", page, ...(given ? ["--with", given] : [])],
       { timeout: 40_000 },
     );

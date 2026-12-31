@@ -1,4 +1,4 @@
-namespace traylit.link
+namespace bloodtray.link
 
 // What the phone that is a touchpad may do on the PC: move the pointer, press its buttons, turn the wheel,
 // type text and press the few keys below. Anything else is passed over.

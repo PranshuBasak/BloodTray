@@ -1,5 +1,5 @@
 'use strict';
-// Every mode of `bridge.cjs` on 127.0.0.1, with this test as the phone and as Traylit. What it needs
+// Every mode of `bridge.cjs` on 127.0.0.1, with this test as the phone and as BloodTray. What it needs
 // is in the file that it is given: a certificate with its key, the script, an empty folder and a small picture.
 const assert = require('node:assert/strict'), http = require('node:https'), fs = require('node:fs'), path = require('node:path');
 const net = require('node:net'), tls = require('node:tls'), rl = require('node:readline'), {spawn} = require('node:child_process');
@@ -53,7 +53,7 @@ async function pair(run, mode) {
   run.route = page.match(/const api='([^']+)'/)[1];
   new Function(page.split('<script>')[1].split('</script>')[0]);
   run.op = async (action, body = '', status = 200, {id = ME, source = run.origin, headers = {}, from} = {}) => {
-    const answer = await run.ask(run.origin + run.route + action, {method: 'POST', headers: {Origin: source, 'X-Traylit': id, ...headers}, body, from});
+    const answer = await run.ask(run.origin + run.route + action, {method: 'POST', headers: {Origin: source, 'X-BloodTray': id, ...headers}, body, from});
     assert.equal(answer.status, status, action);
     return answer;
   };
@@ -127,7 +127,7 @@ const modes = {
     const consume = (async () => {
       let all = Buffer.alloc(0);
       for await (const part of feed.body) all = Buffer.concat([all, part]);
-      return all.toString('latin1').split('--traylitframe').length - 1;
+      return all.toString('latin1').split('--bloodtrayframe').length - 1;
     })();
     for (let i = 0; i < 30; i++) await run.op('put', jpg);
     await run.op('clear');
@@ -159,7 +159,7 @@ async function phone(cfg) {
       assert.equal(fs.statSync(path.join(work, String(id))).size, size);
       run.write({saved: {id, name: name === 'refused' ? null : 'saved ' + name}});
     };
-    const good = {Origin: run.origin, 'X-Traylit': '1'};
+    const good = {Origin: run.origin, 'X-BloodTray': '1'};
     const call = async (suffix, body, status = 200, headers = good) => {
       const answer = await run.ask(run.origin + home + suffix, {method: body === undefined ? 'GET' : 'POST', headers, body});
       assert.equal(answer.status, status, suffix + ' ' + answer.body.toString().slice(0, 80));
@@ -185,22 +185,22 @@ async function phone(cfg) {
     // Uploads.
     assert.equal(JSON.parse((await call('upload/' + encodeURIComponent('fotka č. 1.jpg'), 'hello', 201)).body).name, 'saved fotka č. 1.jpg');
     await call('upload/refused', 'hello', 500);
-    await call('upload/a.txt', 'hello', 403, {Origin: 'https://example.invalid', 'X-Traylit': '1'});
+    await call('upload/a.txt', 'hello', 403, {Origin: 'https://example.invalid', 'X-BloodTray': '1'});
     await call('upload/a.txt', 'hello', 403, {Origin: run.origin});
-    await call('upload/a.txt', 'hello', 403, {'X-Traylit': '1'});
+    await call('upload/a.txt', 'hello', 403, {'X-BloodTray': '1'});
     for (const wrong of ['..%2Ffile', '%5Cfile', '..', '.', '...', '%20.%20', 'a%00b', '%FF', 'x'.repeat(1001)]) {
       // A real browser would shorten `..` itself, so the path is sent as it is.
-      const answer = await raw(run, cfg, `POST ${home}upload/${wrong} HTTP/1.1\r\nHost: ${new URL(run.origin).host}\r\nOrigin: ${run.origin}\r\nX-Traylit: 1\r\nContent-Length: 0\r\nConnection: close\r\n\r\n`);
+      const answer = await raw(run, cfg, `POST ${home}upload/${wrong} HTTP/1.1\r\nHost: ${new URL(run.origin).host}\r\nOrigin: ${run.origin}\r\nX-BloodTray: 1\r\nContent-Length: 0\r\nConnection: close\r\n\r\n`);
       assert.match(answer, /^HTTP\/1\.1 400/, wrong);
     }
     await call('upload/big', 'x'.repeat(5001), 413);
-    const chunked = await raw(run, cfg, `POST ${home}upload/x HTTP/1.1\r\nHost: ${new URL(run.origin).host}\r\nOrigin: ${run.origin}\r\nX-Traylit: 1\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n0\r\n\r\n`);
+    const chunked = await raw(run, cfg, `POST ${home}upload/x HTTP/1.1\r\nHost: ${new URL(run.origin).host}\r\nOrigin: ${run.origin}\r\nX-BloodTray: 1\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n0\r\n\r\n`);
     assert.match(chunked, /^HTTP\/1\.1 411/);
     // One that breaks off leaves nothing, and only so many run at once.
     const half = tls.connect({host: '127.0.0.1', port: Number(new URL(run.origin).port), ca: cfg.cert});
     half.on('error', () => {});
     await once(half, 'secureConnect');
-    half.write(`POST ${home}upload/half HTTP/1.1\r\nHost: ${new URL(run.origin).host}\r\nOrigin: ${run.origin}\r\nX-Traylit: 1\r\nContent-Length: 100\r\n\r\nabc`);
+    half.write(`POST ${home}upload/half HTTP/1.1\r\nHost: ${new URL(run.origin).host}\r\nOrigin: ${run.origin}\r\nX-BloodTray: 1\r\nContent-Length: 100\r\n\r\nabc`);
     while (!run.status?.busy) await pause(20);
     await call('upload/second', 'hello', 429);
     half.destroy();
@@ -209,7 +209,7 @@ async function phone(cfg) {
     await call('upload/two', 'x'.repeat(4900), 413);
     assert.deepEqual(taken, ['fotka č. 1.jpg', 'refused', 'one']);
     assert.equal(run.status.received, 2);
-    // What was refused is gone, and the other two are Traylit's to move.
+    // What was refused is gone, and the other two are BloodTray's to move.
     assert.deepEqual(fs.readdirSync(work).map(name => fs.statSync(path.join(work, name)).size).sort(), [4900, 5]);
     run.write({extend: true});
     await run.op('bye');
@@ -250,7 +250,7 @@ async function strangers(cfg) {
     // After the pairing only the paired phone gets through, also not another one with its secret.
     await pair(run, 'clipboard');
     await assert.rejects(run.op('get', '', 200, {from: '127.0.0.2'}));
-    // The end of Traylit is the end of this.
+    // The end of BloodTray is the end of this.
     const gone = once(run.child, 'exit');
     run.child.stdin.end();
     await gone;
@@ -289,7 +289,7 @@ async function main() {
       assert.equal(twice.ended, 'port');
       await pair(run, mode);
       assert.notEqual(run.route, earlier);
-      if (earlier) assert.equal((await run.ask(run.origin + earlier + 'pair', {method: 'POST', headers: {Origin: run.origin, 'X-Traylit': ME}})).status, 404);
+      if (earlier) assert.equal((await run.ask(run.origin + earlier + 'pair', {method: 'POST', headers: {Origin: run.origin, 'X-BloodTray': ME}})).status, 404);
       earlier = run.route;
     } finally { await run.stop(); }
   }

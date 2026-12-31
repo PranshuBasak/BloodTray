@@ -1,4 +1,4 @@
-namespace traylit.app
+namespace bloodtray.app
 
 // The pages of the area "record": recording and clipping. `areas.blood` calls what is here.
 
@@ -58,14 +58,14 @@ priv fn record_page(s: State, mut v: ui.View<Msg>, id: str, compact: bool, width
 }
 
 /// On the window's thread, on every turn of the loop (20 times a second), so it has to be quick.
-priv fn record_turn(mut s: State) -> Vec<Msg> needs { traylit.record.RecordSys } {
+priv fn record_turn(mut s: State) -> Vec<Msg> needs { bloodtray.record.RecordSys } {
     let _ = s.record.idle
     []
 }
 
 /// The worker of this area: does one order after another until `orders` is closed. It gives up what
 /// it is doing once `quit` is set. `news` go to `update_record`.
-priv fn record_work(orders: std.sync.Channel<RecordOrder>, news: std.sync.Channel<RecordMsg>, programs: traylit.engine.Programs, quit: std.sync.Shared<std.sync.Atomic<u64>>) needs { traylit.record.RecordSys, std.sys.Clock, std.sys.Fs, std.sys.Process } {
+priv fn record_work(orders: std.sync.Channel<RecordOrder>, news: std.sync.Channel<RecordMsg>, programs: bloodtray.engine.Programs, quit: std.sync.Shared<std.sync.Atomic<u64>>) needs { bloodtray.record.RecordSys, std.sys.Clock, std.sys.Fs, std.sys.Process } {
     let _ = programs.temp.len()
     loop {
         let next = try orders.recv()
@@ -82,6 +82,6 @@ priv fn record_work(orders: std.sync.Channel<RecordOrder>, news: std.sync.Channe
 }
 
 /// The app ends: gives back everything that was changed in Windows. On the window's thread.
-priv fn record_closed(mut s: State) needs { traylit.record.RecordSys } {
+priv fn record_closed(mut s: State) needs { bloodtray.record.RecordSys } {
     s.record.idle = true
 }

@@ -1,4 +1,4 @@
-namespace traylit.app
+namespace bloodtray.app
 
 // The limiter against a stand-in for Windows: no driver is loaded and nobody is asked.
 
@@ -139,8 +139,8 @@ test "a quit does not wait for the user's answer to Windows" {
         let todo = std.sync.Channel.new<OnlineOrder>(0)
         let news = std.sync.Channel.new<OnlineMsg>(0)
         let quit: std.sync.Shared<std.sync.Atomic<u64>> = std.sync.Shared.new_atomic<u64>(0)
-        let _ = todo.try_send(.StartLimit(traylit.online.Limit {}, .None))
-        let programs = traylit.engine.Programs { downloads_dir: r"C:\no\such\Models" }
+        let _ = todo.try_send(.StartLimit(bloodtray.online.Limit {}, .None))
+        let programs = bloodtray.engine.Programs { downloads_dir: r"C:\no\such\Models" }
         scope {
             let worker = fork { online_work(todo, news, programs, quit) }
             wait_for_question(side)
@@ -191,6 +191,6 @@ test "the limit is kept in the settings, and what is no limit is not taken" {
         // Settings that somebody else has written.
         again.app.state.prefs.options.insert("limiter.kbps", "1")
         open_page(mut again, "limiter")
-        assert again.app.state.online.limiter.limit.kbps == traylit.online.LEAST_KBPS
+        assert again.app.state.online.limiter.limit.kbps == bloodtray.online.LEAST_KBPS
     }
 }

@@ -1,4 +1,4 @@
-namespace traylit.online
+namespace bloodtray.online
 
 // The transfers against a small server of the test's own on 127.0.0.1, which answers one connection after
 // another. `/file` is a file of a million bytes, `/busy` wants no more tests, `/slow` never ends.

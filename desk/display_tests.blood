@@ -1,4 +1,4 @@
-namespace traylit.desk
+namespace bloodtray.desk
 
 // No display is touched here: the screens are made up.
 
@@ -33,7 +33,7 @@ priv layer Screens.Made(move desk: std.sync.Shared<std.sync.Mutex<Desk>>): Scree
     fn set_ramp(device: str, ramp: Vec<u16>) -> Put {
         desk.with_mutex { mut d =>
             let there = d.monitors.contains(device)
-            let bent = d.narrow && !same_ramp(ramp, traylit.desk.ramp(Color {}))
+            let bent = d.narrow && !same_ramp(ramp, bloodtray.desk.ramp(Color {}))
             if !there {
                 .NoDisplay
             } else if d.locked || bent {
@@ -99,7 +99,7 @@ priv fn seen(desk: std.sync.Shared<std.sync.Mutex<Desk>>) -> Desk {
     desk.with_mutex { mut d => d.clone() }
 }
 
-/// A curve that is not Traylit's, such as one of a calibration.
+/// A curve that is not BloodTray's, such as one of a calibration.
 priv fn calibrated() -> Vec<u16> {
     let r = ramp(Color {})
     for i in 0..RAMP {

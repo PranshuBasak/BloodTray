@@ -1,4 +1,4 @@
-namespace traylit.app
+namespace bloodtray.app
 
 // How the pages of the area "files" look in each of their states: that everything has a name and a place, in
 // both sizes and both languages.
@@ -6,7 +6,7 @@ namespace traylit.app
 /// Puts the page of the open tool, filled as for a picture, into its state number `step`. An unknown number
 /// leaves it as it is.
 priv fn put_state(mut s: State, step: u64) {
-    let stamp: Option<traylit.files.Stamp> = .Some(traylit.files.Stamp { index: 1, volume: 1, size: 3_500_000 })
+    let stamp: Option<bloodtray.files.Stamp> = .Some(bloodtray.files.Stamp { index: 1, volume: 1, size: 3_500_000 })
     let en = s.prefs.en
     let left: Vec<Remains> = [Remains { path: "C:\\Users\\Demo\\AppData\\Roaming\\Photo Lab", size: 73_400_320, inside: 412, stamp }, Remains { path: "C:\\Program Files\\Photo Lab", size: 1_400_320, inside: 4, stamp: .None }]
     let programs = demo_programs()
@@ -21,7 +21,7 @@ priv fn put_state(mut s: State, step: u64) {
                 }
                 2 => s.files.disk.detail = .Some(detail),
                 3 => { s.files.disk.detail = .Some(detail); s.files.disk.sure = true }
-                4 => s.files.disk.scan = .Some(DiskScan { turn: 1, root: "C:\\", since_ns: s.now_ns, progress: traylit.files.Progress { count: 812_345, bytes: 212_345_678_901, path: "C:\\Users\\Demo\\Documents\\a rather long folder name\\with another one in it\\and more", skipped: 14 } }),
+                4 => s.files.disk.scan = .Some(DiskScan { turn: 1, root: "C:\\", since_ns: s.now_ns, progress: bloodtray.files.Progress { count: 812_345, bytes: 212_345_678_901, path: "C:\\Users\\Demo\\Documents\\a rather long folder name\\with another one in it\\and more", skipped: 14 } }),
                 5 => s.files.disk.choosing = true,
                 6 => { s.files.disk.detail = .Some(detail); s.files.disk.trouble = .Some(.Kept(.Online)) }
                 _ => {}
@@ -41,8 +41,8 @@ priv fn put_state(mut s: State, step: u64) {
         }
         "duplicate" => match step {
             1 => s.files.twins = TwinsState {},
-            2 => s.files.twins = TwinsState { folder: "C:\\Users\\Demo\\Pictures", running: .Some(TwinsRun { turn: 1, since_ns: s.now_ns, progress: traylit.files.TwinProgress { files: 4218, done: .Some(1200), path: "C:\\Users\\Demo\\Pictures\\Travel\\lake.mov" } }) },
-            3 => s.files.twins = TwinsState { folder: "C:\\Users\\Demo\\Pictures", report: .Some(traylit.files.TwinReport { checked: 12 }) },
+            2 => s.files.twins = TwinsState { folder: "C:\\Users\\Demo\\Pictures", running: .Some(TwinsRun { turn: 1, since_ns: s.now_ns, progress: bloodtray.files.TwinProgress { files: 4218, done: .Some(1200), path: "C:\\Users\\Demo\\Pictures\\Travel\\lake.mov" } }) },
+            3 => s.files.twins = TwinsState { folder: "C:\\Users\\Demo\\Pictures", report: .Some(bloodtray.files.TwinReport { checked: 12 }) },
             _ => {}
         },
         "restore" => match step {
@@ -56,9 +56,9 @@ priv fn put_state(mut s: State, step: u64) {
             match step {
                 1 => s.files.sorter.sure = .Some(.Move),
                 2 => s.files.sorter.tab = 1,
-                3 => s.files.sorter.edit = .Some(RuleEdit { place: .Some(2), rule: traylit.files.family_rule(en) }),
+                3 => s.files.sorter.edit = .Some(RuleEdit { place: .Some(2), rule: bloodtray.files.family_rule(en) }),
                 4 => { s.files.sorter.tab = 2; s.files.sorter.last = .Some(.Some(LastSort { when: "2026-12-30  21:14", root: "C:\\Users\\Demo\\Desktop", count: 3, lines: ["Documents/offer.pdf", "Games/Racing.lnk", "Photos/Family trip 2026.jpg"] })) }
-                5 => { s.files.sorter.preview = .None; s.files.sorter.report = .Some((traylit.files.Report { done: 4, failed: ["offer.pdf", "Racing.lnk"] }, false)); s.files.sorter.desktop = s.files.sorter.folder.clone(); s.files.sorter.downloads = "x" }
+                5 => { s.files.sorter.preview = .None; s.files.sorter.report = .Some((bloodtray.files.Report { done: 4, failed: ["offer.pdf", "Racing.lnk"] }, false)); s.files.sorter.desktop = s.files.sorter.folder.clone(); s.files.sorter.downloads = "x" }
                 6 => { s.files.sorter.choosing = .Some(1); s.files.sorter.typed = .Some("Photos/Fam?") }
                 7 => { s.files.sorter.tab = 1; s.files.sorter.profiles = true; let _ = s.files.sorter.config.copy_to("School") }
                 8 => { s.files.sorter.preview = .None; s.files.sorter.trouble = .Some(.BadHistory) }

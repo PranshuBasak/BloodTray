@@ -1,4 +1,4 @@
-namespace traylit.app
+namespace bloodtray.app
 
 /// What the window shows next to the sidebar. `Tool` is the page of the tool `State.tool`.
 @derive(Copy, Eq)
@@ -18,7 +18,7 @@ pub struct Picker {
     pub sat: f32,
     pub val: f32,
     /// What the colour was when the picker opened.
-    pub before: traylit.core.Rgb,
+    pub before: bloodtray.core.Rgb,
     /// What the hex field holds, which need not be a colour yet.
     pub hex: str,
 }
@@ -38,7 +38,7 @@ pub struct Form {
     /// How the last job of this file tool ended, for the file and option shown.
     pub outcome: Option<Outcome>,
     /// The two colours of the contrast and gradient tools; the shades are those of the first.
-    pub colors: (traylit.core.Rgb, traylit.core.Rgb),
+    pub colors: (bloodtray.core.Rgb, bloodtray.core.Rgb),
     pub angle: u32,
     pub symbol_group: u64,
     /// The symbols the symbols page shows, and the names of their groups, English then Czech.
@@ -72,7 +72,7 @@ pub fn Form.new() -> Form {
         files: [],
         outcome: .None,
         // As the original's: a light blue and a near black.
-        colors: (traylit.core.Rgb { r: 133, g: 188, b: 255 }, traylit.core.Rgb { r: 12, g: 12, b: 16 }),
+        colors: (bloodtray.core.Rgb { r: 133, g: 188, b: 255 }, bloodtray.core.Rgb { r: 12, g: 12, b: 16 }),
         angle: 0,
         symbol_group: 0,
         found: [],
@@ -115,7 +115,7 @@ pub struct Notice {
 
 /// The one job of the whole app, while it runs. Its `kind` is the tool that started it.
 pub struct Running {
-    pub job: traylit.engine.Job,
+    pub job: bloodtray.engine.Job,
     /// Cancel has been asked for, and the job has not ended yet.
     pub stopping: bool,
     /// What the job's tool has chosen for its next run: files, or the text of a tool without any.
@@ -130,15 +130,15 @@ pub enum Outcome {
     /// Where the results are.
     Done(Vec<str>),
     /// The only file there was gave no result.
-    Failed(traylit.engine.Error),
+    Failed(bloodtray.engine.Error),
     /// Of several files, some gave none: where the results are, and the names of the others with
     /// why.
-    Partly(Vec<str>, Vec<(str, traylit.engine.Error)>),
+    Partly(Vec<str>, Vec<(str, bloodtray.engine.Error)>),
 }
 
 /// A job that ended while its tool was not on screen, until the tool is opened again.
 pub struct Finished {
-    pub job: traylit.engine.Job,
+    pub job: bloodtray.engine.Job,
     pub outcome: Outcome,
     /// What the job's tool has chosen for its next run.
     pub files: Vec<str>,
@@ -167,9 +167,9 @@ pub struct Menu {
 
 /// Everything the window shows.
 pub struct State {
-    pub prefs: traylit.core.Prefs,
+    pub prefs: bloodtray.core.Prefs,
     /// The catalogue in the language of `prefs.en`.
-    pub tools: Vec<traylit.core.Tool>,
+    pub tools: Vec<bloodtray.core.Tool>,
     pub page: Page,
     /// The index in `tools` of the tool of `Page.Tool`.
     pub tool: u64,
@@ -200,8 +200,8 @@ pub struct State {
     pub now_ns: u64,
     pub unix_s: i64,
     /// The stopwatch and the countdown, which run on while other pages show.
-    pub watch: traylit.core.Clock,
-    pub countdown: traylit.core.Clock,
+    pub watch: bloodtray.core.Clock,
+    pub countdown: bloodtray.core.Clock,
     pub copied: Option<Copied>,
     /// What the symbols were last searched for, and in which group.
     pub symbol_search: (str, u64),
@@ -223,7 +223,7 @@ pub struct State {
     /// Whether Ctrl and Shift are down. `main` sets it before each message.
     pub held: (bool, bool),
     /// The catalogue in the other language.
-    pub other_tools: Vec<traylit.core.Tool>,
+    pub other_tools: Vec<bloodtray.core.Tool>,
     /// The uploaded icons, by the keys of `icon_wishes`, and the brand mark as "brand". One that is
     /// missing is drawn without it.
     pub icons: Map<str, ui.ImageId>,
@@ -231,7 +231,7 @@ pub struct State {
     pub hover: Option<u64>,
     /// Whether there is a tray icon to hide to.
     pub tray: bool,
-    /// Whether Windows starts Traylit when the user signs in. `main` sets it at the start.
+    /// Whether Windows starts BloodTray when the user signs in. `main` sets it at the start.
     pub autostart: bool = false,
     /// The path of the program itself, for that. `main` sets it.
     pub program: str = "",
@@ -244,7 +244,7 @@ pub struct State {
 /// The state at start, in the language of `prefs`: the home page, or Favorites if the settings
 /// or the library if the settings open on it. The original can also open on pages that are not here
 /// yet.
-pub fn State.new(move prefs: traylit.core.Prefs, move english: Vec<traylit.core.Tool>, move czech: Vec<traylit.core.Tool>, tray: bool) -> State {
+pub fn State.new(move prefs: bloodtray.core.Prefs, move english: Vec<bloodtray.core.Tool>, move czech: Vec<bloodtray.core.Tool>, tray: bool) -> State {
     let tools = move english
     let other_tools = move czech
     if !prefs.en {
@@ -277,8 +277,8 @@ pub fn State.new(move prefs: traylit.core.Prefs, move english: Vec<traylit.core.
         menu: .None,
         now_ns: 0,
         unix_s: 0,
-        watch: traylit.core.Clock { since_ns: .None, elapsed_ns: 0, laps: [] },
-        countdown: traylit.core.Clock { since_ns: .None, elapsed_ns: 0, laps: [] },
+        watch: bloodtray.core.Clock { since_ns: .None, elapsed_ns: 0, laps: [] },
+        countdown: bloodtray.core.Clock { since_ns: .None, elapsed_ns: 0, laps: [] },
         copied: .None,
         symbol_search: ("", 0),
         runs: 0,

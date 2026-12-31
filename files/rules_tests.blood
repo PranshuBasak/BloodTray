@@ -1,4 +1,4 @@
-namespace traylit.files
+namespace bloodtray.files
 
 test "a subfolder is a plain name, or some in each other" {
     for folder in ["", ".", "..", "a/../b", r"c:\folder", "x:ads", "CON", "nul.txt", r"\\share", "a/", "/a", "a.b.", "COM1", "a/b?", "lpt9.txt", "a//b", " a", "a ", "a/.hidden", "1/2/3/4/5/6/7/8/9", "a\nb"] {

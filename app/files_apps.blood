@@ -1,17 +1,17 @@
-namespace traylit.app
+namespace bloodtray.app
 
 // The uninstaller's page: the programs Windows lists, the start of a program's own uninstaller, and then a
 // look at the folders that may be left.
 
 pub struct AppsState {
     /// The programs, once they are known.
-    pub list: Option<Vec<traylit.files.Program>> = .None,
+    pub list: Option<Vec<bloodtray.files.Program>> = .None,
     pub query: str = "",
     pub by_size: bool = false,
     pub lines: u64 = LIST_STEP,
     pub open: Option<OpenProgram> = .None,
     /// The program whose uninstaller has been started, until the user is done with it.
-    pub removed: Option<traylit.files.Program> = .None,
+    pub removed: Option<bloodtray.files.Program> = .None,
     /// The page that looks for what it left.
     pub review: Option<Review> = .None,
     pub trouble: Option<AppsTrouble> = .None,
@@ -19,9 +19,9 @@ pub struct AppsState {
 
 /// A program that is looked at.
 pub struct OpenProgram {
-    pub program: traylit.files.Program,
+    pub program: bloodtray.files.Program,
     /// How it is removed, once that is known.
-    pub way: Option<traylit.files.WayOut> = .None,
+    pub way: Option<bloodtray.files.WayOut> = .None,
     /// The question whether to start that shows.
     pub sure: bool = false,
     pub starting: bool = false,
@@ -42,8 +42,8 @@ pub struct Remains {
     pub path: str,
     pub size: u64,
     pub inside: u64,
-    /// None if it lies where Traylit moves nothing.
-    pub stamp: Option<traylit.files.Stamp>,
+    /// None if it lies where BloodTray moves nothing.
+    pub stamp: Option<bloodtray.files.Stamp>,
 }
 
 @derive(Copy, Eq)
@@ -51,7 +51,7 @@ pub enum AppsTrouble {
     /// Windows lists the program otherwise now.
     Changed,
     CannotStart,
-    Kept(traylit.files.Kept),
+    Kept(bloodtray.files.Kept),
 }
 
 pub enum AppsEdit {
@@ -81,21 +81,21 @@ pub enum AppsEdit {
 pub enum AppsOrder {
     List,
     /// How this one is removed.
-    Way(traylit.files.Program),
-    Start(traylit.files.Program),
-    Review(traylit.files.Program),
+    Way(bloodtray.files.Program),
+    Start(bloodtray.files.Program),
+    Review(bloodtray.files.Program),
     /// Move a folder that this one left to the Recycle Bin.
-    Drop { program: traylit.files.Program, left: Remains },
+    Drop { program: bloodtray.files.Program, left: Remains },
     WindowsPage,
 }
 
 pub enum AppsNews {
-    List(Vec<traylit.files.Program>),
+    List(Vec<bloodtray.files.Program>),
     /// The way out of the program with this id.
-    Way(str, traylit.files.WayOut),
-    Started(Option<traylit.files.StartError>),
+    Way(str, bloodtray.files.WayOut),
+    Started(Option<bloodtray.files.StartError>),
     Reviewed { id: str, listed: bool, found: Vec<Remains> },
-    Dropped(Option<traylit.files.Kept>),
+    Dropped(Option<bloodtray.files.Kept>),
     PageFailed,
 }
 
@@ -117,7 +117,7 @@ priv fn apps_opened(mut s: State) -> Vec<Ask> {
 }
 
 /// Opens the uninstaller with this program.
-priv fn show_program(mut s: State, program: traylit.files.Program) -> Vec<Ask> {
+priv fn show_program(mut s: State, program: bloodtray.files.Program) -> Vec<Ask> {
     let asks = open_by_id(mut s, "uninstall")
     if !is_apps_busy(s) {
         s.files.apps.review = .None
@@ -148,7 +148,7 @@ priv fn open_by_id(mut s: State, id: str) -> Vec<Ask> {
     open_tool(mut s, place)
 }
 
-priv fn look_at_program(mut s: State, program: traylit.files.Program) -> Vec<Ask> {
+priv fn look_at_program(mut s: State, program: bloodtray.files.Program) -> Vec<Ask> {
     s.files.apps.trouble = .None
     s.files.apps.open = .Some(OpenProgram { program: program.clone() })
     apps_order(.Way(program.clone()))
@@ -157,11 +157,11 @@ priv fn look_at_program(mut s: State, program: traylit.files.Program) -> Vec<Ask
 /// The programs that the search finds, in the order chosen, by their places in the list.
 priv fn found_programs(a: AppsState) -> Vec<u64> {
     let .Some(list) = a.list else { return [] }
-    let wanted = traylit.core.lower(a.query.trim())
+    let wanted = bloodtray.core.lower(a.query.trim())
     let places: Vec<u64> = []
     for i in 0..list.len() {
         let one = list[i]
-        if traylit.core.lower("${one.name}\n${one.publisher}\n${one.folder}").contains(wanted) {
+        if bloodtray.core.lower("${one.name}\n${one.publisher}\n${one.folder}").contains(wanted) {
             places.push(i)
         }
     }

@@ -1,6 +1,6 @@
 <!doctype html>
 <html lang="__LANG__"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Traylit</title>
+<title>BloodTray</title>
 <style>
 *{box-sizing:border-box}body{margin:auto;max-width:680px;background:#0b0b0e;color:#f7f7fa;color-scheme:dark;font:16px system-ui;padding:20px}
 header,.row{display:flex;align-items:center;gap:8px;justify-content:space-between}b{color:#ff4258}h1{font-size:24px;margin-top:30px}
@@ -10,7 +10,7 @@ button{font-weight:600;touch-action:manipulation;cursor:pointer}header button{wi
 video,img{object-fit:contain;max-height:54vh;width:100%;border-radius:12px;background:black}img:fullscreen{max-height:100vh}
 textarea{resize:vertical;min-height:84px} [hidden]{display:none!important}
 </style>
-<header><strong>Traylit</strong><button id="end"></button></header>
+<header><strong>BloodTray</strong><button id="end"></button></header>
 <h1 id="title"></h1><p id="status"></p><b id="code"></b><main hidden id="main">
 <section id="touchpad"><div id="pad">Touchpad</div><div class="row"><button data-k="left">L</button><button data-k="up">↑</button><button data-k="down">↓</button><button data-k="right">R</button></div>
 <div class="row"><button data-k="prev">⏮</button><button data-k="play">⏯</button><button data-k="next">⏭</button><button data-k="less">−</button><button data-k="more">+</button></div>
@@ -30,12 +30,12 @@ const id=Array.from(crypto.getRandomValues(new Uint8Array(16)),b=>b.toString(16)
 let alive=true,stream,audio,processor,front=false,live=false,seqMedia=0,resolution=960;
 let browser='';
 if(location.pathname.startsWith('/open/'))try{
- browser=localStorage.getItem('traylit-device')||Array.from(crypto.getRandomValues(new Uint8Array(16)),b=>b.toString(16).padStart(2,'0')).join('');
- localStorage.setItem('traylit-device',browser);
+ browser=localStorage.getItem('bloodtray-device')||Array.from(crypto.getRandomValues(new Uint8Array(16)),b=>b.toString(16).padStart(2,'0')).join('');
+ localStorage.setItem('bloodtray-device',browser);
 }catch{}
 const pause=ms=>new Promise(r=>setTimeout(r,ms));
 async function request(action,body,extra={}){
-  const res=await fetch(api+action,{method:'POST',headers:{'X-Traylit':id,...extra},body,cache:'no-store'});
+  const res=await fetch(api+action,{method:'POST',headers:{'X-BloodTray':id,...extra},body,cache:'no-store'});
   if(!res.ok)throw Error(res.status);return res
 }
 function halt(){
@@ -48,10 +48,10 @@ function halt(){
 function end(){
   if(!alive)return;
   alive=false;halt();el('main').hidden=true;el('end').disabled=true;el('code').textContent='';
-  el('text').value='';el('display').removeAttribute('src');statusLine(location.pathname.startsWith('/open/')?t('Odpojeno. Spusť párování v Traylitu a obnov stránku.','Disconnected. Start pairing in Traylit and reload.'):t('Odpojeno. Vytvoř nový QR kód v Traylitu.','Disconnected. Create a new code in Traylit.'));
+  el('text').value='';el('display').removeAttribute('src');statusLine(location.pathname.startsWith('/open/')?t('Odpojeno. Spusť párování v BloodTrayu a obnov stránku.','Disconnected. Start pairing in BloodTray and reload.'):t('Odpojeno. Vytvoř nový QR kód v BloodTrayu.','Disconnected. Create a new code in BloodTray.'));
 }
 el('end').onclick=()=>{request('bye').catch(()=>{});end()};
-addEventListener('pagehide',()=>{if(alive)fetch(api+'bye',{method:'POST',headers:{'X-Traylit':id},keepalive:true}).catch(()=>{});end()});
+addEventListener('pagehide',()=>{if(alive)fetch(api+'bye',{method:'POST',headers:{'X-BloodTray':id},keepalive:true}).catch(()=>{});end()});
 async function connect(){
   while(alive){
     const result=await (await request('pair',undefined,{'X-Device':browser})).text();
@@ -66,7 +66,7 @@ async function connect(){
   if(mode==='phone'){
     const path=await (await request('get')).text();
     if(!path.startsWith(api+'p/'))throw Error();
-    if(reusable)try{sessionStorage.setItem('traylit-entry',JSON.stringify({path,entry:location.pathname}))}catch{}
+    if(reusable)try{sessionStorage.setItem('bloodtray-entry',JSON.stringify({path,entry:location.pathname}))}catch{}
     alive=false;location.replace(path);return
   }
   const timer=setInterval(()=>{if(!alive)return clearInterval(timer);request('ping').catch(end)},3500);
@@ -139,10 +139,10 @@ const cam=mode==='wificam',video=el('camera');
 el('quality').hidden=video.hidden=el('flip').hidden=!cam;
 const reusable=location.pathname.startsWith('/open/');
 function rememberCamera(){
- if(cam&&reusable)try{localStorage.setItem('traylit-camera',JSON.stringify({front,resolution}))}catch{}
+ if(cam&&reusable)try{localStorage.setItem('bloodtray-camera',JSON.stringify({front,resolution}))}catch{}
 }
 if(cam&&reusable)try{
- const prefs=JSON.parse(localStorage.getItem('traylit-camera')||'{}');
+ const prefs=JSON.parse(localStorage.getItem('bloodtray-camera')||'{}');
  if([640,960,1280].includes(prefs.resolution))resolution=prefs.resolution;
  front=prefs.front===true;
  for(const x of document.querySelectorAll('[data-size]'))x.classList.toggle('primary',Number(x.dataset.size)===resolution);

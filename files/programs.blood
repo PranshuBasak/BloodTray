@@ -1,4 +1,4 @@
-namespace traylit.files
+namespace bloodtray.files
 
 // The uninstaller: which programs Windows lists, how each is removed, and which folders one has left. The
 // programs' own uninstallers do the work. Nothing is guessed from a part of a name.
@@ -67,7 +67,7 @@ priv fn read_programs(text: str, p: Places) -> Vec<Program> {
             code,
         })
     }
-    found.sort_by_key { one => traylit.core.lower(one.name) }
+    found.sort_by_key { one => bloodtray.core.lower(one.name) }
     found
 }
 
@@ -143,7 +143,7 @@ pub fn way_out(one: Program) -> WayOut needs { FilesSys } {
         return .Settings
     }
     let home = home_of(path)
-    if home.is_empty() || traylit.core.lower(home) != traylit.core.lower(one.folder) || !is_direct(path) {
+    if home.is_empty() || bloodtray.core.lower(home) != bloodtray.core.lower(one.folder) || !is_direct(path) {
         return .Settings
     }
     if look(path) is .Some(seen) && !seen.is_dir() { .Own(path) } else { .Settings }
@@ -212,16 +212,16 @@ pub fn programs_in(apps: Vec<Program>, path: str) -> u64 {
 
 /// Names that say nothing about whose folder it is.
 priv const COMMON_NAMES: [str; 29] = [
-    "windows", "microsoft", "packages", "programs", "temp", "common files", "quant", "traylit", "users", "system", "nvidia",
+    "windows", "microsoft", "packages", "programs", "temp", "common files", "quant", "bloodtray", "users", "system", "nvidia",
     "google", "mozilla", "adobe", "apple", "intel", "amd", "common", "shared", "system32", "desktop", "downloads", "documents",
     "public", "local", "roaming", "default", "cache", "data",
 ]
 
 /// Whether Windows still lists `one`, or something with its name.
 pub fn is_listed(one: Program, apps: Vec<Program>) -> bool {
-    let name = traylit.core.lower(one.name.trim())
+    let name = bloodtray.core.lower(one.name.trim())
     for other in apps {
-        if other.id == one.id || traylit.core.lower(other.name.trim()) == name {
+        if other.id == one.id || bloodtray.core.lower(other.name.trim()) == name {
             return true
         }
     }
@@ -234,7 +234,7 @@ pub fn is_listed(one: Program, apps: Vec<Program>) -> bool {
 pub fn leftovers(one: Program, apps: Vec<Program>, p: Places) -> Vec<str> needs { FilesSys } {
     let found: Vec<str> = []
     let name = one.name.trim()
-    if name.len() < 4 || !is_plain_name(name) || is_one_of(traylit.core.lower(name), COMMON_NAMES) || is_listed(one, apps) {
+    if name.len() < 4 || !is_plain_name(name) || is_one_of(bloodtray.core.lower(name), COMMON_NAMES) || is_listed(one, apps) {
         return found
     }
     for (base, own) in [(p.local.clone(), false), (p.roaming.clone(), false), (p.programs.clone(), true), (p.programs_x86.clone(), true), (within(p.local, "Programs"), true)] {
@@ -242,7 +242,7 @@ pub fn leftovers(one: Program, apps: Vec<Program>, p: Places) -> Vec<str> needs 
             continue
         }
         let path = within(base, name)
-        if own && traylit.core.lower(one.folder) != traylit.core.lower(path) {
+        if own && bloodtray.core.lower(one.folder) != bloodtray.core.lower(path) {
             continue
         }
         let taken = false

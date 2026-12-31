@@ -6,11 +6,11 @@
 #include <memory>
 #include <vector>
 
-using namespace traylit_desk;
+using namespace bloodtray_desk;
 
 // A picture as the clipboard has it: the head of a bitmap, then its dots, the bottom row first. Returns how
 // long it is.
-extern "C" size_t traylit_desk_dib(const uint8_t* rgba, size_t len, uint32_t w, uint32_t h, uint8_t* out, size_t room) {
+extern "C" size_t bloodtray_desk_dib(const uint8_t* rgba, size_t len, uint32_t w, uint32_t h, uint8_t* out, size_t room) {
     if (w == 0 || h == 0 || w > 32767 || h > 32767 || len < static_cast<size_t>(w) * h * 4) return 0;
     size_t size = sizeof(BITMAPINFOHEADER) + static_cast<size_t>(w) * h * 4;
     if (room < size) return size;
@@ -101,7 +101,7 @@ void put_on_clipboard(std::function<void()> put) {
 }  // namespace
 
 // Reads a bitmap as the clipboard has it. Returns how many bytes its dots take, 0 if it is damaged.
-extern "C" size_t traylit_desk_read_dib(const uint8_t* dib, size_t len, uint32_t* size, size_t size_len, uint8_t* out, size_t room) {
+extern "C" size_t bloodtray_desk_read_dib(const uint8_t* dib, size_t len, uint32_t* size, size_t size_len, uint8_t* out, size_t room) {
     if (size_len < 2) return 0;
     try {
         std::vector<uint8_t> dots = dots_of_dib(dib, len, &size[0], &size[1]);
@@ -113,12 +113,12 @@ extern "C" size_t traylit_desk_read_dib(const uint8_t* dib, size_t len, uint32_t
 }
 
 // Puts a picture on the clipboard, as a bitmap and as the PNG that is given.
-extern "C" uint32_t traylit_desk_copy_image(const uint8_t* rgba, size_t len, uint32_t w, uint32_t h, const uint8_t* png, size_t png_len) {
+extern "C" uint32_t bloodtray_desk_copy_image(const uint8_t* rgba, size_t len, uint32_t w, uint32_t h, const uint8_t* png, size_t png_len) {
     try {
-        size_t size = traylit_desk_dib(rgba, len, w, h, nullptr, 0);
+        size_t size = bloodtray_desk_dib(rgba, len, w, h, nullptr, 0);
         if (size == 0) return 0;
         auto dib = std::make_shared<std::vector<uint8_t>>(size);
-        traylit_desk_dib(rgba, len, w, h, dib->data(), size);
+        bloodtray_desk_dib(rgba, len, w, h, dib->data(), size);
         auto file = std::make_shared<std::vector<uint8_t>>(png, png + png_len);
         auto done = std::make_shared<std::atomic<bool>>(false);
         put_on_clipboard([=] {
@@ -142,7 +142,7 @@ uint32_t g_pasted_size[2];
 
 // Reads the picture on the clipboard: how many bytes its dots take, 0 if there is none. With too little room it
 // has to be called again, by the same thread, for what it found. Meant for a press of the user's on Paste.
-extern "C" size_t traylit_desk_paste_image(uint32_t* size, size_t size_len, uint8_t* out, size_t room) {
+extern "C" size_t bloodtray_desk_paste_image(uint32_t* size, size_t size_len, uint8_t* out, size_t room) {
     if (size_len < 2) return 0;
     try {
         if (room == 0 || g_pasted.empty()) {
@@ -173,7 +173,7 @@ extern "C" size_t traylit_desk_paste_image(uint32_t* size, size_t size_len, uint
     }
 }
 
-extern "C" uint32_t traylit_desk_copy_text(const uint8_t* text, size_t len) {
+extern "C" uint32_t bloodtray_desk_copy_text(const uint8_t* text, size_t len) {
     try {
         auto words = std::make_shared<std::wstring>(wide(text, len));
         auto done = std::make_shared<std::atomic<bool>>(false);

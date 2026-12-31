@@ -1,4 +1,4 @@
-namespace traylit.app
+namespace bloodtray.app
 
 // A text area on screen: the rows that are in view, the selection, the caret, and what the pointer
 // and the keys do. The editing itself is in `area`, the breaking into rows in `wrap`.

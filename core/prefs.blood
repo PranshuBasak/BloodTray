@@ -1,4 +1,4 @@
-namespace traylit.core
+namespace bloodtray.core
 
 priv const PREFS_FILE: str = "preferences.json"
 priv const WINDOW_SIZE: (f32, f32) = (980.0, 660.0)

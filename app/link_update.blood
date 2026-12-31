@@ -1,4 +1,4 @@
-namespace traylit.app
+namespace bloodtray.app
 
 // What `update` does on the pages of the area "link".
 
@@ -30,7 +30,7 @@ priv fn keep_link_option(mut s: State, name: str, value: str) -> Vec<Ask> {
 }
 
 /// The network that is chosen: the one of last time if it is still there, or the first.
-priv fn link_place(s: State) -> Option<traylit.link.Place> {
+priv fn link_place(s: State) -> Option<bloodtray.link.Place> {
     let kept = link_option(s, LINK_IP)
     let at = s.link.places.find_index({ one => one.ip == kept }) ?? 0
     s.link.places.get_cloned(at)
@@ -76,7 +76,7 @@ priv fn link_shows(s: State) -> bool {
 /// Whether the open tool has all that it needs to start.
 priv fn link_ready(s: State) -> bool {
     let id = open_id(s)
-    s.page == .Tool && traylit.core.in_link(id) && id != "filelink" && s.link.session.is_none() && link_helpers_known(s, id)
+    s.page == .Tool && bloodtray.core.in_link(id) && id != "filelink" && s.link.session.is_none() && link_helpers_known(s, id)
         && link_place(s).is_some() && (id != "wifimic" || link_output(s).is_some()) && (id != "second" || s.link.screen < s.link.screens.len())
 }
 
@@ -143,7 +143,7 @@ priv fn change_link_session(mut s: State, change: (mut LinkSession) -> ()) {
 }
 
 /// What the server or the phone has to tell.
-priv fn hear_link(mut s: State, news: traylit.link.News) -> Vec<Ask> {
+priv fn hear_link(mut s: State, news: bloodtray.link.News) -> Vec<Ask> {
     match news {
         .Address { url, view, fingerprint } => {
             change_link_session(mut s) { mut one =>
@@ -189,11 +189,11 @@ priv fn hear_link(mut s: State, news: traylit.link.News) -> Vec<Ask> {
 }
 
 /// The session is over.
-priv fn end_link(mut s: State, end: traylit.link.End) {
+priv fn end_link(mut s: State, end: bloodtray.link.End) {
     let .Some(session) = std.mem.replace(mut s.link.session, .None) else { return }
     s.link.ended = .Some((session.mode.clone(), end))
     s.link.preview = .None
-    s.link.phone.counts = traylit.link.Counts {}
+    s.link.phone.counts = bloodtray.link.Counts {}
     // Who comes next decides anew whether files may come while nobody looks.
     s.link.phone.keep = false
     show_link_anew(mut s)
@@ -254,7 +254,7 @@ priv fn start_link(mut s: State) -> Vec<Ask> {
     s.link.ended = .None
     s.link.preview = .None
     s.link.phone.begin()
-    let setup = traylit.link.Setup {
+    let setup = bloodtray.link.Setup {
         mode: id,
         ip: place.ip.clone(),
         en: s.prefs.en,
@@ -271,7 +271,7 @@ priv fn start_link(mut s: State) -> Vec<Ask> {
 }
 
 /// The user ends the session, or has left its page.
-priv fn stop_link(mut s: State, end: traylit.link.End) -> Vec<Ask> {
+priv fn stop_link(mut s: State, end: bloodtray.link.End) -> Vec<Ask> {
     if s.link.session.is_none() {
         return []
     }

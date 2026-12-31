@@ -1,4 +1,4 @@
-namespace traylit.app
+namespace bloodtray.app
 
 // How the display lines of a text area are cut into rows, and where in them the caret can stand.
 // Measuring needs the view, so this is done while drawing.

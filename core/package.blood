@@ -1,5 +1,5 @@
 Package {
-    name: "traylit.core"
+    name: "bloodtray.core"
     version: "0.1.0"
     caps: []
     // Only for the tests of the random and time tools and of the shipped catalogues, on the

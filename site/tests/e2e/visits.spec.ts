@@ -68,7 +68,7 @@ test("after a yes the visit is one session, from page to page, with its download
     a.addEventListener("click", (e) => e.preventDefault());
     (a as HTMLElement).click();
   });
-  await page.locator("footer").getByRole("link", { name: "About Traylit" }).click();
+  await page.locator("footer").getByRole("link", { name: "About BloodTray" }).click();
   await expect.poll(names).toEqual(["page_view", "consent_given", "download_click", "page_leave", "page_view"]);
   expect(hits[3]).toMatchObject({ path: "/", props: { section: "download", scroll: expect.any(Number) } });
   expect(hits[4]).toMatchObject({ path: "/about", fresh: false });
@@ -107,7 +107,7 @@ test("the yes can be taken back on the cookies page, which forgets the visitor",
   await choice.click();
   await expect(choice).not.toBeChecked();
   expect(await cookies(page)).toEqual(["tl_consent"]);
-  await page.locator("footer").getByRole("link", { name: "About Traylit" }).click();
+  await page.locator("footer").getByRole("link", { name: "About BloodTray" }).click();
   await expect.poll(() => hits.at(-1)).toEqual({ name: "page_view", path: "/about" });
 });
 

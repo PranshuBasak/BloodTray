@@ -1,4 +1,4 @@
-namespace traylit.app
+namespace bloodtray.app
 
 // The words of every banner, and keeping the one that shows in the language of the window.
 
@@ -70,7 +70,7 @@ priv fn job_notice(s: State, done: Finished) -> Notice {
     let (words, tone): (str, Tone) = match done.outcome {
         .Done(_) => (tr(s.prefs.en, "Hotovo", "Done"), .Good),
         .Partly(_, failed) => (failures(failed, s.prefs.en), .Bad),
-        .Failed(error) => (traylit.engine.message(error, s.prefs.en), if error == .Cancelled { .Neutral } else { .Bad }),
+        .Failed(error) => (bloodtray.engine.message(error, s.prefs.en), if error == .Cancelled { .Neutral } else { .Bad }),
     }
     Notice { text: "$title: $words", tone }
 }

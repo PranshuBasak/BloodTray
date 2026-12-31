@@ -1,4 +1,4 @@
-namespace traylit.online
+namespace bloodtray.online
 
 // The limiter without its page: the limit and its units, who downloads, the graph of the last half
 // minute, and the part that runs with administrator rights. The numbers are QUANT's.
@@ -347,7 +347,7 @@ pub fn limit_apart(args: Vec<str>, files: Vec<(str, str)>) -> u8 needs { OnlineS
 }
 
 /// What the names of the folders for the driver start with.
-priv const SAFE_PREFIX: str = "Traylit-Limiter-"
+priv const SAFE_PREFIX: str = "BloodTray-Limiter-"
 
 /// Removes `files` from `folder`, and the folder if nothing else is in it.
 priv fn remove_safe(folder: str, files: Vec<(str, str)>) needs { std.sys.Fs } {

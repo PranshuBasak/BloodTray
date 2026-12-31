@@ -1,5 +1,5 @@
 Package {
-    name: "traylit.engine"
+    name: "bloodtray.engine"
     version: "0.1.0"
     caps: []
     // Only for the tests, which publish into real temporary folders, two tasks at once among them,
@@ -7,7 +7,7 @@ Package {
     test_caps: [.Clock, .Env, .Fs, .Process, .Scheduler, .Stdio]
     deps: [
         Dep { name: "image", source: .Blood }
-        Dep { name: "traylit.pictures" }
-        Dep { name: "traylit.vision", allow_ffi: true }
+        Dep { name: "bloodtray.pictures" }
+        Dep { name: "bloodtray.vision", allow_ffi: true }
     ]
 }

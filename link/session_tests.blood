@@ -1,4 +1,4 @@
-namespace traylit.link
+namespace bloodtray.link
 
 priv const ASKS: str = "{\"pair\":\"123456\",\"ip\":\"192.168.1.9\",\"browser\":\"\"}\n"
 priv const READY: str = "{\"ready\":true}\n"

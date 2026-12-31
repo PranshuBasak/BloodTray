@@ -1,6 +1,6 @@
 /** Names and addresses that more than one page uses. */
 export const site = {
-  name: "Traylit",
+  name: "BloodTray",
   url: "https://traylit.pranshubasak.site",
   source: "https://github.com/PranshuBasak/Traylit",
   issues: "https://github.com/PranshuBasak/Traylit/issues",

@@ -1,4 +1,4 @@
-namespace traylit.link
+namespace bloodtray.link
 
 // A stand-in for Windows: a helper that says what the test has it say, and a PC whose keys, clipboard,
 // sound and display are only noted.

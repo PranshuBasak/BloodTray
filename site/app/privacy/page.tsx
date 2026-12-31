@@ -5,7 +5,7 @@ import { counts } from "@/lib/track";
 import { pageMetadata } from "@/lib/page-metadata";
 import { creator, site } from "@/lib/site";
 
-export const metadata = pageMetadata("/privacy", "Privacy", "What the Traylit app and this website know about you, what is counted, who handles it, how long it is kept and how to say no.");
+export const metadata = pageMetadata("/privacy", "Privacy", "What the BloodTray app and this website know about you, what is counted, who handles it, how long it is kept and how to say no.");
 
 const Mail = () => <a href={`mailto:${creator.email}`}>{creator.email}</a>;
 
@@ -40,7 +40,7 @@ const COUNTED: Section[] = [
           <li>the pages you open, for how long and how far you read, which buttons and outside links you press, and downloads.</li>
         </ul>
         <p>
-          It shows me who finds Traylit, and what on the page works. It is not combined with data from elsewhere and not
+          It shows me who finds BloodTray, and what on the page works. It is not combined with data from elsewhere and not
           used for ads. You can take your OK back at any time:
         </p>
         <CookieChoice />
@@ -64,7 +64,7 @@ export default function Privacy() {
           title: "Who is responsible",
           body: (
             <p>
-              Traylit and this website ({site.url}) are made and run by {creator.name}, an individual developer in India
+              BloodTray and this website ({site.url}) are made and run by {creator.name}, an individual developer in India
               (“I”). For the law I am the controller of the data described here. Write to <Mail />.
             </p>
           ),
@@ -82,8 +82,8 @@ export default function Privacy() {
                   {facts.voiceModelMb} MB) from GitHub. GitHub then sees your IP address, as for any download.
                 </li>
                 <li>
-                  Settings are in <strong>%APPDATA%\Traylit</strong> and results in <strong>Downloads\Traylit</strong>, or
-                  in the folder you choose. Delete both and nothing of Traylit is left.
+                  Settings are in <strong>%APPDATA%\BloodTray</strong> and results in <strong>Downloads\BloodTray</strong>, or
+                  in the folder you choose. Delete both and nothing of BloodTray is left.
                 </li>
               </ul>
               <p>Tools that you install for it, such as ffmpeg and LibreOffice, have their own terms.</p>

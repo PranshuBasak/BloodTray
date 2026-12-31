@@ -19,7 +19,7 @@ const COLUMNS: { title: string; links: [name: string, href: string][] }[] = [
   {
     title: "Behind it",
     links: [
-      ["About Traylit", "/about"],
+      ["About BloodTray", "/about"],
       ["The creator", "/creator"],
       ["Contact", "/contact"],
       ["QUANT", site.quant],
@@ -64,7 +64,7 @@ export function Footer() {
         <div>
           <a href="/" className="inline-flex items-center gap-3 text-xl font-semibold">
             <Mark className="light size-8 text-primary" />
-            Traylit
+            BloodTray
           </a>
           <p className="mt-5 max-w-[20.8em] leading-relaxed text-muted-foreground">
             Small tools behind one icon beside the clock. {working.length} of {working.length + planned.length}{" "}
@@ -97,7 +97,7 @@ export function Footer() {
         <p>© 2026 {creator.name}</p>
       </div>
       <p aria-hidden="true" className="wordmark font-semibold">
-        Traylit
+        BloodTray
       </p>
     </footer>
   );

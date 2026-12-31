@@ -1,4 +1,4 @@
-namespace traylit.core
+namespace bloodtray.core
 
 /// `s` in upper case, with full mappings such as `ß` to `SS`.
 pub fn upper(s: str) -> str {

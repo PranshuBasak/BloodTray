@@ -1,4 +1,4 @@
-namespace traylit.app
+namespace bloodtray.app
 
 // The icons: the line drawings of `assets/icons.json` and the brand mark, made into bitmaps for
 // `main` to upload into `State.icons`.
@@ -7,7 +7,7 @@ namespace traylit.app
 pub struct IconWish {
     pub key: str,
     pub name: str,
-    pub color: traylit.core.Rgb,
+    pub color: bloodtray.core.Rgb,
 }
 
 /// `side` by `side` pixels of straight RGBA, all of one colour, with the coverage in alpha. So
@@ -18,7 +18,7 @@ pub struct IconBitmap {
     pub rgba: Vec<u8>,
 }
 
-priv fn wish(key: str, name: str, color: traylit.core.Rgb) -> IconWish {
+priv fn wish(key: str, name: str, color: bloodtray.core.Rgb) -> IconWish {
     IconWish { key: key.clone(), name: name.clone(), color }
 }
 
@@ -35,7 +35,7 @@ priv fn page_wish(id: str) -> IconWish {
 }
 
 /// Every icon the window draws, in every colour it needs, but `page_wish`. A tool's is under its id.
-pub fn icon_wishes(tools: Vec<traylit.core.Tool>) -> Vec<IconWish> {
+pub fn icon_wishes(tools: Vec<bloodtray.core.Tool>) -> Vec<IconWish> {
     let wishes: Vec<IconWish> = []
     for t in tools {
         wishes.push(wish(t.id, t.id, tool_tint(t)))
@@ -73,7 +73,7 @@ pub fn icon_wishes(tools: Vec<traylit.core.Tool>) -> Vec<IconWish> {
         wish("rename", "rename", INK),
         wish("share", "share", INK),
         wish("download", "download", INK),
-        wish("trash", "trash", traylit.core.Rgb { r: 255, g: 178, b: 84 }),
+        wish("trash", "trash", bloodtray.core.Rgb { r: 255, g: 178, b: 84 }),
         wish("open", "open", INK),
         wish("picked", "check", BACKGROUND),
         wish("kind-audio", "audio", MUTED),
@@ -118,7 +118,7 @@ priv fn alpha_of(rgba: Vec<u8>) -> Vec<u8> {
 }
 
 /// A bitmap of `color` with the coverage `alpha`.
-priv fn painted(alpha: Vec<u8>, color: traylit.core.Rgb) -> Vec<u8> {
+priv fn painted(alpha: Vec<u8>, color: bloodtray.core.Rgb) -> Vec<u8> {
     let rgba: Vec<u8> = Vec.with_capacity<u8>(alpha.len() * 4)
     for a in alpha {
         rgba.push(color.r)

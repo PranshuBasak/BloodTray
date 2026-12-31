@@ -1,4 +1,4 @@
-namespace traylit.app
+namespace bloodtray.app
 
 // How the sorter looks: the folder and what would move, the question before it, and taking it back.
 
@@ -37,10 +37,10 @@ priv fn draw_sort_end(s: State, mut v: ui.View<Msg>, compact: bool, width: f32) 
     let p = s.files.sorter
     if p.trouble is .Some(error) {
         say(mut v, "trouble", match error {
-            .Protected => tr(en, "Tuhle složku Traylit neuklízí. Vyber plochu, stažené soubory nebo jinou vlastní složku.", "Traylit doesn't sort this folder. Choose your desktop, your downloads or another folder of your own."),
+            .Protected => tr(en, "Tuhle složku BloodTray neuklízí. Vyber plochu, stažené soubory nebo jinou vlastní složku.", "BloodTray doesn't sort this folder. Choose your desktop, your downloads or another folder of your own."),
             .Missing => tr(en, "Složka není dostupná. Připoj její disk nebo vyber jinou.", "The folder isn't there. Connect its drive or choose another one."),
             .Nothing => tr(en, "Není co přesunout.", "There is nothing to move."),
-            .BadHistory => tr(en, "Seznam přesunů sorter-history.json v %APPDATA%\\Traylit je poškozený. Přejmenuj ho, jinak by úklid nešel vrátit.", "The list of moves, sorter-history.json in %APPDATA%\\Traylit, is damaged. Rename it, or a sorting couldn't be undone."),
+            .BadHistory => tr(en, "Seznam přesunů sorter-history.json v %APPDATA%\\BloodTray je poškozený. Přejmenuj ho, jinak by úklid nešel vrátit.", "The list of moves, sorter-history.json in %APPDATA%\\BloodTray, is damaged. Rename it, or a sorting couldn't be undone."),
             .CannotSave => tr(en, "Nejde zapsat, co se přesune, a úklid by nešel vrátit. Uvolni místo na disku a zkus to znovu.", "Can't write down what is moved, so it couldn't be undone. Free some disk space and try again."),
             .Cancelled => tr(en, "Zrušeno", "Cancelled"),
         }, alarm(), compact)
@@ -97,7 +97,7 @@ priv fn draw_preview(s: State, mut v: ui.View<Msg>, compact: bool, width: f32) {
 }
 
 /// The files, a page of them, each with its subfolder.
-priv fn draw_items(s: State, mut v: ui.View<Msg>, preview: traylit.files.Preview, compact: bool, width: f32) {
+priv fn draw_items(s: State, mut v: ui.View<Msg>, preview: bloodtray.files.Preview, compact: bool, width: f32) {
     let en = s.prefs.en
     let p = s.files.sorter
     let found = found_items(p)
@@ -137,7 +137,7 @@ priv fn draw_type_target(s: State, mut v: ui.View<Msg>, compact: bool, width: f3
         action(mut v, "type", tr(en, "Vlastní podsložka pro nalezené…", "Own subfolder for the files found…"), .Plain, true, list_height(compact), compact, .Files(.Sorter(.TypeTarget(.Some("")))))
         return
     }
-    let whole = traylit.files.is_subfolder(typed.trim())
+    let whole = bloodtray.files.is_subfolder(typed.trim())
     let side: f32 = if compact { 84.0 } else { 104.0 }
     v.row("type", ui.Box { align: .Center, gap: 8.0 }) { mut v =>
         v.col("field", ui.Box { w: .Fixed(width - side - 8.0) }) { mut v =>
@@ -149,7 +149,7 @@ priv fn draw_type_target(s: State, mut v: ui.View<Msg>, compact: bool, width: f3
     }
 }
 
-priv fn draw_item(s: State, mut v: ui.View<Msg>, preview: traylit.files.Preview, place: u64, compact: bool, width: f32) {
+priv fn draw_item(s: State, mut v: ui.View<Msg>, preview: bloodtray.files.Preview, place: u64, compact: bool, width: f32) {
     let en = s.prefs.en
     let item = preview.items[place]
     let taken = item.selected && is_taken(preview, item)
@@ -180,9 +180,9 @@ priv fn draw_item(s: State, mut v: ui.View<Msg>, preview: traylit.files.Preview,
 }
 
 /// What is about to move, and how much of it where.
-priv fn draw_sort_question(s: State, mut v: ui.View<Msg>, preview: traylit.files.Preview, compact: bool, width: f32) {
+priv fn draw_sort_question(s: State, mut v: ui.View<Msg>, preview: bloodtray.files.Preview, compact: bool, width: f32) {
     let en = s.prefs.en
-    let moves = traylit.files.moves_of(preview.items)
+    let moves = bloodtray.files.moves_of(preview.items)
     let st = text_style(mut v, bold(if compact { 16.0 } else { 20.0 }), ink())
     let bytes: u64 = 0
     for one in moves {

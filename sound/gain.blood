@@ -1,7 +1,7 @@
-namespace traylit.sound
+namespace bloodtray.sound
 
 // How a microphone gets louder: first with the amplifier of its input, whose steps are coarse, then with
-// Windows' own level, which takes off what is too much, and beyond both with Traylit, which only those hear
+// Windows' own level, which takes off what is too much, and beyond both with BloodTray, which only those hear
 // who listen through it.
 
 /// What a control of Windows can do, in decibels, and where it stands.
@@ -61,7 +61,7 @@ pub struct Plan {
     pub base: f32,
     pub amplifier: f32,
     pub windows: f32,
-    /// What Traylit adds, and what it added before.
+    /// What BloodTray adds, and what it added before.
     pub extra: f32 = 0.0,
     pub extra_before: f32 = 0.0,
 }

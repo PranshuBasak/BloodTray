@@ -1,4 +1,4 @@
-namespace traylit.app
+namespace bloodtray.app
 
 // The pages that look at a picture. Color Finder picks a pixel of it, Photo palette has its main
 // colours, and Image info its size.
@@ -48,7 +48,7 @@ priv fn draw_photo(s: State, mut v: ui.View<Msg>, compact: bool, width: f32) {
     draw_file(s, mut v, compact, width)
     if s.form.look.error is .Some(error) {
         let st = text_style(mut v, regular(body_size(compact)), alarm())
-        v.text("error", traylit.engine.message(error, s.prefs.en), st)
+        v.text("error", bloodtray.engine.message(error, s.prefs.en), st)
         return
     }
     let (w, h) = photo_room(s, v.width(), v.height())
@@ -167,7 +167,7 @@ priv fn draw_found(s: State, mut v: ui.View<Msg>, photo: Photo, compact: bool) {
     let en = s.prefs.en
     let (_, height) = finder_rows(compact)
     let (color, see) = spot_color(photo, s.form.look.spot)
-    let code = traylit.core.hex(color)
+    let code = bloodtray.core.hex(color)
     let rgb_text = "rgb(${color.r}, ${color.g}, ${color.b})"
     let chip = v.style(ui.Style { bg: .Some(paint(color)), border_w: 1.0, border: .Some(muted()), radius: 6.0 })
     let frame = v.style(ui.Style { bg: .Some(field_fill()), border_w: 1.0, border: .Some(line()), radius: 9.0 })

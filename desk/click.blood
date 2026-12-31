@@ -1,4 +1,4 @@
-namespace traylit.desk
+namespace bloodtray.desk
 
 // The auto clicker: its plan, and the thread that counts down, clicks and picks points. The mouse and the
 // keys are behind `Hand`, so that the tests click into nothing.
@@ -134,7 +134,7 @@ pub enum Balk {
     Pointer,
     /// The place is on no screen.
     OffScreen,
-    /// The place is in a window of Traylit.
+    /// The place is in a window of BloodTray.
     Ourselves,
     /// Windows did not let the click through.
     Blocked,
@@ -222,7 +222,7 @@ priv fn Brake.wait(b: Brake, ms: u64, asked: () -> bool) -> bool needs { Hand } 
 }
 
 /// What the lines over the screen say while it counts down, and for 0 while it clicks. The window of
-/// Traylit can be behind the one that is clicked, so the way out has to stay on the screen.
+/// BloodTray can be behind the one that is clicked, so the way out has to stay on the screen.
 pub fn click_notice(seconds: u64, stop: str, en: bool) -> str {
     match (seconds, en) {
         (0, false) => "Autoklikr běží  ·  zastaví ho $stop nebo Esc",

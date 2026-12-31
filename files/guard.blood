@@ -1,4 +1,4 @@
-namespace traylit.files
+namespace bloodtray.files
 
 // What may be moved, and what never is. Every button that moves something asks here first, and once more
 // when it is done. Whatever is not known for sure is refused.
@@ -26,7 +26,7 @@ priv fn is_one_of(name: str, names: [str]) -> bool {
 /// The parts of a whole path on a drive in lower case, `c:` first. None if it is written in any way that
 /// Windows could read as another path.
 priv fn parts_of(path: str) -> Option<Vec<str>> {
-    let parts = traylit.core.lower(path).split("\\")
+    let parts = bloodtray.core.lower(path).split("\\")
     if parts.len() < 2 || parts[0].len() != 2 || parts[0].byte(1) != ':' || parts[0].byte(0) < 'a' || parts[0].byte(0) > 'z' {
         return .None
     }
@@ -52,7 +52,7 @@ priv fn is_plain_name(name: str) -> bool {
         start += 1
     }
     let rest: view str = name[start..]
-    traylit.engine.check_name(rest, "") == .Some(rest.to_owned())
+    bloodtray.engine.check_name(rest, "") == .Some(rest.to_owned())
 }
 
 /// Whether the path of these parts is the folder of `folder` or in it.
@@ -108,7 +108,7 @@ priv fn is_protected(path: str, p: Places) -> bool {
         }
     }
     // What Windows, its own apps and this app keep in the profile.
-    for (folder, name) in [(p.roaming.clone(), "Microsoft"), (p.roaming.clone(), "Traylit"), (p.local.clone(), "Microsoft"), (p.local.clone(), "Packages")] {
+    for (folder, name) in [(p.roaming.clone(), "Microsoft"), (p.roaming.clone(), "BloodTray"), (p.local.clone(), "Microsoft"), (p.local.clone(), "Packages")] {
         if parts_of(within(folder, name)) is .Some(whole) && is_in(parts, whole) {
             return true
         }
@@ -146,7 +146,7 @@ priv fn is_direct(path: str) -> bool needs { FilesSys } {
         }
     }
     // Short names and letters that stand for a folder are other names of something that is refused.
-    traylit.core.lower(resolve(path)) == traylit.core.lower(path)
+    bloodtray.core.lower(resolve(path)) == bloodtray.core.lower(path)
 }
 
 /// Whether `path` or a folder on the way to it is kept in step with an online storage such as OneDrive.

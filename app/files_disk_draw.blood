@@ -1,19 +1,19 @@
-namespace traylit.app
+namespace bloodtray.app
 
 // How the disk map looks: choosing a drive, the scan, the map and the list, and one file or folder.
 
 /// The colours of the rectangles, those of the original without its green, which stands for the app there.
-priv const TILE_COLORS: [traylit.core.Rgb; 10] = [
-    traylit.core.Rgb { r: 148, g: 48, b: 62 },
-    traylit.core.Rgb { r: 41, g: 85, b: 138 },
-    traylit.core.Rgb { r: 108, g: 76, b: 151 },
-    traylit.core.Rgb { r: 155, g: 83, b: 56 },
-    traylit.core.Rgb { r: 37, g: 108, b: 132 },
-    traylit.core.Rgb { r: 145, g: 63, b: 100 },
-    traylit.core.Rgb { r: 74, g: 94, b: 153 },
-    traylit.core.Rgb { r: 92, g: 110, b: 57 },
-    traylit.core.Rgb { r: 74, g: 67, b: 119 },
-    traylit.core.Rgb { r: 35, g: 103, b: 114 },
+priv const TILE_COLORS: [bloodtray.core.Rgb; 10] = [
+    bloodtray.core.Rgb { r: 148, g: 48, b: 62 },
+    bloodtray.core.Rgb { r: 41, g: 85, b: 138 },
+    bloodtray.core.Rgb { r: 108, g: 76, b: 151 },
+    bloodtray.core.Rgb { r: 155, g: 83, b: 56 },
+    bloodtray.core.Rgb { r: 37, g: 108, b: 132 },
+    bloodtray.core.Rgb { r: 145, g: 63, b: 100 },
+    bloodtray.core.Rgb { r: 74, g: 94, b: 153 },
+    bloodtray.core.Rgb { r: 92, g: 110, b: 57 },
+    bloodtray.core.Rgb { r: 74, g: 67, b: 119 },
+    bloodtray.core.Rgb { r: 35, g: 103, b: 114 },
 ]
 
 /// The most rectangles that the keyboard can reach. The list has all.
@@ -68,7 +68,7 @@ priv fn draw_roots(s: State, mut v: ui.View<Msg>, compact: bool, width: f32) {
     }
 }
 
-priv fn draw_drive(mut v: ui.View<Msg>, drive: traylit.files.Drive, en: bool, compact: bool, width: f32) {
+priv fn draw_drive(mut v: ui.View<Msg>, drive: bloodtray.files.Drive, en: bool, compact: bool, width: f32) {
     let used = std.u64.saturating_sub(drive.total, drive.free)
     let share = if drive.total == 0 { 0.0f32 } else { (used.to_f64() / drive.total.to_f64()).to_f32() }
     let full = "${size_in_words(used)} / ${size_in_words(drive.total)}"
@@ -139,13 +139,13 @@ priv fn draw_place(s: State, mut v: ui.View<Msg>, view: DiskView, compact: bool,
 }
 
 /// `spot` as far as it is in the window of the map.
-priv fn in_window(spot: traylit.files.Spot, w: f32, h: f32) -> Option<ui.Rect> {
+priv fn in_window(spot: bloodtray.files.Spot, w: f32, h: f32) -> Option<ui.Rect> {
     let (x, y) = (std.f32.max(spot.x, 0.0), std.f32.max(spot.y, 0.0))
     let (right, low) = (std.f32.min(spot.x + spot.w, w), std.f32.min(spot.y + spot.h, h))
     if right - x < 0.3 || low - y < 0.3 { .None } else { .Some(ui.Rect.new(x, y, right - x, low - y)) }
 }
 
-priv fn tile_color(tile: traylit.files.Tile) -> ui.Color {
+priv fn tile_color(tile: bloodtray.files.Tile) -> ui.Color {
     paint(TILE_COLORS[(tile.id * 7 + tile.name.len() + tile.depth.to_u64() * 3) % 10])
 }
 
@@ -212,7 +212,7 @@ priv fn map_input(e: ui.InputEvent, held: bool) -> ui.Reply<Msg> {
     }
 }
 
-priv fn paint_tile(mut v: ui.View<Msg>, tile: traylit.files.Tile, spot: traylit.files.Spot, over: bool, w: f32, h: f32) {
+priv fn paint_tile(mut v: ui.View<Msg>, tile: bloodtray.files.Tile, spot: bloodtray.files.Spot, over: bool, w: f32, h: f32) {
     let .Some(at) = in_window(spot, w, h) else { return }
     let plain = tile_color(tile)
     let fill = if over { ui.Color.mix_srgb(plain, ink(), 0.14) } else { plain }

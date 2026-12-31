@@ -1,4 +1,4 @@
-namespace traylit.pictures
+namespace bloodtray.pictures
 
 /// A picture whose colours tell each pixel's place, up to 25 × 25.
 priv fn chart(w: u32, h: u32) -> image.Image {

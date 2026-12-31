@@ -1,4 +1,4 @@
-namespace traylit.app
+namespace bloodtray.app
 
 // Made-up phones, networks and files for pictures of these pages, and for the tests that look at each state
 // of them. Nothing of the PC is shown, and no server is started. `--compact` and `--czech` picture the other
@@ -9,7 +9,7 @@ priv const LINK_VIEWS: u64 = 7
 
 /// Fills the page of the open tool for its picture.
 priv fn link_pictured(mut s: State, args: Vec<str>) {
-    if s.page != .Tool || !traylit.core.in_link(open_id(s)) {
+    if s.page != .Tool || !bloodtray.core.in_link(open_id(s)) {
         return
     }
     if args.contains("--compact") {
@@ -32,10 +32,10 @@ priv fn link_pictured(mut s: State, args: Vec<str>) {
 /// session.
 priv fn demo_link(mut s: State, view: u64) {
     let id = open_id(s)
-    s.online.missing = .Some((id.clone(), if view == 1 && id != "phone" { traylit.engine.helpers_for(id) } else { [] }))
+    s.online.missing = .Some((id.clone(), if view == 1 && id != "phone" { bloodtray.engine.helpers_for(id) } else { [] }))
     s.link.looked = true
-    s.link.places = [traylit.link.Place { ip: "192.168.1.40", name: "Wi-Fi" }, traylit.link.Place { ip: "10.0.0.7", name: "Ethernet" }]
-    s.link.screens = [traylit.link.Screen { left: 0, top: 0, width: 2560, height: 1440, main: true }, traylit.link.Screen { left: 2560, top: 0, width: 1920, height: 1080 }]
+    s.link.places = [bloodtray.link.Place { ip: "192.168.1.40", name: "Wi-Fi" }, bloodtray.link.Place { ip: "10.0.0.7", name: "Ethernet" }]
+    s.link.screens = [bloodtray.link.Screen { left: 0, top: 0, width: 2560, height: 1440, main: true }, bloodtray.link.Screen { left: 2560, top: 0, width: 1920, height: 1080 }]
     s.link.outputs = [("speakers", "Speakers (Demo Audio)"), ("cable", "CABLE Input (VB-Audio Virtual Cable)")]
     s.link.session = .None
     s.link.ended = .None
@@ -67,9 +67,9 @@ priv fn demo_link(mut s: State, view: u64) {
         s.link.preview = .Some(Photo { small: image.Image { w: picture.w, h: picture.h, pixels: picture.pixels.clone() }, img: move picture, colors: [] })
     }
     if view >= 5 && id == "phone" {
-        s.link.phone.counts = traylit.link.Counts { seconds: 754, received: 3, sent: 1, busy: view - 5, done: 31_457_280, total: 73_400_320, failed: false }
+        s.link.phone.counts = bloodtray.link.Counts { seconds: 754, received: 3, sent: 1, busy: view - 5, done: 31_457_280, total: 73_400_320, failed: false }
         s.link.phone.last = "IMG_2041.jpg"
-        s.link.phone.kept = ["C:\\Users\\Demo\\Downloads\\Traylit\\Phone\\IMG_2041.jpg"]
+        s.link.phone.kept = ["C:\\Users\\Demo\\Downloads\\BloodTray\\Phone\\IMG_2041.jpg"]
         s.link.phone.note = "https://example.org/recipe"
         s.link.phone.keep = view == 6
         if view == 6 {

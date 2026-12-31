@@ -1,4 +1,4 @@
-namespace traylit.link
+namespace bloodtray.link
 
 test "a name from a phone stays as it is when it can" {
     for good in ["Fotka č. 1.jpg", "🧡 (2).heic", "a", "archive.tar.gz", "Comp.jpg", "common.txt", ".5 l.txt"] {

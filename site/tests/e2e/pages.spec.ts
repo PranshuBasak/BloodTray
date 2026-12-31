@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
 
 const PAGES = {
-  "/about": "About Traylit",
+  "/about": "About BloodTray",
   "/creator": "Pranshu Basak",
   "/changelog": "What is new",
   "/contact": "Contact",
@@ -20,7 +20,7 @@ for (const [path, title] of Object.entries(PAGES)) {
     expect(answer!.status()).toBe(200);
     await expect(page.locator("h1")).toHaveCount(1);
     await expect(page.locator("h1")).toHaveText(title);
-    await expect(page).toHaveTitle(/Traylit/);
+    await expect(page).toHaveTitle(/BloodTray/);
     expect((await page.locator('meta[name="description"]').getAttribute("content"))!.length).toBeGreaterThan(50);
     await expect(page.locator('link[rel="canonical"]')).toHaveAttribute("href", `https://traylit.pranshubasak.site${path}`);
     await expect(page.getByRole("navigation", { name: "Main" })).toBeVisible();
@@ -53,7 +53,7 @@ test("a page that is not there says so, and leads back", async ({ page }) => {
   const answer = await page.goto("/nowhere");
   expect(answer!.status()).toBe(404);
   await expect(page.locator("h1")).toHaveText("This light is off.");
-  await expect(page.locator("main").getByRole("link", { name: "Back to Traylit" })).toHaveAttribute("href", "/");
+  await expect(page.locator("main").getByRole("link", { name: "Back to BloodTray" })).toHaveAttribute("href", "/");
 });
 
 test("the privacy page says that the label of a link is kept", async ({ page }) => {

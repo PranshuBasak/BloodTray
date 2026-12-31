@@ -1,4 +1,4 @@
-namespace traylit.files
+namespace bloodtray.files
 
 // Walking through folders: a few threads of the C++ side list them, and what to do with what is in them is
 // decided here. A link or a junction is never followed, and nothing that is only online is fetched.

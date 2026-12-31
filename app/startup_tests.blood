@@ -1,21 +1,21 @@
-namespace traylit.app
+namespace bloodtray.app
 
-test "the settings are in Traylit's folder, the old ones in QUANT's, the results in Downloads" {
+test "the settings are in BloodTray's folder, the old ones in QUANT's, the results in Downloads" {
     let f = folders(.Some(r"C:\u\AppData\Roaming"), .Some(r"D:\Stažené"), .Some(r"C:\u"))
-    assert f.data == r"C:\u\AppData\Roaming\Traylit"
+    assert f.data == r"C:\u\AppData\Roaming\BloodTray"
     assert f.old == r"C:\u\AppData\Roaming\QUANT"
-    assert f.results == r"D:\Stažené\Traylit"
+    assert f.results == r"D:\Stažené\BloodTray"
 }
 
 test "a folder Windows cannot name does not stop the start" {
     let f = folders(.None, .None, .Some(r"C:\u"))
-    assert f.data == "" && f.old == "" && f.results == r"C:\u\Downloads\Traylit"
+    assert f.data == "" && f.old == "" && f.results == r"C:\u\Downloads\BloodTray"
     assert folders(.None, .None, .None).results == ""
 }
 
 test "the settings come from the data folder, and from the original's when there are none" {
     provide { std.sys.SystemFs, std.sys.SystemEnv } {
-        let temp = std.r#test.TempDir.with_prefix("traylit-start")?
+        let temp = std.r#test.TempDir.with_prefix("bloodtray-start")?
         defer std.r#test.TempDir.close_quiet(move temp)
         let root = std.r#test.TempDir.path(temp)
         let f = folders(.Some(root.clone()), .None, .None)
@@ -40,7 +40,7 @@ test "Windows in Czech or Slovak gives Czech, any other gives English" {
 
 test "without a saved language the settings start in the one of Windows, and a saved one wins" {
     provide { std.sys.SystemFs, std.sys.SystemEnv } {
-        let temp = std.r#test.TempDir.with_prefix("traylit-language")?
+        let temp = std.r#test.TempDir.with_prefix("bloodtray-language")?
         defer std.r#test.TempDir.close_quiet(move temp)
         let root = std.r#test.TempDir.path(temp)
         let f = folders(.Some(root.clone()), .None, .None)
@@ -68,8 +68,8 @@ test "without a saved language the settings start in the one of Windows, and a s
 }
 
 test "the message about a window that did not open is in the language of the settings" {
-    assert window_failed_message(true) == "Traylit couldn't open its window."
-    assert window_failed_message(false) == "Traylit nemohl otevřít své okno."
+    assert window_failed_message(true) == "BloodTray couldn't open its window."
+    assert window_failed_message(false) == "BloodTray nemohl otevřít své okno."
 }
 
 test "the shipped assets load" {
@@ -100,7 +100,7 @@ priv fn unreadable_in(dir: str) -> str needs { std.sys.Fs } {
 
 test "an asset that is missing or damaged is named" {
     provide { std.sys.SystemFs, std.sys.SystemEnv } {
-        let temp = std.r#test.TempDir.with_prefix("traylit-assets")?
+        let temp = std.r#test.TempDir.with_prefix("bloodtray-assets")?
         defer std.r#test.TempDir.close_quiet(move temp)
         let root = std.r#test.TempDir.path(temp)
         assert unreadable_in("$root\\none") == "$root\\none\\en.json"
@@ -126,8 +126,8 @@ test "an asset that is missing or damaged is named" {
 }
 
 test "the message about such a file names it, in the language of the settings" {
-    assert unreadable_message(r"C:\a\cs.json", true) == "Traylit can't start. This file is missing or damaged:\nC:\\a\\cs.json"
-    assert unreadable_message(r"C:\a\cs.json", false) == "Traylit se nemůže spustit. Tento soubor chybí nebo je poškozený:\nC:\\a\\cs.json"
+    assert unreadable_message(r"C:\a\cs.json", true) == "BloodTray can't start. This file is missing or damaged:\nC:\\a\\cs.json"
+    assert unreadable_message(r"C:\a\cs.json", false) == "BloodTray se nemůže spustit. Tento soubor chybí nebo je poškozený:\nC:\\a\\cs.json"
 }
 
 test "the tray menu has the original's words" {
@@ -136,7 +136,7 @@ test "the tray menu has the original's words" {
 }
 
 test "the window opens at the size kept for its layout, within the layout's limits" {
-    let prefs = traylit.core.default_prefs()
+    let prefs = bloodtray.core.default_prefs()
     prefs.size = (1000.0, 700.0)
     prefs.compact_size = (500.0, 320.0)
     assert first_size(prefs) == (500.0, 320.0) && least_size(prefs) == (476.0, 300.0)
@@ -153,25 +153,25 @@ test "the window opens at the size kept for its layout, within the layout's limi
 }
 
 test "only the render flag asks for a picture" {
-    assert render_only([r"C:\Traylit.exe", "--headless-render", "out.png"])
-    assert !render_only([r"C:\Traylit.exe"]) && !render_only([r"C:\--headless-render.exe"])
+    assert render_only([r"C:\BloodTray.exe", "--headless-render", "out.png"])
+    assert !render_only([r"C:\BloodTray.exe"]) && !render_only([r"C:\--headless-render.exe"])
 }
 
 test "a picture can be asked of one tool's page, by the tool's id, and of the image tools" {
-    let tools = traylit.core.load_catalog("[{\"id\":\"qr\"},{\"id\":\"mega\"}]")?
-    assert pictured_page([r"C:\Traylit.exe", "--headless-render", "a.png", "--open", "mega"], tools) == .Some(.Tool(1))
-    assert pictured_page([r"C:\Traylit.exe", "--headless-render", "a.png", "--open", "nothing"], tools) == .None
-    assert pictured_page([r"C:\Traylit.exe", "--headless-render", "a.png", "--open"], tools) == .None
-    assert pictured_page([r"C:\Traylit.exe", "--headless-render", "a.png"], tools) == .None
-    assert pictured_page([r"C:\Traylit.exe", "--headless-render", "a.png", "--open", "images"], tools) == .Some(.Images)
+    let tools = bloodtray.core.load_catalog("[{\"id\":\"qr\"},{\"id\":\"mega\"}]")?
+    assert pictured_page([r"C:\BloodTray.exe", "--headless-render", "a.png", "--open", "mega"], tools) == .Some(.Tool(1))
+    assert pictured_page([r"C:\BloodTray.exe", "--headless-render", "a.png", "--open", "nothing"], tools) == .None
+    assert pictured_page([r"C:\BloodTray.exe", "--headless-render", "a.png", "--open"], tools) == .None
+    assert pictured_page([r"C:\BloodTray.exe", "--headless-render", "a.png"], tools) == .None
+    assert pictured_page([r"C:\BloodTray.exe", "--headless-render", "a.png", "--open", "images"], tools) == .Some(.Images)
     // Without the render flag the app opens as always.
-    assert pictured_page([r"C:\Traylit.exe", "--open", "mega"], tools) == .None
+    assert pictured_page([r"C:\BloodTray.exe", "--open", "mega"], tools) == .None
 }
 
 test "a pictured page can be given a file or a text" {
-    let run: Vec<str> = [r"C:\Traylit.exe", "--headless-render", "a.png", "--open", "crop", "--with", r"C:\fox.jpg"]
+    let run: Vec<str> = [r"C:\BloodTray.exe", "--headless-render", "a.png", "--open", "crop", "--with", r"C:\fox.jpg"]
     assert option_of(run, "--with") == r"C:\fox.jpg" && option_of(run, "--open") == "crop"
-    assert option_of([r"C:\Traylit.exe", "--with"], "--with") == "" && option_of([r"C:\Traylit.exe"], "--with") == ""
+    assert option_of([r"C:\BloodTray.exe", "--with"], "--with") == "" && option_of([r"C:\BloodTray.exe"], "--with") == ""
 }
 
 test "a picture of a page is in English and full size, whatever the settings say" {
@@ -184,12 +184,12 @@ test "while a page is pictured only the time and the end of the run are heard" {
     assert !heard_still(.Back) && !heard_still(.Go(.Tools)) && !heard_still(.Search("a"))
 }
 
-test "the original's default folder is known, and its settings naming it give Traylit's own" {
+test "the original's default folder is known, and its settings naming it give BloodTray's own" {
     provide { std.sys.SystemFs, std.sys.SystemEnv } {
         assert folders(.None, .Some(r"D:\Stažené"), .Some(r"C:\u")).old_results == r"D:\Stažené\QUANT"
         assert folders(.None, .None, .Some(r"C:\u")).old_results == r"C:\u\Downloads\QUANT"
         assert folders(.None, .None, .None).old_results == ""
-        let temp = std.r#test.TempDir.with_prefix("traylit-folder")?
+        let temp = std.r#test.TempDir.with_prefix("bloodtray-folder")?
         defer std.r#test.TempDir.close_quiet(move temp)
         let root = std.r#test.TempDir.path(temp)
         let f = folders(.Some(root.clone()), .Some(r"D:\Stažené"), .None)
@@ -207,10 +207,10 @@ test "the folders of PATH come apart, without those that are no whole paths" {
 }
 
 test "the command line for the start with Windows gives its program back" {
-    let path = r"C:\Dílna & spol\Traylit.exe"
-    assert autostart_command(path) == "\"C:\\Dílna & spol\\Traylit.exe\" --autostart"
+    let path = r"C:\Dílna & spol\BloodTray.exe"
+    assert autostart_command(path) == "\"C:\\Dílna & spol\\BloodTray.exe\" --autostart"
     assert autostart_program(autostart_command(path)) == path
-    for strange in ["", "\"", "Traylit.exe --autostart", "\"C:\\a.exe\"", "\" --autostart"] {
+    for strange in ["", "\"", "BloodTray.exe --autostart", "\"C:\\a.exe\"", "\" --autostart"] {
         assert autostart_program(strange) == ""
     }
     assert started_by_windows(["--autostart"]) && !started_by_windows(["--headless-render", "a.png"])

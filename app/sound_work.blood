@@ -1,8 +1,8 @@
-namespace traylit.app
+namespace bloodtray.app
 
 // The worker of the area "sound". It asks and changes Windows, starts and ends the lines of sound, watches
 // over them, and writes recorded speech to its file. The sound itself is on a thread of its own
-// (`traylit.sound.work_lines`), which this one never holds up.
+// (`bloodtray.sound.work_lines`), which this one never holds up.
 
 /// How long the user speaks for the gain, in seconds. Each has a hundred blocks.
 priv const NARRATION_TUNE_SECONDS: u64 = 5
@@ -16,8 +16,8 @@ priv const SOUND_IDLE_NS: u64 = 1_000_000_000
 priv const SOUND_WATCH_LOOKS: u64 = 3
 
 /// The names of a folder for a recording that goes on, and of its file.
-priv const NARRATION_WORK: str = ".traylit-voice-"
-priv const NARRATION_NAME: str = "Traylit Voice"
+priv const NARRATION_WORK: str = ".bloodtray-voice-"
+priv const NARRATION_NAME: str = "BloodTray Voice"
 
 /// How many samples are taken off a line at once: more than come between two looks.
 priv const SOUND_GRAB: u64 = 48_000
@@ -30,14 +30,14 @@ priv struct NarrationDesk {
     /// How loud each block was so far, and the loudest sample, while the user speaks for the gain.
     priv tuning: Option<(Vec<f32>, f32)> = .None,
     /// The file that is written, and the folder it is in until it is whole.
-    priv take: Option<traylit.sound.Take> = .None,
+    priv take: Option<bloodtray.sound.Take> = .None,
     priv folder: str = "",
     priv gaps: bool = false,
 }
 
 /// What the worker has going.
 priv struct SoundDesk {
-    priv mixer: traylit.sound.Mixer,
+    priv mixer: bloodtray.sound.Mixer,
     priv listening: u64 = 0,
     priv voice: u64 = 0,
     priv narration: NarrationDesk,
@@ -48,7 +48,7 @@ priv struct SoundDesk {
 }
 
 priv fn new_sound_desk() -> SoundDesk {
-    SoundDesk { mixer: traylit.sound.new_mixer(), narration: NarrationDesk {}, samples: Vec.filled<f32>(SOUND_GRAB, 0.0) }
+    SoundDesk { mixer: bloodtray.sound.new_mixer(), narration: NarrationDesk {}, samples: Vec.filled<f32>(SOUND_GRAB, 0.0) }
 }
 
 priv fn sound_busy(d: SoundDesk) -> bool {
@@ -57,10 +57,10 @@ priv fn sound_busy(d: SoundDesk) -> bool {
 
 /// The worker of this area: does one order after another until `orders` is closed or `quit` is set. Then it
 /// ends what plays and saves what is recorded. `news` go to `update_sound`.
-priv fn sound_work(orders: std.sync.Channel<SoundOrder>, news: std.sync.Channel<SoundMsg>, programs: traylit.engine.Programs, quit: std.sync.Shared<std.sync.Atomic<u64>>) needs { traylit.sound.SoundSys, traylit.vision.VisionSys, std.sys.Clock, std.sys.Fs, std.tasks.Tasks } {
+priv fn sound_work(orders: std.sync.Channel<SoundOrder>, news: std.sync.Channel<SoundMsg>, programs: bloodtray.engine.Programs, quit: std.sync.Shared<std.sync.Atomic<u64>>) needs { bloodtray.sound.SoundSys, bloodtray.vision.VisionSys, std.sys.Clock, std.sys.Fs, std.tasks.Tasks } {
     let _ = programs.temp.len()
     scope {
-        let studio = fork { traylit.sound.work_lines(quit) }
+        let studio = fork { bloodtray.sound.work_lines(quit) }
         let desk = new_sound_desk()
         loop {
             let next = orders.recv_timeout(if sound_busy(desk) { SOUND_BUSY_NS } else { SOUND_IDLE_NS })
@@ -110,56 +110,56 @@ priv fn tell_sound(news: std.sync.Channel<SoundMsg>, move msg: SoundMsg) {
     let _ = news.try_send(move msg)
 }
 
-priv fn do_sound_order(mut d: SoundDesk, order: SoundOrder, news: std.sync.Channel<SoundMsg>) needs { traylit.sound.SoundSys, traylit.vision.VisionSys, std.sys.Clock, std.sys.Fs } {
+priv fn do_sound_order(mut d: SoundDesk, order: SoundOrder, news: std.sync.Channel<SoundMsg>) needs { bloodtray.sound.SoundSys, bloodtray.vision.VisionSys, std.sys.Clock, std.sys.Fs } {
     match order {
         .Mixer(device, change) => tell_sound(news, .Mixed(try d.mixer.turn(device, change))),
-        .Microphone(device, change) => tell_sound(news, .Measured(try traylit.sound.mic_turn(device, change))),
+        .Microphone(device, change) => tell_sound(news, .Measured(try bloodtray.sound.mic_turn(device, change))),
         .List => {
-            let inputs = (try traylit.sound.devices(true)).ok() ?? []
-            tell_sound(news, .Listed(inputs, (try traylit.sound.devices(false)).ok() ?? []))
+            let inputs = (try bloodtray.sound.devices(true)).ok() ?? []
+            tell_sound(news, .Listed(inputs, (try bloodtray.sound.devices(false)).ok() ?? []))
         }
         .Watch(id) => d.here = id.clone(),
         .Listen { mic, output, percent, gain, hush } => {
-            traylit.sound.stop_line(d.listening)
-            d.listening = traylit.sound.start_listening(mic, output, percent, gain, hush)
+            bloodtray.sound.stop_line(d.listening)
+            d.listening = bloodtray.sound.start_listening(mic, output, percent, gain, hush)
             if d.listening == 0 {
                 tell_sound(news, .Microphone(.Heard(sound_failed())))
             }
         }
-        .ListenKnob(k, value) => traylit.sound.set_knob(d.listening, k, value),
-        .StopListening => traylit.sound.stop_line(std.mem.replace(mut d.listening, 0)),
+        .ListenKnob(k, value) => bloodtray.sound.set_knob(d.listening, k, value),
+        .StopListening => bloodtray.sound.stop_line(std.mem.replace(mut d.listening, 0)),
         .Voice { mic, output, percent, halftones, tone } => {
-            traylit.sound.stop_line(d.voice)
-            d.voice = traylit.sound.start_voice(mic, output, percent, halftones, tone)
+            bloodtray.sound.stop_line(d.voice)
+            d.voice = bloodtray.sound.start_voice(mic, output, percent, halftones, tone)
             if d.voice == 0 {
                 tell_sound(news, .Voice(.Heard(sound_failed())))
             }
         }
-        .VoiceKnob(k, value) => traylit.sound.set_knob(d.voice, k, value),
-        .StopVoice => traylit.sound.stop_line(std.mem.replace(mut d.voice, 0)),
+        .VoiceKnob(k, value) => bloodtray.sound.set_knob(d.voice, k, value),
+        .StopVoice => bloodtray.sound.stop_line(std.mem.replace(mut d.voice, 0)),
         .Narrate(mic, care, output) => {
             end_narration(mut d, news)
             d.narration.output = output.clone()
             if mend_narrations(output) {
                 tell_sound(news, .Narration(.Saved(.None, .Some(.Mended))))
             }
-            d.narration.line = traylit.sound.start_take(mic, care)
+            d.narration.line = bloodtray.sound.start_take(mic, care)
             if d.narration.line == 0 {
                 tell_sound(news, .Narration(.Heard { live: sound_failed(), recorded: .None, left: .None }))
             }
         }
         .NarrationCare(care) => if d.narration.line != 0 {
-            traylit.sound.set_care(d.narration.line, care)
+            bloodtray.sound.set_care(d.narration.line, care)
         },
         .Tune => if d.narration.line != 0 && d.narration.take.is_none() {
             d.narration.tuning = .Some(([], 0.0))
-            traylit.sound.set_knob(d.narration.line, .Keep, 2.0)
+            bloodtray.sound.set_knob(d.narration.line, .Keep, 2.0)
         },
         .Record => start_narration_take(mut d, news),
         .StopRecording => stop_narration_take(mut d, news, .None),
         .StopNarrating => end_narration(mut d, news),
         .Recycle(entry, folder) => {
-            tell_sound(news, .Narration(.RecycleDone((try traylit.engine.recycle_entry(folder, entry)).is_ok())))
+            tell_sound(news, .Narration(.RecycleDone((try bloodtray.engine.recycle_entry(folder, entry)).is_ok())))
         }
     }
 }
@@ -170,8 +170,8 @@ priv fn sound_failed() -> SoundLive {
 }
 
 /// How the line stands, and how loud it was.
-priv fn sound_live(line: u64) -> SoundLive needs { traylit.sound.SoundSys } {
-    SoundLive { standing: traylit.sound.standing(line), peak: traylit.sound.read_meter(line, .Peak) }
+priv fn sound_live(line: u64) -> SoundLive needs { bloodtray.sound.SoundSys } {
+    SoundLive { standing: bloodtray.sound.standing(line), peak: bloodtray.sound.read_meter(line, .Peak) }
 }
 
 priv fn sound_over(live: SoundLive) -> bool {
@@ -179,7 +179,7 @@ priv fn sound_over(live: SoundLive) -> bool {
 }
 
 /// Looks at everything that goes on, and tells the pages.
-priv fn watch_sound(mut d: SoundDesk, news: std.sync.Channel<SoundMsg>) needs { traylit.sound.SoundSys, std.sys.Clock, std.sys.Fs } {
+priv fn watch_sound(mut d: SoundDesk, news: std.sync.Channel<SoundMsg>) needs { bloodtray.sound.SoundSys, std.sys.Clock, std.sys.Fs } {
     d.looks += 1
     if d.mixer.boosting() && d.looks % SOUND_WATCH_LOOKS == 0 && d.mixer.watch() {
         tell_sound(news, .Mixed(.Err(.NoBoost)))
@@ -187,14 +187,14 @@ priv fn watch_sound(mut d: SoundDesk, news: std.sync.Channel<SoundMsg>) needs { 
     if d.listening != 0 {
         let live = sound_live(d.listening)
         if sound_over(live) {
-            traylit.sound.stop_line(std.mem.replace(mut d.listening, 0))
+            bloodtray.sound.stop_line(std.mem.replace(mut d.listening, 0))
         }
         tell_sound(news, .Microphone(.Heard(live)))
     }
     if d.voice != 0 {
         let live = sound_live(d.voice)
         if sound_over(live) {
-            traylit.sound.stop_line(std.mem.replace(mut d.voice, 0))
+            bloodtray.sound.stop_line(std.mem.replace(mut d.voice, 0))
         }
         if d.here == "voice" || sound_over(live) {
             tell_sound(news, .Voice(.Heard(live)))
@@ -205,12 +205,12 @@ priv fn watch_sound(mut d: SoundDesk, news: std.sync.Channel<SoundMsg>) needs { 
     }
 }
 
-priv fn watch_narration(mut d: SoundDesk, news: std.sync.Channel<SoundMsg>) needs { traylit.sound.SoundSys, std.sys.Clock, std.sys.Fs } {
+priv fn watch_narration(mut d: SoundDesk, news: std.sync.Channel<SoundMsg>) needs { bloodtray.sound.SoundSys, std.sys.Clock, std.sys.Fs } {
     let live = sound_live(d.narration.line)
-    if traylit.sound.read_meter(d.narration.line, .Lost) > 0.0 && d.narration.take.is_some() {
+    if bloodtray.sound.read_meter(d.narration.line, .Lost) > 0.0 && d.narration.take.is_some() {
         d.narration.gaps = true
     }
-    let count = traylit.sound.SoundSys.line_kept(d.narration.line, mut d.samples)
+    let count = bloodtray.sound.SoundSys.line_kept(d.narration.line, mut d.samples)
     if d.narration.tuning.is_some() {
         tune_narration(mut d, count, news)
     } else if d.narration.take.is_some() && !write_narration(mut d, count) {
@@ -231,7 +231,7 @@ priv fn watch_narration(mut d: SoundDesk, news: std.sync.Channel<SoundMsg>) need
 }
 
 /// Takes the pairs of numbers in: how loud a block was, and its peak. After some seconds a gain comes of it.
-priv fn tune_narration(mut d: SoundDesk, count: u64, news: std.sync.Channel<SoundMsg>) needs { traylit.sound.SoundSys } {
+priv fn tune_narration(mut d: SoundDesk, count: u64, news: std.sync.Channel<SoundMsg>) needs { bloodtray.sound.SoundSys } {
     let taken = std.mem.replace(mut d.narration.tuning, .None)
     let .Some((blocks, peak)) = move taken else { return }
     for i in 0..count / 2 {
@@ -242,8 +242,8 @@ priv fn tune_narration(mut d: SoundDesk, count: u64, news: std.sync.Channel<Soun
         d.narration.tuning = .Some((blocks, peak))
         return
     }
-    traylit.sound.set_knob(d.narration.line, .Keep, 0.0)
-    tell_sound(news, .Narration(.TuneDone(traylit.sound.tune(blocks, peak))))
+    bloodtray.sound.set_knob(d.narration.line, .Keep, 0.0)
+    tell_sound(news, .Narration(.TuneDone(bloodtray.sound.tune(blocks, peak))))
 }
 
 /// Writes the first `count` samples that were taken off the line. False if the drive refuses.
@@ -264,7 +264,7 @@ priv fn narration_name() -> str needs { std.sys.Clock } {
     if now is .Some(date) { "$NARRATION_NAME ${std.time.format_civil(date, "%Y-%m-%d %H-%M-%S")}.wav" } else { "$NARRATION_NAME.wav" }
 }
 
-priv fn start_narration_take(mut d: SoundDesk, news: std.sync.Channel<SoundMsg>) needs { traylit.sound.SoundSys, std.sys.Clock, std.sys.Fs } {
+priv fn start_narration_take(mut d: SoundDesk, news: std.sync.Channel<SoundMsg>) needs { bloodtray.sound.SoundSys, std.sys.Clock, std.sys.Fs } {
     if d.narration.line == 0 || d.narration.take.is_some() {
         return
     }
@@ -276,15 +276,15 @@ priv fn start_narration_take(mut d: SoundDesk, news: std.sync.Channel<SoundMsg>)
             d.narration.gaps = false
             d.narration.tuning = .None
             // What was left over from measuring does not belong into it.
-            let _ = traylit.sound.SoundSys.line_kept(d.narration.line, mut d.samples)
-            traylit.sound.set_knob(d.narration.line, .Keep, 1.0)
+            let _ = bloodtray.sound.SoundSys.line_kept(d.narration.line, mut d.samples)
+            bloodtray.sound.set_knob(d.narration.line, .Keep, 1.0)
         }
         .Err(_) => tell_sound(news, .Narration(.Saved(.None, .Some(.NoFile)))),
     }
 }
 
 /// Makes a folder of its own in the output folder, and the file in it.
-priv fn begin_narration_file(output: str) -> (str, traylit.sound.Take) needs { std.sys.Clock, std.sys.Fs } fails { std.sys.IoError } {
+priv fn begin_narration_file(output: str) -> (str, bloodtray.sound.Take) needs { std.sys.Clock, std.sys.Fs } fails { std.sys.IoError } {
     if !std.path.is_fully_qualified_win(output) {
         fail std.sys.io(std.sys.IoKind.Invalid, output)
     }
@@ -292,20 +292,20 @@ priv fn begin_narration_file(output: str) -> (str, traylit.sound.Take) needs { s
     let (_, random) = std.sys.Fs.temp_seed(output)
     let folder = inside(output, "$NARRATION_WORK${random % 1_000_000_000}")
     std.sys.Fs.create_dir_mode(folder, 448)?
-    (folder, traylit.sound.start_file(inside(folder, narration_name()))?)
+    (folder, bloodtray.sound.start_file(inside(folder, narration_name()))?)
 }
 
 /// Ends the recording and saves what there is of it. `why` is what went wrong before.
-priv fn stop_narration_take(mut d: SoundDesk, news: std.sync.Channel<SoundMsg>, why: Option<NarrationNote>) needs { traylit.sound.SoundSys, std.sys.Clock, std.sys.Fs } {
+priv fn stop_narration_take(mut d: SoundDesk, news: std.sync.Channel<SoundMsg>, why: Option<NarrationNote>) needs { bloodtray.sound.SoundSys, std.sys.Clock, std.sys.Fs } {
     if d.narration.take.is_none() {
         return
     }
-    traylit.sound.set_knob(d.narration.line, .Keep, 0.0)
+    bloodtray.sound.set_knob(d.narration.line, .Keep, 0.0)
     // The block that is being worked on just now.
     std.sys.Clock.sleep(std.time.millis(25))
     let note = why
     loop {
-        let count = traylit.sound.SoundSys.line_kept(d.narration.line, mut d.samples)
+        let count = bloodtray.sound.SoundSys.line_kept(d.narration.line, mut d.samples)
         if count == 0 {
             break
         }
@@ -327,8 +327,8 @@ priv fn stop_narration_take(mut d: SoundDesk, news: std.sync.Channel<SoundMsg>, 
 
 /// Makes the file `path` whole and gives it its place in the output folder. Its `folder` goes only once that
 /// is done, so nothing that was said is lost. None if there is no file, or nothing in it.
-priv fn save_narration(path: str, folder: str, output: str) -> Option<traylit.engine.Entry> needs { std.sys.Fs } {
-    let whole = (try traylit.sound.finish_file(path)).ok()
+priv fn save_narration(path: str, folder: str, output: str) -> Option<bloodtray.engine.Entry> needs { std.sys.Fs } {
+    let whole = (try bloodtray.sound.finish_file(path)).ok()
     if whole == .Some(false) {
         // Not a single block came.
         let _ = clear_narration_folder(folder)
@@ -337,11 +337,11 @@ priv fn save_narration(path: str, folder: str, output: str) -> Option<traylit.en
     if whole.is_none() {
         return .None
     }
-    let saved = (try traylit.engine.publish(path, inside(output, "Voice"))).ok()?
+    let saved = (try bloodtray.engine.publish(path, inside(output, "Voice"))).ok()?
     let _ = clear_narration_folder(folder)
     let info = (try std.sys.Fs.stat(saved)).ok()?
     let name = (try std.path.file_name_in(std.path.host_flavor(), saved)).ok()?
-    .Some(traylit.engine.Entry { path: saved.clone(), name, kind: .Voice, size: info.len, modified_ns: info.modified.ns })
+    .Some(bloodtray.engine.Entry { path: saved.clone(), name, kind: .Voice, size: info.len, modified_ns: info.modified.ns })
 }
 
 /// Removes the folder that a recording was in. False if it stays: it is hidden, and nobody misses it.
@@ -371,17 +371,17 @@ priv fn mend_narrations(output: str) -> bool needs { std.sys.Fs } {
 }
 
 /// Closes the microphone. A recording is saved.
-priv fn end_narration(mut d: SoundDesk, news: std.sync.Channel<SoundMsg>) needs { traylit.sound.SoundSys, std.sys.Clock, std.sys.Fs } {
+priv fn end_narration(mut d: SoundDesk, news: std.sync.Channel<SoundMsg>) needs { bloodtray.sound.SoundSys, std.sys.Clock, std.sys.Fs } {
     stop_narration_take(mut d, news, .None)
     d.narration.tuning = .None
-    traylit.sound.stop_line(std.mem.replace(mut d.narration.line, 0))
+    bloodtray.sound.stop_line(std.mem.replace(mut d.narration.line, 0))
 }
 
 /// The app ends: every line ends, and a recording is saved.
-priv fn end_sound_desk(mut d: SoundDesk, news: std.sync.Channel<SoundMsg>) needs { traylit.sound.SoundSys, std.sys.Clock, std.sys.Fs } {
+priv fn end_sound_desk(mut d: SoundDesk, news: std.sync.Channel<SoundMsg>) needs { bloodtray.sound.SoundSys, std.sys.Clock, std.sys.Fs } {
     d.mixer.end()
-    traylit.sound.stop_line(std.mem.replace(mut d.listening, 0))
-    traylit.sound.stop_line(std.mem.replace(mut d.voice, 0))
+    bloodtray.sound.stop_line(std.mem.replace(mut d.listening, 0))
+    bloodtray.sound.stop_line(std.mem.replace(mut d.voice, 0))
     end_narration(mut d, news)
-    traylit.sound.stop_all()
+    bloodtray.sound.stop_all()
 }

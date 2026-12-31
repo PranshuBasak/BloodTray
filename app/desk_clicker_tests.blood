@@ -1,4 +1,4 @@
-namespace traylit.app
+namespace bloodtray.app
 
 // The pages of the auto clicker and of the cover, driven through the scene. What the worker would answer is
 // delivered here.
@@ -83,7 +83,7 @@ test "points are picked, put in order, changed and taken away" {
         activate(mut rig, "Confirm clear")
         assert clicker_points_of(rig).is_empty() && shows(rig, "With no points, clicks follow the cursor.")
         // All of it is in the settings, and comes back.
-        assert traylit.desk.plan_from(rig.app.state.prefs.options.lookup("clicker") ?? "") == rig.app.state.desk.clicker.plan
+        assert bloodtray.desk.plan_from(rig.app.state.prefs.options.lookup("clicker") ?? "") == rig.app.state.desk.clicker.plan
     }
 }
 
@@ -96,7 +96,7 @@ test "the clicker counts down, clicks, and goes on while another page shows" {
         desk_fill_field(mut rig, "Delay (ms)", "40")
         desk_fill_field(mut rig, "Cycles (0 = ∞)", "12")
         desk_fill_field(mut rig, "Countdown (s)", "2")
-        let plan = traylit.desk.Plan { button: .Right, interval: 40, cycles: 12, countdown: 2, double: true }
+        let plan = bloodtray.desk.Plan { button: .Right, interval: 40, cycles: 12, countdown: 2, double: true }
         assert rig.app.state.desk.clicker.plan == plan
         let _ = taken(mut rig)
         activate(mut rig, "Start")
@@ -138,7 +138,7 @@ test "the stop key is any key but the ones that have a meaning" {
         press(mut rig, .F { n: 9 }, ui.Mods {})
         assert rig.app.state.desk.clicker.plan.stop == "F9"
         for (name, _) in desk_bindable_keys() {
-            assert traylit.desk.stop_key(name).is_some()
+            assert bloodtray.desk.stop_key(name).is_some()
         }
         // A key that is pressed later binds nothing.
         press(mut rig, .Char { ch: 'x' }, ui.Mods {})
@@ -149,7 +149,7 @@ test "the stop key is any key but the ones that have a meaning" {
 test "all points get one delay, and a long list is shown in parts" {
     provide { std.sys.SystemFs } {
         let rig = desk_rig("clicker", true, 980.0, DESK_TALL)?
-        rig.app.state.desk.clicker.plan.points = [traylit.desk.Point { x: i.to_i64(), y: 1, delay: 99 } for i in 0u64..45]
+        rig.app.state.desk.clicker.plan.points = [bloodtray.desk.Point { x: i.to_i64(), y: 1, delay: 99 } for i in 0u64..45]
         activate_last(mut rig, "Settings")
         desk_fill_field(mut rig, "Delay (ms)", "77")
         activate(mut rig, "Apply delay to all points")
@@ -194,7 +194,7 @@ test "the layout check finds nothing on the pages of the clicker and the cover" 
                 expect_clean(rig)
                 let rig = desk_rig("clicker", en, width, height)?
                 expect_clean(rig)
-                rig.app.state.desk.clicker.plan.points = [traylit.desk.Point { x: -12345, y: 12345, delay: 60_000 }, traylit.desk.Point { button: .Some(.Middle) }]
+                rig.app.state.desk.clicker.plan.points = [bloodtray.desk.Point { x: -12345, y: 12345, delay: 60_000 }, bloodtray.desk.Point { button: .Some(.Middle) }]
                 rig.app.state.desk.clicker.balk = .Some(.OffScreen)
                 frame(mut rig)
                 expect_clean(rig)

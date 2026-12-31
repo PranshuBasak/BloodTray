@@ -1,4 +1,4 @@
-namespace traylit.host
+namespace bloodtray.host
 
 test "dropped paths come apart at the newlines" {
     let got = decode("drop\t0\t0\t0\tC:\\a b.mp4\nC:\\č.png")
@@ -309,10 +309,10 @@ test "the corner of the window comes out of the number the shim packs, also left
 
 test "the command line for the start with Windows is written, read and taken away" {
     // A key of the tests' own, never the one that Windows reads.
-    let key = r"Software\TraylitTest"
+    let key = r"Software\BloodTrayTest"
     provide { HostSys } {
         assert set_autostart_line(key, "") && autostart_line(key).is_none()
-        let line = "\"C:\\Dílna & spol\\Traylit.exe\" --autostart"
+        let line = "\"C:\\Dílna & spol\\BloodTray.exe\" --autostart"
         assert set_autostart_line(key, line)
         assert autostart_line(key) == .Some(line)
         assert set_autostart_line(key, "") && autostart_line(key).is_none()

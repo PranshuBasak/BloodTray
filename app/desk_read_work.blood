@@ -1,4 +1,4 @@
-namespace traylit.app
+namespace bloodtray.app
 
 // The two threads of Live OCR and the translator: one reads, and one does what is asked meanwhile.
 
@@ -14,23 +14,23 @@ priv fn want_desk_read(wanted: std.sync.Shared<std.sync.Atomic<u64>>, turn: u64)
     wanted.with { a => a.store(turn, .Release) }
 }
 
-priv fn desk_reader_work(orders: std.sync.Channel<DeskReadOrder>, news: std.sync.Channel<DeskMsg>, wanted: std.sync.Shared<std.sync.Atomic<u64>>) needs { traylit.desk.DeskSys, std.sys.Clock } {
-    provide { traylit.desk.Eye.Windows, traylit.desk.Web.Windows } {
+priv fn desk_reader_work(orders: std.sync.Channel<DeskReadOrder>, news: std.sync.Channel<DeskMsg>, wanted: std.sync.Shared<std.sync.Atomic<u64>>) needs { bloodtray.desk.DeskSys, std.sys.Clock } {
+    provide { bloodtray.desk.Eye.Windows, bloodtray.desk.Web.Windows } {
         loop {
             let next = try orders.recv()
             let .Ok(order) = next else { return }
-            do_desk_read(order, news, wanted, traylit.desk.TRANSLATOR)
+            do_desk_read(order, news, wanted, bloodtray.desk.TRANSLATOR)
         }
     }
 }
 
-priv fn do_desk_read(order: DeskReadOrder, news: std.sync.Channel<DeskMsg>, wanted: std.sync.Shared<std.sync.Atomic<u64>>, service: str) needs { traylit.desk.Eye, traylit.desk.Web } {
+priv fn do_desk_read(order: DeskReadOrder, news: std.sync.Channel<DeskMsg>, wanted: std.sync.Shared<std.sync.Atomic<u64>>, service: str) needs { bloodtray.desk.Eye, bloodtray.desk.Web } {
     let .Read { translate, turn, img, area, screen, pair, caption } = order else { return }
     let picture: Option<image.Image> = if img is .Some(one) { .Some(image.Image { w: one.w, h: one.h, pixels: one.pixels.clone() }) } else { .None }
-    let job = traylit.desk.ReadJob { img: move picture, area, screen, pair: pair.clone(), caption, service: service.clone() }
-    let failure = traylit.desk.read_all(job, { => desk_read_over(wanted, turn) }, { move reading =>
+    let job = bloodtray.desk.ReadJob { img: move picture, area, screen, pair: pair.clone(), caption, service: service.clone() }
+    let failure = bloodtray.desk.read_all(job, { => desk_read_over(wanted, turn) }, { move reading =>
         let small: Option<image.Image> = if reading.img is .Some(seen) { .Some(desk_frame_of(seen)) } else { .None }
-        let one = traylit.desk.Reading { source: reading.source.clone(), result: reading.result.clone(), detected: reading.detected.clone(), count: reading.count, copied: reading.copied, shortened: reading.shortened, img: move small }
+        let one = bloodtray.desk.Reading { source: reading.source.clone(), result: reading.result.clone(), detected: reading.detected.clone(), count: reading.count, copied: reading.copied, shortened: reading.shortened, img: move small }
         // The queue has no limit, so this fails only once the window is gone.
         let _ = news.try_send(.ReadNews(.Came { translate, turn, reading: move one }))
     })
@@ -44,42 +44,42 @@ priv fn desk_frame_of(img: image.Image) -> image.Image {
 }
 
 /// The thread for pictures of the screen and of files, for answers and for saving.
-priv fn desk_side_work(orders: std.sync.Channel<DeskReadOrder>, news: std.sync.Channel<DeskMsg>, replies: std.sync.Shared<std.sync.Atomic<u64>>, halt: std.sync.Shared<std.sync.Atomic<u64>>) needs { traylit.desk.DeskSys, std.sys.Clock, std.sys.Fs } {
-    provide { traylit.desk.Eye.Windows, traylit.desk.Web.Windows } {
+priv fn desk_side_work(orders: std.sync.Channel<DeskReadOrder>, news: std.sync.Channel<DeskMsg>, replies: std.sync.Shared<std.sync.Atomic<u64>>, halt: std.sync.Shared<std.sync.Atomic<u64>>) needs { bloodtray.desk.DeskSys, std.sys.Clock, std.sys.Fs } {
+    provide { bloodtray.desk.Eye.Windows, bloodtray.desk.Web.Windows } {
         loop {
             let next = try orders.recv()
             let .Ok(order) = next else { return }
-            if do_desk_side(order, replies, halt, traylit.desk.TRANSLATOR) is .Some(one) {
+            if do_desk_side(order, replies, halt, bloodtray.desk.TRANSLATOR) is .Some(one) {
                 let _ = news.try_send(.ReadNews(one.clone()))
             }
         }
     }
 }
 
-priv fn do_desk_side(order: DeskReadOrder, replies: std.sync.Shared<std.sync.Atomic<u64>>, halt: std.sync.Shared<std.sync.Atomic<u64>>, service: str) -> Option<DeskReadNews> needs { traylit.desk.Eye, traylit.desk.Web, std.sys.Clock, std.sys.Fs } {
+priv fn do_desk_side(order: DeskReadOrder, replies: std.sync.Shared<std.sync.Atomic<u64>>, halt: std.sync.Shared<std.sync.Atomic<u64>>, service: str) -> Option<DeskReadNews> needs { bloodtray.desk.Eye, bloodtray.desk.Web, std.sys.Clock, std.sys.Fs } {
     match order {
-        .Screens { translate } => .Some(.Screens { translate, screens: traylit.desk.Eye.screens() }),
+        .Screens { translate } => .Some(.Screens { translate, screens: bloodtray.desk.Eye.screens() }),
         .Look { translate, turn, screen, wait_ms } => {
             if !desk_waited(wait_ms, halt) {
                 return .None
             }
-            if !traylit.desk.Eye.screens().contains(screen) {
+            if !bloodtray.desk.Eye.screens().contains(screen) {
                 return .Some(.NoStill { translate, turn, failure: .Read(.ScreenGone) })
             }
-            let .Some(img) = traylit.desk.Eye.grab(screen) else { return .Some(.NoStill { translate, turn, failure: .Read(.NoPicture) }) }
+            let .Some(img) = bloodtray.desk.Eye.grab(screen) else { return .Some(.NoStill { translate, turn, failure: .Read(.NoPicture) }) }
             .Some(.Still { translate, turn, photo: desk_photo_of(img), screen: .Some(screen) })
         }
         .Open { turn, path } => match try open_desk_picture(path) {
             .Ok(img) => .Some(.Still { translate: true, turn, photo: desk_photo_of(img), screen: .None }),
             .Err(failure) => .Some(.NoStill { translate: true, turn, failure }),
         },
-        .Paste { turn } => if traylit.desk.Eye.paste_image() is .Some(img) {
-            .Some(.Still { translate: true, turn, photo: desk_photo_of(desk_shrunk(img, traylit.desk.MOST_SIDE)), screen: .None })
+        .Paste { turn } => if bloodtray.desk.Eye.paste_image() is .Some(img) {
+            .Some(.Still { translate: true, turn, photo: desk_photo_of(desk_shrunk(img, bloodtray.desk.MOST_SIDE)), screen: .None })
         } else {
             .Some(.NoStill { translate: true, turn, failure: .NoClipboard })
         },
         .Reply { turn, text, pair } => {
-            let answer = try traylit.desk.translate(text, pair, false, service, { => desk_read_over(replies, turn) })
+            let answer = try bloodtray.desk.translate(text, pair, false, service, { => desk_read_over(replies, turn) })
             match answer {
                 .Ok(one) => .Some(.Reply { turn, text: one.text.clone(), failure: .None }),
                 .Err(.Cancelled) => .None,
@@ -88,8 +88,8 @@ priv fn do_desk_side(order: DeskReadOrder, replies: std.sync.Shared<std.sync.Ato
         }
         .SaveCrop { img, folder } => {
             let picture = image.Image { w: img.w, h: img.h, pixels: img.pixels.clone() }
-            let png = (try traylit.pictures.save(picture, "png", 100)).ok() ?? []
-            let path: Option<str> = if png.is_empty() { .None } else { try desk_save_picture(png, "Traylit OCR ${desk_stamp_now()}.png", folder) }
+            let png = (try bloodtray.pictures.save(picture, "png", 100)).ok() ?? []
+            let path: Option<str> = if png.is_empty() { .None } else { try desk_save_picture(png, "BloodTray OCR ${desk_stamp_now()}.png", folder) }
             .Some(.Saved(path.is_some()))
         }
         .Read { .. } | .Stop | .StopReply => .None,
@@ -98,9 +98,9 @@ priv fn do_desk_side(order: DeskReadOrder, replies: std.sync.Shared<std.sync.Ato
 
 priv fn open_desk_picture(path: str) -> image.Image needs { std.sys.Fs } fails { DeskReadFailure } {
     let bytes = (try std.sys.Fs.read(path)).ok() ?? []
-    let read = try traylit.pictures.read(bytes.view_of(), traylit.pictures.MAX_PIXELS)
+    let read = try bloodtray.pictures.read(bytes.view_of(), bloodtray.pictures.MAX_PIXELS)
     match move read {
-        .Ok(img) => desk_shrunk(img, traylit.desk.MOST_SIDE),
+        .Ok(img) => desk_shrunk(img, bloodtray.desk.MOST_SIDE),
         .Err(.TooLarge) => fail .TooLarge,
         .Err(_) => fail .NoFile,
     }
@@ -108,6 +108,6 @@ priv fn open_desk_picture(path: str) -> image.Image needs { std.sys.Fs } fails {
 
 priv fn desk_photo_of(img: image.Image) -> Photo {
     let own = image.Image { w: img.w, h: img.h, pixels: img.pixels.clone() }
-    let small = (try traylit.pictures.small_copy(img)).ok() ?? image.Image { w: img.w, h: img.h, pixels: img.pixels.clone() }
+    let small = (try bloodtray.pictures.small_copy(img)).ok() ?? image.Image { w: img.w, h: img.h, pixels: img.pixels.clone() }
     Photo { img: move own, small: move small, colors: [] }
 }

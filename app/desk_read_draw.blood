@@ -1,4 +1,4 @@
-namespace traylit.app
+namespace bloodtray.app
 
 // The pages of Live OCR and of the translator.
 
@@ -46,7 +46,7 @@ priv fn draw_translate_consent(s: State, mut v: ui.View<Msg>, compact: bool) {
 }
 
 priv fn translate_language(id: str, en: bool) -> str {
-    for (one, cs, english) in traylit.desk.LANGUAGES {
+    for (one, cs, english) in bloodtray.desk.LANGUAGES {
         if one == id {
             return tr(en, cs, english)
         }
@@ -56,7 +56,7 @@ priv fn translate_language(id: str, en: bool) -> str {
 
 /// From which language into which, with a button between them that swaps them. Under them, the list that is
 /// open.
-priv fn draw_translate_pair(s: State, mut v: ui.View<Msg>, key: str, r: DeskReadState, pair: traylit.desk.Pair, reply: bool, compact: bool, width: f32) {
+priv fn draw_translate_pair(s: State, mut v: ui.View<Msg>, key: str, r: DeskReadState, pair: bloodtray.desk.Pair, reply: bool, compact: bool, width: f32) {
     let en = s.prefs.en
     let middle: f32 = 40.0
     let half = (width - middle - 2.0 * CHOICE_GAP) / 2.0
@@ -70,7 +70,7 @@ priv fn draw_translate_pair(s: State, mut v: ui.View<Msg>, key: str, r: DeskRead
         }
         if r.choosing is .Some((here, second)) && here == reply {
             let first: u64 = if second { 1 } else { 0 }
-            let names = [tr(en, traylit.desk.LANGUAGES[i].1, traylit.desk.LANGUAGES[i].2) for i in first..traylit.desk.LANGUAGES.len()]
+            let names = [tr(en, bloodtray.desk.LANGUAGES[i].1, bloodtray.desk.LANGUAGES[i].2) for i in first..bloodtray.desk.LANGUAGES.len()]
             let now = if second { into } else { from }
             chips(mut v, "languages", names, names.find_index({ name => name == now }) ?? 0, width, { i => Msg.Desk(.Reader(true, .Language(i + first))) })
         }
@@ -86,7 +86,7 @@ priv fn draw_desk_read_begin(s: State, mut v: ui.View<Msg>, r: DeskReadState, tr
     }
     action(mut v, "look", tr(en, "Vyfotit obrazovku", "Capture screen"), .Primary, r.looking == 0, button_height(compact), compact, .Desk(.Reader(translate, .Look)))
     draw_switch(mut v, "delay", tr(en, "Odpočet 3 s pro přepnutí okna", "3 second delay to switch windows"), "", r.delay, compact, .Desk(.Reader(translate, .Delay)))
-    desk_remark(mut v, "how", tr(en, "Okno Traylit se na chvíli schová. Tažením pak na snímku označ text. Živé čtení běží i po minimalizaci.", "Traylit's window goes away for a moment. Then drag over the text in the picture. Live follows the area even when minimized."), compact)
+    desk_remark(mut v, "how", tr(en, "Okno BloodTray se na chvíli schová. Tažením pak na snímku označ text. Živé čtení běží i po minimalizaci.", "BloodTray's window goes away for a moment. Then drag over the text in the picture. Live follows the area even when minimized."), compact)
 }
 
 priv fn draw_translate_file(s: State, mut v: ui.View<Msg>, r: DeskReadState, compact: bool) {

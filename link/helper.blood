@@ -1,6 +1,6 @@
-namespace traylit.link
+namespace bloodtray.link
 
-// A script that Node.js runs for Traylit: how it is started, and the lines that go to it and come from it.
+// A script that Node.js runs for BloodTray: how it is started, and the lines that go to it and come from it.
 
 /// The longest line that is taken from a script: a picture of the camera, as base64.
 priv const MOST_LINE: u64 = 1_200_000

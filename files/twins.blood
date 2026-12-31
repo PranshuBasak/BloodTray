@@ -1,4 +1,4 @@
-namespace traylit.files
+namespace bloodtray.files
 
 // Finding files that are there twice: exact copies by their size and a checksum of all of them, and if the
 // user wants it, pictures and videos that look alike. Nothing is changed or removed.
@@ -156,20 +156,20 @@ priv fn seeable(path: str) -> Seeable {
 }
 
 /// What the picture or the video at `path` looks like. None if it cannot be read. `folder` is for frames.
-priv fn print_of(path: str, folder: str, programs: traylit.engine.Programs, halt: std.sync.Shared<std.sync.Atomic<u64>>) -> Option<Print> needs { std.sys.Fs, std.sys.Process } {
+priv fn print_of(path: str, folder: str, programs: bloodtray.engine.Programs, halt: std.sync.Shared<std.sync.Atomic<u64>>) -> Option<Print> needs { std.sys.Fs, std.sys.Process } {
     let shots: Vec<image.Image> = []
     let seconds: f64 = 0.0
     if seeable(path) == .Picture {
         let .Some(bytes) = (try std.sys.Fs.read(path)).ok() else { return .None }
-        let .Some(img) = (try traylit.pictures.read(bytes.view_of(), traylit.pictures.MAX_PIXELS)).ok() else { return .None }
+        let .Some(img) = (try bloodtray.pictures.read(bytes.view_of(), bloodtray.pictures.MAX_PIXELS)).ok() else { return .None }
         shots.push(move img)
     } else {
-        let .Some(length) = traylit.engine.video_length(path, folder, programs, halt) else { return .None }
+        let .Some(length) = bloodtray.engine.video_length(path, folder, programs, halt) else { return .None }
         seconds = length
         for share in [0.16f64, 0.5, 0.84] {
             let at = ""
             at.push_f64(length * share, 3)
-            let .Some(img) = traylit.engine.small_frame(path, at, folder, programs, halt) else { return .None }
+            let .Some(img) = bloodtray.engine.small_frame(path, at, folder, programs, halt) else { return .None }
             shots.push(move img)
         }
     }
@@ -248,7 +248,7 @@ priv fn part(files: Vec<u64>, all: Vec<Copy>, most: Option<u32>, mut skipped: u6
 
 /// Compares every file in the folder `root` and the folders in it. With `near`, pictures and videos that only
 /// look alike are found too. The copies come first, the largest at the top. `halt` is set to give up.
-pub fn find_twins(root: str, near: bool, programs: traylit.engine.Programs, halt: std.sync.Shared<std.sync.Atomic<u64>>, tell: (TwinProgress) -> ()) -> TwinReport needs { FilesSys, std.sys.Clock, std.sys.Fs, std.sys.Process } fails { WalkError } {
+pub fn find_twins(root: str, near: bool, programs: bloodtray.engine.Programs, halt: std.sync.Shared<std.sync.Atomic<u64>>, tell: (TwinProgress) -> ()) -> TwinReport needs { FilesSys, std.sys.Clock, std.sys.Fs, std.sys.Process } fails { WalkError } {
     let (files, skipped) = all_files(root, { => is_set(halt) }, tell)?
     let report = TwinReport { checked: files.len(), skipped }
     let order: Vec<u64> = [i for i in 0..files.len()]
@@ -305,9 +305,9 @@ priv fn is_set(halt: std.sync.Shared<std.sync.Atomic<u64>>) -> bool {
 }
 
 /// Those of the files `single` that look alike.
-priv fn find_alike(files: Vec<Copy>, single: Vec<u64>, programs: traylit.engine.Programs, halt: std.sync.Shared<std.sync.Atomic<u64>>, mut skipped: u64, tell: (TwinProgress) -> ()) -> Vec<Twins> needs { std.sys.Fs, std.sys.Process } fails { WalkError } {
+priv fn find_alike(files: Vec<Copy>, single: Vec<u64>, programs: bloodtray.engine.Programs, halt: std.sync.Shared<std.sync.Atomic<u64>>, mut skipped: u64, tell: (TwinProgress) -> ()) -> Vec<Twins> needs { std.sys.Fs, std.sys.Process } fails { WalkError } {
     let (process, random) = std.sys.Fs.temp_seed(programs.temp)
-    let folder = within(programs.temp, "traylit-twins-$process-${random % 1_000_000_000}")
+    let folder = within(programs.temp, "bloodtray-twins-$process-${random % 1_000_000_000}")
     if (try std.sys.Fs.make_dir_all(folder)).is_err() {
         return []
     }

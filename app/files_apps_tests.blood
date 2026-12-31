@@ -1,4 +1,4 @@
-namespace traylit.app
+namespace bloodtray.app
 
 // The page of the uninstaller. Nothing is started here: what the page asks for is only looked at.
 
@@ -26,7 +26,7 @@ priv fn review_rig(listed: bool, found: Vec<Remains>) -> Rig needs { std.sys.Fs 
 
 priv fn left_of_photo_lab() -> Vec<Remains> {
     [
-        Remains { path: r"C:\Users\Demo\AppData\Roaming\Photo Lab", size: 73_400_320, inside: 412, stamp: .Some(traylit.files.Stamp { index: 5 }) },
+        Remains { path: r"C:\Users\Demo\AppData\Roaming\Photo Lab", size: 73_400_320, inside: 412, stamp: .Some(bloodtray.files.Stamp { index: 5 }) },
         Remains { path: r"C:\Program Files\Photo Lab", size: 2048, inside: 1, stamp: .None },
     ]
 }
@@ -119,7 +119,7 @@ test "what a program left is shown with its size and goes one folder at a time" 
         let _ = taken(mut rig)
         assert shows(rig, r"C:\Users\Demo\AppData\Roaming\Photo Lab") && shows(rig, "70.0 MB  ·  entries inside: 412")
         // The one in Program Files can only be looked at.
-        assert shows(rig, "Traylit moves nothing here. Remove it yourself if you don't need it.")
+        assert shows(rig, "BloodTray moves nothing here. Remove it yourself if you don't need it.")
         deliver(mut rig, .Files(.Apps(.AskDrop(1))))
         deliver(mut rig, .Files(.Apps(.AskDrop(9))))
         deliver(mut rig, .Files(.Apps(.Drop)))

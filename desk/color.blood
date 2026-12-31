@@ -1,4 +1,4 @@
-namespace traylit.desk
+namespace bloodtray.desk
 
 // The colours of a display: what the sliders mean, and the curve and the colour matrix that they make.
 // The arithmetic is QUANT's.

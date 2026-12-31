@@ -1,11 +1,11 @@
-namespace traylit.app
+namespace bloodtray.app
 
-priv fn shape(placement: traylit.host.Placement, width: f32, height: f32) -> traylit.host.Shape {
-    traylit.host.Shape { placement, width, height }
+priv fn shape(placement: bloodtray.host.Placement, width: f32, height: f32) -> bloodtray.host.Shape {
+    bloodtray.host.Shape { placement, width, height }
 }
 
 /// What the watch reports at `ms` milliseconds, in words.
-priv fn watched_at(mut w: Watched, mut s: State, seen: traylit.host.Shape, ms: u64) -> Vec<str> {
+priv fn watched_at(mut w: Watched, mut s: State, seen: bloodtray.host.Shape, ms: u64) -> Vec<str> {
     let told: Vec<str> = []
     for msg in watch_window(mut w, mut s, seen, ms * 1_000_000) {
         match msg {
@@ -115,7 +115,7 @@ test "the brand mark is as large as 27 points are on the screen" {
 }
 
 test "only the compact layout of the fixed sizes has a most size, and no maximize" {
-    let prefs = traylit.core.default_prefs()
+    let prefs = bloodtray.core.default_prefs()
     // Free sizing, in either layout.
     assert most_size(prefs) == .None && maximizable(prefs)
     prefs.compact = false

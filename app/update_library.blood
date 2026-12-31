@@ -1,4 +1,4 @@
-namespace traylit.app
+namespace bloodtray.app
 
 // What `update` does on the page of the library: the results there are, and what is done with them.
 
@@ -11,7 +11,7 @@ priv const THUMBS_AT_ONCE: u64 = 8
 
 /// A file of the library, with when it was changed and its size in words.
 pub struct ShelfItem {
-    pub entry: traylit.engine.Entry,
+    pub entry: bloodtray.engine.Entry,
     pub about: str,
 }
 
@@ -29,10 +29,10 @@ pub struct Thumb {
 
 /// What is asked before a file is renamed or files are recycled.
 pub struct Question {
-    pub entries: Vec<traylit.engine.Entry>,
+    pub entries: Vec<bloodtray.engine.Entry>,
     /// The name typed for the one file, or none if this is about the Recycle Bin.
     pub name: Option<str>,
-    pub error: Option<traylit.engine.Error>,
+    pub error: Option<bloodtray.engine.Error>,
     /// It was accepted, and the answer is awaited.
     pub working: bool,
 }
@@ -50,7 +50,7 @@ pub struct Shelf {
     /// The number of the last `Ask.LoadLibrary`, 0 for none.
     pub turn: u64,
     pub waiting: bool,
-    pub kind: Option<traylit.engine.Kind>,
+    pub kind: Option<bloodtray.engine.Kind>,
     /// Newest, oldest, name or size.
     pub order: u64,
     pub finding: bool,
@@ -86,7 +86,7 @@ priv fn new_shelf() -> Shelf {
 pub enum ShelfEdit {
     Refresh,
     Menu(ShelfMenu),
-    Kind(Option<traylit.engine.Kind>),
+    Kind(Option<bloodtray.engine.Kind>),
     Order(u64),
     Find,
     Query(str),
@@ -208,13 +208,13 @@ priv fn rows_in_view(s: State) -> (u64, u64) {
 }
 
 /// The file at this place of what shows.
-priv fn shown_entry(s: State, place: u64) -> Option<traylit.engine.Entry> {
+priv fn shown_entry(s: State, place: u64) -> Option<bloodtray.engine.Entry> {
     if place < s.shelf.shown.len() { .Some(s.shelf.items[s.shelf.shown[place]].entry.clone()) } else { .None }
 }
 
 /// The selected files among those that show, in their order.
-priv fn picked_entries(s: State) -> Vec<traylit.engine.Entry> {
-    let picked: Vec<traylit.engine.Entry> = []
+priv fn picked_entries(s: State) -> Vec<bloodtray.engine.Entry> {
+    let picked: Vec<bloodtray.engine.Entry> = []
     for i in s.shelf.shown {
         if s.shelf.picked.contains(s.shelf.items[i].entry.path) {
             picked.push(s.shelf.items[i].entry.clone())
@@ -223,7 +223,7 @@ priv fn picked_entries(s: State) -> Vec<traylit.engine.Entry> {
     picked
 }
 
-priv fn paths_of(entries: Vec<traylit.engine.Entry>) -> Vec<str> {
+priv fn paths_of(entries: Vec<bloodtray.engine.Entry>) -> Vec<str> {
     [entry.path.clone() for entry in entries]
 }
 
@@ -250,7 +250,7 @@ priv fn pick_file(mut s: State, place: u64, through: bool) {
 }
 
 /// Whether the page can show the file itself.
-priv fn is_viewable(entry: traylit.engine.Entry) -> bool {
+priv fn is_viewable(entry: bloodtray.engine.Entry) -> bool {
     let name = std.text.lower(entry.name)
     for ending in [".png", ".jpg", ".jpeg", ".webp", ".bmp", ".gif"] {
         if name.ends_with(ending) {
@@ -261,7 +261,7 @@ priv fn is_viewable(entry: traylit.engine.Entry) -> bool {
 }
 
 /// Shows a picture on the page, and gives any other file to the user's program for it.
-priv fn open_entry(mut s: State, entry: traylit.engine.Entry) -> Vec<Ask> {
+priv fn open_entry(mut s: State, entry: bloodtray.engine.Entry) -> Vec<Ask> {
     if !is_viewable(entry) {
         return [.OpenFile(entry.path.clone())]
     }
@@ -290,7 +290,7 @@ priv fn picture_on(s: State, by: i64) -> Option<u64> {
     if to < 0 { .None } else { pictures.get_cloned(to.to_u64()) }
 }
 
-priv fn ask_to_recycle(mut s: State, move entries: Vec<traylit.engine.Entry>) {
+priv fn ask_to_recycle(mut s: State, move entries: Vec<bloodtray.engine.Entry>) {
     if !entries.is_empty() {
         s.notice = .None
         s.shelf.question = .Some(Question { entries, name: .None, error: .None, working: false })
@@ -457,7 +457,7 @@ priv fn accept(mut s: State) -> Vec<Ask> {
 }
 
 /// The file got its new name, or did not and why.
-priv fn renamed(mut s: State, failed: Option<traylit.engine.Error>) -> Vec<Ask> {
+priv fn renamed(mut s: State, failed: Option<bloodtray.engine.Error>) -> Vec<Ask> {
     let .Some(q) = std.mem.replace(mut s.shelf.question, .None) else { return [] }
     if failed is .Some(error) {
         // What was typed stays, to be tried again.
@@ -481,11 +481,11 @@ priv fn files_in_words(count: u64, en: bool) -> str {
 }
 
 /// Of `all` files, `failed` did not go to the Recycle Bin, the last of them for this reason.
-priv fn recycled(mut s: State, all: u64, failed: u64, why: Option<traylit.engine.Error>) -> Vec<Ask> {
+priv fn recycled(mut s: State, all: u64, failed: u64, why: Option<bloodtray.engine.Error>) -> Vec<Ask> {
     let en = s.prefs.en
     s.shelf.question = .None
     if why is .Some(error) && failed > 0 {
-        let words = traylit.engine.message(error, en)
+        let words = bloodtray.engine.message(error, en)
         let text = if all > 1 { "${tr(en, "Nepřesunuto", "Not moved")}: $failed / $all · $words" } else { words }
         s.notice = .Some(Notice { text, tone: .Bad })
     } else {
@@ -503,7 +503,7 @@ priv fn export_to(mut s: State, move paths: Vec<str>, folder: str) -> Vec<Ask> {
     let .Some(first) = paths.get_cloned(0) else { return [] }
     let more: Vec<str> = [paths[i].clone() for i in 1..paths.len()]
     // Its option is where to.
-    let job = traylit.engine.Job { kind: "export", source: first, option: folder.clone(), en: s.prefs.en, more }
+    let job = bloodtray.engine.Job { kind: "export", source: first, option: folder.clone(), en: s.prefs.en, more }
     s.running = .Some(Running { job: job.clone(), stopping: false, files: paths })
     s.notice = .None
     [.StartJob(move job)]
@@ -528,15 +528,15 @@ priv fn back_in_library(mut s: State) -> bool {
 }
 
 /// What a small picture is kept under. A file that has changed gets another.
-priv fn thumb_key(entry: traylit.engine.Entry) -> str {
+priv fn thumb_key(entry: bloodtray.engine.Entry) -> str {
     "${entry.modified_ns}|${entry.path}"
 }
 
 /// The files in view whose small pictures are to be asked for now. They count as asked for from now
 /// on, and the loader answers each with `put_thumb` or `put_no_thumb`. `main` calls this on each turn
 /// of its loop.
-priv fn wanted_thumbs(mut s: State) -> Vec<traylit.engine.Entry> {
-    let wanted: Vec<traylit.engine.Entry> = []
+priv fn wanted_thumbs(mut s: State) -> Vec<bloodtray.engine.Entry> {
+    let wanted: Vec<bloodtray.engine.Entry> = []
     if s.page != .Library || s.shelf.view.is_some() || s.shelf.question.is_some() || !in_sight(s) {
         return wanted
     }

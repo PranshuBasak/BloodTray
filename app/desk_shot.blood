@@ -1,4 +1,4 @@
-namespace traylit.app
+namespace bloodtray.app
 
 // Screenshots: what their page keeps and does. The picture is taken on a thread of its own, also by the
 // shortcut while no page or no window shows.
@@ -23,7 +23,7 @@ pub struct DeskShotState {
     pub busy: bool = false,
     /// The window was put away for the picture.
     pub hidden: bool = false,
-    pub color: Option<traylit.core.Rgb> = .None,
+    pub color: Option<bloodtray.core.Rgb> = .None,
     /// The last picture, for looking at, and the number that tells it from others.
     pub photo: Option<Photo> = .None,
     pub turn: u64 = 0,
@@ -66,7 +66,7 @@ pub enum DeskShotOrder {
 
 pub enum DeskShotNews {
     Cancelled,
-    Color(traylit.core.Rgb),
+    Color(bloodtray.core.Rgb),
     /// `small` is the picture for the page.
     Taken { path: str, copied: bool, small: image.Image, error: Option<DeskShotFailure> },
     Failed(DeskShotFailure),
@@ -77,7 +77,7 @@ pub enum DeskShotNews {
 priv fn desk_shot_options(s: State) -> DeskShotOptions {
     let kept = (try std.json.decode<DeskShotOptions>(s.prefs.options.lookup("screenshot") ?? "")).ok() ?? DeskShotOptions {}
     kept.delay = std.num.clamp(kept.delay, 0, DESK_MOST_SHOT_DELAY)
-    if traylit.desk.shortcut(kept.keys).is_none() {
+    if bloodtray.desk.shortcut(kept.keys).is_none() {
         kept.keys = ""
     }
     kept
@@ -143,7 +143,7 @@ priv fn desk_edit_shot(mut s: State, move edit: DeskShotEdit) -> Vec<Ask> {
         }
         .Bound(keys) => {
             // The keys that go with others come by themselves first, and are no shortcut yet.
-            if !s.desk.shot.binding || traylit.desk.shortcut(keys).is_none() {
+            if !s.desk.shot.binding || bloodtray.desk.shortcut(keys).is_none() {
                 return []
             }
             s.desk.shot.binding = false
@@ -181,7 +181,7 @@ priv fn desk_shot_came(mut s: State, move news: DeskShotNews) -> Vec<Ask> {
         .Color(color) => {
             s.desk.shot.color = .Some(color)
             s.desk.shot.photo = .None
-            let code = traylit.core.hex(color)
+            let code = bloodtray.core.hex(color)
             words = "$code  ·  ${tr(en, "Zkopírováno", "Copied")}"
             asks.push(.Copy(move code))
         }
@@ -255,12 +255,12 @@ priv fn draw_desk_shot(s: State, mut v: ui.View<Msg>, compact: bool, width: f32)
     draw_desk_shortcut(s, mut v, compact)
 }
 
-priv fn draw_desk_shot_color(mut v: ui.View<Msg>, color: traylit.core.Rgb, compact: bool) {
+priv fn draw_desk_shot_color(mut v: ui.View<Msg>, color: bloodtray.core.Rgb, compact: bool) {
     let chip = v.style(ui.Style { bg: .Some(paint(color)), border_w: 1.0, border: .Some(muted()), radius: 8.0 })
     let st = text_style(mut v, bold(if compact { 13.0 } else { 14.0 }), ink())
     v.row("color", ui.Box { h: .Fixed(44.0), align: .Center, gap: 12.0 }) { mut v =>
         v.rect("chip", ui.Box { w: .Fixed(30.0), h: .Fixed(30.0), style: chip })
-        v.text("words", "${traylit.core.hex(color)}   ·   RGB ${color.r}, ${color.g}, ${color.b}", st)
+        v.text("words", "${bloodtray.core.hex(color)}   ·   RGB ${color.r}, ${color.g}, ${color.b}", st)
     }
 }
 
@@ -299,7 +299,7 @@ priv fn desk_heard_shortcut(key: ui.KeyIn, mods: ui.Mods) -> str {
     if key is .Char { ch } && ch >= 65 && ch <= 90 {
         name.push_char(std.text.Char(ch))
     }
-    if name.is_empty() { "" } else { traylit.desk.shortcut_text(mods.ctrl || mods.cmd, mods.opt, mods.shift, name) }
+    if name.is_empty() { "" } else { bloodtray.desk.shortcut_text(mods.ctrl || mods.cmd, mods.opt, mods.shift, name) }
 }
 
 priv fn draw_desk_shortcut(s: State, mut v: ui.View<Msg>, compact: bool) {
@@ -331,7 +331,7 @@ priv fn draw_desk_shortcut(s: State, mut v: ui.View<Msg>, compact: bool) {
                         match event.kind {
                             .Key { key, repeat: _ } => {
                                 let keys = desk_heard_shortcut(key, event.mods)
-                                if traylit.desk.shortcut(keys).is_some() { .Send(.Desk(.Shot(.Bound(keys)))) } else { .Pass }
+                                if bloodtray.desk.shortcut(keys).is_some() { .Send(.Desk(.Shot(.Bound(keys)))) } else { .Pass }
                             }
                             _ => .Pass,
                         }

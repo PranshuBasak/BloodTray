@@ -1,4 +1,4 @@
-namespace traylit.files
+namespace bloodtray.files
 
 // The sorter at work: which files lie in a folder and where the rules would put them, moving them, and
 // taking the last sorting back, also after a restart.
@@ -57,7 +57,7 @@ priv fn file_at(path: str) -> Option<Stamp> needs { FilesSys } {
 priv fn ending_of(name: str) -> str {
     let found = try std.text.rfind(name, ".")
     match found {
-        .Ok(dot) if dot > 0 => traylit.core.lower(name[dot + 1..].clone()),
+        .Ok(dot) if dot > 0 => bloodtray.core.lower(name[dot + 1..].clone()),
         _ => "",
     }
 }
@@ -80,7 +80,7 @@ priv fn game_marks(path: str) -> str needs { std.sys.Fs } {
             plain.push(b)
         }
     }
-    let text = traylit.core.lower(std.text.from_utf8_lossy(plain.view_of()))
+    let text = bloodtray.core.lower(std.text.from_utf8_lossy(plain.view_of()))
     std.text.join([mark.clone() for mark in GAMES.split(", ") if text.contains(mark)], " ")
 }
 
@@ -111,13 +111,13 @@ pub fn preview(folder: str, rules: Vec<Rule>, p: Places, stop: () -> bool) -> Pr
         std.sys.IoError { .. } => fail .Missing,
     }
     let now = std.sys.Clock.wall().ns
-    let own = traylit.core.lower((try std.path.file_name_in(std.path.PathFlavor.Windows, p.exe)).ok() ?? "")
+    let own = bloodtray.core.lower((try std.path.file_name_in(std.path.PathFlavor.Windows, p.exe)).ok() ?? "")
     let found = Preview { root: root.clone(), skipped: entries.len() }
     for entry in entries {
         if stop() {
             fail .Cancelled
         }
-        let name = traylit.core.lower(entry.name)
+        let name = bloodtray.core.lower(entry.name)
         let ext = ending_of(entry.name)
         if !is_component(entry.name) || name == "desktop.ini" || name == own || is_unfinished(ext) {
             continue
@@ -143,7 +143,7 @@ pub fn preview(folder: str, rules: Vec<Rule>, p: Places, stop: () -> bool) -> Pr
         found.skipped -= 1
     }
     // Those that go somewhere first, folder by folder.
-    found.items.sort_by_key { item => (!item.selected, traylit.core.lower(item.folder), traylit.core.lower(item.name)) }
+    found.items.sort_by_key { item => (!item.selected, bloodtray.core.lower(item.folder), bloodtray.core.lower(item.name)) }
     let folders: Vec<str> = [rule.folder.trim().replace("\\", "/") for rule in rules]
     for item in found.items {
         folders.push(item.folder.clone())
@@ -154,23 +154,23 @@ pub fn preview(folder: str, rules: Vec<Rule>, p: Places, stop: () -> bool) -> Pr
 
 /// What tells a name in a subfolder from others.
 pub fn item_key(folder: str, name: str) -> str {
-    traylit.core.lower("$folder/$name")
+    bloodtray.core.lower("$folder/$name")
 }
 
 /// Which of `names` there are already in which of the subfolders `folders` of `root`.
 pub fn taken_in(root: str, folders: Vec<str>, names: Vec<str>) -> Vec<str> needs { std.sys.Fs } {
     let wanted: Set<str> = Set.new()
     for name in names {
-        let _ = wanted.insert(traylit.core.lower(name))
+        let _ = wanted.insert(bloodtray.core.lower(name))
     }
     let done: Set<str> = Set.new()
     let taken: Vec<str> = []
     for folder in folders {
-        if !is_subfolder(folder) || !done.insert(traylit.core.lower(folder)) {
+        if !is_subfolder(folder) || !done.insert(bloodtray.core.lower(folder)) {
             continue
         }
         for entry in (try std.sys.Fs.list(within(root, folder.replace("/", "\\")))).ok() ?? [] {
-            if wanted.contains(traylit.core.lower(entry.name)) {
+            if wanted.contains(bloodtray.core.lower(entry.name)) {
                 taken.push(item_key(folder, entry.name))
             }
         }
@@ -307,7 +307,7 @@ priv fn check_root(root: str, p: Places) needs { FilesSys } fails { SortError } 
     let .Some(whole) = sortable(root, p) else {
         fail if look(root).is_none() { SortError.Missing } else { SortError.Protected }
     }
-    if traylit.core.lower(whole) != traylit.core.lower(root) {
+    if bloodtray.core.lower(whole) != bloodtray.core.lower(root) {
         fail .Protected
     }
 }

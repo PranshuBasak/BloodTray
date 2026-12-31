@@ -1,4 +1,4 @@
-namespace traylit.link
+namespace bloodtray.link
 
 test "only private networks count, and the one at home comes first" {
     let said = "8.8.8.8\tInternet\t1\n10.5.0.2\tMullvad VPN\t1\n172.20.0.1\tvEthernet (WSL)\t0\n192.168.56.1\tVirtualBox\t0\n10.0.0.7\tEthernet\t1\n192.168.1.40\tWi-Fi\t1\n192.168.1.40\tWi-Fi\t1\nbad\n169.254.3.4\tEthernet 2\t0\n"
@@ -9,7 +9,7 @@ test "only private networks count, and the one at home comes first" {
     }
 }
 
-priv const APP: str = r"C:\Users\Jan & Eva\Traylit\Tools\node.exe"
+priv const APP: str = r"C:\Users\Jan & Eva\BloodTray\Tools\node.exe"
 
 priv fn rule(action: str, extra: str) -> str {
     "v2.33|Action=$action|Active=TRUE|Dir=In|Protocol=6$extra|App=$APP|Name=node|"

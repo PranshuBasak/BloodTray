@@ -1,4 +1,4 @@
-namespace traylit.core
+namespace bloodtray.core
 
 /// `x` as the shortest decimal that reads back as `x`, never with an exponent.
 pub fn show_f64(x: f64) -> str {

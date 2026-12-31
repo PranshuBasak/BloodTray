@@ -1,4 +1,4 @@
-namespace traylit.app
+namespace bloodtray.app
 
 // The page that brings back deleted files, with Microsoft's Windows File Recovery.
 
@@ -71,12 +71,12 @@ priv fn edit_rescue(mut s: State, move edit: RescueEdit) -> Vec<Ask> {
             choose_rescue_drives(mut s)
         }
         .Kind(kind) => s.files.rescue.kind = move kind,
-        .Start => if r.ready == .Some(true) && traylit.files.recovery_arguments(r.from, r.to, r.kind).is_some() {
+        .Start => if r.ready == .Some(true) && bloodtray.files.recovery_arguments(r.from, r.to, r.kind).is_some() {
             return [.Files(.Rescue(.Start { from: r.from, to: r.to, kind: r.kind }))]
         },
         .Store => return [.Files(.Rescue(.Store))],
         .Bin => return [.Files(.Rescue(.Bin))],
-        .CopyCommand => if traylit.files.recovery_arguments(r.from, r.to, r.kind) is .Some(arguments) {
+        .CopyCommand => if bloodtray.files.recovery_arguments(r.from, r.to, r.kind) is .Some(arguments) {
             return copy_value(mut s, "winfr $arguments", COPIED_VALUE_NS)
         },
     }
@@ -119,7 +119,7 @@ priv fn draw_rescue(s: State, mut v: ui.View<Msg>, compact: bool, width: f32) {
     let kinds: Vec<str> = ["images", "video", "documents", "audio", "all"]
     let words: Vec<str> = [tr(en, "Fotky", "Photos"), "Video", tr(en, "Dokumenty", "Documents"), tr(en, "Zvuk", "Audio"), tr(en, "Vše", "All")]
     draw_picks(mut v, "kind", tr(en, "Typ souborů", "File types"), words, kinds.find_index({ one => one == r.kind }) ?? 0, compact, width, { i => Msg.Files(.Rescue(.Kind(kinds[i].clone()))) })
-    let command = traylit.files.recovery_arguments(r.from, r.to, r.kind)
+    let command = bloodtray.files.recovery_arguments(r.from, r.to, r.kind)
     if r.ready == .Some(false) {
         say(mut v, "missing", tr(en, "Je potřeba Windows File Recovery od Microsoftu, zdarma. Neinstaluj ho na disk, ze kterého obnovuješ.", "This needs Windows File Recovery by Microsoft, which is free. Don't install it on the drive you recover from."), ink(), compact)
         action(mut v, "store", tr(en, "Otevřít Microsoft Store", "Open Microsoft Store"), .Primary, true, height, compact, .Files(.Rescue(.Store)))

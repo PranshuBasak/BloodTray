@@ -11,7 +11,7 @@ test.describe("on Windows", () => {
     await page.goto("/");
     const section = page.locator("#download");
     if (release) {
-      await expect(section.getByRole("link", { name: /Download Traylit/ })).toHaveAttribute("href", release.url);
+      await expect(section.getByRole("link", { name: /Download BloodTray/ })).toHaveAttribute("href", release.url);
       expect(release.url).toMatch(/-setup\.exe$/);
       await expect(section).toContainText(release.sha256);
       await expect(section.getByRole("link", { name: "zip" })).toHaveAttribute("href", release.zip.url);
@@ -43,8 +43,8 @@ test.describe("on a Mac", () => {
     await context.grantPermissions(["clipboard-read", "clipboard-write"]);
     await page.goto("/");
     const section = page.locator("#download");
-    await expect(section).toContainText("Traylit is for Windows 10 and 11.");
-    await expect(section.getByRole("link", { name: /Download Traylit/ })).toHaveCount(0);
+    await expect(section).toContainText("BloodTray is for Windows 10 and 11.");
+    await expect(section.getByRole("link", { name: /Download BloodTray/ })).toHaveCount(0);
     await section.getByRole("button", { name: "Copy the link for later" }).click();
     await expect(section.getByRole("button", { name: "Copied" })).toBeVisible();
     expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(`${baseURL}/`);

@@ -149,7 +149,7 @@ const std::wstring Before = L"\\\\?\\SWD#MMDEVAPI#", After = L"#{e6327cad-dcec-4
 }  // namespace
 
 // The devices that play, or the ones that record, the default one first: its number, and its name.
-extern "C" uint64_t traylit_sound_devices(uint32_t recording, uint8_t* out, size_t room) {
+extern "C" uint64_t bloodtray_sound_devices(uint32_t recording, uint8_t* out, size_t room) {
     Apartment com;
     ComPtr<IMMDeviceEnumerator> all;
     ComPtr<IMMDeviceCollection> list;
@@ -182,7 +182,7 @@ extern "C" uint64_t traylit_sound_devices(uint32_t recording, uint8_t* out, size
 }
 
 // The programs with sound on a device: process, 1 while it plays, 1 if it is mute, per cent.
-extern "C" uint64_t traylit_sound_sessions(const uint8_t* id, size_t length, uint8_t* out, size_t room) {
+extern "C" uint64_t bloodtray_sound_sessions(const uint8_t* id, size_t length, uint8_t* out, size_t room) {
     Apartment com;
     ComPtr<IAudioSessionEnumerator> list;
     int count = 0;
@@ -204,7 +204,7 @@ extern "C" uint64_t traylit_sound_sessions(const uint8_t* id, size_t length, uin
 
 // Sets the volume (0, in per cent) or the mute (1) of one process on a device. The number of its sessions,
 // or the error.
-extern "C" int32_t traylit_sound_set_session(const uint8_t* id, size_t length, uint32_t pid, uint32_t what, uint32_t value) {
+extern "C" int32_t bloodtray_sound_set_session(const uint8_t* id, size_t length, uint32_t pid, uint32_t what, uint32_t value) {
     Apartment com;
     ComPtr<IAudioSessionEnumerator> list;
     int count = 0, changed = 0;
@@ -220,7 +220,7 @@ extern "C" int32_t traylit_sound_set_session(const uint8_t* id, size_t length, u
 }
 
 // Every process: its number, its parent's and its name.
-extern "C" uint64_t traylit_sound_processes(uint8_t* out, size_t room) {
+extern "C" uint64_t bloodtray_sound_processes(uint8_t* out, size_t room) {
     const HANDLE all = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
     if (all == INVALID_HANDLE_VALUE) return 0;
     std::string text;
@@ -232,11 +232,11 @@ extern "C" uint64_t traylit_sound_processes(uint8_t* out, size_t room) {
     return give(text, out, room);
 }
 
-extern "C" uint32_t traylit_sound_own_pid() { return GetCurrentProcessId(); }
+extern "C" uint32_t bloodtray_sound_own_pid() { return GetCurrentProcessId(); }
 
 // A microphone: its level in per cent and its mute, then the range and the value of its level in dB, then
 // those of its amplifier if it has one.
-extern "C" uint64_t traylit_sound_input(const uint8_t* id, size_t length, uint8_t* out, size_t room) {
+extern "C" uint64_t bloodtray_sound_input(const uint8_t* id, size_t length, uint8_t* out, size_t room) {
     Apartment com;
     ComPtr<IMMDevice> device;
     ComPtr<IAudioEndpointVolume> volume;
@@ -259,7 +259,7 @@ extern "C" uint64_t traylit_sound_input(const uint8_t* id, size_t length, uint8_
 }
 
 // Sets of a microphone its level in per cent (0), its mute (1), its level in dB (2) or its amplifier (3).
-extern "C" int32_t traylit_sound_set_input(const uint8_t* id, size_t length, uint32_t what, float value) {
+extern "C" int32_t bloodtray_sound_set_input(const uint8_t* id, size_t length, uint32_t what, float value) {
     if (!std::isfinite(value)) return E_INVALIDARG;
     Apartment com;
     ComPtr<IMMDevice> device;
@@ -279,7 +279,7 @@ extern "C" int32_t traylit_sound_set_input(const uint8_t* id, size_t length, uin
 }
 
 // The device that a process was given of its own, "" for the default one.
-extern "C" uint64_t traylit_sound_routed(uint32_t pid, uint8_t* out, size_t room) {
+extern "C" uint64_t bloodtray_sound_routed(uint32_t pid, uint8_t* out, size_t room) {
     Apartment com;
     ComPtr<Policy> policy;
     HSTRING device = nullptr;
@@ -295,7 +295,7 @@ extern "C" uint64_t traylit_sound_routed(uint32_t pid, uint8_t* out, size_t room
 
 // Gives a process a device of its own to play on, or with "" the default one again. Windows keeps it for
 // the program, as its own settings do.
-extern "C" int32_t traylit_sound_route(uint32_t pid, const uint8_t* id, size_t length) {
+extern "C" int32_t bloodtray_sound_route(uint32_t pid, const uint8_t* id, size_t length) {
     Apartment com;
     ComPtr<Policy> policy;
     HRESULT hr = policy_of(policy);

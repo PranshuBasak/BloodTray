@@ -9,7 +9,7 @@
 #include <thread>
 #include <vector>
 
-using namespace traylit_files;
+using namespace bloodtray_files;
 
 namespace {
 
@@ -63,7 +63,7 @@ void add_programs(std::string& out, HKEY root, REGSAM view, char source) {
 }  // namespace
 
 // Every program: which of the three lists it is in, its key, then the values in the order above.
-extern "C" size_t traylit_files_programs(uint8_t* out, size_t room) {
+extern "C" size_t bloodtray_files_programs(uint8_t* out, size_t room) {
     try {
         std::string answer;
         add_programs(answer, HKEY_LOCAL_MACHINE, KEY_WOW64_64KEY, '0');
@@ -77,7 +77,7 @@ extern "C" size_t traylit_files_programs(uint8_t* out, size_t room) {
 
 // Opens a file, a program or an address as a double click would. Windows asks by itself where it needs an
 // administrator's consent. 1 if it started.
-extern "C" uint32_t traylit_files_open(const uint8_t* what, size_t what_len, const uint8_t* with, size_t with_len) {
+extern "C" uint32_t bloodtray_files_open(const uint8_t* what, size_t what_len, const uint8_t* with, size_t with_len) {
     bool started = false;
     try {
         std::wstring file = wide(what, what_len);

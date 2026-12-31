@@ -1,4 +1,4 @@
-namespace traylit.app
+namespace bloodtray.app
 
 // What the pages of Live OCR and the translator say when something fails, and how their pictures lie on them.
 
@@ -17,7 +17,7 @@ priv fn desk_read_failure(why: DeskReadFailure, en: bool) -> str {
     }
 }
 
-priv fn desk_translate_failure(why: traylit.desk.TranslateError, en: bool) -> str {
+priv fn desk_translate_failure(why: bloodtray.desk.TranslateError, en: bool) -> str {
     match why {
         .Refused(429) => tr(en, "Google teď další texty nebere. Zkus to za chvíli.", "Google takes no more texts right now. Try again in a while."),
         .Refused(status) => "${tr(en, "Překlad selhal. Zkus to později", "Translation failed. Try again later")}  ·  HTTP $status",
@@ -52,8 +52,8 @@ priv fn desk_read_look_key(s: State, r: DeskReadState, translate: bool, width: f
     if r.live {
         let .Some((photo, turn)) = r.frame else { return .None }
         let (w, h) = desk_frame_room(s, width)
-        let room = traylit.pictures.Room { across: photo.img.w.to_f64(), down: photo.img.h.to_f64(), w: w.to_f64(), h: h.to_f64() }
-        return .Some(LookKey { turn, lens: traylit.pictures.fitted(room), room, dots: dots.to_f64(), aim: .None })
+        let room = bloodtray.pictures.Room { across: photo.img.w.to_f64(), down: photo.img.h.to_f64(), w: w.to_f64(), h: h.to_f64() }
+        return .Some(LookKey { turn, lens: bloodtray.pictures.fitted(room), room, dots: dots.to_f64(), aim: .None })
     }
     let .Some(p) = desk_read_still(r) else { return .None }
     let (w, h) = desk_still_room(s, r, translate, width, height)

@@ -1,4 +1,4 @@
-namespace traylit.desk
+namespace bloodtray.desk
 
 // What looks at the screens, reads text in pictures, and has pictures on the clipboard. It is a service, so
 // that the tests look at pictures of their own.

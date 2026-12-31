@@ -1,5 +1,5 @@
 Package {
-    name: "traylit.pictures"
+    name: "bloodtray.pictures"
     version: "0.1.0"
     caps: []
     // Only for the tests: ffmpeg reads the QR codes back.

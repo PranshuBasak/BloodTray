@@ -1,4 +1,4 @@
-namespace traylit.app
+namespace bloodtray.app
 
 // The page of the speed test: a dial, the graph of both directions and the three results.
 
@@ -91,7 +91,7 @@ priv fn draw_dial(s: State, mut v: ui.View<Msg>, side: f32) {
     let stage = check_stage(s)
     let running = s.online.checking
     let tint = if stage == 0 { ping_ink() } else if stage == 1 { accent() } else { upload_ink() }
-    let level = traylit.online.on_dial(s.online.needle)
+    let level = bloodtray.online.on_dial(s.online.needle)
     let c = side / 2.0
     let r = c - 3.0
     let still = s.prefs.look.motion == 0 || !in_sight(s)

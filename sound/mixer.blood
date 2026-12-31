@@ -1,8 +1,8 @@
-namespace traylit.sound
+namespace bloodtray.sound
 
 // The mixer: which programs play on a device, how loud, and what is changed. The volume up to 100 per cent
-// is the one of Windows, as in its own mixer, and stays as it was set. Above, Traylit plays the program a
-// second time beside it, and that ends with Traylit, however Traylit ends.
+// is the one of Windows, as in its own mixer, and stays as it was set. Above, BloodTray plays the program a
+// second time beside it, and that ends with BloodTray, however BloodTray ends.
 
 /// The most a program can be boosted to, in per cent.
 pub const MOST_PERCENT: u32 = 200
@@ -168,7 +168,7 @@ pub fn Mixer.turn(mut m: Mixer, device: str, change: Change) -> MixerView needs 
     for row in mut rows {
         let one = all.get_view(row.pid)
         row.name = if one is .Some(p) { p.name.clone() } else { "PID ${row.pid}" }
-        // What Traylit plays itself would come back to it, louder each time.
+        // What BloodTray plays itself would come back to it, louder each time.
         let apart = row.pid != 0 && one.is_some() && all.contains(own) && !is_under(all, row.pid, own)
         row.boostable = apart && row.active && !row.muted
         if row.pid != 0 {

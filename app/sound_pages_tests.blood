@@ -1,4 +1,4 @@
-namespace traylit.app
+namespace bloodtray.app
 
 // How the pages of the area "sound" look in each of their states: that everything has a name and a place, in
 // both sizes and both languages, and can be reached with the keyboard.
@@ -15,8 +15,8 @@ priv fn put_sound_state(mut s: State, step: u64) {
                 s.sound.mixer.view = .None
                 s.sound.mixer.trouble = .Some(.Failed(-5))
             }
-            5 => s.sound.mixer.view = .Some(traylit.sound.MixerView { id: "x", devices: [sound_demo_device("x", long)], rows: [traylit.sound.Row { pid: 4_123_456, name: "a-program-with-a-very-long-name-that-goes-on-and-on", level: 200, active: true, boostable: true }] })
-            6 => s.sound.mixer.view = .Some(traylit.sound.MixerView { id: "", devices: [], rows: [] }),
+            5 => s.sound.mixer.view = .Some(bloodtray.sound.MixerView { id: "x", devices: [sound_demo_device("x", long)], rows: [bloodtray.sound.Row { pid: 4_123_456, name: "a-program-with-a-very-long-name-that-goes-on-and-on", level: 200, active: true, boostable: true }] })
+            6 => s.sound.mixer.view = .Some(bloodtray.sound.MixerView { id: "", devices: [], rows: [] }),
             7 => s.sound.typed = .Some((.App(1284), "abc")),
             _ => {}
         },
@@ -33,10 +33,10 @@ priv fn put_sound_state(mut s: State, step: u64) {
             }
             6 => {
                 s.sound.microphone.listen_tab = true
-                s.sound.microphone.view = .Some(traylit.sound.MicView { muted: true, ..microphone_demo() })
+                s.sound.microphone.view = .Some(bloodtray.sound.MicView { muted: true, ..microphone_demo() })
                 s.sound.microphone.broke = .Some(.NotAllowed)
             }
-            7 => s.sound.microphone.view = .Some(traylit.sound.MicView { amplifier: .None, input: .None, ..microphone_demo() }),
+            7 => s.sound.microphone.view = .Some(bloodtray.sound.MicView { amplifier: .None, input: .None, ..microphone_demo() }),
             _ => {}
         },
         "voice" => match step {
@@ -60,8 +60,8 @@ priv fn put_sound_state(mut s: State, step: u64) {
             1 => s.sound.narration.recording = .Some(3725.0),
             2 => s.sound.narration.tuning = .Some(4),
             3 => {
-                s.sound.narration.last = .Some(traylit.engine.Entry { path: r"C:\Users\Demo\Videos\Traylit\Voice\Traylit Voice 2026-12-31 10-20-30.wav", name: "Traylit Voice 2026-12-31 10-20-30.wav", kind: .Voice, size: 1, modified_ns: 1 })
-                s.sound.narration.note = .Some(.Tuned(traylit.sound.Tuned { gain: 30.0, noisy: true, voice: -52.3, noise: -70.1 }))
+                s.sound.narration.last = .Some(bloodtray.engine.Entry { path: r"C:\Users\Demo\Videos\BloodTray\Voice\BloodTray Voice 2026-12-31 10-20-30.wav", name: "BloodTray Voice 2026-12-31 10-20-30.wav", kind: .Voice, size: 1, modified_ns: 1 })
+                s.sound.narration.note = .Some(.Tuned(bloodtray.sound.Tuned { gain: 30.0, noisy: true, voice: -52.3, noise: -70.1 }))
             }
             4 => s.sound.narration.clipped = s.sound.turns + 9,
             5 => s.sound.narration.note = .Some(.NoFile),
@@ -86,7 +86,7 @@ test "the layout check finds nothing on the pages of the area sound" {
     provide { std.sys.SystemFs } {
         for (width, height) in [(476.0f32, 300.0f32), (980.0, 660.0)] {
             for en in [true, false] {
-                for id in traylit.core.SOUND_PORTED {
+                for id in bloodtray.core.SOUND_PORTED {
                     each_sound_state(id, en, width, height, { r => expect_clean(r) })?
                 }
             }
@@ -97,7 +97,7 @@ test "the layout check finds nothing on the pages of the area sound" {
 test "nothing on the pages of the area sound sticks out, and every control has a name" {
     provide { std.sys.SystemFs } {
         for width in [476.0f32, 580.0, 980.0, 1600.0] {
-            for id in traylit.core.SOUND_PORTED {
+            for id in bloodtray.core.SOUND_PORTED {
                 each_sound_state(id, false, width, 660.0, { r =>
                     expect_names(r)
                     assert sideways(r, width) == 0

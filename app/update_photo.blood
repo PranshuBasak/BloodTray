@@ -1,4 +1,4 @@
-namespace traylit.app
+namespace bloodtray.app
 
 // What `update` does on the pages that look at a picture: Color Finder, Photo palette and Image info.
 
@@ -13,13 +13,13 @@ pub struct Look {
     /// The number of its `Ask.LoadPhoto`, 0 for none.
     pub turn: u64,
     pub waiting: bool,
-    pub error: Option<traylit.engine.Error>,
+    pub error: Option<bloodtray.engine.Error>,
     pub photo: Option<Photo>,
     /// The chosen pixel, and what its two boxes hold, which need not be numbers yet.
     pub spot: (u32, u32),
     pub typed: (str, str),
     /// What shows of the picture, once that has been changed.
-    pub lens: Option<traylit.pictures.Lens>,
+    pub lens: Option<bloodtray.pictures.Lens>,
     /// Where the button went down or the pointer was last, and whether it drags.
     pub grip: Option<(f32, f32, bool)>,
 }
@@ -47,8 +47,8 @@ pub enum LookEdit {
 }
 
 /// Whether the tool looks at a picture and makes nothing of it.
-priv fn is_photo_tool(t: traylit.core.Tool) -> bool {
-    t.kind == "finder" && traylit.core.is_ported(t.id)
+priv fn is_photo_tool(t: bloodtray.core.Tool) -> bool {
+    t.kind == "finder" && bloodtray.core.is_ported(t.id)
 }
 
 priv fn open_photo_tool(s: State) -> bool {
@@ -123,7 +123,7 @@ priv fn show_photo(mut look: Look, move photo: Photo) {
     write_spot(mut look)
 }
 
-priv fn show_no_photo(mut look: Look, error: traylit.engine.Error) {
+priv fn show_no_photo(mut look: Look, error: bloodtray.engine.Error) {
     look.waiting = false
     look.error = .Some(error.clone())
 }
@@ -133,17 +133,17 @@ priv fn write_spot(mut look: Look) {
 }
 
 /// The picture of `look` in a box of `w` × `h` points.
-priv fn room_of(look: Look, w: f32, h: f32) -> traylit.pictures.Room {
+priv fn room_of(look: Look, w: f32, h: f32) -> bloodtray.pictures.Room {
     let (across, down) = match look.photo {
         .Some(photo) => (photo.img.w.to_f64(), photo.img.h.to_f64()),
         .None => (1.0f64, 1.0f64),
     }
-    traylit.pictures.Room { across, down, w: w.to_f64(), h: h.to_f64() }
+    bloodtray.pictures.Room { across, down, w: w.to_f64(), h: h.to_f64() }
 }
 
 /// What shows of the picture in a box of this size, which may have changed since.
-priv fn lens_in(look: Look, r: traylit.pictures.Room) -> traylit.pictures.Lens {
-    if look.lens is .Some(lens) { traylit.pictures.kept(lens, r) } else { traylit.pictures.first_look(r) }
+priv fn lens_in(look: Look, r: bloodtray.pictures.Room) -> bloodtray.pictures.Lens {
+    if look.lens is .Some(lens) { bloodtray.pictures.kept(lens, r) } else { bloodtray.pictures.first_look(r) }
 }
 
 /// Does `edit` on the picture, which is in a box of `w` × `h` points.
@@ -159,14 +159,14 @@ priv fn edit_look(mut s: State, edit: LookEdit, w: f32, h: f32) {
             let .Some((from_x, from_y, dragging)) = s.form.look.grip else { return }
             let (dx, dy) = (x - from_x, y - from_y)
             if dragging || std.f32.abs(dx) > DRAG_FROM || std.f32.abs(dy) > DRAG_FROM {
-                s.form.look.lens = .Some(traylit.pictures.moved(lens, r, dx.to_f64(), dy.to_f64()))
+                s.form.look.lens = .Some(bloodtray.pictures.moved(lens, r, dx.to_f64(), dy.to_f64()))
                 s.form.look.grip = .Some((x, y, true))
             }
         }
         .Release { x, y } => {
             let grip = std.mem.replace(mut s.form.look.grip, .None)
             if grip is .Some((_, _, dragged)) && !dragged {
-                if traylit.pictures.pixel_at(lens, r, x.to_f64(), y.to_f64()) is .Some(spot) {
+                if bloodtray.pictures.pixel_at(lens, r, x.to_f64(), y.to_f64()) is .Some(spot) {
                     s.form.look.spot = spot
                     write_spot(mut s.form.look)
                 }
@@ -175,16 +175,16 @@ priv fn edit_look(mut s: State, edit: LookEdit, w: f32, h: f32) {
         .Lost => s.form.look.grip = .None,
         .Wheel { x, y, by } => {
             let factor = std.f64.exp(-by.to_f64() * WHEEL_ZOOM)
-            s.form.look.lens = .Some(traylit.pictures.zoomed(lens, r, x.to_f64(), y.to_f64(), factor))
+            s.form.look.lens = .Some(bloodtray.pictures.zoomed(lens, r, x.to_f64(), y.to_f64(), factor))
         }
         .Fit => {
-            s.form.look.lens = .Some(traylit.pictures.fitted(r))
+            s.form.look.lens = .Some(bloodtray.pictures.fitted(r))
             s.form.look.grip = .None
         }
         .Closer(factor) => {
             let (x, y) = s.form.look.spot
-            let there = traylit.pictures.Lens { x: x.to_f64() + 0.5, y: y.to_f64() + 0.5, scale: lens.scale }
-            s.form.look.lens = .Some(traylit.pictures.zoomed(there, r, r.w / 2.0, r.h / 2.0, factor))
+            let there = bloodtray.pictures.Lens { x: x.to_f64() + 0.5, y: y.to_f64() + 0.5, scale: lens.scale }
+            s.form.look.lens = .Some(bloodtray.pictures.zoomed(there, r, r.w / 2.0, r.h / 2.0, factor))
         }
         .Step(dx, dy) => {
             let (x, y) = s.form.look.spot
@@ -195,11 +195,11 @@ priv fn edit_look(mut s: State, edit: LookEdit, w: f32, h: f32) {
 }
 
 /// Chooses the pixel at `x`, `y`, or the nearest there is, and brings it into view.
-priv fn choose_spot(mut look: Look, r: traylit.pictures.Room, x: i64, y: i64) {
+priv fn choose_spot(mut look: Look, r: bloodtray.pictures.Room, x: i64, y: i64) {
     let column = std.num.clamp(x, 0, r.across.to_i64() - 1)
     let row = std.num.clamp(y, 0, r.down.to_i64() - 1)
     look.spot = (column.to_u32(), row.to_u32())
-    look.lens = .Some(traylit.pictures.showing(lens_in(look, r), r, look.spot))
+    look.lens = .Some(bloodtray.pictures.showing(lens_in(look, r), r, look.spot))
 }
 
 /// Types `text` into the box for the column, or for the row if `down`.
@@ -226,10 +226,10 @@ priv fn whole_number(text: str) -> Option<i64> {
 }
 
 /// The colour of the chosen pixel, and how opaque it is, 0 to 255.
-priv fn spot_color(photo: Photo, spot: (u32, u32)) -> (traylit.core.Rgb, u8) {
+priv fn spot_color(photo: Photo, spot: (u32, u32)) -> (bloodtray.core.Rgb, u8) {
     let at = (spot.1.to_u64() * photo.img.w.to_u64() + spot.0.to_u64()) * 4
     let p = photo.img.pixels.view_of()
-    (traylit.core.Rgb { r: p[at], g: p[at + 1], b: p[at + 2] }, p[at + 3])
+    (bloodtray.core.Rgb { r: p[at], g: p[at + 1], b: p[at + 2] }, p[at + 3])
 }
 
 /// What Image info copies: the size and the ratio of the sides.
@@ -244,11 +244,11 @@ priv fn size_and_ratio(w: u32, h: u32) -> str {
 @derive(Eq)
 priv struct LookKey {
     priv turn: u64,
-    priv lens: traylit.pictures.Lens,
-    priv room: traylit.pictures.Room,
+    priv lens: bloodtray.pictures.Lens,
+    priv room: bloodtray.pictures.Room,
     /// How many dots of the screen a point has.
     priv dots: f64,
-    priv aim: Option<traylit.pictures.Aim>,
+    priv aim: Option<bloodtray.pictures.Aim>,
 }
 
 /// How long after the last change of the time a frame is asked for.
@@ -290,8 +290,8 @@ priv fn last_time(s: State) -> Option<f64> {
 
 /// Takes a time past the end of the video back to its last one.
 priv fn keep_time(mut s: State) {
-    if last_time(s) is .Some(last) && (traylit.core.parse_number(s.form.mode) ?? 0.0) > last {
-        s.form.mode = traylit.core.show_f64(last)
+    if last_time(s) is .Some(last) && (bloodtray.core.parse_number(s.form.mode) ?? 0.0) > last {
+        s.form.mode = bloodtray.core.show_f64(last)
     }
 }
 
@@ -306,12 +306,12 @@ priv fn look_key(s: State, width: f32, height: f32, dots: f32) -> Option<LookKey
     if s.page == .Library && s.shelf.look.photo.is_some() {
         let (w, h) = view_room(s)
         let room = room_of(s.shelf.look, w, h)
-        return .Some(LookKey { turn: s.shelf.look.turn, lens: traylit.pictures.fitted(room), room, dots: dots.to_f64(), aim: .None })
+        return .Some(LookKey { turn: s.shelf.look.turn, lens: bloodtray.pictures.fitted(room), room, dots: dots.to_f64(), aim: .None })
     }
     if shows_frame(s) && s.form.look.photo.is_some() {
         let (w, h) = frame_room(s, width, height)
         let room = room_of(s.form.look, w, h)
-        return .Some(LookKey { turn: s.form.look.turn, lens: traylit.pictures.fitted(room), room, dots: dots.to_f64(), aim: .None })
+        return .Some(LookKey { turn: s.form.look.turn, lens: bloodtray.pictures.fitted(room), room, dots: dots.to_f64(), aim: .None })
     }
     if s.page != .Tool || !open_photo_tool(s) || s.form.look.photo.is_none() {
         return .None
@@ -319,8 +319,8 @@ priv fn look_key(s: State, width: f32, height: f32, dots: f32) -> Option<LookKey
     let (w, h) = photo_room(s, width, height)
     let room = room_of(s.form.look, w, h)
     let finder = open_id(s) == "finder"
-    let aim: Option<traylit.pictures.Aim> = if finder { .Some(traylit.pictures.Aim { spot: s.form.look.spot }) } else { .None }
-    let lens = if finder { lens_in(s.form.look, room) } else { traylit.pictures.fitted(room) }
+    let aim: Option<bloodtray.pictures.Aim> = if finder { .Some(bloodtray.pictures.Aim { spot: s.form.look.spot }) } else { .None }
+    let lens = if finder { lens_in(s.form.look, room) } else { bloodtray.pictures.fitted(room) }
     .Some(LookKey { turn: s.form.look.turn, lens, room, dots: dots.to_f64(), aim })
 }
 
@@ -339,5 +339,5 @@ priv fn look_picture(s: State, key: LookKey) -> Option<image.Image> {
 /// `photo` as `key` has it lie in its box.
 priv fn desk_seen_through(photo: Photo, key: LookKey) -> image.Image {
     let ground = FIELD_RGB
-    traylit.pictures.render_view(photo.img, photo.small, key.lens, key.room, key.dots, (ground.r, ground.g, ground.b), key.aim)
+    bloodtray.pictures.render_view(photo.img, photo.small, key.lens, key.room, key.dots, (ground.r, ground.g, ground.b), key.aim)
 }

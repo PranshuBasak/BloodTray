@@ -1,4 +1,4 @@
-namespace traylit.app
+namespace bloodtray.app
 
 // Phone transfer: which files and which text the phone may have, and what it has sent.
 
@@ -11,7 +11,7 @@ priv const MOST_LINK_KEPT: u64 = 50
 
 pub struct LinkPhoneState {
     /// What the phone may fetch.
-    pub files: Vec<traylit.link.Offer> = [],
+    pub files: Vec<bloodtray.link.Offer> = [],
     /// The number of the last file. A number never stands for another file.
     pub last_id: u64 = 0,
     /// How many of the files just chosen cannot be sent.
@@ -23,8 +23,8 @@ pub struct LinkPhoneState {
     pub incoming: str = "",
     /// The files that came in this session, the newest last, and one that could not be kept.
     pub kept: Vec<str> = [],
-    pub trouble: Option<(str, traylit.engine.Error)> = .None,
-    pub counts: traylit.link.Counts = traylit.link.Counts {},
+    pub trouble: Option<(str, bloodtray.engine.Error)> = .None,
+    pub counts: bloodtray.link.Counts = bloodtray.link.Counts {},
     /// The name of the file that was moved last.
     pub last: str = "",
     /// Whether the session goes on while other pages show.
@@ -51,7 +51,7 @@ pub fn LinkPhoneState.begin(mut p: LinkPhoneState) {
     p.incoming = ""
     p.kept = []
     p.trouble = .None
-    p.counts = traylit.link.Counts {}
+    p.counts = bloodtray.link.Counts {}
     p.last = ""
     p.keep = false
 }
@@ -79,7 +79,7 @@ priv fn add_link_files(mut s: State, files: Vec<(str, u64)>, refused: u64) -> Ve
             continue
         }
         s.link.phone.last_id += 1
-        s.link.phone.files.push(traylit.link.Offer { id: s.link.phone.last_id, path: path.clone(), name: file_name(path), size })
+        s.link.phone.files.push(bloodtray.link.Offer { id: s.link.phone.last_id, path: path.clone(), name: file_name(path), size })
     }
     offer_link_files(s)
 }
@@ -247,7 +247,7 @@ priv fn draw_link_transfers(s: State, mut v: ui.View<Msg>, compact: bool, width:
         remark(mut v, "amount", "${size_in_words(c.done)} / ${size_in_words(c.total)}", compact)
     }
     if p.trouble is .Some((name, error)) {
-        say(mut v, "trouble", "$name: ${traylit.engine.message(error, en)}", alarm(), compact)
+        say(mut v, "trouble", "$name: ${bloodtray.engine.message(error, en)}", alarm(), compact)
     } else if !p.last.is_empty() {
         let mark = if c.failed { tr(en, "Nepřeneseno", "Not transferred") } else { "✓" }
         cut_line(mut v, Line { key: "last", text: "$mark  ${p.last}", full: p.last.clone(), size: body_size(compact), color: if c.failed { alarm() } else { good() }, room: width })

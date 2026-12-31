@@ -1,4 +1,4 @@
-namespace traylit.files
+namespace bloodtray.files
 
 // The one test that uses the real Recycle Bin. What it puts in is its own file and its own folder, in a
 // temporary folder. It takes both out again by the paths Windows gives for them, after making sure that they
@@ -8,7 +8,7 @@ namespace traylit.files
 priv fn bring_back(place: str, home: str, stamp: Stamp) needs { std.sys.Fs, FilesSys } fails { std.sys.IoError } {
     let name = (try std.path.file_name_in(std.path.PathFlavor.Windows, place)).ok() ?? ""
     let folder = (try std.path.parent_in(std.path.PathFlavor.Windows, place)).ok() ?? ""
-    assert traylit.core.lower(place).contains("\\$$recycle.bin\\") && name.starts_with("$$R")
+    assert bloodtray.core.lower(place).contains("\\$$recycle.bin\\") && name.starts_with("$$R")
     let ours = look(place) is .Some(seen) && seen.stamp.index == stamp.index && seen.stamp.volume == stamp.volume && seen.stamp.created == stamp.created
     assert ours
     if ours && name.starts_with("$$R") {
@@ -20,16 +20,16 @@ priv fn bring_back(place: str, home: str, stamp: Stamp) needs { std.sys.Fs, File
 
 test "a file and a folder go to the Recycle Bin whole, and come back" {
     provide { std.sys.Host, FilesSys } {
-        let temp = std.r#test.TempDir.with_prefix("traylit-bin")?
+        let temp = std.r#test.TempDir.with_prefix("bloodtray-bin")?
         defer std.r#test.TempDir.close_quiet(move temp)
         let root = resolve(std.r#test.TempDir.path(temp))
         let p = places()
-        std.sys.write_text("$root\\traylit žluť test.txt", "own file")?
-        std.sys.Fs.make_dir_all("$root\\traylit test folder\\in")?
-        std.sys.write_text("$root\\traylit test folder\\in\\a.txt", "own folder")?
+        std.sys.write_text("$root\\bloodtray žluť test.txt", "own file")?
+        std.sys.Fs.make_dir_all("$root\\bloodtray test folder\\in")?
+        std.sys.write_text("$root\\bloodtray test folder\\in\\a.txt", "own folder")?
         // Without a Recycle Bin on this drive there is nothing to try, and `recycle_checked` refuses.
         if FilesSys.bin_room(std.bytes.of_str(root)) > 1_000_000 {
-            for path in ["$root\\traylit žluť test.txt", "$root\\traylit test folder"] {
+            for path in ["$root\\bloodtray žluť test.txt", "$root\\bloodtray test folder"] {
                 let .Some(stamp) = recyclable(path, p) else { assert false; return }
                 let went = recycle(path)
                 assert went is .InBin(_) && look(path).is_none()
@@ -38,8 +38,8 @@ test "a file and a folder go to the Recycle Bin whole, and come back" {
                 }
             }
         }
-        assert std.sys.Fs.read_text("$root\\traylit žluť test.txt")? == "own file"
-        assert std.sys.Fs.read_text("$root\\traylit test folder\\in\\a.txt")? == "own folder"
+        assert std.sys.Fs.read_text("$root\\bloodtray žluť test.txt")? == "own file"
+        assert std.sys.Fs.read_text("$root\\bloodtray test folder\\in\\a.txt")? == "own folder"
         assert recycle("$root\\gone.txt") == .Failed
     }
 }

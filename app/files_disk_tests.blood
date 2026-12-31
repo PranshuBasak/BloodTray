@@ -1,9 +1,9 @@
-namespace traylit.app
+namespace bloodtray.app
 
 // The page of the disk map. What the worker would answer is made here from a made-up drive.
 
 /// Gives the page the answers to what it has asked of the map.
-priv fn answer_disk(mut rig: Rig, tree: traylit.files.Tree) {
+priv fn answer_disk(mut rig: Rig, tree: bloodtray.files.Tree) {
     for ask in taken(mut rig) {
         if ask is .Files(.Disk(.Show(wish))) {
             deliver(mut rig, .Files(.DiskNews(.Shown(disk_view(tree, wish)))))
@@ -32,7 +32,7 @@ priv fn map_rig(width: f32, height: f32) -> Rig needs { std.sys.Fs } fails { std
 
 priv fn detail_of(id: u64, stamp: bool) -> DiskDetail {
     let t = demo_tree()
-    DiskDetail { id, path: t.path(id), parent: t.parent(id), size: t.size(id), dir: t.is_dir(id), inside: t.inside(id), stamp: if stamp { .Some(traylit.files.Stamp { index: id, volume: 7 }) } else { .None }, owner: .None }
+    DiskDetail { id, path: t.path(id), parent: t.parent(id), size: t.size(id), dir: t.is_dir(id), inside: t.inside(id), stamp: if stamp { .Some(bloodtray.files.Stamp { index: id, volume: 7 }) } else { .None }, owner: .None }
 }
 
 /// Where the map lies in the window.
@@ -64,10 +64,10 @@ test "a drive is chosen and scanned, and the scan can be stopped" {
         activate(mut rig, "Drive D: 738.0 GB / 2.0 TB")
         assert taken(mut rig) == [Ask.Files(.Disk(.Scan { turn: 1, root: "D:\\" }))]
         assert shows(rig, "Scanning the disk") && files_ticks(rig.app.state, "disk")
-        let progress = traylit.files.Progress { count: 1_234_567, bytes: 2_147_483_648, path: "D:\\deep\\folder", skipped: 12 }
+        let progress = bloodtray.files.Progress { count: 1_234_567, bytes: 2_147_483_648, path: "D:\\deep\\folder", skipped: 12 }
         deliver(mut rig, .Files(.DiskNews(.Progress { turn: 1, progress: progress.clone() })))
         assert shows(rig, "1 234 567") && shows(rig, "2.0 GB") && shows(rig, "D:\\deep\\folder") && shows(rig, "Skipped: 12")
-        deliver(mut rig, .Files(.DiskNews(.Progress { turn: 1, progress: traylit.files.Progress { sorting: true, ..progress } })))
+        deliver(mut rig, .Files(.DiskNews(.Progress { turn: 1, progress: bloodtray.files.Progress { sorting: true, ..progress } })))
         assert shows(rig, "Building the map")
         // It goes on while another page shows.
         deliver(mut rig, .Go(.Tools))
@@ -197,7 +197,7 @@ test "recycling says what and how much, asks, and is done once" {
         activate(mut rig, "Move to Recycle Bin…")
         let _ = taken(mut rig)
         activate(mut rig, "Move to bin")
-        assert taken(mut rig) == [Ask.Files(.Disk(.Recycle { id: 1, stamp: traylit.files.Stamp { index: 1, volume: 7 } }))]
+        assert taken(mut rig) == [Ask.Files(.Disk(.Recycle { id: 1, stamp: bloodtray.files.Stamp { index: 1, volume: 7 } }))]
         deliver(mut rig, .Files(.Disk(.Recycle)))
         deliver(mut rig, .Files(.Disk(.Leave)))
         assert taken(mut rig).is_empty() && shows(rig, "Moving to the Recycle Bin…")
@@ -220,7 +220,7 @@ test "what is protected cannot even be asked for, nor can the folder of the scan
         let rig = map_rig(980.0, 660.0)?
         deliver(mut rig, .Files(.DiskNews(.Looked(detail_of(3, false)))))
         activate(mut rig, "Move to Recycle Bin…")
-        assert shows(rig, "This belongs to Windows, a program or another user. Traylit won't move it.") && !has_button(rig, "Move to bin")
+        assert shows(rig, "This belongs to Windows, a program or another user. BloodTray won't move it.") && !has_button(rig, "Move to bin")
         deliver(mut rig, .Files(.Disk(.Recycle)))
         assert taken(mut rig).is_empty()
         deliver(mut rig, .Files(.DiskNews(.Looked(detail_of(0, true)))))

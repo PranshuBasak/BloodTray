@@ -1,4 +1,4 @@
-namespace traylit.app
+namespace bloodtray.app
 
 // What `main` carries out, with a stand-in for the outside that writes down what it is told.
 
@@ -103,7 +103,7 @@ test "a start hands the job over with the folder its result goes to" {
         visit(mut t, "volume")
         served(mut t, .Host(.Drop { paths: [r"C:\in\a.mp4"] }))
         served(mut t, .Start)
-        let job = traylit.engine.Job { kind: "volume", source: r"C:\in\a.mp4", option: "150", en: true }
+        let job = bloodtray.engine.Job { kind: "volume", source: r"C:\in\a.mp4", option: "150", en: true }
         assert done_so_far(mut t) == [.StartJob(JobOrder { job: job.clone(), output: r"C:\out" })]
         served(mut t, .Cancel)
         assert done_so_far(mut t) == [.CancelJob]
@@ -169,14 +169,14 @@ test "a picker that does not open is answered at once, and one that does is wait
 
 test "the output folder is made before it is opened, and a result is shown in its folder" {
     provide { std.sys.SystemFs, std.sys.SystemEnv, std.sys.Clock.Fixed, std.sys.Random.Fixed } {
-        let temp = std.r#test.TempDir.with_prefix("traylit-reveal")?
+        let temp = std.r#test.TempDir.with_prefix("bloodtray-reveal")?
         defer std.r#test.TempDir.close_quiet(move temp)
         let root = std.r#test.TempDir.path(temp)
         let t = trial()?
-        t.state.default_folder = "$root\\Traylit"
+        t.state.default_folder = "$root\\BloodTray"
         served(mut t, .OpenOutput)
-        assert done_so_far(mut t) == [.OpenFolder("$root\\Traylit")]
-        assert std.sys.Fs.exists("$root\\Traylit")?
+        assert done_so_far(mut t) == [.OpenFolder("$root\\BloodTray")]
+        assert std.sys.Fs.exists("$root\\BloodTray")?
         t.state.prefs.folder = "$root\\mine"
         served(mut t, .OpenOutput)
         assert done_so_far(mut t) == [.OpenFolder("$root\\mine")]
@@ -245,9 +245,9 @@ test "the tray menu follows the language, and only when it changes" {
 
 test "settings are written when asked for, not more often than the poll, and what is left at exit" {
     provide { std.sys.SystemFs, std.sys.SystemEnv, std.sys.Clock.Fixed, std.sys.Random.Fixed } {
-        let temp = std.r#test.TempDir.with_prefix("traylit-save")?
+        let temp = std.r#test.TempDir.with_prefix("bloodtray-save")?
         defer std.r#test.TempDir.close_quiet(move temp)
-        let dir = "${std.r#test.TempDir.path(temp)}\\Traylit"
+        let dir = "${std.r#test.TempDir.path(temp)}\\BloodTray"
         let file = "$dir\\preferences.json"
         let t = trial()?
         assert write_prefs(mut t.driver, t.state.prefs, dir, 1_000_000_000).is_none()
@@ -271,7 +271,7 @@ test "settings are written when asked for, not more often than the poll, and wha
 
 test "a save that fails is told once, until one has worked again" {
     provide { std.sys.SystemFs, std.sys.SystemEnv, std.sys.Clock.Fixed, std.sys.Random.Fixed } {
-        let temp = std.r#test.TempDir.with_prefix("traylit-nosave")?
+        let temp = std.r#test.TempDir.with_prefix("bloodtray-nosave")?
         defer std.r#test.TempDir.close_quiet(move temp)
         let root = std.r#test.TempDir.path(temp)
         // A file where the folder should be.
@@ -297,24 +297,24 @@ test "a save that fails is told once, until one has worked again" {
 
 test "an output folder that will not open shows a hidden window with the reason" {
     provide { std.sys.SystemFs, std.sys.SystemEnv, std.sys.Clock.Fixed, std.sys.Random.Fixed } {
-        let temp = std.r#test.TempDir.with_prefix("traylit-output")?
+        let temp = std.r#test.TempDir.with_prefix("bloodtray-output")?
         defer std.r#test.TempDir.close_quiet(move temp)
         let root = std.r#test.TempDir.path(temp)
         let t = trial()?
-        t.state.default_folder = "$root\\Traylit"
+        t.state.default_folder = "$root\\BloodTray"
         t.refuse = true
         // With the window on screen there is nothing to show.
         served(mut t, .Host(.Tray { action: "folder" }))
-        assert done_so_far(mut t) == [.OpenFolder("$root\\Traylit")]
+        assert done_so_far(mut t) == [.OpenFolder("$root\\BloodTray")]
         served(mut t, .CloseWindow)
         let _ = done_so_far(mut t)
         served(mut t, .Host(.Tray { action: "folder" }))
-        assert done_so_far(mut t) == [.OpenFolder("$root\\Traylit"), .ShowWindow(true)]
+        assert done_so_far(mut t) == [.OpenFolder("$root\\BloodTray"), .ShowWindow(true)]
         assert t.state.visible && t.state.notice is .Some(shown) && shown.tone == .Bad
         // Minimized, it cannot be read either.
         t.state.minimized = true
         served(mut t, .Host(.Tray { action: "folder" }))
-        assert done_so_far(mut t) == [.OpenFolder("$root\\Traylit"), .ShowWindow(true)]
+        assert done_so_far(mut t) == [.OpenFolder("$root\\BloodTray"), .ShowWindow(true)]
     }
 }
 
@@ -336,7 +336,7 @@ test "a result that cannot be shown after its job leaves a hidden window hidden"
 
 test "what a failed write left out is written at exit" {
     provide { std.sys.SystemFs, std.sys.SystemEnv, std.sys.Clock.Fixed, std.sys.Random.Fixed } {
-        let temp = std.r#test.TempDir.with_prefix("traylit-retry")?
+        let temp = std.r#test.TempDir.with_prefix("bloodtray-retry")?
         defer std.r#test.TempDir.close_quiet(move temp)
         let root = std.r#test.TempDir.path(temp)
         let dir = "$root\\data"
@@ -516,7 +516,7 @@ test "a countdown that ends in sight notifies nobody, and another message can fi
 test "the start with Windows is asked for with the program's own path, and a refusal comes back" {
     provide { std.sys.SystemFs, std.sys.Clock.Fixed, std.sys.Random.Fixed } {
         let s = state_in(true, true)?
-        s.program = r"C:\T\Traylit.exe"
+        s.program = r"C:\T\BloodTray.exe"
         let d = new_driver(s.prefs)
         let asked: Vec<str> = []
         serve(mut d, mut s, .SetAutostart(true), { act =>
@@ -525,7 +525,7 @@ test "the start with Windows is asked for with the program's own path, and a ref
             }
             .Refused
         })
-        assert asked == ["\"C:\\T\\Traylit.exe\" --autostart"]
+        assert asked == ["\"C:\\T\\BloodTray.exe\" --autostart"]
         assert !s.autostart && s.notice.is_some()
     }
 }

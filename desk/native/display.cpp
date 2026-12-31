@@ -11,7 +11,7 @@
 #include <mutex>
 #include <vector>
 
-using namespace traylit_desk;
+using namespace bloodtray_desk;
 
 namespace {
 
@@ -113,8 +113,8 @@ struct Handle {
 };
 
 // The event that says that the displays are to be given back, which the app and all its watches have open.
-std::wstring back_name(DWORD app) { return L"Local\\TraylitDisplayBack-" + std::to_wstring(app); }
-std::wstring ready_name(DWORD app, uint32_t number) { return L"Local\\TraylitDisplayWatch-" + std::to_wstring(app) + L"-" + std::to_wstring(number); }
+std::wstring back_name(DWORD app) { return L"Local\\BloodTrayDisplayBack-" + std::to_wstring(app); }
+std::wstring ready_name(DWORD app, uint32_t number) { return L"Local\\BloodTrayDisplayWatch-" + std::to_wstring(app) + L"-" + std::to_wstring(number); }
 
 std::mutex g_guard;  // Guards the two below.
 HANDLE g_back = nullptr;
@@ -130,7 +130,7 @@ HANDLE g_watch_back = nullptr;
 }  // namespace
 
 // The attached displays, a line for each: its device, its width and its height, with tabs between them.
-extern "C" size_t traylit_desk_displays(uint8_t* out, size_t room) {
+extern "C" size_t bloodtray_desk_displays(uint8_t* out, size_t room) {
     try {
         std::vector<Attached> found;
         EnumDisplayMonitors(nullptr, nullptr, add_monitor, reinterpret_cast<LPARAM>(&found));
@@ -144,7 +144,7 @@ extern "C" size_t traylit_desk_displays(uint8_t* out, size_t room) {
 }
 
 // Reads the curve of a display, 768 numbers. False if it has none, as when its curve is locked.
-extern "C" uint32_t traylit_desk_ramp(const uint8_t* device, size_t len, uint16_t* ramp, size_t room) {
+extern "C" uint32_t bloodtray_desk_ramp(const uint8_t* device, size_t len, uint16_t* ramp, size_t room) {
     if (room < 768) return 0;
     try {
         Context c(wide(device, len));
@@ -155,7 +155,7 @@ extern "C" uint32_t traylit_desk_ramp(const uint8_t* device, size_t len, uint16_
 }
 
 // 0 if the display took the curve, 1 if Windows refuses it, 2 if there is no such display.
-extern "C" uint32_t traylit_desk_set_ramp(const uint8_t* device, size_t len, const uint16_t* ramp, size_t count) {
+extern "C" uint32_t bloodtray_desk_set_ramp(const uint8_t* device, size_t len, const uint16_t* ramp, size_t count) {
     if (count < 768) return 1;
     try {
         Context c(wide(device, len));
@@ -190,7 +190,7 @@ bool on_filter(MAGCOLOREFFECT matrix, bool write, MAGCOLOREFFECT* found) {
 }  // namespace
 
 // Reads the colour filter of the whole screen that this program has set, a matrix of 25 numbers.
-extern "C" uint32_t traylit_desk_filter(float* matrix, size_t room) {
+extern "C" uint32_t bloodtray_desk_filter(float* matrix, size_t room) {
     if (room < 25) return 0;
     try {
         MAGCOLOREFFECT found{};
@@ -202,7 +202,7 @@ extern "C" uint32_t traylit_desk_filter(float* matrix, size_t room) {
     }
 }
 
-extern "C" uint32_t traylit_desk_set_filter(const float* matrix, size_t count) {
+extern "C" uint32_t bloodtray_desk_set_filter(const float* matrix, size_t count) {
     if (count < 25) return 0;
     try {
         MAGCOLOREFFECT wanted{};
@@ -214,7 +214,7 @@ extern "C" uint32_t traylit_desk_set_filter(const float* matrix, size_t count) {
 }
 
 // NVIDIA's vibrance of a display: what it is, the least and the most. False without NVIDIA.
-extern "C" uint32_t traylit_desk_vibrance(const uint8_t* device, size_t len, int32_t* out, size_t room) {
+extern "C" uint32_t bloodtray_desk_vibrance(const uint8_t* device, size_t len, int32_t* out, size_t room) {
     if (room < 3) return 0;
     try {
         Vibrance v;
@@ -228,7 +228,7 @@ extern "C" uint32_t traylit_desk_vibrance(const uint8_t* device, size_t len, int
     }
 }
 
-extern "C" uint32_t traylit_desk_set_vibrance(const uint8_t* device, size_t len, int32_t level) {
+extern "C" uint32_t bloodtray_desk_set_vibrance(const uint8_t* device, size_t len, int32_t level) {
     try {
         intptr_t display = nvidia_display(text_of(device, len));
         Vibrance v;
@@ -242,7 +242,7 @@ extern "C" uint32_t traylit_desk_set_vibrance(const uint8_t* device, size_t len,
 
 // Asks the user, by Windows' own question, to let this PC take curves of the whole range. It writes one
 // value of Windows for all users.
-extern "C" uint32_t traylit_desk_full_range() {
+extern "C" uint32_t bloodtray_desk_full_range() {
     try {
         wchar_t system[MAX_PATH];
         UINT n = GetSystemDirectoryW(system, MAX_PATH);
@@ -260,7 +260,7 @@ extern "C" uint32_t traylit_desk_full_range() {
 // Starts this program once more, as the watch over the display `device`, with `arguments` before the number of
 // this process, that of the watch, and the device. True once the watch has seen how the display is, so that it
 // can be changed: whatever ends this process, the watch puts it back.
-extern "C" uint32_t traylit_desk_guard(const uint8_t* arguments, size_t arguments_len, const uint8_t* device, size_t len) {
+extern "C" uint32_t bloodtray_desk_guard(const uint8_t* arguments, size_t arguments_len, const uint8_t* device, size_t len) {
     try {
         std::lock_guard<std::mutex> lock(g_guard);
         DWORD app = GetCurrentProcessId();
@@ -302,19 +302,19 @@ extern "C" uint32_t traylit_desk_guard(const uint8_t* arguments, size_t argument
 }
 
 // Whether the displays have been given back by the keys, or were asked to be.
-extern "C" uint32_t traylit_desk_given_back() {
+extern "C" uint32_t bloodtray_desk_given_back() {
     std::lock_guard<std::mutex> lock(g_guard);
     return g_back && WaitForSingleObject(g_back, 0) == WAIT_OBJECT_0 ? 1 : 0;
 }
 
 // The displays are the app's again: watches that start from now on do not end at once.
-extern "C" void traylit_desk_guard_anew() {
+extern "C" void bloodtray_desk_guard_anew() {
     std::lock_guard<std::mutex> lock(g_guard);
     if (g_back) ResetEvent(g_back);
 }
 
 // In a watch: opens the app and what they share. False if the app is gone.
-extern "C" uint32_t traylit_desk_watch_open(uint32_t app) {
+extern "C" uint32_t bloodtray_desk_watch_open(uint32_t app) {
     g_app = OpenProcess(SYNCHRONIZE, FALSE, app);
     if (!g_app) return 0;
     g_watch_back = OpenEventW(SYNCHRONIZE | EVENT_MODIFY_STATE, FALSE, back_name(app).c_str());
@@ -323,7 +323,7 @@ extern "C" uint32_t traylit_desk_watch_open(uint32_t app) {
 
 // In a watch: tells the app that it may begin, and waits. 0 once the app is gone, 1 if the displays are to be
 // given back, by Ctrl, Alt and F12 or by another watch that heard them.
-extern "C" uint32_t traylit_desk_watch_wait(uint32_t app, uint32_t number) {
+extern "C" uint32_t bloodtray_desk_watch_wait(uint32_t app, uint32_t number) {
     // Only one watch gets the keys, and tells the others.
     RegisterHotKey(nullptr, kBackKey, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, VK_F12);
     {

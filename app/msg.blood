@@ -1,4 +1,4 @@
-namespace traylit.app
+namespace bloodtray.app
 
 // What comes into `update` and what it asks to have done.
 
@@ -18,7 +18,7 @@ pub enum Msg {
     ToggleSize,
     /// What Esc and the back arrow do: close the menu, else go back to Tools, else hide the window.
     Back,
-    Host(traylit.host.Event),
+    Host(bloodtray.host.Event),
     /// The monotonic time in nanoseconds (`std.sys.Clock.now`) and the Unix time in seconds.
     /// `main` sends one before every other message, and on its timer while `needs_ticks`.
     Tick { now_ns: u64, unix_s: i64 },
@@ -74,7 +74,7 @@ pub enum Msg {
     /// A preset of the countdown: these minutes, from the start.
     ClockMinutes(u64),
     /// Give the colour 0 or 1 this value.
-    PickColor(u8, traylit.core.Rgb),
+    PickColor(u8, bloodtray.core.Rgb),
     /// Open the colour picker for the colour 0 or 1, or close it.
     Picker(u8),
     /// Where the picker's sliders now stand: hue in degrees, saturation and value.
@@ -105,9 +105,9 @@ pub enum Msg {
     JobPercent(u64),
     /// The running job put its results at these paths.
     JobDone(Vec<str>),
-    JobFailed(traylit.engine.Error),
+    JobFailed(bloodtray.engine.Error),
     /// As `Outcome.Partly`.
-    JobPartly(Vec<str>, Vec<(str, traylit.engine.Error)>),
+    JobPartly(Vec<str>, Vec<(str, bloodtray.engine.Error)>),
     /// Show this one of the open tool's results in its folder.
     Reveal(u64),
     /// What `Ask.Reveal` named could not be shown.
@@ -122,7 +122,7 @@ pub enum Msg {
     FolderPicked(str),
     /// English if true, else Czech.
     SetLanguage(bool),
-    SetOrder(traylit.core.Order),
+    SetOrder(bloodtray.core.Order),
     SetReveal(bool),
     SetPinned(bool),
     /// Start with Windows, or no more.
@@ -143,7 +143,7 @@ pub enum Msg {
 @derive(Eq)
 pub enum Ask {
     /// Run the job into the output folder, and send `Msg.JobDone` or `Msg.JobFailed`.
-    StartJob(traylit.engine.Job),
+    StartJob(bloodtray.engine.Job),
     /// Set the running job's flag. It still ends with one of those two.
     CancelJob,
     Copy(str),
@@ -159,8 +159,8 @@ pub enum Ask {
     LoadFrame(u64, str, str, bool),
     /// List the library, for the answer with this number.
     LoadLibrary(u64),
-    RenameFile(traylit.engine.Entry, str),
-    RecycleFiles(Vec<traylit.engine.Entry>),
+    RenameFile(bloodtray.engine.Entry, str),
+    RecycleFiles(Vec<bloodtray.engine.Entry>),
     /// Put these files on the clipboard. If it refuses, send `Msg.CopyFailed`.
     CopyFiles(Vec<str>),
     /// Open the file with the user's program for it. If that fails, send `Msg.OpenFailed`.
@@ -188,10 +188,10 @@ pub enum Ask {
     SelectAll(ui.Id, u64),
     /// Send the text of the clipboard back as `Msg.Pasted` for this area.
     Paste(AreaId),
-    /// Call `traylit.core.transform_live` with these and send what it gives back as
+    /// Call `bloodtray.core.transform_live` with these and send what it gives back as
     /// `Msg.TextDone` with this `id`.
     RunText { id: u64, tool: str, input: str, mode: str, n: f64, en: bool },
-    /// Have Windows start Traylit when the user signs in, or no more. If that fails, send
+    /// Have Windows start BloodTray when the user signs in, or no more. If that fails, send
     /// `Msg.AutostartFailed`.
     Autostart(bool),
     /// Work for the worker of an area.

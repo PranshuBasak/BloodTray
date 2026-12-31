@@ -1,4 +1,4 @@
-namespace traylit.online
+namespace bloodtray.online
 
 priv const HALF: u64 = 500_000_000
 
@@ -114,7 +114,7 @@ test "the copy with administrator rights refuses what the app would not ask of i
 
 test "the driver is only copied if every file is the right one" {
     provide { std.sys.Host } {
-        let temp = std.r#test.TempDir.with_prefix("traylit-driver")?
+        let temp = std.r#test.TempDir.with_prefix("bloodtray-driver")?
         defer std.r#test.TempDir.close_quiet(move temp)
         let root = std.r#test.TempDir.path(temp)
         std.sys.write_text("$root\\a.dll", "A")?
@@ -138,19 +138,19 @@ test "the driver is only copied if every file is the right one" {
 
 test "what earlier copies left goes, and nothing else" {
     provide { std.sys.Host } {
-        let temp = std.r#test.TempDir.with_prefix("traylit-left")?
+        let temp = std.r#test.TempDir.with_prefix("bloodtray-left")?
         defer std.r#test.TempDir.close_quiet(move temp)
         let root = std.r#test.TempDir.path(temp)
-        for name in ["Traylit-Limiter-12", "Traylit-Limiter-13", "Traylit-Limiter-x", "Traylit-Limiter-", "Other-1"] {
+        for name in ["BloodTray-Limiter-12", "BloodTray-Limiter-13", "BloodTray-Limiter-x", "BloodTray-Limiter-", "Other-1"] {
             std.sys.Fs.make_dir_all("$root\\$name")?
             std.sys.write_text("$root\\$name\\a.dll", "A")?
         }
-        std.sys.write_text("$root\\Traylit-Limiter-13\\notes.txt", "mine")?
+        std.sys.write_text("$root\\BloodTray-Limiter-13\\notes.txt", "mine")?
         clear_old(root, [("a.dll", ""), ("b.sys", "")])
         let left: Vec<str> = [one.name.clone() for one in std.sys.Fs.list(root)?]
         left.sort()
-        assert left == ["Other-1", "Traylit-Limiter-", "Traylit-Limiter-13", "Traylit-Limiter-x"]
-        assert std.sys.Fs.read_text("$root\\Traylit-Limiter-13\\notes.txt")? == "mine"
-        assert std.sys.Fs.exists("$root\\Traylit-Limiter-x\\a.dll")? && std.sys.Fs.exists("$root\\Other-1\\a.dll")?
+        assert left == ["Other-1", "BloodTray-Limiter-", "BloodTray-Limiter-13", "BloodTray-Limiter-x"]
+        assert std.sys.Fs.read_text("$root\\BloodTray-Limiter-13\\notes.txt")? == "mine"
+        assert std.sys.Fs.exists("$root\\BloodTray-Limiter-x\\a.dll")? && std.sys.Fs.exists("$root\\Other-1\\a.dll")?
     }
 }

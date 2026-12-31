@@ -1,12 +1,12 @@
-namespace traylit.link
+namespace bloodtray.link
 
 // The C++ side and the scripts for real, but only on 127.0.0.1, with files in temporary folders, a window
 // that is never shown, and a tone of this process that nobody hears.
 
-/// The Node.js of this PC: the one that Traylit has fetched, or else one on `PATH`, which has to be at least
+/// The Node.js of this PC: the one that BloodTray has fetched, or else one on `PATH`, which has to be at least
 /// version 25, as older ones do not know `--allow-net`.
 priv fn node_here() -> str needs { std.sys.Env, std.sys.Fs } fails { std.NotFound } {
-    let own = "${std.sys.Env.var("APPDATA") ?? ""}\\Traylit\\Tools\\node-v26.15.1-win-x64"
+    let own = "${std.sys.Env.var("APPDATA") ?? ""}\\BloodTray\\Tools\\node-v26.15.1-win-x64"
     for folder in "$own;${std.sys.Env.var("PATH") ?? ""}".split(";") {
         let path = std.path.join_in(std.path.host_flavor(), folder.trim(), "node.exe")
         if std.path.is_fully_qualified_win(path) && ((try std.sys.Fs.exists(path)).ok() ?? false) {
@@ -42,7 +42,7 @@ priv fn node_says(args: Vec<str>) -> (bool, str) needs { std.sys.Env, std.sys.Fs
 test "the scripts pass their own tests" {
     provide { LinkNative, LinkSys.Live, std.sys.Host } {
         let root = root_here()?
-        let folder = std.r#test.TempDir.with_prefix("traylit-bridge")?
+        let folder = std.r#test.TempDir.with_prefix("bloodtray-bridge")?
         defer std.r#test.TempDir.close_quiet(move folder)
         let .Some((cert, key)) = certificate("127.0.0.1") else { fail std.NotFound {} }
         let work = std.path.normalize(folder.path())
@@ -59,7 +59,7 @@ test "the scripts pass their own tests" {
 test "a phone is let in, gets its file and sends one, with the few rights that the server has" {
     provide { LinkNative, LinkSys.Live, std.sys.Host } {
         let root = root_here()?
-        let folder = std.r#test.TempDir.with_prefix("traylit-session")?
+        let folder = std.r#test.TempDir.with_prefix("bloodtray-session")?
         defer std.r#test.TempDir.close_quiet(move folder)
         let home = std.path.normalize(folder.path())
         std.sys.Fs.make_dir_all("$home/work")?
@@ -110,7 +110,7 @@ test "a phone is let in, gets its file and sends one, with the few rights that t
 test "a file goes to whoever opens the link first, over a relay of this test, and to nobody after" {
     provide { LinkNative, LinkSys.Live, std.sys.Host } {
         let root = root_here()?
-        let folder = std.r#test.TempDir.with_prefix("traylit-relay")?
+        let folder = std.r#test.TempDir.with_prefix("bloodtray-relay")?
         defer std.r#test.TempDir.close_quiet(move folder)
         let path = std.path.join_in(std.path.host_flavor(), std.path.normalize(folder.path()), "Příběh #1.dat")
         std.sys.write_text(path, "x".repeat(700_000))?
@@ -158,7 +158,7 @@ test "a file goes to whoever opens the link first, over a relay of this test, an
 
 test "a file from elsewhere is marked as one" {
     provide { LinkNative, LinkSys.Live, std.sys.Host } {
-        let folder = std.r#test.TempDir.with_prefix("traylit-mark")?
+        let folder = std.r#test.TempDir.with_prefix("bloodtray-mark")?
         defer std.r#test.TempDir.close_quiet(move folder)
         let path = std.path.join_in(std.path.host_flavor(), std.path.normalize(folder.path()), "soubor.txt")
         std.sys.write_text(path, "hello")?
@@ -204,7 +204,7 @@ test "a helper is gone when it is stopped, and a missing one does not start" {
 
 test "a picture of a window of this test becomes a JPEG, once for each change" {
     provide { LinkNative, LinkSys.Live } {
-        let window = LinkNative.trial_window(0, std.bytes.of_str("Traylit"), 640, 360)
+        let window = LinkNative.trial_window(0, std.bytes.of_str("BloodTray"), 640, 360)
         assert window != 0
         let room = Vec.filled<u8>(1 << 20, 0)
         let seen: u64 = 0

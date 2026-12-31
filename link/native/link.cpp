@@ -12,12 +12,12 @@
 
 using Microsoft::WRL::ComPtr;
 
-extern "C" uint32_t traylit_link_random(uint8_t* out, size_t length) {
+extern "C" uint32_t bloodtray_link_random(uint8_t* out, size_t length) {
     return BCRYPT_SUCCESS(BCryptGenRandom(nullptr, out, static_cast<ULONG>(length), BCRYPT_USE_SYSTEM_PREFERRED_RNG));
 }
 
 // Marks a file as one from the internet, as browsers do with what they fetch.
-extern "C" uint32_t traylit_link_mark(const uint8_t* path, size_t length) {
+extern "C" uint32_t bloodtray_link_mark(const uint8_t* path, size_t length) {
     const Handle file(CreateFileW((wide(path, length) + L":Zone.Identifier").c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr));
     const char text[] = "[ZoneTransfer]\r\nZoneId=3\r\n";
     DWORD went = 0;
@@ -25,7 +25,7 @@ extern "C" uint32_t traylit_link_mark(const uint8_t* path, size_t length) {
 }
 
 // The IPv4 addresses of the networks that are up: address, name, and 1 if the network leads further.
-extern "C" uint64_t traylit_link_networks(uint8_t* out, size_t room) {
+extern "C" uint64_t bloodtray_link_networks(uint8_t* out, size_t room) {
     ULONG size = 1 << 15;
     std::vector<uint8_t> list;
     ULONG error = ERROR_BUFFER_OVERFLOW;
@@ -75,7 +75,7 @@ bool encoded(const char* type, const void* what, std::vector<uint8_t>& out) {
 
 // A certificate for the address `ip` that signs itself, and its key, as PEM. Windows makes both in memory:
 // nothing goes into a store of Windows, and no key is kept.
-extern "C" uint64_t traylit_link_certificate(const uint8_t* ip, size_t length, uint8_t* out, size_t room) {
+extern "C" uint64_t bloodtray_link_certificate(const uint8_t* ip, size_t length, uint8_t* out, size_t room) {
     IN_ADDR address{};
     if (inet_pton(AF_INET, std::string(reinterpret_cast<const char*>(ip), length).c_str(), &address) != 1) return 0;
     Key provider, key;
@@ -87,9 +87,9 @@ extern "C" uint64_t traylit_link_certificate(const uint8_t* ip, size_t length, u
 
     std::vector<uint8_t> name, names, uses, basic, usage;
     DWORD size = 0;
-    CertStrToNameW(X509_ASN_ENCODING, L"CN=Traylit", CERT_X500_NAME_STR, nullptr, nullptr, &size, nullptr);
+    CertStrToNameW(X509_ASN_ENCODING, L"CN=BloodTray", CERT_X500_NAME_STR, nullptr, nullptr, &size, nullptr);
     name.resize(size);
-    if (!CertStrToNameW(X509_ASN_ENCODING, L"CN=Traylit", CERT_X500_NAME_STR, nullptr, name.data(), &size, nullptr)) return 0;
+    if (!CertStrToNameW(X509_ASN_ENCODING, L"CN=BloodTray", CERT_X500_NAME_STR, nullptr, name.data(), &size, nullptr)) return 0;
     CERT_ALT_NAME_ENTRY entry{};
     entry.dwAltNameChoice = CERT_ALT_NAME_IP_ADDRESS;
     entry.IPAddress = {4, reinterpret_cast<BYTE*>(&address)};
@@ -136,7 +136,7 @@ extern "C" uint64_t traylit_link_certificate(const uint8_t* ip, size_t length, u
 }
 
 // The rules of Windows' firewall that name `program` anywhere, one a line. They are only read.
-extern "C" uint64_t traylit_link_firewall_rules(const uint8_t* program, size_t length, uint8_t* out, size_t room) {
+extern "C" uint64_t bloodtray_link_firewall_rules(const uint8_t* program, size_t length, uint8_t* out, size_t room) {
     const std::wstring wanted = wide(program, length);
     HKEY key = nullptr;
     if (RegOpenKeyExW(HKEY_LOCAL_MACHINE, L"SYSTEM\\CurrentControlSet\\Services\\SharedAccess\\Parameters\\FirewallPolicy\\FirewallRules", 0, KEY_READ, &key) != ERROR_SUCCESS)
@@ -159,7 +159,7 @@ extern "C" uint64_t traylit_link_firewall_rules(const uint8_t* program, size_t l
 
 // Which kinds of networks the PC is in now with the firewall on: 1 domain, 2 private, 4 public. 256 if
 // Windows does not say.
-extern "C" uint32_t traylit_link_firewall_profiles() {
+extern "C" uint32_t bloodtray_link_firewall_profiles() {
     Apartment com;
     ComPtr<INetFwPolicy2> policy;
     long active = 0;
@@ -175,7 +175,7 @@ extern "C" uint32_t traylit_link_firewall_profiles() {
 
 // Presses keys and moves the mouse. Each step is five numbers of 32 bits: 1 for a key and 0 for the mouse,
 // the flags of Windows, then the key and its scan code, or how far to the right and down, and the wheel.
-extern "C" uint32_t traylit_link_input(const uint8_t* steps, size_t length) {
+extern "C" uint32_t bloodtray_link_input(const uint8_t* steps, size_t length) {
     std::vector<INPUT> list;
     for (size_t at = 0; at + 20 <= length; at += 20) {
         int32_t n[5];
@@ -232,10 +232,10 @@ bool is_private() {
 }  // namespace
 
 // A number that changes with each copy.
-extern "C" uint32_t traylit_link_clip_stamp() { return GetClipboardSequenceNumber(); }
+extern "C" uint32_t bloodtray_link_clip_stamp() { return GetClipboardSequenceNumber(); }
 
 // The text there. -1 if there is none, -2 if it is not to be passed on, -3 if another program has it open.
-extern "C" int64_t traylit_link_clip_read(uint8_t* out, size_t room) {
+extern "C" int64_t bloodtray_link_clip_read(uint8_t* out, size_t room) {
     const Clipboard clip;
     if (!clip.open) return -3;
     if (is_private()) return -2;
@@ -247,7 +247,7 @@ extern "C" int64_t traylit_link_clip_read(uint8_t* out, size_t room) {
     return static_cast<int64_t>(give(all, out, room));
 }
 
-extern "C" uint32_t traylit_link_clip_write(const uint8_t* text, size_t length) {
+extern "C" uint32_t bloodtray_link_clip_write(const uint8_t* text, size_t length) {
     const std::wstring all = wide(text, length);
     const Clipboard clip;
     const HGLOBAL data = GlobalAlloc(GMEM_MOVEABLE, (all.size() + 1) * sizeof(wchar_t));

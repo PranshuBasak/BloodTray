@@ -1,4 +1,4 @@
-namespace traylit.app
+namespace bloodtray.app
 
 // The page of one tool, and the frame that it shares with the other pages beside the home page.
 
@@ -81,7 +81,7 @@ priv fn draw_tool(s: State, mut v: ui.View<Msg>, compact: bool, room: f32) {
     draw_page(mut v, tool_page_key(s), compact, room, gap, { mut v =>
         if !paged {
             v.text("sub", s.tools[s.tool].sub, about)
-            if !traylit.core.is_ported(id) {
+            if !bloodtray.core.is_ported(id) {
                 v.text("later", tr(s.prefs.en, "Přijde v některé z dalších verzí", "Coming in a later version"), later)
             }
         } else {

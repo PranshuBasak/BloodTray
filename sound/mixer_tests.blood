@@ -1,4 +1,4 @@
-namespace traylit.sound
+namespace bloodtray.sound
 
 // The mixer against the stand-in for Windows: no program of this PC is touched.
 
@@ -11,7 +11,7 @@ priv fn row_of(v: MixerView, pid: u32) -> Row {
     Row { pid, name: "nobody", level: 999 }
 }
 
-test "the programs of a device are listed once each, by name, and Traylit is not among them" {
+test "the programs of a device are listed once each, by name, and BloodTray is not among them" {
     let room = new_room()
     defer std.sync.Shared.release_mutex(move room)
     provide { Pretend(room.share()) } {
@@ -43,7 +43,7 @@ test "the volume and the mute of one program are changed, and of no other" {
         assert !row_of(m.turn("out-1", .Mute(300, false))?, 300).muted
         assert row_of(m.turn("out-1", .Route(300, "out-2"))?, 300).route == "out-2"
         assert row_of(m.turn("out-1", .Route(300, ""))?, 300).route.is_empty()
-        // The sounds of Windows and Traylit itself have no device of their own to give.
+        // The sounds of Windows and BloodTray itself have no device of their own to give.
         let _ = m.turn("out-1", .Route(0, "out-2"))?
         let _ = m.turn("out-1", .Route(900, "out-2"))?
         assert asked(room, { mut r => r.routes.len() }) == 1
@@ -114,13 +114,13 @@ test "a boost whose device goes away says so once, and the volume of Windows is 
     }
 }
 
-test "what would be heard twice, or come back to Traylit, is not boosted" {
+test "what would be heard twice, or come back to BloodTray, is not boosted" {
     let room = new_room()
     defer std.sync.Shared.release_mutex(move room)
     provide { Pretend(room.share()) } {
         asked(room, { mut r =>
             r.sessions.push(Session { pid: 201 })
-            // Traylit was started by this one.
+            // BloodTray was started by this one.
             r.sessions.push(Session { pid: 100 })
         })
         let m = new_mixer()
@@ -135,7 +135,7 @@ test "what would be heard twice, or come back to Traylit, is not boosted" {
     }
 }
 
-test "a chain of parents that goes in circles or has gaps is no way to Traylit" {
+test "a chain of parents that goes in circles or has gaps is no way to BloodTray" {
     let all: Map<u32, Process> = Map.new()
     all.insert(5, Process { name: "a", parent: 6 })
     all.insert(6, Process { name: "b", parent: 5 })

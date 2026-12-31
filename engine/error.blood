@@ -1,4 +1,4 @@
-namespace traylit.engine
+namespace bloodtray.engine
 
 /// Why a job could not give a result.
 @derive(Eq)
@@ -105,12 +105,12 @@ pub fn message(e: Error, en: bool) -> str {
         .FitLimit => tr(en, "Na tak dlouhé video je limit příliš nízký. Zvyš počet MB.", "This video needs a higher size limit. Increase the MB value."),
         .NoLength => tr(en, "U tohohle souboru nejde zjistit délka. Nejdřív video převeď do MP4.", "This file doesn't say how long it is. Convert the video to MP4 first."),
         .NoSubject => tr(en, "Nedaří se rozpoznat popředí. Zkus výraznější objekt.", "Can't find the foreground. Try a more distinct subject."),
-        .NoRuntime => tr(en, "Chybí novější ONNX Runtime. Dej onnxruntime.dll do složky tools vedle Traylitu.", "This needs a newer ONNX Runtime. Put onnxruntime.dll into the tools folder beside Traylit."),
-        .BadModel => tr(en, "Soubor s modelem chybí nebo je poškozený. Nainstaluj Traylit znovu.", "A model file is missing or damaged. Install Traylit again."),
+        .NoRuntime => tr(en, "Chybí novější ONNX Runtime. Dej onnxruntime.dll do složky tools vedle BloodTrayu.", "This needs a newer ONNX Runtime. Put onnxruntime.dll into the tools folder beside BloodTray."),
+        .BadModel => tr(en, "Soubor s modelem chybí nebo je poškozený. Nainstaluj BloodTray znovu.", "A model file is missing or damaged. Install BloodTray again."),
         .BadAddress => tr(en, "Zkontroluj odkaz a vybranou službu.", "Check the link and selected platform."),
         .NeedsHelpers => tr(en, "Nejdřív stáhni pomocné programy tlačítkem na stránce nástroje.", "Get the helper programs first, with the button on the tool's page."),
         .HelpersFailed => tr(en, "Pomocné programy se nepodařilo stáhnout. Zkontroluj připojení a místo na disku.", "Couldn't get the helper programs. Check your connection and disk space."),
-        .BadHelpers => tr(en, "Stažený pomocný program není ten pravý, proto ho Traylit nepoužije. Zkus to znovu.", "The downloaded helper program isn't the right one, so Traylit won't use it. Try again."),
+        .BadHelpers => tr(en, "Stažený pomocný program není ten pravý, proto ho BloodTray nepoužije. Zkus to znovu.", "The downloaded helper program isn't the right one, so BloodTray won't use it. Try again."),
         .Offline => tr(en, "Služba neodpovídá. Zkontroluj připojení k internetu.", "Can't reach the service. Check your internet connection."),
         .VideoUnavailable => tr(en, "Video není dostupné. Zkus jiné veřejné video.", "This video is unavailable. Try another public video."),
         .NeedsSignIn => tr(en, "Služba vyžaduje přihlášení. Zkus jiné veřejné video.", "The service wants a sign-in. Try another public video."),

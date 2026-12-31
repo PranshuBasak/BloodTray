@@ -1,4 +1,4 @@
-namespace traylit.app
+namespace bloodtray.app
 
 // The page of the cover, a see-through window over all monitors of which captures get only black.
 
@@ -7,13 +7,13 @@ pub struct DeskCoverState {
     /// Whether it is up. `desk_turn` keeps it in step, as F6 takes the cover away too.
     pub on: bool = false,
     pub waiting: bool = false,
-    pub error: Option<traylit.desk.CoverError> = .None,
+    pub error: Option<bloodtray.desk.CoverError> = .None,
 }
 
 @derive(Copy)
 pub enum DeskCoverNews {
     /// What came of the switch.
-    Set(Option<traylit.desk.CoverError>),
+    Set(Option<bloodtray.desk.CoverError>),
     Seen(bool),
 }
 
@@ -61,7 +61,7 @@ priv fn draw_desk_cover(s: State, mut v: ui.View<Msg>, compact: bool, width: f32
         }
         desk_say(mut v, "error", why, alarm(), compact)
     }
-    desk_remark(mut v, "what", tr(en, "Krytí je průhledné okno Traylit přes všechny monitory. Myš i klávesnice jdou do programů pod ním. Záznam dostane černou plochu.", "The cover is a see-through Traylit window over all monitors. The mouse and the keyboard go to the apps below it. Captures get a black area."), compact)
+    desk_remark(mut v, "what", tr(en, "Krytí je průhledné okno BloodTray přes všechny monitory. Myš i klávesnice jdou do programů pod ním. Záznam dostane černou plochu.", "The cover is a see-through BloodTray window over all monitors. The mouse and the keyboard go to the apps below it. Captures get a black area."), compact)
     desk_remark(mut v, "limits", tr(en, "Windows krytí skryje jen v programech, které snímají přes systém. Kamera, telefon namířený na obrazovku a zachytávání na úrovni ovladače ho zachytí.", "Windows hides the screen only from tools that capture through the system. A camera, a phone pointed at the screen, or a driver-level capture still sees it."), compact)
     desk_remark(mut v, "games", tr(en, "Hry v režimu celé obrazovky mohou okno krytí překrýt.", "Games in full-screen mode can draw over the cover."), compact)
 }

@@ -1,7 +1,7 @@
 Package {
-    name: "traylit.app"
+    name: "bloodtray.app"
     version: "0.1.0"
-    entry: "traylit.app.main"
+    entry: "bloodtray.app.main"
     // Files and ffmpeg, the clock and random numbers for the tools, the environment for the
     // profile folder, a task for the worker, and stderr for a start that cannot open a window.
     caps: [.Clock, .Env, .Fs, .Process, .Random, .Scheduler, .Stdio]
@@ -10,17 +10,17 @@ Package {
         Dep { name: "ui.app", source: .Blood, allow_ffi: true }
         Dep { name: "svg", source: .Blood }
         Dep { name: "image", source: .Blood }
-        Dep { name: "traylit.core" }
-        Dep { name: "traylit.pictures" }
-        Dep { name: "traylit.engine", allow_ffi: true }
-        Dep { name: "traylit.vision", allow_ffi: true }
-        Dep { name: "traylit.host", allow_ffi: true }
-        Dep { name: "traylit.online", allow_ffi: true }
-        Dep { name: "traylit.files", allow_ffi: true }
-        Dep { name: "traylit.desk", allow_ffi: true }
-        Dep { name: "traylit.record", allow_ffi: true }
-        Dep { name: "traylit.sound", allow_ffi: true }
-        Dep { name: "traylit.link", allow_ffi: true }
+        Dep { name: "bloodtray.core" }
+        Dep { name: "bloodtray.pictures" }
+        Dep { name: "bloodtray.engine", allow_ffi: true }
+        Dep { name: "bloodtray.vision", allow_ffi: true }
+        Dep { name: "bloodtray.host", allow_ffi: true }
+        Dep { name: "bloodtray.online", allow_ffi: true }
+        Dep { name: "bloodtray.files", allow_ffi: true }
+        Dep { name: "bloodtray.desk", allow_ffi: true }
+        Dep { name: "bloodtray.record", allow_ffi: true }
+        Dep { name: "bloodtray.sound", allow_ffi: true }
+        Dep { name: "bloodtray.link", allow_ffi: true }
     ]
     // No console window beside the app.
     ffi: .Some { value: Ffi { windows: Link { ld_flags: ["-Wl,/SUBSYSTEM:WINDOWS"] } } }

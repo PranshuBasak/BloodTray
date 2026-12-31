@@ -1,4 +1,4 @@
-namespace traylit.desk
+namespace bloodtray.desk
 
 // The area that is chosen in a picture: in whole dots of the picture, always in it, and never empty.
 

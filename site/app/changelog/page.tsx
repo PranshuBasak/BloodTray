@@ -3,7 +3,7 @@ import { pageMetadata } from "@/lib/page-metadata";
 import { site } from "@/lib/site";
 import { byGroup, GROUP_NAMES, GROUPS, planned, working } from "@/lib/tools";
 
-export const metadata = pageMetadata("/changelog", "What is new", "Every version of Traylit, with what came in it, what is still missing and what is known not to work yet.");
+export const metadata = pageMetadata("/changelog", "What is new", "Every version of BloodTray, with what came in it, what is still missing and what is known not to work yet.");
 
 export default function Changelog() {
   const groups = byGroup(working);
@@ -12,7 +12,7 @@ export default function Changelog() {
       title="What is new"
       intro={
         <p>
-          Every version of Traylit. The downloads are <a className="underline decoration-primary-ink underline-offset-4" href={`${site.source}/releases`}>on GitHub</a>.
+          Every version of BloodTray. The downloads are <a className="underline decoration-primary-ink underline-offset-4" href={`${site.source}/releases`}>on GitHub</a>.
         </p>
       }
       sections={[

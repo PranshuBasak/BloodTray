@@ -1,4 +1,4 @@
-namespace traylit.engine
+namespace bloodtray.engine
 
 /// How long one wait for a running program lasts before the flag is looked at again.
 priv const POLL_NS: u64 = 50_000_000

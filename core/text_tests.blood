@@ -1,4 +1,4 @@
-namespace traylit.core
+namespace bloodtray.core
 
 priv fn check_transform(id: str, input: str, mode: str, n: f64, want: str) {
     let got = transform(id, input, mode, n, true)

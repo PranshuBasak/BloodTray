@@ -6,7 +6,7 @@
 #include <string>
 #include <stdint.h>
 
-namespace traylit_host {
+namespace bloodtray_host {
 
 std::wstring to_utf16(const uint8_t* text, size_t len);
 std::string to_utf8(const std::wstring& text);
@@ -21,7 +21,7 @@ bool wait_serving_sent(HANDLE handle, DWORD ms);
 // The window taken by adopt(), or nullptr.
 HWND main_window();
 
-// Puts the main window where traylit_host_prepare wants it.
+// Puts the main window where bloodtray_host_prepare wants it.
 void settle(HWND window);
 
 // Asks an open dialog to close. cancel_dialog returns at once; close_dialog also waits until the
@@ -29,4 +29,4 @@ void settle(HWND window);
 void cancel_dialog();
 void close_dialog();
 
-}  // namespace traylit_host
+}  // namespace bloodtray_host

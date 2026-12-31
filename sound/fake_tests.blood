@@ -1,4 +1,4 @@
-namespace traylit.sound
+namespace bloodtray.sound
 
 // A stand-in for Windows: made-up devices, programs and lines, and what was done to them.
 
@@ -34,7 +34,7 @@ priv fn one_input() -> Vec<(str, str)> {
 }
 
 priv fn six_processes() -> Vec<(u32, u32, str)> {
-    [(4, 0, "System"), (100, 4, "explorer.exe"), (200, 100, "music.exe"), (201, 200, "music.exe"), (300, 100, "Browser.EXE"), (900, 100, "traylit.exe")]
+    [(4, 0, "System"), (100, 4, "explorer.exe"), (200, 100, "music.exe"), (201, 200, "music.exe"), (300, 100, "Browser.EXE"), (900, 100, "bloodtray.exe")]
 }
 
 priv fn four_sessions() -> Vec<Session> {

@@ -1,4 +1,4 @@
-namespace traylit.engine
+namespace bloodtray.engine
 
 // Voice Split. Two small Spleeter models say how loud the voice and the rest are at each moment and
 // pitch, and the sound is shared out between the tracks by that. The numbers are QUANT's.
@@ -62,7 +62,7 @@ priv fn track_names(option: str, en: bool) -> Vec<str> fails { Error } {
 }
 
 /// Makes the tracks of the source of `job` in the folder `work`, and returns where they are.
-priv fn make_tracks(job: Job, work: str, programs: Programs, cancel: std.sync.Shared<std.sync.Atomic<u64>>) -> Vec<str> needs { std.sys.Fs, std.sys.Process, traylit.vision.VisionSys } fails { std.sys.IoError, Error } {
+priv fn make_tracks(job: Job, work: str, programs: Programs, cancel: std.sync.Shared<std.sync.Atomic<u64>>) -> Vec<str> needs { std.sys.Fs, std.sys.Process, bloodtray.vision.VisionSys } fails { std.sys.IoError, Error } {
     let names = track_names(job.option, job.en)?
     let ffmpeg = find_tool(programs.tools_dir, "ffmpeg.exe")
     // First, so that nobody waits for a download only to hear that the file has no sound.
@@ -135,14 +135,14 @@ priv fn digest_of(path: str) -> str needs { std.sys.Fs } fails { std.sys.IoError
 
 /// Shares out the sound that is the source of `job` between raw tracks in the folder `made`, called
 /// `1.f32` and so on.
-priv fn split_here(job: Job, made: str, programs: Programs) needs { std.sys.Fs, traylit.vision.VisionSys } fails { std.sys.IoError, Error } {
-    let opened = try traylit.vision.open_model(join(programs.models_dir, VOICE_MODEL), programs.tools_dir)
+priv fn split_here(job: Job, made: str, programs: Programs) needs { std.sys.Fs, bloodtray.vision.VisionSys } fails { std.sys.IoError, Error } {
+    let opened = try bloodtray.vision.open_model(join(programs.models_dir, VOICE_MODEL), programs.tools_dir)
     let voice = match move opened {
         .Ok(model) => move model,
         .Err(e) => fail model_error(e),
     }
     defer voice.close()
-    let opened = try traylit.vision.open_model(join(programs.models_dir, BACKING_MODEL), programs.tools_dir)
+    let opened = try bloodtray.vision.open_model(join(programs.models_dir, BACKING_MODEL), programs.tools_dir)
     let backing = match move opened {
         .Ok(model) => move model,
         .Err(e) => fail model_error(e),

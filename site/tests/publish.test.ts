@@ -1,10 +1,10 @@
 import { describe, expect, test } from "vitest";
 import { feedOf, releaseOf, releaseSql, storagePath } from "../scripts/publish.mjs";
 
-const offer = { version: "0.2.0-preview", name: "Traylit-0.2.0-preview-x64.zip", url: "https://a.supabase.co/x.zip", bytes: 12, sha256: "a".repeat(64), notes: "It's new" };
+const offer = { version: "0.2.0-preview", name: "BloodTray-0.2.0-preview-x64.zip", url: "https://a.supabase.co/x.zip", bytes: 12, sha256: "a".repeat(64), notes: "It's new" };
 
 describe("publishing a version", () => {
-  test("each version has a folder of its own", () => expect(storagePath(offer)).toBe("releases/v0.2.0-preview/Traylit-0.2.0-preview-x64.zip"));
+  test("each version has a folder of its own", () => expect(storagePath(offer)).toBe("releases/v0.2.0-preview/BloodTray-0.2.0-preview-x64.zip"));
 
   test("the row becomes the only latest, and text cannot break out of it", () => {
     const sql = releaseSql(offer);
@@ -24,7 +24,7 @@ describe("publishing a version", () => {
   });
 
   test("the website gets the setup first and the zip beside it", () => {
-    const setup = { ...offer, name: "Traylit-0.2.0-preview-setup.exe", url: "https://a.supabase.co/s.exe", sha256: "b".repeat(64) };
+    const setup = { ...offer, name: "BloodTray-0.2.0-preview-setup.exe", url: "https://a.supabase.co/s.exe", sha256: "b".repeat(64) };
     expect(releaseOf(setup, offer)).toEqual({
       version: "0.2.0-preview", url: setup.url, bytes: 12, sha256: setup.sha256,
       zip: { url: offer.url, bytes: 12, sha256: offer.sha256 },

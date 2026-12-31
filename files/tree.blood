@@ -1,4 +1,4 @@
-namespace traylit.files
+namespace bloodtray.files
 
 // The disk map in memory: every file and folder of a scan with its size. A drive can have millions, so
 // the names lie in one text, and what is in a folder lies side by side.
@@ -244,13 +244,13 @@ pub struct Row {
 /// What is in the folder `here`, or the largest files of the scan, as far as the name has `query` in it: the
 /// first `most` of them, and how many there are.
 pub fn Tree.rows(t: Tree, here: u64, largest: bool, query: str, most: u64) -> (Vec<Row>, u64) {
-    let wanted = traylit.core.lower(query.trim())
+    let wanted = bloodtray.core.lower(query.trim())
     let ids: [u32] = if largest { t.largest.view_of() } else { t.children(here) }
     let rows: Vec<Row> = []
     let count: u64 = 0
     for one in ids {
         let id = one.to_u64()
-        if wanted.is_empty() || traylit.core.lower(t.name(id)).contains(wanted) {
+        if wanted.is_empty() || bloodtray.core.lower(t.name(id)).contains(wanted) {
             count += 1
             if rows.len() < most {
                 rows.push(Row { id, name: t.name(id).to_owned(), size: t.nodes[id].size, dir: t.nodes[id].dir })

@@ -13,7 +13,7 @@
 #include <thread>
 #include <vector>
 
-using namespace traylit_files;
+using namespace bloodtray_files;
 
 namespace {
 
@@ -103,14 +103,14 @@ struct Sum {
 
 }  // namespace
 
-extern "C" uint32_t traylit_files_ready() { return 1; }
+extern "C" uint32_t bloodtray_files_ready() { return 1; }
 
 // For tests: the attributes that Blood gets of a thing with these attributes and this tag.
-extern "C" uint32_t traylit_files_told(uint32_t attributes, uint32_t tag) { return told_attributes(attributes, tag); }
+extern "C" uint32_t bloodtray_files_told(uint32_t attributes, uint32_t tag) { return told_attributes(attributes, tag); }
 
 // What is at `path`, without following a link there: attributes, size, when it was made and changed in
 // Windows' own time, and the drive's and the file's numbers. 1 if it could be read.
-extern "C" uint32_t traylit_files_look(const uint8_t* path, size_t len, uint64_t* out, size_t count) {
+extern "C" uint32_t bloodtray_files_look(const uint8_t* path, size_t len, uint64_t* out, size_t count) {
     if (count < 6) return 0;
     try {
         HANDLE h = open_to_look(long_path(path, len));
@@ -137,7 +137,7 @@ extern "C" uint32_t traylit_files_look(const uint8_t* path, size_t len, uint64_t
 }
 
 // Where `path` leads to in the end, with every link followed.
-extern "C" size_t traylit_files_resolve(const uint8_t* path, size_t len, uint8_t* out, size_t room) {
+extern "C" size_t bloodtray_files_resolve(const uint8_t* path, size_t len, uint8_t* out, size_t room) {
     try {
         HANDLE h = CreateFileW(long_path(path, len).c_str(), 0, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr,
                                OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, nullptr);
@@ -159,7 +159,7 @@ extern "C" size_t traylit_files_resolve(const uint8_t* path, size_t len, uint8_t
 }
 
 // Moves a file or a folder on its drive. 0 if it went, 1 if something is at `to` already, else 2.
-extern "C" uint32_t traylit_files_move(const uint8_t* from, size_t from_len, const uint8_t* to, size_t to_len) {
+extern "C" uint32_t bloodtray_files_move(const uint8_t* from, size_t from_len, const uint8_t* to, size_t to_len) {
     try {
         // No flags: nothing is replaced, and nothing is copied to another drive.
         if (MoveFileExW(long_path(from, from_len).c_str(), long_path(to, to_len).c_str(), 0)) return 0;
@@ -171,7 +171,7 @@ extern "C" uint32_t traylit_files_move(const uint8_t* from, size_t from_len, con
 }
 
 // 0 if the folder is new, 1 if there is something with its name, else 2.
-extern "C" uint32_t traylit_files_make_dir(const uint8_t* path, size_t len) {
+extern "C" uint32_t bloodtray_files_make_dir(const uint8_t* path, size_t len) {
     try {
         if (CreateDirectoryW(long_path(path, len).c_str(), nullptr)) return 0;
         return GetLastError() == ERROR_ALREADY_EXISTS ? 1 : 2;
@@ -181,7 +181,7 @@ extern "C" uint32_t traylit_files_make_dir(const uint8_t* path, size_t len) {
 }
 
 // Windows removes only a folder that is empty.
-extern "C" uint32_t traylit_files_drop_empty_dir(const uint8_t* path, size_t len) {
+extern "C" uint32_t bloodtray_files_drop_empty_dir(const uint8_t* path, size_t len) {
     try {
         return RemoveDirectoryW(long_path(path, len).c_str());
     } catch (...) {
@@ -191,7 +191,7 @@ extern "C" uint32_t traylit_files_drop_empty_dir(const uint8_t* path, size_t len
 
 // Moves a file or a folder to the Recycle Bin, never further. The first byte of `out` says how it went,
 // as `recycle` does, and the rest where the thing is now.
-extern "C" size_t traylit_files_recycle(const uint8_t* path, size_t len, uint8_t* out, size_t room) {
+extern "C" size_t bloodtray_files_recycle(const uint8_t* path, size_t len, uint8_t* out, size_t room) {
     std::string answer(1, '\2');
     try {
         std::wstring file = wide(path, len);
@@ -213,7 +213,7 @@ extern "C" size_t traylit_files_recycle(const uint8_t* path, size_t len, uint8_t
 
 // How many bytes the Recycle Bin of the drive of `path` holds at most: 0 if the drive has none or the user
 // has things deleted at once, and all ones if Windows has not said.
-extern "C" uint64_t traylit_files_bin_room(const uint8_t* path, size_t len) {
+extern "C" uint64_t bloodtray_files_bin_room(const uint8_t* path, size_t len) {
     try {
         std::wstring file = wide(path, len);
         wchar_t root[MAX_PATH + 1];
@@ -238,7 +238,7 @@ extern "C" uint64_t traylit_files_bin_room(const uint8_t* path, size_t len) {
 }
 
 // One of the folders Windows knows, by the numbers of `Place` in Blood.
-extern "C" size_t traylit_files_folder(uint32_t kind, uint8_t* out, size_t room) {
+extern "C" size_t bloodtray_files_folder(uint32_t kind, uint8_t* out, size_t room) {
     const KNOWNFOLDERID* ids[] = {&FOLDERID_Windows,       &FOLDERID_ProgramFilesX64, &FOLDERID_ProgramFilesX86, &FOLDERID_ProgramData,
                                   &FOLDERID_UserProfiles,  &FOLDERID_Profile,         &FOLDERID_RoamingAppData,  &FOLDERID_LocalAppData,
                                   &FOLDERID_Desktop,       &FOLDERID_Downloads};
@@ -261,7 +261,7 @@ extern "C" size_t traylit_files_folder(uint32_t kind, uint8_t* out, size_t room)
 }
 
 // The drives built in or plugged in: for each the number of its letter, its size and what is free on it.
-extern "C" size_t traylit_files_drives(uint64_t* out, size_t count) {
+extern "C" size_t bloodtray_files_drives(uint64_t* out, size_t count) {
     DWORD there = GetLogicalDrives();
     size_t used = 0;
     // A drive without a card in it must not bring up a question.
@@ -283,7 +283,7 @@ extern "C" size_t traylit_files_drives(uint64_t* out, size_t count) {
 }
 
 // A SHA-256 of a file, step by step, so that it can be given up. 0 if the file cannot be read.
-extern "C" uint64_t traylit_files_sum_open(const uint8_t* path, size_t len) {
+extern "C" uint64_t bloodtray_files_sum_open(const uint8_t* path, size_t len) {
     try {
         auto s = std::make_unique<Sum>();
         s->file = CreateFileW(long_path(path, len).c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr,
@@ -297,7 +297,7 @@ extern "C" uint64_t traylit_files_sum_open(const uint8_t* path, size_t len) {
 }
 
 // Takes in at most `most` bytes more. 1 if there can be more after them, 0 at the end, 2 if reading failed.
-extern "C" uint32_t traylit_files_sum_step(uint64_t sum, uint32_t most) {
+extern "C" uint32_t bloodtray_files_sum_step(uint64_t sum, uint32_t most) {
     Sum& s = *reinterpret_cast<Sum*>(sum);
     try {
         if (s.room.size() < most) s.room.resize(most);
@@ -311,7 +311,7 @@ extern "C" uint32_t traylit_files_sum_step(uint64_t sum, uint32_t most) {
 }
 
 // Ends the checksum, and gives it if `out` has 32 bytes.
-extern "C" uint32_t traylit_files_sum_close(uint64_t sum, uint8_t* out, size_t room) {
+extern "C" uint32_t bloodtray_files_sum_close(uint64_t sum, uint8_t* out, size_t room) {
     std::unique_ptr<Sum> s(reinterpret_cast<Sum*>(sum));
     return room >= 32 && BCryptFinishHash(s->hash, out, 32, 0) >= 0;
 }

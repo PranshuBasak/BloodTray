@@ -38,11 +38,11 @@ export function ConsentNote() {
     >
       <p className="flex items-center gap-2.5 text-sm font-semibold">
         <Mark className="size-4 text-primary" />
-        May Traylit remember your visit?
+        May BloodTray remember your visit?
       </p>
       <p className="mt-2.5 text-sm leading-relaxed text-muted-foreground">
         With your OK, this website records your visits: pages, device, IP address and country. It helps me see who finds
-        Traylit and how. No ads, nothing sold.{" "}
+        BloodTray and how. No ads, nothing sold.{" "}
         <a href="/privacy#with-yes" className="text-foreground underline decoration-primary-ink underline-offset-4 hover:text-primary-ink">
           What exactly
         </a>

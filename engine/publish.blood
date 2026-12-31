@@ -1,13 +1,13 @@
-namespace traylit.engine
+namespace bloodtray.engine
 
 /// The most files that may share one name: the name itself, then ` (2)` to ` (9999)`.
 priv const MAX_SAME_NAME: u64 = 9999;
 
-/// How the names of clips, recordings and voice notes start: Traylit's own, then those the
+/// How the names of clips, recordings and voice notes start: BloodTray's own, then those the
 /// original app and its earlier names gave.
-priv const CLIP_STARTS: [str; 5] = ["Traylit Clip", "QUANT Clip", "Quiver Clip", "Vectra Clip", "Vectra-Clip-"]
-priv const RECORDING_STARTS: [str; 5] = ["Traylit Recording", "QUANT Recording", "Quiver Recording", "Vectra Recording", "Vectra-Recording-"]
-priv const VOICE_STARTS: [str; 2] = ["Traylit Voice", "QUANT Voice"]
+priv const CLIP_STARTS: [str; 5] = ["BloodTray Clip", "QUANT Clip", "Quiver Clip", "Vectra Clip", "Vectra-Clip-"]
+priv const RECORDING_STARTS: [str; 5] = ["BloodTray Recording", "QUANT Recording", "Quiver Recording", "Vectra Recording", "Vectra-Recording-"]
+priv const VOICE_STARTS: [str; 2] = ["BloodTray Voice", "QUANT Voice"]
 
 /// The subfolder of the output folder that a result called `name` belongs in.
 pub fn subfolder(name: str) -> str {

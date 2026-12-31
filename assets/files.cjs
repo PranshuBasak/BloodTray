@@ -2,7 +2,7 @@
 // The files between the phone and the PC, for one session of `bridge.cjs`.
 //
 // A name that comes from the phone is never part of a path here: what is received goes into a file that
-// is called by a number, and Traylit gives it its name, which never replaces another file. What can be
+// is called by a number, and BloodTray gives it its name, which never replaces another file. What can be
 // fetched is only what the user has chosen on the PC, by numbers that are never used twice.
 const fs = require('node:fs');
 const path = require('node:path');
@@ -11,7 +11,7 @@ const GB = 1073741824;
 const LIMITS = {file: 2 * GB, all: 8 * GB, count: 1000, name: 1000, note: 65536, uploads: 3, downloads: 8, spare: 200 * 1048576};
 /** How long a session takes new requests, and how much longer what is under way may take. */
 const LASTS = 900000, LONGEST = 7200000;
-/** How long a transfer may stand still, and how long Traylit has to give a file its name. */
+/** How long a transfer may stand still, and how long BloodTray has to give a file its name. */
 const STILL = 30000, NAMING = 20000;
 
 module.exports = function store({folder, send, reply, limits = {}, lasts = LASTS}) {
@@ -27,7 +27,7 @@ module.exports = function store({folder, send, reply, limits = {}, lasts = LASTS
   /** Whether the session goes on: it is open, or ends what was begun in time. */
   const running = () => open() || (busy() && Date.now() < until + LONGEST);
 
-  /** Tells Traylit how things stand, if that has changed. */
+  /** Tells BloodTray how things stand, if that has changed. */
   function tell() {
     const state = {seconds: seconds(), received, sent, busy: uploads + downloads, done, total, last, failed};
     const text = JSON.stringify(state);
@@ -149,7 +149,7 @@ module.exports = function store({folder, send, reply, limits = {}, lasts = LASTS
         if (over || came !== size) return drop(500);
         output.once('close', () => {
           if (output.errored) return;
-          // Traylit writes it through to the disk: Node may not, with the few rights that it has here.
+          // BloodTray writes it through to the disk: Node may not, with the few rights that it has here.
           const timer = setTimeout(() => { naming.delete(id); drop(500); }, NAMING);
           naming.set(id, saved => {
             clearTimeout(timer);
@@ -191,7 +191,7 @@ module.exports = function store({folder, send, reply, limits = {}, lasts = LASTS
     return name ? upload(name[1], req, res) : reply(res, 404);
   }
 
-  /** What Traylit says: the chosen files, a text for the phone, the name of a file, more time. */
+  /** What BloodTray says: the chosen files, a text for the phone, the name of a file, more time. */
   function hear(message) {
     if (Array.isArray(message.files)) { files = message.files; revision++; }
     if (typeof message.note === 'string') note = message.note;

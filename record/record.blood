@@ -1,10 +1,10 @@
-namespace traylit.record
+namespace bloodtray.record
 
 // Without a window: recording and clipping.
 
 /// The C++ side, in `native/`, which `main` provides.
 pub shareable extern service RecordSys {
-    fn ready() -> u32 = "traylit_record_ready"
+    fn ready() -> u32 = "bloodtray_record_ready"
 }
 
 pub fn ready() -> bool needs { RecordSys } {

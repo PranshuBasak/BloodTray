@@ -1,4 +1,4 @@
-namespace traylit.files
+namespace bloodtray.files
 
 test "the command for Windows File Recovery" {
     assert recovery_arguments("C:", "E:", "audio") == .Some("C: E: /extensive /n *.mp3 /n *.wav /n *.flac /n *.m4a")
@@ -11,7 +11,7 @@ test "the command for Windows File Recovery" {
 
 test "Windows File Recovery is started only if it is there, and never with a wrong choice" {
     provide { std.sys.Host, FilesSys } {
-        let temp = std.r#test.TempDir.with_prefix("traylit-recover")?
+        let temp = std.r#test.TempDir.with_prefix("bloodtray-recover")?
         defer std.r#test.TempDir.close_quiet(move temp)
         let root = resolve(std.r#test.TempDir.path(temp))
         let p = made_up(root)

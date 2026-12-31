@@ -1,4 +1,4 @@
-namespace traylit.app
+namespace bloodtray.app
 
 // The page of the auto clicker.
 
@@ -8,7 +8,7 @@ priv fn clicker_status(s: State) -> (str, str) {
     let c = s.desk.clicker
     let p = c.plan
     let count = p.points.len()
-    let most = traylit.desk.MAX_POINTS
+    let most = bloodtray.desk.MAX_POINTS
     match c.phase {
         .Picking => (
             "${tr(en, "Vybírám body", "Picking points")}  ·  $count/$most",
@@ -50,7 +50,7 @@ priv fn draw_clicker(s: State, mut v: ui.View<Msg>, compact: bool, width: f32) {
     }
     let count = c.plan.points.len()
     let pick = if count == 0 { tr(en, "Vybrat body", "Pick points") } else { tr(en, "Přidat body", "Add points") }
-    desk_pair(mut v, "begin", pick, count < traylit.desk.MAX_POINTS, tr(en, "Spustit", "Start"), compact, .Desk(.Clicker(.Pick)), .Desk(.Clicker(.Run)))
+    desk_pair(mut v, "begin", pick, count < bloodtray.desk.MAX_POINTS, tr(en, "Spustit", "Start"), compact, .Desk(.Clicker(.Pick)), .Desk(.Clicker(.Run)))
     if c.balk is .Some(why) {
         desk_say(mut v, "balk", clicker_balk_in_words(why, en), alarm(), compact)
     }

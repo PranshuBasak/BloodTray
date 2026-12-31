@@ -1,4 +1,4 @@
-namespace traylit.app
+namespace bloodtray.app
 
 // The thread that takes screenshots, and what saves pictures of this area into the library.
 
@@ -10,8 +10,8 @@ priv fn desk_accent_number() -> u32 {
     ACCENT.r.to_u32() * 65536 + ACCENT.g.to_u32() * 256 + ACCENT.b.to_u32()
 }
 
-priv fn desk_shot_work(orders: std.sync.Channel<DeskShotOrder>, news: std.sync.Channel<DeskMsg>, halt: std.sync.Shared<std.sync.Atomic<u64>>) needs { traylit.desk.DeskSys, std.sys.Clock, std.sys.Fs } {
-    provide { traylit.desk.Eye.Windows } {
+priv fn desk_shot_work(orders: std.sync.Channel<DeskShotOrder>, news: std.sync.Channel<DeskMsg>, halt: std.sync.Shared<std.sync.Atomic<u64>>) needs { bloodtray.desk.DeskSys, std.sys.Clock, std.sys.Fs } {
+    provide { bloodtray.desk.Eye.Windows } {
         loop {
             let next = try orders.recv()
             let .Ok(order) = next else { return }
@@ -37,15 +37,15 @@ priv fn desk_waited(ms: u64, halt: std.sync.Shared<std.sync.Atomic<u64>>) -> boo
     }
 }
 
-priv fn desk_do_shot(order: DeskShotOrder, halt: std.sync.Shared<std.sync.Atomic<u64>>) -> DeskShotNews needs { traylit.desk.Eye, std.sys.Clock, std.sys.Fs } {
+priv fn desk_do_shot(order: DeskShotOrder, halt: std.sync.Shared<std.sync.Atomic<u64>>) -> DeskShotNews needs { bloodtray.desk.Eye, std.sys.Clock, std.sys.Fs } {
     let DeskShotOrder.Take { whole, wait_ms, options, folder } = order
     if !desk_waited(wait_ms, halt) {
         return .Cancelled
     }
-    let shot = try traylit.desk.take_shot(whole, desk_accent_number())
+    let shot = try bloodtray.desk.take_shot(whole, desk_accent_number())
     match move shot {
         .Ok(.Cancelled) => .Cancelled,
-        .Ok(.Color { r, g, b }) => .Color(traylit.core.Rgb { r, g, b }),
+        .Ok(.Color { r, g, b }) => .Color(bloodtray.core.Rgb { r, g, b }),
         .Ok(.Picture(img)) => desk_keep_picture(img, options, folder),
         .Err(.NoPicture) => .Failed(.NoPicture),
         .Err(.NoWindow) => .Failed(.NoWindow),
@@ -53,17 +53,17 @@ priv fn desk_do_shot(order: DeskShotOrder, halt: std.sync.Shared<std.sync.Atomic
 }
 
 /// Saves the picture and copies it, as `options` say.
-priv fn desk_keep_picture(img: image.Image, options: DeskShotOptions, folder: str) -> DeskShotNews needs { traylit.desk.Eye, std.sys.Clock, std.sys.Fs } {
-    let png = (try traylit.pictures.save(img, "png", 100)).ok() ?? []
+priv fn desk_keep_picture(img: image.Image, options: DeskShotOptions, folder: str) -> DeskShotNews needs { bloodtray.desk.Eye, std.sys.Clock, std.sys.Fs } {
+    let png = (try bloodtray.pictures.save(img, "png", 100)).ok() ?? []
     // Saved first: a clipboard that is busy must not lose the picture.
     let path = ""
     if options.save && !png.is_empty() {
-        path = (try desk_save_picture(png, "Traylit Screenshot ${desk_stamp_now()}.png", folder)).ok() ?? ""
+        path = (try desk_save_picture(png, "BloodTray Screenshot ${desk_stamp_now()}.png", folder)).ok() ?? ""
     }
     let lost = options.save && path.is_empty()
     let copied = false
     if options.copy || !options.save || lost {
-        copied = traylit.desk.Eye.copy_image(img, png)
+        copied = bloodtray.desk.Eye.copy_image(img, png)
     }
     if path.is_empty() && !copied {
         return .Failed(if lost { .NotSaved(false) } else { .Clipboard })
@@ -74,7 +74,7 @@ priv fn desk_keep_picture(img: image.Image, options: DeskShotOptions, folder: st
 
 /// `img`, made smaller if a side has more than `most` dots.
 priv fn desk_shrunk(img: image.Image, most: u32) -> image.Image {
-    let (w, h) = traylit.desk.smaller(img.w, img.h, most)
+    let (w, h) = bloodtray.desk.smaller(img.w, img.h, most)
     if (w, h) == (img.w, img.h) {
         return image.Image { w, h, pixels: img.pixels.clone() }
     }
@@ -90,7 +90,7 @@ priv fn desk_stamp_now() -> str needs { std.sys.Clock } {
 
 /// Puts the finished file into the library below `folder`, under this name or the next that is free. Returns
 /// its path.
-priv fn desk_save_picture(bytes: Vec<u8>, name: str, folder: str) -> str needs { std.sys.Fs } fails { traylit.engine.Error, std.sys.IoError } {
+priv fn desk_save_picture(bytes: Vec<u8>, name: str, folder: str) -> str needs { std.sys.Fs } fails { bloodtray.engine.Error, std.sys.IoError } {
     if folder.is_empty() {
         fail std.sys.io(std.sys.IoKind.Invalid, folder)
     }
@@ -98,18 +98,18 @@ priv fn desk_save_picture(bytes: Vec<u8>, name: str, folder: str) -> str needs {
     std.sys.Fs.make_dir_all(folder)?
     // As the engine's folders for work are called, so that one that a crash leaves is cleaned up.
     let (_, random) = std.sys.Fs.temp_seed(folder)
-    let place = std.path.join_in(flavor, folder, ".traylit-${random % 1_000_000_000}")
+    let place = std.path.join_in(flavor, folder, ".bloodtray-${random % 1_000_000_000}")
     std.sys.Fs.create_dir_mode(place, 448)?
     let file = std.path.join_in(flavor, place, name)
     defer desk_drop_folder(place)
-    desk_save_through(bytes, file, std.path.join_in(flavor, folder, traylit.engine.subfolder(name)))?
+    desk_save_through(bytes, file, std.path.join_in(flavor, folder, bloodtray.engine.subfolder(name)))?
 }
 
 priv fn desk_drop_folder(place: str) needs { std.sys.Fs } {
     let _ = try std.sys.Fs.remove_tree(place)
 }
 
-priv fn desk_save_through(bytes: Vec<u8>, file: str, folder: str) -> str needs { std.sys.Fs } fails { traylit.engine.Error, std.sys.IoError } {
+priv fn desk_save_through(bytes: Vec<u8>, file: str, folder: str) -> str needs { std.sys.Fs } fails { bloodtray.engine.Error, std.sys.IoError } {
     std.sys.Fs.write(file, bytes)?
-    traylit.engine.publish(file, folder)?
+    bloodtray.engine.publish(file, folder)?
 }

@@ -19,7 +19,7 @@ export function Taskbar() {
     >
       <a href="/#top" className="flex h-10 items-center gap-2.5 rounded-lg px-2 font-semibold hover:bg-foreground/8">
         <Mark className="size-5" />
-        Traylit
+        BloodTray
       </a>
       <ul className="mx-auto hidden items-center gap-1 lg:flex">
         {LINKS.map(([href, name]) => (
@@ -37,7 +37,7 @@ export function Taskbar() {
         <Button asChild className="h-9 px-4 font-semibold">
           <a href="/#download" data-track="cta_click">Download</a>
         </Button>
-        <a id="light" href="/#opens" aria-label="See Traylit open" className="grid size-9 place-items-center rounded-lg text-primary hover:bg-foreground/8">
+        <a id="light" href="/#opens" aria-label="See BloodTray open" className="grid size-9 place-items-center rounded-lg text-primary hover:bg-foreground/8">
           <Mark className="light size-5" />
         </a>
         <Clock />

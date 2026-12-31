@@ -1,4 +1,4 @@
-namespace traylit.desk
+namespace bloodtray.desk
 
 // Translating a text with the service of Google that its web pages use too. The text goes there over HTTPS, and
 // nothing else: no picture, no name, no cookie. Who calls this has the user's word for it.

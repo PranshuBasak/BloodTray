@@ -1,4 +1,4 @@
-namespace traylit.engine
+namespace bloodtray.engine
 
 // The downloads, with a stand-in for yt-dlp that never goes online: it does what the file `plan.txt`
 // beside it says, one line for each time it is started, and notes how it was started.
@@ -34,23 +34,23 @@ int wmain(int argc, wchar_t** argv) {
         PROCESS_INFORMATION child;
         SetEnvironmentVariableW(L"UNPACKED", L"1");
         if (!CreateProcessW(NULL, GetCommandLineW(), NULL, NULL, FALSE, 0, NULL, NULL, &start, &child)) return 7;
-        printf("TRAYLIT:   1.0%%\n"); fflush(stdout);
+        printf("BLOODTRAY:   1.0%%\n"); fflush(stdout);
         WaitForSingleObject(child.hProcess, INFINITE);
         return 0;
     }
-    printf("[download] Destination: x\nTRAYLIT:   0.0%%\nTRAYLIT:  41.6%%\n"); fflush(stdout);
+    printf("[download] Destination: x\nBLOODTRAY:   0.0%%\nBLOODTRAY:  41.6%%\n"); fflush(stdout);
     if (!wcsncmp(line, L"say ", 4)) { fwprintf(stderr, L"%ls\n", line + 4); return 1; }
     if (!wcsncmp(line, L"part ", 5)) { f = fopen("clip.mp4", "w"); fputs("part", f); fclose(f); fwprintf(stderr, L"%ls\n", line + 5); return 1; }
     if (!wcscmp(line, L"skip")) return 0;
     Sleep(300);
     wchar_t* name = wcsrchr(line, L'\\') + 1;
-    printf("TRAYLIT: 100.0%%\n"); fflush(stdout);
+    printf("BLOODTRAY: 100.0%%\n"); fflush(stdout);
     Sleep(300);
     return CopyFileW(line, name, TRUE) ? 0 : 8;
 }
 "#
 
-/// Builds the stand-in where yt-dlp would be, with the compiler that builds Traylit.
+/// Builds the stand-in where yt-dlp would be, with the compiler that builds BloodTray.
 priv fn stand_in(root: str) -> Programs needs { std.sys.Env, std.sys.Fs, std.sys.Process } fails { std.sys.IoError, std.sys.Nonzero } {
     let programs = fetching_into(root)
     programs.env = ["TEMP=C:\\nowhere", "Tmp=C:\\nowhere", "SystemRoot=${std.sys.Env.var("SystemRoot") ?? ""}", "PATH=${std.sys.Env.var("PATH") ?? ""}"]
@@ -102,7 +102,7 @@ priv const VIDEO: str = "youtu.be/abc-EFG_ijk"
 
 test "a download goes on to another way when one fails, and what that left is gone" {
     provide { std.sys.Host } {
-        let temp = std.r#test.TempDir.with_prefix("traylit download ž")?
+        let temp = std.r#test.TempDir.with_prefix("bloodtray download ž")?
         defer std.r#test.TempDir.close_quiet(move temp)
         let root = std.r#test.TempDir.path(temp)
         let programs = stand_in(root)?
@@ -126,7 +126,7 @@ test "a download goes on to another way when one fails, and what that left is go
 
 test "a video above the height asked for is made lower, and a sound has to be one" {
     provide { std.sys.Host } {
-        let temp = std.r#test.TempDir.with_prefix("traylit-lower")?
+        let temp = std.r#test.TempDir.with_prefix("bloodtray-lower")?
         defer std.r#test.TempDir.close_quiet(move temp)
         let root = std.r#test.TempDir.path(temp)
         let programs = stand_in(root)?
@@ -151,7 +151,7 @@ test "a video above the height asked for is made lower, and a sound has to be on
 
 test "what a platform says decides whether another way is tried, and what the user reads" {
     provide { std.sys.Host } {
-        let temp = std.r#test.TempDir.with_prefix("traylit-says")?
+        let temp = std.r#test.TempDir.with_prefix("bloodtray-says")?
         defer std.r#test.TempDir.close_quiet(move temp)
         let root = std.r#test.TempDir.path(temp)
         let programs = stand_in(root)?
@@ -177,7 +177,7 @@ test "what a platform says decides whether another way is tried, and what the us
 
 test "a cancelled download ends within a second and leaves nothing running" {
     provide { std.sys.Host, std.tasks.PoolTasks } {
-        let temp = std.r#test.TempDir.with_prefix("traylit-stop")?
+        let temp = std.r#test.TempDir.with_prefix("bloodtray-stop")?
         defer std.r#test.TempDir.close_quiet(move temp)
         let root = std.r#test.TempDir.path(temp)
         let programs = stand_in(root)?
@@ -210,15 +210,15 @@ test "a cancelled download ends within a second and leaves nothing running" {
 }
 
 /// Why the job for a YouTube video cannot be done.
-priv fn why_refused(typed: str, option: str, out: str, programs: Programs) -> Option<Error> needs { std.sys.Fs, std.sys.Process, traylit.vision.VisionSys } {
+priv fn why_refused(typed: str, option: str, out: str, programs: Programs) -> Option<Error> needs { std.sys.Fs, std.sys.Process, bloodtray.vision.VisionSys } {
     let cancel = stop_flag()
     defer std.sync.Shared.release_atomic(move cancel)
     (try process(Job { kind: "ytvideo", source: typed.clone(), option: option.clone() }, out, programs, cancel)).err()
 }
 
 test "a job for a download is refused before anything starts" {
-    provide { std.sys.Host, traylit.vision.VisionSys } {
-        let temp = std.r#test.TempDir.with_prefix("traylit-refused-download")?
+    provide { std.sys.Host, bloodtray.vision.VisionSys } {
+        let temp = std.r#test.TempDir.with_prefix("bloodtray-refused-download")?
         defer std.r#test.TempDir.close_quiet(move temp)
         let root = std.r#test.TempDir.path(temp)
         let out = inside(root, "out")
@@ -279,7 +279,7 @@ test "yt-dlp gets no settings, cookies or plugins, and a runtime only for YouTub
 }
 
 test "the per cent of a download are read from whole lines only" {
-    assert last_percent("TRAYLIT:  24.7%\r\n") == .Some(25) && last_percent("TRAYLIT:  3.0%\nTRAYLIT:  9.9%\nTRAYLIT: 5") == .Some(10)
-    assert last_percent("TRAYLIT:  N/A\nother 23%\n").is_none() && last_percent("TRAYLIT:  50%").is_none()
-    assert last_percent("TRAYLIT: 250%\nTRAYLIT:nan%\nTRAYLIT:%\n").is_none() && last_percent("").is_none()
+    assert last_percent("BLOODTRAY:  24.7%\r\n") == .Some(25) && last_percent("BLOODTRAY:  3.0%\nBLOODTRAY:  9.9%\nBLOODTRAY: 5") == .Some(10)
+    assert last_percent("BLOODTRAY:  N/A\nother 23%\n").is_none() && last_percent("BLOODTRAY:  50%").is_none()
+    assert last_percent("BLOODTRAY: 250%\nBLOODTRAY:nan%\nBLOODTRAY:%\n").is_none() && last_percent("").is_none()
 }

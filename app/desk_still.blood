@@ -1,4 +1,4 @@
-namespace traylit.app
+namespace bloodtray.app
 
 // A still picture on a page, of which an area is chosen: with the pointer, by its corners, with the arrow keys
 // or by its numbers. Ctrl or the right button moves the picture, the wheel brings it closer.
@@ -9,13 +9,13 @@ priv const DESK_CORNER: f64 = 9.0
 pub struct DeskStill {
     pub photo: Photo,
     /// The area, in dots of the picture.
-    pub area: traylit.desk.Area,
+    pub area: bloodtray.desk.Area,
     /// The screen that it is a picture of, if it is one.
-    pub screen: Option<traylit.desk.Area> = .None,
+    pub screen: Option<bloodtray.desk.Area> = .None,
     /// What tells it from other pictures.
     pub turn: u64,
     /// What shows of it, once that has been changed.
-    pub lens: Option<traylit.pictures.Lens> = .None,
+    pub lens: Option<bloodtray.pictures.Lens> = .None,
     pub grip: Option<DeskGrip> = .None,
 }
 
@@ -25,7 +25,7 @@ pub enum DeskGrip {
     /// The picture, last at this point.
     Picture(f32, f32),
     /// The area as it was, and the dot where it was pressed.
-    Area(traylit.desk.Area, i64, i64),
+    Area(bloodtray.desk.Area, i64, i64),
     /// The corner opposite this one.
     Corner(i64, i64),
 }
@@ -45,32 +45,32 @@ pub enum DeskStillEdit {
     Step(i64, i64),
 }
 
-priv fn new_desk_still(move photo: Photo, screen: Option<traylit.desk.Area>, turn: u64) -> DeskStill {
-    let area = traylit.desk.whole(photo.img.w, photo.img.h)
+priv fn new_desk_still(move photo: Photo, screen: Option<bloodtray.desk.Area>, turn: u64) -> DeskStill {
+    let area = bloodtray.desk.whole(photo.img.w, photo.img.h)
     DeskStill { photo: move photo, area, screen, turn }
 }
 
 priv fn desk_still_whole(p: DeskStill) -> bool {
-    p.area == traylit.desk.whole(p.photo.img.w, p.photo.img.h)
+    p.area == bloodtray.desk.whole(p.photo.img.w, p.photo.img.h)
 }
 
-priv fn desk_still_view(p: DeskStill, w: f32, h: f32) -> (traylit.pictures.Room, traylit.pictures.Lens) {
-    let room = traylit.pictures.Room { across: p.photo.img.w.to_f64(), down: p.photo.img.h.to_f64(), w: w.to_f64(), h: h.to_f64() }
-    (room, if p.lens is .Some(lens) { traylit.pictures.kept(lens, room) } else { traylit.pictures.fitted(room) })
+priv fn desk_still_view(p: DeskStill, w: f32, h: f32) -> (bloodtray.pictures.Room, bloodtray.pictures.Lens) {
+    let room = bloodtray.pictures.Room { across: p.photo.img.w.to_f64(), down: p.photo.img.h.to_f64(), w: w.to_f64(), h: h.to_f64() }
+    (room, if p.lens is .Some(lens) { bloodtray.pictures.kept(lens, room) } else { bloodtray.pictures.fitted(room) })
 }
 
 /// The point between dots that is nearest to `x`, `y` in the box.
-priv fn desk_still_dot(room: traylit.pictures.Room, lens: traylit.pictures.Lens, x: f32, y: f32) -> (i64, i64) {
+priv fn desk_still_dot(room: bloodtray.pictures.Room, lens: bloodtray.pictures.Lens, x: f32, y: f32) -> (i64, i64) {
     (std.f64.round(lens.x + (x.to_f64() - room.w / 2.0) / lens.scale).to_i64(), std.f64.round(lens.y + (y.to_f64() - room.h / 2.0) / lens.scale).to_i64())
 }
 
 /// Where a point between dots lies in the box.
-priv fn desk_still_place(room: traylit.pictures.Room, lens: traylit.pictures.Lens, dot: (i64, i64)) -> (f64, f64) {
+priv fn desk_still_place(room: bloodtray.pictures.Room, lens: bloodtray.pictures.Lens, dot: (i64, i64)) -> (f64, f64) {
     (room.w / 2.0 + (dot.0.to_f64() - lens.x) * lens.scale, room.h / 2.0 + (dot.1.to_f64() - lens.y) * lens.scale)
 }
 
 /// The corner of the area under the point, if one is.
-priv fn desk_still_corner(p: DeskStill, room: traylit.pictures.Room, lens: traylit.pictures.Lens, x: f32, y: f32) -> Option<u64> {
+priv fn desk_still_corner(p: DeskStill, room: bloodtray.pictures.Room, lens: bloodtray.pictures.Lens, x: f32, y: f32) -> Option<u64> {
     let best: Option<u64> = .None
     let least = DESK_CORNER * DESK_CORNER
     let corners = p.area.corners()
@@ -109,30 +109,30 @@ priv fn edit_desk_still(mut p: DeskStill, edit: DeskStillEdit, w: f32, h: f32) {
             let dot = desk_still_dot(room, lens, x, y)
             match grip {
                 .Picture(from_x, from_y) => {
-                    p.lens = .Some(traylit.pictures.moved(lens, room, (x - from_x).to_f64(), (y - from_y).to_f64()))
+                    p.lens = .Some(bloodtray.pictures.moved(lens, room, (x - from_x).to_f64(), (y - from_y).to_f64()))
                     p.grip = .Some(.Picture(x, y))
                 }
                 .Area(was, from_x, from_y) => p.area = was.moved(dot.0 - from_x, dot.1 - from_y, across, down),
-                .Corner(from_x, from_y) => p.area = traylit.desk.spanned((from_x, from_y), dot, across, down),
+                .Corner(from_x, from_y) => p.area = bloodtray.desk.spanned((from_x, from_y), dot, across, down),
             }
         }
         .Release => p.grip = .None,
         .Wheel { x, y, by } => if p.grip.is_none() {
-            p.lens = .Some(traylit.pictures.zoomed(lens, room, x.to_f64(), y.to_f64(), std.f64.exp(-by.to_f64() * WHEEL_ZOOM)))
+            p.lens = .Some(bloodtray.pictures.zoomed(lens, room, x.to_f64(), y.to_f64(), std.f64.exp(-by.to_f64() * WHEEL_ZOOM)))
         },
         .Closer(factor) => {
             // To what was chosen, if there is something.
-            let near = if lens.scale <= traylit.pictures.fitted(room).scale * 1.001 && !desk_still_whole(p) {
-                traylit.pictures.Lens { x: p.area.x.to_f64() + p.area.w.to_f64() / 2.0, y: p.area.y.to_f64() + p.area.h.to_f64() / 2.0, scale: lens.scale }
+            let near = if lens.scale <= bloodtray.pictures.fitted(room).scale * 1.001 && !desk_still_whole(p) {
+                bloodtray.pictures.Lens { x: p.area.x.to_f64() + p.area.w.to_f64() / 2.0, y: p.area.y.to_f64() + p.area.h.to_f64() / 2.0, scale: lens.scale }
             } else {
                 lens
             }
-            p.lens = .Some(traylit.pictures.zoomed(near, room, room.w / 2.0, room.h / 2.0, factor))
+            p.lens = .Some(bloodtray.pictures.zoomed(near, room, room.w / 2.0, room.h / 2.0, factor))
         }
         .Fit => p.lens = .None,
         .All => {
             p.lens = .None
-            p.area = traylit.desk.whole(across, down)
+            p.area = bloodtray.desk.whole(across, down)
         }
         .Step(dx, dy) => p.area = p.area.moved(dx, dy, across, down),
     }
@@ -169,7 +169,7 @@ priv fn draw_desk_still(s: State, mut v: ui.View<Msg>, p: DeskStill, compact: bo
         }
     }
     v.on_input({ move event => if desk_still_input(event, held) is .Some(edit) { .Send(send(edit)) } else { .Pass } })
-    let level = std.f64.round(lens.scale / traylit.pictures.fitted(room).scale * 100.0).to_u64()
+    let level = std.f64.round(lens.scale / bloodtray.pictures.fitted(room).scale * 100.0).to_u64()
     let high = desk_low(compact)
     v.row("zoom", ui.Box { h: .Fixed(high), align: .Center, gap: 6.0 }) { mut v =>
         desk_button(mut v, "less", "−", tr(en, "Oddálit", "Zoom out"), high, compact, send(.Closer(0.625)))
@@ -193,7 +193,7 @@ priv fn desk_within(n: f64, most: f64) -> f32 {
 }
 
 /// Darkens what is not chosen, and paints the edge and the corners of what is.
-priv fn paint_desk_area(mut v: ui.View<Msg>, p: DeskStill, room: traylit.pictures.Room, lens: traylit.pictures.Lens) {
+priv fn paint_desk_area(mut v: ui.View<Msg>, p: DeskStill, room: bloodtray.pictures.Room, lens: bloodtray.pictures.Lens) {
     let (left, top) = desk_still_place(room, lens, (0, 0))
     let (right, bottom) = desk_still_place(room, lens, (p.photo.img.w.to_i64(), p.photo.img.h.to_i64()))
     let (x0, y0) = desk_still_place(room, lens, (p.area.x, p.area.y))

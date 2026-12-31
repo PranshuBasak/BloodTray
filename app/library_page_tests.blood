@@ -1,9 +1,9 @@
-namespace traylit.app
+namespace bloodtray.app
 
 // The page of the library. What the loader would answer is given to `take_loaded` by hand.
 
-priv fn item(sub: str, name: str, kind: traylit.engine.Kind, size: u64, age: i64) -> ShelfItem {
-    let entry = traylit.engine.Entry { path: "C:\\out\\$sub\\$name", name: name.clone(), kind, size, modified_ns: 1_000_000 - age }
+priv fn item(sub: str, name: str, kind: bloodtray.engine.Kind, size: u64, age: i64) -> ShelfItem {
+    let entry = bloodtray.engine.Entry { path: "C:\\out\\$sub\\$name", name: name.clone(), kind, size, modified_ns: 1_000_000 - age }
     ShelfItem { entry, about: "01.01.26  10:00  ·  ${size_in_words(size)}" }
 }
 
@@ -11,10 +11,10 @@ priv fn item(sub: str, name: str, kind: traylit.engine.Kind, size: u64, age: i64
 priv fn one_of_each() -> Vec<ShelfItem> {
     [
         item("Images", "photo.png", .Image, 3000, 0),
-        item("Clips", "Traylit Clip 1.mp4", .Clip, 5_000_000, 1),
+        item("Clips", "BloodTray Clip 1.mp4", .Clip, 5_000_000, 1),
         item("Images", "Žluť.JPG", .Image, 200, 2),
-        item("Recordings", "Traylit Recording 1.mkv", .Recording, 9_000_000_000, 3),
-        item("Voice", "Traylit Voice 1.wav", .Voice, 1_000_000, 4),
+        item("Recordings", "BloodTray Recording 1.mkv", .Recording, 9_000_000_000, 3),
+        item("Voice", "BloodTray Voice 1.wav", .Voice, 1_000_000, 4),
         item("Videos", "a - fit.mp4", .Video, 1024, 5),
         item("Audio", "song - Voice.flac", .Audio, 7, 6),
         item("Documents", "scan - OCR.txt", .Document, 1500, 7),
@@ -94,19 +94,19 @@ test "kind, search and order work together" {
         deliver(mut rig, .Library(.Order(2)))
         assert names_shown(rig)[0] == "a - fit.mp4" && names_shown(rig)[7] == "Žluť.JPG"
         deliver(mut rig, .Library(.Order(3)))
-        assert names_shown(rig)[0] == "Traylit Recording 1.mkv" && names_shown(rig)[7] == "song - Voice.flac"
+        assert names_shown(rig)[0] == "BloodTray Recording 1.mkv" && names_shown(rig)[7] == "song - Voice.flac"
     }
 }
 
 test "a click opens a file, and with Ctrl or Shift selects" {
     provide { std.sys.SystemFs } {
         let rig = library_page(980.0, 660.0)?
-        activate(mut rig, "Traylit Clip 1.mp4")
-        assert taken(mut rig) == [Ask.OpenFile(r"C:\out\Clips\Traylit Clip 1.mp4")]
+        activate(mut rig, "BloodTray Clip 1.mp4")
+        assert taken(mut rig) == [Ask.OpenFile(r"C:\out\Clips\BloodTray Clip 1.mp4")]
         press_with(mut rig, 1, (true, false))
-        assert picked_names(rig) == ["Traylit Clip 1.mp4"] && taken(mut rig).is_empty()
+        assert picked_names(rig) == ["BloodTray Clip 1.mp4"] && taken(mut rig).is_empty()
         press_with(mut rig, 4, (false, true))
-        assert picked_names(rig) == ["Traylit Clip 1.mp4", "Žluť.JPG", "Traylit Recording 1.mkv", "Traylit Voice 1.wav"]
+        assert picked_names(rig) == ["BloodTray Clip 1.mp4", "Žluť.JPG", "BloodTray Recording 1.mkv", "BloodTray Voice 1.wav"]
         // While there is a selection, a plain click changes it too.
         activate(mut rig, "Žluť.JPG")
         assert picked_names(rig).len() == 3 && taken(mut rig).is_empty()
@@ -116,7 +116,7 @@ test "a click opens a file, and with Ctrl or Shift selects" {
         deliver(mut rig, .Library(.Clear))
         press_with(mut rig, 3, (true, false))
         press_with(mut rig, 2, (false, true))
-        assert picked_names(rig) == ["Žluť.JPG", "Traylit Recording 1.mkv"]
+        assert picked_names(rig) == ["Žluť.JPG", "BloodTray Recording 1.mkv"]
         ctrl(mut rig, 'a')
         assert picked_names(rig).len() == 8 && !has_button(rig, "Select all")
         escape(mut rig)
@@ -214,10 +214,10 @@ test "an export asks for a folder and runs as a job" {
         activate(mut rig, "Export to folder")
         let _ = taken(mut rig)
         deliver(mut rig, .FolderPicked(r"D:\to"))
-        let job = traylit.engine.Job { kind: "export", source: r"C:\out\Images\photo.png", option: r"D:\to", en: true, more: [r"C:\out\Clips\Traylit Clip 1.mp4"] }
+        let job = bloodtray.engine.Job { kind: "export", source: r"C:\out\Images\photo.png", option: r"D:\to", en: true, more: [r"C:\out\Clips\BloodTray Clip 1.mp4"] }
         assert taken(mut rig) == [Ask.StartJob(job)] && !has_button(rig, "Export to folder") && has_button(rig, "Cancel")
-        deliver(mut rig, .JobPartly([r"D:\to\photo.png"], [("Traylit Clip 1.mp4", .MissingFile)]))
-        assert rig.app.state.notice is .Some(notice) && notice.text.starts_with("Export: Traylit Clip 1.mp4: ")
+        deliver(mut rig, .JobPartly([r"D:\to\photo.png"], [("BloodTray Clip 1.mp4", .MissingFile)]))
+        assert rig.app.state.notice is .Some(notice) && notice.text.starts_with("Export: BloodTray Clip 1.mp4: ")
         assert taken(mut rig).contains(Ask.LoadLibrary(rig.app.state.shelf.turn))
         // The output folder of the settings stays what it was.
         assert rig.app.state.prefs.folder.is_empty()

@@ -1,4 +1,4 @@
-namespace traylit.app
+namespace bloodtray.app
 
 // The page of the screenshots, and its thread with a made-up screen: nothing of the real one is copied, and
 // the clipboard is not touched.
@@ -6,7 +6,7 @@ namespace traylit.app
 /// Screens, a clipboard and a reader of text that are none.
 priv struct DeskEyes {
     priv screen: image.Image,
-    priv pick: traylit.desk.Pick = .Cancelled,
+    priv pick: bloodtray.desk.Pick = .Cancelled,
     priv blind: bool = false,
     /// The clipboard is held by another program.
     priv busy: bool = false,
@@ -15,42 +15,42 @@ priv struct DeskEyes {
     priv texts: Vec<str> = [],
     priv read: u64 = 0,
     priv languages: Vec<str> = [],
-    priv unread: Option<traylit.desk.ReadError> = .None,
+    priv unread: Option<bloodtray.desk.ReadError> = .None,
     /// The areas that were looked at.
-    priv grabbed: Vec<traylit.desk.Area> = [],
+    priv grabbed: Vec<bloodtray.desk.Area> = [],
     priv captions: Vec<str> = [],
-    priv screens: Vec<traylit.desk.Area> = [traylit.desk.Area { w: 80, h: 60 }],
+    priv screens: Vec<bloodtray.desk.Area> = [bloodtray.desk.Area { w: 80, h: 60 }],
 }
 
-priv layer DeskMadeEyes(move eyes: std.sync.Shared<std.sync.Mutex<DeskEyes>>): traylit.desk.Eye {
-    fn freeze() -> Option<traylit.desk.Frozen> {
-        eyes.with_mutex { mut e => if e.blind { .None } else { .Some(traylit.desk.Frozen { handle: 1, area: traylit.desk.Area { w: e.screen.w.to_i64(), h: e.screen.h.to_i64() } }) } }
+priv layer DeskMadeEyes(move eyes: std.sync.Shared<std.sync.Mutex<DeskEyes>>): bloodtray.desk.Eye {
+    fn freeze() -> Option<bloodtray.desk.Frozen> {
+        eyes.with_mutex { mut e => if e.blind { .None } else { .Some(bloodtray.desk.Frozen { handle: 1, area: bloodtray.desk.Area { w: e.screen.w.to_i64(), h: e.screen.h.to_i64() } }) } }
     }
-    fn pick(frozen: traylit.desk.Frozen, accent: u32) -> traylit.desk.Pick {
+    fn pick(frozen: bloodtray.desk.Frozen, accent: u32) -> bloodtray.desk.Pick {
         assert frozen.handle == 1 && accent == desk_accent_number()
         eyes.with_mutex { mut e => e.pick }
     }
     fn stop_pick() {}
-    fn crop(frozen: traylit.desk.Frozen, area: traylit.desk.Area) -> Option<image.Image> {
+    fn crop(frozen: bloodtray.desk.Frozen, area: bloodtray.desk.Area) -> Option<image.Image> {
         let _ = frozen
-        eyes.with_mutex { mut e => traylit.desk.cut_out(e.screen, area) }
+        eyes.with_mutex { mut e => bloodtray.desk.cut_out(e.screen, area) }
     }
-    fn release(frozen: traylit.desk.Frozen) {
+    fn release(frozen: bloodtray.desk.Frozen) {
         let _ = frozen
     }
-    fn screens() -> Vec<traylit.desk.Area> {
+    fn screens() -> Vec<bloodtray.desk.Area> {
         eyes.with_mutex { mut e => e.screens.clone() }
     }
     fn pointer() -> Option<(i64, i64)> {
         .None
     }
-    fn grab(area: traylit.desk.Area) -> Option<image.Image> {
+    fn grab(area: bloodtray.desk.Area) -> Option<image.Image> {
         eyes.with_mutex { mut e =>
             e.grabbed.push(area)
-            if e.blind { .None } else { traylit.desk.cut_out(e.screen, area) }
+            if e.blind { .None } else { bloodtray.desk.cut_out(e.screen, area) }
         }
     }
-    fn read(img: image.Image, language: str) -> str fails { traylit.desk.ReadError } {
+    fn read(img: image.Image, language: str) -> str fails { bloodtray.desk.ReadError } {
         let _ = img.w
         let (text, error) = eyes.with_mutex { mut e =>
             e.languages.push(language.clone())
@@ -84,7 +84,7 @@ priv layer DeskMadeEyes(move eyes: std.sync.Shared<std.sync.Mutex<DeskEyes>>): t
             !e.busy
         }
     }
-    fn caption(words: str, screen: traylit.desk.Area, top: bool) {
+    fn caption(words: str, screen: bloodtray.desk.Area, top: bool) {
         let _ = (screen, top)
         eyes.with_mutex { mut e => e.captions.push(words.clone()) }
     }
@@ -107,13 +107,13 @@ priv fn desk_eyes_on(screen: image.Image) -> DeskEyes {
 
 test "a screenshot is saved under a name of its own and copied, and nothing is left beside it" {
     provide { std.sys.Host } {
-        let temp = std.r#test.TempDir.with_prefix("traylit-shot")?
+        let temp = std.r#test.TempDir.with_prefix("bloodtray-shot")?
         defer std.r#test.TempDir.close_quiet(move temp)
         let root = std.r#test.TempDir.path(temp)
         let halt: std.sync.Shared<std.sync.Atomic<u64>> = std.sync.Shared.new_atomic<u64>(0)
         defer std.sync.Shared.release_atomic(move halt)
         let made = desk_eyes_on(desk_dotted(80, 60))
-        made.pick = .Area(traylit.desk.Area { x: 10, y: 20, w: 30, h: 15 })
+        made.pick = .Area(bloodtray.desk.Area { x: 10, y: 20, w: 30, h: 15 })
         let eyes = std.sync.Shared.new_mutex(move made)
         defer std.sync.Shared.release_mutex(move eyes)
         provide { DeskMadeEyes(eyes.share()) } {
@@ -125,9 +125,9 @@ test "a screenshot is saved under a name of its own and copied, and nothing is l
                     return
                 }
                 assert copied && error.is_none() && small.w == 30 && small.h == 15
-                let there = traylit.pictures.read(std.sys.Fs.read(path)?.view_of(), 10_000)?
+                let there = bloodtray.pictures.read(std.sys.Fs.read(path)?.view_of(), 10_000)?
                 assert there.w == 30 && there.h == 15 && there.pixels.view_of()[0..4] == [10u8, 20, 90, 255]
-                assert path.starts_with("$root\\Images\\Traylit Screenshot 2") && path.ends_with(".png")
+                assert path.starts_with("$root\\Images\\BloodTray Screenshot 2") && path.ends_with(".png")
             }
             // Two in the same second do not replace each other.
             assert std.sys.Fs.list("$root\\Images")?.len() == 2 && std.sys.Fs.list(root)?.len() == 1
@@ -144,7 +144,7 @@ test "a screenshot is saved under a name of its own and copied, and nothing is l
             assert desk_do_shot(.Take { whole: false, wait_ms: 0, options: DeskShotOptions { copy: false }, folder: file }, halt) is .Taken { copied: true, error: .Some(.NotSaved(true)), .. }
             assert desk_do_shot(.Take { whole: false, wait_ms: 0, options: DeskShotOptions {}, folder: "" }, halt) is .Taken { error: .Some(.NotSaved(true)), .. }
             eyes.with_mutex { mut e => e.pick = .Color { r: 1, g: 2, b: 255 } }
-            assert desk_do_shot(order, halt) is .Color(color) && color == traylit.core.Rgb { r: 1, g: 2, b: 255 }
+            assert desk_do_shot(order, halt) is .Color(color) && color == bloodtray.core.Rgb { r: 1, g: 2, b: 255 }
             eyes.with_mutex { mut e => e.pick = .Failed }
             assert desk_do_shot(order, halt) is .Failed(.NoWindow)
             // The app ends while the delay runs.
@@ -169,15 +169,15 @@ test "the window goes away for a screenshot and comes back with it" {
         // One at a time.
         deliver(mut rig, .Desk(.Shot(.Hotkey)))
         assert taken(mut rig).is_empty()
-        deliver(mut rig, .Desk(.ShotNews(.Taken { path: "C:\\out\\Images\\Traylit Screenshot 1.png", copied: true, small: desk_dotted(40, 20), error: .None })))
+        deliver(mut rig, .Desk(.ShotNews(.Taken { path: "C:\\out\\Images\\BloodTray Screenshot 1.png", copied: true, small: desk_dotted(40, 20), error: .None })))
         assert taken(mut rig) == [Ask.ShowWindow(true)] && rig.app.state.visible
-        assert shows(rig, "Screenshot saved and copied") && shows(rig, "Traylit Screenshot 1.png")
+        assert shows(rig, "Screenshot saved and copied") && shows(rig, "BloodTray Screenshot 1.png")
         assert look_key(rig.app.state, 980.0, DESK_TALL, 1.0) is .Some(key) && look_picture(rig.app.state, key).is_some()
         activate(mut rig, "Show in folder")
-        assert taken(mut rig) == [Ask.Reveal("C:\\out\\Images\\Traylit Screenshot 1.png")]
+        assert taken(mut rig) == [Ask.Reveal("C:\\out\\Images\\BloodTray Screenshot 1.png")]
         activate(mut rig, "Whole screen")
         let _ = taken(mut rig)
-        deliver(mut rig, .Desk(.ShotNews(.Color(traylit.core.Rgb { r: 255, g: 0, b: 16 }))))
+        deliver(mut rig, .Desk(.ShotNews(.Color(bloodtray.core.Rgb { r: 255, g: 0, b: 16 }))))
         assert taken(mut rig) == [Ask.ShowWindow(true), Ask.Copy("#FF0010")] && shows(rig, "#FF0010   ·   RGB 255, 0, 16")
         activate(mut rig, "Select area")
         let _ = taken(mut rig)
@@ -244,10 +244,10 @@ test "the layout check finds nothing on the page of the screenshots" {
                 rig.app.state.desk.shot.options.keys = "Ctrl+Alt+Shift+PageDown"
                 rig.app.state.desk.shot.taken = true
                 for why in [DeskShotFailure.NotSaved(true), .NotCopied, .NoPicture] {
-                    deliver(mut rig, .Desk(.ShotNews(.Taken { path: "C:\\out\\Images\\Traylit Screenshot 2026-12-31 23-59-59 with a longer name.png", copied: false, small: desk_dotted(40, 20), error: .Some(why) })))
+                    deliver(mut rig, .Desk(.ShotNews(.Taken { path: "C:\\out\\Images\\BloodTray Screenshot 2026-12-31 23-59-59 with a longer name.png", copied: false, small: desk_dotted(40, 20), error: .Some(why) })))
                     expect_clean(rig)
                 }
-                deliver(mut rig, .Desk(.ShotNews(.Color(traylit.core.Rgb { r: 255, g: 0, b: 16 }))))
+                deliver(mut rig, .Desk(.ShotNews(.Color(bloodtray.core.Rgb { r: 255, g: 0, b: 16 }))))
                 deliver(mut rig, .Desk(.Shot(.Bind)))
                 expect_clean(rig)
             }

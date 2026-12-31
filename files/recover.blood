@@ -1,4 +1,4 @@
-namespace traylit.files
+namespace bloodtray.files
 
 // Bringing back deleted files. Microsoft's own Windows File Recovery does it; this only writes its command
 // and starts it, and it asks before it does anything.

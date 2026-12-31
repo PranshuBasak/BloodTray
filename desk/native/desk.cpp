@@ -11,9 +11,9 @@
 #include <mutex>
 #include <thread>
 
-using namespace traylit_desk;
+using namespace bloodtray_desk;
 
-namespace traylit_desk {
+namespace bloodtray_desk {
 
 std::wstring wide(const uint8_t* text, size_t len) {
     if (len == 0) return std::wstring();
@@ -47,13 +47,13 @@ HFONT screen_font(int size) {
     return CreateFontW(-size, 0, 0, 0, FW_SEMIBOLD, 0, 0, 0, DEFAULT_CHARSET, 0, 0, CLEARTYPE_QUALITY, 0, L"Segoe UI");
 }
 
-}  // namespace traylit_desk
+}  // namespace bloodtray_desk
 
 namespace {
 
-constexpr wchar_t kStageClass[] = L"TraylitDeskStage";
-constexpr wchar_t kLineClass[] = L"TraylitDeskLine";
-constexpr wchar_t kCoverClass[] = L"TraylitDeskCover";
+constexpr wchar_t kStageClass[] = L"BloodTrayDeskStage";
+constexpr wchar_t kLineClass[] = L"BloodTrayDeskLine";
+constexpr wchar_t kCoverClass[] = L"BloodTrayDeskCover";
 constexpr UINT kWorkMessage = WM_APP + 1;
 constexpr DWORD kStageMs = 5000;
 constexpr int kCoverKey = 1;
@@ -312,7 +312,7 @@ void run_stage(HANDLE ready) {
 
 }  // namespace
 
-namespace traylit_desk {
+namespace bloodtray_desk {
 
 bool on_stage(std::function<void()> work, bool wait) {
     auto item = std::make_shared<Work>();
@@ -342,14 +342,14 @@ bool on_stage(std::function<void()> work, bool wait) {
     return item->done && WaitForSingleObject(item->done, kStageMs) == WAIT_OBJECT_0 && item->fine;
 }
 
-}  // namespace traylit_desk
+}  // namespace bloodtray_desk
 
-extern "C" uint32_t traylit_desk_ready() {
+extern "C" uint32_t bloodtray_desk_ready() {
     return 1;
 }
 
 // Shows a line of text on the monitor with the point `x`, `y`: in slot 0 captions, in slot 1 a notice.
-extern "C" void traylit_desk_banner(const uint8_t* text, size_t len, uint32_t slot, int32_t x, int32_t y, uint32_t top) {
+extern "C" void bloodtray_desk_banner(const uint8_t* text, size_t len, uint32_t slot, int32_t x, int32_t y, uint32_t top) {
     try {
         std::wstring words = wide(text, len);
         int place = slot == 0 ? 0 : 1;
@@ -360,7 +360,7 @@ extern "C" void traylit_desk_banner(const uint8_t* text, size_t len, uint32_t sl
     }
 }
 
-extern "C" void traylit_desk_hint(const uint8_t* text, size_t len, int32_t x, int32_t y, uint32_t bright) {
+extern "C" void bloodtray_desk_hint(const uint8_t* text, size_t len, int32_t x, int32_t y, uint32_t bright) {
     try {
         std::wstring words = wide(text, len);
         POINT at{x, y};
@@ -371,7 +371,7 @@ extern "C" void traylit_desk_hint(const uint8_t* text, size_t len, int32_t x, in
 }
 
 // Puts the cover over the screen, or over a part of it if that has a size.
-extern "C" uint32_t traylit_desk_cover(int32_t x, int32_t y, int32_t w, int32_t h) {
+extern "C" uint32_t bloodtray_desk_cover(int32_t x, int32_t y, int32_t w, int32_t h) {
     try {
         auto result = std::make_shared<std::atomic<uint32_t>>(1);
         RECT part{x, y, x + w, y + h};
@@ -382,7 +382,7 @@ extern "C" uint32_t traylit_desk_cover(int32_t x, int32_t y, int32_t w, int32_t 
     }
 }
 
-extern "C" void traylit_desk_uncover() {
+extern "C" void bloodtray_desk_uncover() {
     if (!g_covered) return;
     try {
         on_stage([] {
@@ -392,13 +392,13 @@ extern "C" void traylit_desk_uncover() {
     }
 }
 
-extern "C" uint32_t traylit_desk_covered() {
+extern "C" uint32_t bloodtray_desk_covered() {
     return g_covered ? 1 : 0;
 }
 
 // Makes the keys a hotkey of the whole system, in the place of the one with this number, below 32. None if
 // `vk` is 0. False if another program has them.
-extern "C" uint32_t traylit_desk_hotkey(uint32_t id, uint32_t mods, uint32_t vk) {
+extern "C" uint32_t bloodtray_desk_hotkey(uint32_t id, uint32_t mods, uint32_t vk) {
     if (id >= 32) return 0;
     {
         std::lock_guard<std::mutex> lock(g_mutex);
@@ -418,12 +418,12 @@ extern "C" uint32_t traylit_desk_hotkey(uint32_t id, uint32_t mods, uint32_t vk)
 }
 
 // The hotkeys that were pressed since the last call, a bit for each.
-extern "C" uint32_t traylit_desk_pressed() {
+extern "C" uint32_t bloodtray_desk_pressed() {
     return g_pressed.exchange(0);
 }
 
 // Takes everything off the screen and ends the thread, for good.
-extern "C" void traylit_desk_close() {
+extern "C" void bloodtray_desk_close() {
     std::thread* thread = nullptr;
     {
         std::lock_guard<std::mutex> lock(g_mutex);

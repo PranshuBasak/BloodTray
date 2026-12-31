@@ -1,4 +1,4 @@
-namespace traylit.app
+namespace bloodtray.app
 
 // The work folders that a run which crashed during a job has left in the output folder.
 
@@ -6,7 +6,7 @@ namespace traylit.app
 priv const LEFTOVER_NS: i64 = 86_400_000_000_000
 
 /// What the engine's work folders are called, before their number.
-priv const WORK_PREFIX: str = ".traylit-"
+priv const WORK_PREFIX: str = ".bloodtray-"
 
 /// What the programs say goes into this file of the work folder.
 priv const WORK_LOG: str = "stderr.log"
@@ -131,7 +131,7 @@ priv fn is_old(info: std.sys.Stat, now_ns: i64) -> bool {
     info.modified.ns < now_ns - LEFTOVER_NS
 }
 
-/// Whether `name` is one the engine gives a work folder: `.traylit-` and one to nine digits.
+/// Whether `name` is one the engine gives a work folder: `.bloodtray-` and one to nine digits.
 priv fn is_work_folder_name(name: str) -> bool {
     if !name.starts_with(WORK_PREFIX) || name.len() == WORK_PREFIX.len() || name.len() > WORK_PREFIX.len() + 9 {
         return false

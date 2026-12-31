@@ -1,5 +1,5 @@
 Package {
-    name: "traylit.vision"
+    name: "bloodtray.vision"
     version: "0.1.0"
     caps: []
     // Only for the tests, which write PDF files and read pictures of their pages.
@@ -8,7 +8,7 @@ Package {
         Dep { name: "image", source: .Blood }
     ]
     ffi: .Some { value: Ffi {
-        symbols: ["traylit_vision_*"]
+        symbols: ["bloodtray_vision_*"]
         windows: Link {
             c_sources: ["native/pdf.cpp", "native/onnx.cpp", "native/files.cpp"]
             c_flags: ["-std=c++20", "-DUNICODE", "-D_UNICODE", "-DNOMINMAX"]

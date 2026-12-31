@@ -1,4 +1,4 @@
-namespace traylit.desk
+namespace bloodtray.desk
 
 // Changing the colours of a display, keeping them, and giving the display back as it was found: when the app
 // ends, when it dies, and with Ctrl, Alt and F12. Before a display is changed, a second process of this
@@ -193,10 +193,10 @@ priv fn Keeper.guard(mut k: Keeper, device: str, wanted: Color) needs { Screens 
         return
     }
     let ramp = Screens.ramp(device)
-    // As a crash of both processes leaves it: what is there is what Traylit set, not what was there before.
-    let left = ramp is .Some(now) && !is_neutral(wanted) && same_ramp(now, traylit.desk.ramp(wanted))
+    // As a crash of both processes leaves it: what is there is what BloodTray set, not what was there before.
+    let left = ramp is .Some(now) && !is_neutral(wanted) && same_ramp(now, bloodtray.desk.ramp(wanted))
     if left {
-        ramp = .Some(traylit.desk.ramp(Color {}))
+        ramp = .Some(bloodtray.desk.ramp(Color {}))
     }
     let level: Option<i64> = if Screens.vibrance(device) is .Some(v) { .Some(if left { v.least } else { v.now }) } else { .None }
     if !Screens.guard(device, left) {

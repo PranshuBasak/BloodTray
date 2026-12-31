@@ -1,18 +1,18 @@
-# Installs, updates and removes Traylit with the setup that tools\installer.ps1 made, and checks each step.
-# It works in a folder of its own, and stops at once if Traylit is installed or running here.
+# Installs, updates and removes BloodTray with the setup that tools\installer.ps1 made, and checks each step.
+# It works in a folder of its own, and stops at once if BloodTray is installed or running here.
 # Run: powershell -ExecutionPolicy Bypass -File tools\installer_test.ps1 0.1.0-preview
 param([Parameter(Mandatory)][string]$Version)
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot -Parent
-$setup = Join-Path $root "out\release\Traylit-$Version-setup.exe"
-$source = Join-Path $root "out\release\Traylit-$Version-x64"
-$key = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Traylit'
-$start = Join-Path ([Environment]::GetFolderPath('Programs')) 'Traylit.lnk'
-$desktop = Join-Path ([Environment]::GetFolderPath('Desktop')) 'Traylit.lnk'
-$settings = Join-Path $env:APPDATA 'Traylit'
-if (Get-Process Traylit -ErrorAction SilentlyContinue) { throw 'Traylit is running. Quit it first.' }
-if (Test-Path $key) { throw 'Traylit is installed here. This test would remove it.' }
-if ((Test-Path $start) -or (Test-Path $desktop)) { throw 'There is a shortcut called Traylit already.' }
+$setup = Join-Path $root "out\release\BloodTray-$Version-setup.exe"
+$source = Join-Path $root "out\release\BloodTray-$Version-x64"
+$key = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\BloodTray'
+$start = Join-Path ([Environment]::GetFolderPath('Programs')) 'BloodTray.lnk'
+$desktop = Join-Path ([Environment]::GetFolderPath('Desktop')) 'BloodTray.lnk'
+$settings = Join-Path $env:APPDATA 'BloodTray'
+if (Get-Process BloodTray -ErrorAction SilentlyContinue) { throw 'BloodTray is running. Quit it first.' }
+if (Test-Path $key) { throw 'BloodTray is installed here. This test would remove it.' }
+if ((Test-Path $start) -or (Test-Path $desktop)) { throw 'There is a shortcut called BloodTray already.' }
 
 $script:failed = 0
 function Confirm-That([string]$What, [bool]$Holds) {
@@ -37,8 +37,8 @@ function Test-Same([string]$Folder) {
     $true
 }
 
-$base = Join-Path $env:TEMP "traylit setup test $PID"
-$folder = Join-Path $base 'Traylit'
+$base = Join-Path $env:TEMP "bloodtray setup test $PID"
+$folder = Join-Path $base 'BloodTray'
 $had = Test-Path $settings
 try {
     Confirm-That 'it installs without a question' ((Invoke-Setup $setup "/S /D=$folder") -eq 0)
@@ -46,10 +46,10 @@ try {
     $entry = Get-ItemProperty $key
     Confirm-That 'Windows lists it, with version and maker' ($entry.DisplayVersion -eq $Version -and $entry.Publisher -eq 'Pranshu Basak' -and $entry.InstallLocation -eq $folder -and $entry.EstimatedSize -gt 20000)
     $link = (New-Object -ComObject WScript.Shell).CreateShortcut($start)
-    Confirm-That 'the Start menu opens it' ($link.TargetPath -eq (Join-Path $folder 'Traylit.exe'))
+    Confirm-That 'the Start menu opens it' ($link.TargetPath -eq (Join-Path $folder 'BloodTray.exe'))
     Confirm-That 'no desktop shortcut without being asked' (-not (Test-Path $desktop))
 
-    $app = Start-Process (Join-Path $folder 'Traylit.exe') -PassThru
+    $app = Start-Process (Join-Path $folder 'BloodTray.exe') -PassThru
     Start-Sleep 4
     Confirm-That 'the installed app runs' (-not $app.HasExited)
     # As if from an older version: the update must bring it back.
@@ -58,13 +58,13 @@ try {
     Confirm-That 'the app was closed for it' ($app.WaitForExit(5000) -and $app.ExitCode -eq 0)
     Confirm-That 'the update went to the same folder, whole' (Test-Same $folder)
 
-    $app = Start-Process (Join-Path $folder 'Traylit.exe') -PassThru
+    $app = Start-Process (Join-Path $folder 'BloodTray.exe') -PassThru
     Start-Sleep 4
     # What a user added must outlive the app.
     Set-Content -LiteralPath (Join-Path $folder 'tools\ffmpeg.exe') 'mine'
     Set-Content -LiteralPath (Join-Path $folder 'my notes.txt') 'mine'
     [void](Invoke-Setup (Join-Path $folder 'uninstall.exe') '/S')
-    Confirm-That 'it is removed, also while it runs' (Wait-Until { -not (Test-Path (Join-Path $folder 'Traylit.exe')) -and -not (Test-Path $key) })
+    Confirm-That 'it is removed, also while it runs' (Wait-Until { -not (Test-Path (Join-Path $folder 'BloodTray.exe')) -and -not (Test-Path $key) })
     Confirm-That 'the app was closed for it' ($app.WaitForExit(5000))
     Confirm-That 'Windows no longer lists it, and the shortcut is gone' (-not (Test-Path $key) -and -not (Test-Path $start))
     $left = @(Get-ChildItem $folder -Recurse -File | ForEach-Object { $_.FullName.Substring($folder.Length + 1) } | Sort-Object)
@@ -76,7 +76,7 @@ try {
     [void](Invoke-Setup (Join-Path $folder 'uninstall.exe') '/S')
     Confirm-That 'with nothing added, no folder is left' (Wait-Until { -not (Test-Path $folder) })
 } finally {
-    Get-Process Traylit -ErrorAction SilentlyContinue | Where-Object { $_.Path -like "$base*" } | Stop-Process -Force
+    Get-Process BloodTray -ErrorAction SilentlyContinue | Where-Object { $_.Path -like "$base*" } | Stop-Process -Force
     if (Test-Path (Join-Path $folder 'uninstall.exe')) { [void](Invoke-Setup (Join-Path $folder 'uninstall.exe') '/S'); [void](Wait-Until { -not (Test-Path $key) }) }
     if (Test-Path -LiteralPath $base) { Remove-Item -LiteralPath $base -Recurse -Force -ErrorAction SilentlyContinue }
 }

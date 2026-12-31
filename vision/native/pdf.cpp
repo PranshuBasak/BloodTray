@@ -91,10 +91,10 @@ bool save(const InMemoryRandomAccessStream& stream, const std::wstring& path) {
 }  // namespace
 
 // Opens the PDF at `path`. 0 if it cannot be opened: it is damaged, or it has a password.
-extern "C" uint64_t traylit_vision_pdf_open(const uint8_t* path, size_t len) {
+extern "C" uint64_t bloodtray_vision_pdf_open(const uint8_t* path, size_t len) {
     Document* document = nullptr;
     apart([&] {
-        auto file = StorageFile::GetFileFromPathAsync(traylit_vision::wide(path, len)).get();
+        auto file = StorageFile::GetFileFromPathAsync(bloodtray_vision::wide(path, len)).get();
         auto pdf = PdfDocument::LoadFromFileAsync(file).get();
         document = new Document{pdf, {}};
         return kDone;
@@ -102,7 +102,7 @@ extern "C" uint64_t traylit_vision_pdf_open(const uint8_t* path, size_t len) {
     return reinterpret_cast<uint64_t>(document);
 }
 
-extern "C" uint32_t traylit_vision_pdf_pages(uint64_t handle) {
+extern "C" uint32_t bloodtray_vision_pdf_pages(uint64_t handle) {
     uint32_t count = 0;
     apart([&] {
         count = reinterpret_cast<Document*>(handle)->pdf.PageCount();
@@ -112,14 +112,14 @@ extern "C" uint32_t traylit_vision_pdf_pages(uint64_t handle) {
 }
 
 // Writes the page `index`, from 0, as a PNG to the new file `path`.
-extern "C" uint32_t traylit_vision_pdf_draw(uint64_t handle, uint32_t index, const uint8_t* path, size_t len) {
+extern "C" uint32_t bloodtray_vision_pdf_draw(uint64_t handle, uint32_t index, const uint8_t* path, size_t len) {
     return apart([&] {
-        return save(draw(reinterpret_cast<Document*>(handle)->pdf, index), traylit_vision::wide(path, len)) ? kDone : kFailed;
+        return save(draw(reinterpret_cast<Document*>(handle)->pdf, index), bloodtray_vision::wide(path, len)) ? kDone : kFailed;
     });
 }
 
-// Reads the text of the page `index`, which traylit_vision_pdf_text then gives.
-extern "C" uint32_t traylit_vision_pdf_read(uint64_t handle, uint32_t index) {
+// Reads the text of the page `index`, which bloodtray_vision_pdf_text then gives.
+extern "C" uint32_t bloodtray_vision_pdf_read(uint64_t handle, uint32_t index) {
     return apart([&]() -> uint32_t {
         auto* document = reinterpret_cast<Document*>(handle);
         auto engine = OcrEngine::TryCreateFromUserProfileLanguages();
@@ -136,13 +136,13 @@ extern "C" uint32_t traylit_vision_pdf_read(uint64_t handle, uint32_t index) {
 }
 
 // Copies the text read last to `out` and returns its length. With too little room it copies nothing.
-extern "C" uint64_t traylit_vision_pdf_text(uint64_t handle, uint8_t* out, size_t room) {
+extern "C" uint64_t bloodtray_vision_pdf_text(uint64_t handle, uint8_t* out, size_t room) {
     const std::string& text = reinterpret_cast<Document*>(handle)->text;
     if (text.size() <= room && !text.empty()) memcpy(out, text.data(), text.size());
     return text.size();
 }
 
-extern "C" void traylit_vision_pdf_close(uint64_t handle) {
+extern "C" void bloodtray_vision_pdf_close(uint64_t handle) {
     apart([&] {
         delete reinterpret_cast<Document*>(handle);
         return kDone;

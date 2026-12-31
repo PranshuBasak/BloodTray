@@ -1,4 +1,4 @@
-namespace traylit.desk
+namespace bloodtray.desk
 
 // The service is a stand-in on this PC. Nothing goes to the internet.
 

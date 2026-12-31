@@ -1,4 +1,4 @@
-namespace traylit.app
+namespace bloodtray.app
 
 // The icons, made from the shipped `assets/icons.json` and `assets/mark.png`. That the drawing code
 // shows each of them is tested in `shell_tests`.
@@ -14,7 +14,7 @@ priv fn shipped_icons(side: u32) -> Vec<IconBitmap> needs { std.sys.Fs } fails {
 
 /// Whether `icon` is `side` pixels square with something to see, and every pixel, the clear ones
 /// too, is of `color`. A clear pixel of another colour would give the edges a fringe.
-priv fn sound(icon: IconBitmap, side: u32, color: traylit.core.Rgb) -> bool {
+priv fn sound(icon: IconBitmap, side: u32, color: bloodtray.core.Rgb) -> bool {
     if icon.side != side || icon.rgba.len() != (side * side * 4).to_u64() {
         return false
     }
@@ -93,9 +93,9 @@ test "every tool and every shell button gets a 48 pixel icon in its wished colou
                 missing.push(key.clone())
             }
         }
-        for i in 0..traylit.core.PORTED.len() {
-            if !keys.contains(traylit.core.PORTED[i]) {
-                missing.push(traylit.core.PORTED[i].clone())
+        for i in 0..bloodtray.core.PORTED.len() {
+            if !keys.contains(bloodtray.core.PORTED[i]) {
+                missing.push(bloodtray.core.PORTED[i].clone())
             }
         }
         for t in shipped("cs")? {
@@ -155,7 +155,7 @@ test "each icon is wished for in the colour the original shows it in" {
 }
 
 priv fn asked(key: str, name: str) -> IconWish {
-    IconWish { key: key.clone(), name: name.clone(), color: traylit.core.Rgb { r: 10, g: 20, b: 30 } }
+    IconWish { key: key.clone(), name: name.clone(), color: bloodtray.core.Rgb { r: 10, g: 20, b: 30 } }
 }
 
 test "a broken entry is skipped and the others still load" {
@@ -212,7 +212,7 @@ test "the brand mark is drawn in ink at the side asked for" {
         assert found.is_some()
         if found is .Some(mark) {
             assert mark.key == "brand"
-            assert sound(mark, 42, traylit.core.Rgb { r: 255, g: 66, b: 88 })
+            assert sound(mark, 42, bloodtray.core.Rgb { r: 255, g: 66, b: 88 })
             // The middle of its cross of arrows, and the corner outside it.
             assert mark.rgba[(21 * 42 + 21) * 4 + 3] == 255
             assert mark.rgba[3] == 0

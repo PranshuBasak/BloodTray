@@ -1,8 +1,8 @@
-namespace traylit.files
+namespace bloodtray.files
 
 test "a scan has every file with its size, and does not follow a junction" {
     provide { std.sys.Host, FilesSys } {
-        let temp = std.r#test.TempDir.with_prefix("traylit-scan")?
+        let temp = std.r#test.TempDir.with_prefix("bloodtray-scan")?
         defer std.r#test.TempDir.close_quiet(move temp)
         let root = std.r#test.TempDir.path(temp)
         std.sys.Fs.make_dir_all("$root\\složka\\deep\\deeper")?
@@ -25,7 +25,7 @@ test "a scan has every file with its size, and does not follow a junction" {
 
 test "a scan can be stopped, and what is no folder cannot be scanned" {
     provide { std.sys.Host, FilesSys } {
-        let temp = std.r#test.TempDir.with_prefix("traylit-noscan")?
+        let temp = std.r#test.TempDir.with_prefix("bloodtray-noscan")?
         defer std.r#test.TempDir.close_quiet(move temp)
         let root = std.r#test.TempDir.path(temp)
         std.sys.write_text("$root\\a", "12345")?
@@ -41,7 +41,7 @@ test "a scan can be stopped, and what is no folder cannot be scanned" {
 
 test "a folder whose list is longer than the room for it" {
     provide { std.sys.Host, FilesSys } {
-        let temp = std.r#test.TempDir.with_prefix("traylit-many")?
+        let temp = std.r#test.TempDir.with_prefix("bloodtray-many")?
         defer std.r#test.TempDir.close_quiet(move temp)
         let root = std.r#test.TempDir.path(temp)
         for i in 0u64..12 {

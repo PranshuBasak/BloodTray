@@ -1,4 +1,4 @@
-namespace traylit.app
+namespace bloodtray.app
 
 // The page of the sorter, with a made-up desktop.
 
@@ -27,7 +27,7 @@ test "a folder is chosen and looked at, and nothing else" {
         assert shows(rig, r"C:\Users\Demo\Desktop") && shows(rig, "Profile: Default  ·  active rules: 11")
         activate(mut rig, "Downloads")
         activate(mut rig, "Preview changes")
-        let rules = traylit.files.default_rules(true)
+        let rules = bloodtray.files.default_rules(true)
         assert taken(mut rig) == [Ask.Files(.Sorter(.Look { turn: 1, folder: r"C:\Users\Demo\Downloads", rules }))]
         assert shows(rig, "Looking at the folder…")
         // Until it is done there is only a stop.
@@ -43,7 +43,7 @@ test "a folder is chosen and looked at, and nothing else" {
         deliver(mut rig, .Files(.SorterNews(.Seen { turn: 1, preview: demo_preview() })))
         assert shows(rig, "Looking at the folder…")
         deliver(mut rig, .Files(.SorterNews(.Failed { turn: 2, error: .Protected })))
-        assert shows(rig, "Traylit doesn't sort this folder. Choose your desktop, your downloads or another folder of your own.")
+        assert shows(rig, "BloodTray doesn't sort this folder. Choose your desktop, your downloads or another folder of your own.")
         deliver(mut rig, .Host(.Drop { paths: ["D:\\x"] }))
         assert rig.app.state.files.sorter.folder == "D:\\x" && rig.app.state.files.sorter.trouble.is_none()
         // The places come again and do not change what was chosen.
@@ -73,10 +73,10 @@ test "files move only after a question that says how many go where" {
         activate(mut rig, "Move the files")
         let wanted = demo_preview()
         wanted.items[3].selected = false
-        assert taken(mut rig) == [Ask.Files(.Sorter(.Move { root: r"C:\Users\Demo\Desktop", moves: traylit.files.moves_of(wanted.items) }))]
+        assert taken(mut rig) == [Ask.Files(.Sorter(.Move { root: r"C:\Users\Demo\Desktop", moves: bloodtray.files.moves_of(wanted.items) }))]
         deliver(mut rig, .Files(.Sorter(.Agree)))
         assert taken(mut rig).is_empty() && shows(rig, "Moving the files…")
-        deliver(mut rig, .Files(.SorterNews(.Ended { report: traylit.files.Report { done: 4, failed: ["offer.pdf"] }, undo: false })))
+        deliver(mut rig, .Files(.SorterNews(.Ended { report: bloodtray.files.Report { done: 4, failed: ["offer.pdf"] }, undo: false })))
         assert shows(rig, "Files moved: 4") && shows(rig, "offer.pdf") && shows(rig, "Left where they were: 1. The name is taken, or the file changed, is gone, or is in use.")
         // What was seen is not true any more.
         assert rig.app.state.files.sorter.preview.is_none() && taken(mut rig) == [Ask.Files(.Sorter(.Last))]
@@ -122,8 +122,8 @@ test "many files come in pages" {
     provide { std.sys.SystemFs } {
         let rig = sorter_rig()?
         activate(mut rig, "Preview changes")
-        let items: Vec<traylit.files.Item> = [traylit.files.Item { name: "file $i.txt", folder: "Documents", selected: true } for i in 0u64..95]
-        deliver(mut rig, .Files(.SorterNews(.Seen { turn: 1, preview: traylit.files.Preview { root: "C:\\x", items } })))
+        let items: Vec<bloodtray.files.Item> = [bloodtray.files.Item { name: "file $i.txt", folder: "Documents", selected: true } for i in 0u64..95]
+        deliver(mut rig, .Files(.SorterNews(.Seen { turn: 1, preview: bloodtray.files.Preview { root: "C:\\x", items } })))
         assert has_button(rig, "Move: file 39.txt") && !has_button(rig, "Move: file 40.txt")
         activate(mut rig, "Next ›  1 / 3")
         activate(mut rig, "Next ›  2 / 3")
@@ -146,13 +146,13 @@ test "the last sorting is shown before it is taken back" {
         assert shows(rig, "2026-12-30  21:14  ·  files: 2") && shows(rig, "Games/Racing.lnk")
         activate(mut rig, "Undo the last sorting")
         assert taken(mut rig) == [Ask.Files(.Sorter(.Undo))] && shows(rig, "Bringing the files back…")
-        deliver(mut rig, .Files(.SorterNews(.Ended { report: traylit.files.Report { done: 2 }, undo: true })))
+        deliver(mut rig, .Files(.SorterNews(.Ended { report: bloodtray.files.Report { done: 2 }, undo: true })))
         assert shows(rig, "Files brought back: 2") && taken(mut rig) == [Ask.Files(.Sorter(.Last))]
         for (error, words) in [
-            (traylit.files.SortError.Missing, "The folder isn't there. Connect its drive or choose another one."),
+            (bloodtray.files.SortError.Missing, "The folder isn't there. Connect its drive or choose another one."),
             (.Nothing, "There is nothing to move."),
             (.CannotSave, "Can't write down what is moved, so it couldn't be undone. Free some disk space and try again."),
-            (.BadHistory, r"The list of moves, sorter-history.json in %APPDATA%\Traylit, is damaged. Rename it, or a sorting couldn't be undone."),
+            (.BadHistory, r"The list of moves, sorter-history.json in %APPDATA%\BloodTray, is damaged. Rename it, or a sorting couldn't be undone."),
         ] {
             deliver(mut rig, .Files(.SorterNews(.Failed { turn: 0, error })))
             assert shows(rig, words)
@@ -166,7 +166,7 @@ test "rules are changed, kept in the settings, and make a new look necessary" {
         activate(mut rig, "Rules")
         activate(mut rig, "Rule on: Games")
         assert taken(mut rig) == [Ask.SavePrefs] && rig.app.state.files.sorter.preview.is_none()
-        let kept = traylit.files.read_sorter(rig.app.state.prefs.options.lookup("sorter") ?? "", true)
+        let kept = bloodtray.files.read_sorter(rig.app.state.prefs.options.lookup("sorter") ?? "", true)
         assert !kept.rules()[0].enabled && kept == rig.app.state.files.sorter.config
         activate(mut rig, "Move down: Games")
         assert rig.app.state.files.sorter.config.rules()[1].folder == "Games"
@@ -185,7 +185,7 @@ test "rules are changed, kept in the settings, and make a new look necessary" {
         deliver(mut rig, .Files(.Sorter(.Part(.Days("99999")))))
         activate(mut rig, "Save rule")
         let first = rig.app.state.files.sorter.config.rules()[0]
-        assert first.folder == "Old/Zips" && first.min_mb == 12 && first.days == traylit.files.MOST_DAYS && taken(mut rig) == [Ask.SavePrefs]
+        assert first.folder == "Old/Zips" && first.min_mb == 12 && first.days == bloodtray.files.MOST_DAYS && taken(mut rig) == [Ask.SavePrefs]
         // It is deleted after a question.
         activate(mut rig, "Old/Zips")
         activate(mut rig, "Delete rule…")
@@ -194,7 +194,7 @@ test "rules are changed, kept in the settings, and make a new look necessary" {
         assert rig.app.state.files.sorter.config.rules()[0].folder == "Games" && taken(mut rig) == [Ask.SavePrefs]
         activate(mut rig, "Restore default rules…")
         activate(mut rig, "Restore defaults")
-        assert rig.app.state.files.sorter.config.rules() == traylit.files.default_rules(true)
+        assert rig.app.state.files.sorter.config.rules() == bloodtray.files.default_rules(true)
     }
 }
 

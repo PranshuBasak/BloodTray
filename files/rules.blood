@@ -1,4 +1,4 @@
-namespace traylit.files
+namespace bloodtray.files
 
 // The rules of the sorter: which files go into which subfolder. The first rule that fits a file counts.
 
@@ -108,8 +108,8 @@ pub fn SorterConfig.rules(c: SorterConfig) -> Vec<Rule> {
 
 /// Whether a new profile can be called `name`.
 pub fn SorterConfig.takes_name(c: SorterConfig, name: str) -> bool {
-    let wanted = traylit.core.lower(name.trim())
-    !wanted.is_empty() && c.profiles.find_index({ one => traylit.core.lower(one.name) == wanted }).is_none()
+    let wanted = bloodtray.core.lower(name.trim())
+    !wanted.is_empty() && c.profiles.find_index({ one => bloodtray.core.lower(one.name) == wanted }).is_none()
 }
 
 /// Copies the rules in use to a new profile, which is in use then. False if it cannot be called `name`.
@@ -133,7 +133,7 @@ pub fn SorterConfig.remove_chosen(mut c: SorterConfig) {
 
 /// Whether Windows takes `name` for a file or a folder, and shows it.
 priv fn is_component(name: str) -> bool {
-    name.len() <= 240 && traylit.engine.check_name(name, "") == .Some(name.clone())
+    name.len() <= 240 && bloodtray.engine.check_name(name, "") == .Some(name.clone())
 }
 
 /// Whether `folder` names a subfolder, or folders in one, and nothing else.
@@ -169,7 +169,7 @@ priv struct Traits {
 /// Whether one of `words`, which commas part, is in `key`.
 priv fn has_word(key: str, words: str) -> bool {
     for word in words.replace(";", ",").split(",") {
-        let wanted = traylit.core.lower(word.trim())
+        let wanted = bloodtray.core.lower(word.trim())
         if !wanted.is_empty() && key.contains(wanted) {
             return true
         }
@@ -179,7 +179,7 @@ priv fn has_word(key: str, words: str) -> bool {
 
 priv fn has_ending(ext: str, endings: str) -> bool {
     for one in endings.replace(";", ",").replace(" ", ",").split(",") {
-        let ending = traylit.core.lower(one.trim())
+        let ending = bloodtray.core.lower(one.trim())
         if ending.starts_with("*.") {
             ending = ending[2..].clone()
         }
