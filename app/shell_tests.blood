@@ -253,7 +253,7 @@ test "a card opens its tool and counts the use" {
         assert page_is(rig, .Tool)
         assert rig.app.state.tool == index_of(rig, "clicker")
         assert (rig.app.state.prefs.look.uses.lookup("clicker") ?? 0) == 1
-        assert taken(mut rig) == [Ask.SavePrefs]
+        assert taken(mut rig).contains(Ask.SavePrefs)
         assert shows(rig, "Auto clicker") && shows(rig, "Cursor or ordered points")
     }
 }

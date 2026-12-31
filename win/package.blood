@@ -5,10 +5,12 @@ Package {
     test_caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Stdio]
     ffi: .Some { value: Ffi {
         symbols: [
-            "BitBlt", "CloseClipboard", "CombineRgn", "CreateCompatibleDC", "CreateDCW", "CreateDIBSection",
-            "CreateFontW", "CreateRectRgn", "CreateSolidBrush", "CreateWindowExW", "DeleteDC",
-            "DeleteObject", "DestroyWindow", "DispatchMessageW", "DrawTextW", "DwmGetWindowAttribute",
-            "EmptyClipboard", "EnumDisplayDevicesW", "EnumDisplaySettingsExW", "FindClose",
+            "ActivateAudioInterfaceAsync", "BitBlt", "CloseClipboard", "CloseHandle", "CoCreateInstance",
+            "CoInitializeEx", "CoTaskMemFree", "CombineRgn", "CreateCompatibleDC", "CreateDCW",
+            "CreateDIBSection", "CreateFontW", "CreateRectRgn", "CreateSolidBrush",
+            "CreateToolhelp32Snapshot", "CreateWindowExW", "DecodePointer", "DeleteDC", "DeleteObject",
+            "DestroyWindow", "DispatchMessageW", "DrawTextW", "DwmGetWindowAttribute", "EmptyClipboard",
+            "EncodePointer", "EnumDisplayDevicesW", "EnumDisplaySettingsExW", "FindClose",
             "FindFirstFileExW", "FindNextFileW", "GetAncestor", "GetAsyncKeyState", "GetCurrentProcessId",
             "GetCursorPos", "GetDC", "GetDIBits", "GetDeviceGammaRamp", "GetDiskFreeSpaceExW",
             "GetDriveTypeW", "GetFileAttributesW", "GetLogicalDrives", "GetModuleHandleW", "GetProcAddress",
@@ -16,13 +18,15 @@ Package {
             "GetWindowThreadProcessId", "GlobalAlloc", "GlobalFree", "GlobalLock", "GlobalUnlock",
             "IsIconic", "IsWindow", "IsWindowVisible", "LoadCursorW", "LoadLibraryW", "MagInitialize",
             "MagSetFullscreenColorEffect", "MonitorFromPoint", "MoveFileExW", "OpenClipboard",
-            "PeekMessageW", "RegCloseKey", "RegEnumKeyExW", "RegGetValueW", "RegOpenKeyExW",
-            "RegisterClassW", "RegisterClipboardFormatW", "RegisterHotKey", "ReleaseDC", "SelectObject",
-            "SendInput", "SetBkMode", "SetClipboardData", "SetCursorPos", "SetDeviceGammaRamp",
-            "SetLayeredWindowAttributes", "SetTextColor", "SetWindowDisplayAffinity", "SetWindowLongPtrW",
-            "SetWindowPos", "SetWindowRgn", "ShellExecuteW", "ShowWindow", "UnregisterHotKey",
-            "UpdateLayeredWindow", "WindowFromPoint", "lstrcpyW", "memmove", "@indirect",
+            "PeekMessageW", "Process32FirstW", "Process32NextW", "PropVariantClear", "RegCloseKey",
+            "RegEnumKeyExW", "RegGetValueW", "RegOpenKeyExW", "RegisterClassW", "RegisterClipboardFormatW",
+            "RegisterHotKey", "ReleaseDC", "SelectObject", "SendInput", "SetBkMode", "SetClipboardData",
+            "SetCursorPos", "SetDeviceGammaRamp", "SetLayeredWindowAttributes", "SetTextColor",
+            "SetWindowDisplayAffinity", "SetWindowLongPtrW", "SetWindowPos", "SetWindowRgn",
+            "ShellExecuteW", "ShowWindow", "Sleep", "UnregisterHotKey", "UpdateLayeredWindow",
+            "WindowFromPoint", "lstrcpyW", "lstrlenW", "memmove", "traylit_win_count", "traylit_win_done",
+            "traylit_win_question", "@indirect",
         ]
-        windows: Link { libs: ["kernel32", "shell32", "advapi32", "user32", "gdi32", "dwmapi", "magnification"] }
+        windows: Link { libs: ["kernel32", "shell32", "advapi32", "user32", "gdi32", "dwmapi", "ole32", "mmdevapi", "magnification"] }
     } }
 }

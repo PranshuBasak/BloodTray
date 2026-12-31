@@ -1,0 +1,47 @@
+namespace traylit.win
+
+test "the number of an interface" {
+    assert guid("a95664d2-9614-4f35-a746-de8db63617e6") == [0xa95664d2, 0x4f359614, 0x8dde46a7, 0xe61736b6]
+}
+
+test "devices of sound are listed, and what is not there is refused" {
+    provide { std.Unsafe } { provide { ComSys, SoundSys, ScreenSys } {
+        // A computer without a sound card has none.
+        for input in [false, true] {
+            for one in sound_devices(input) {
+                assert !one.id.is_empty() && !one.name.is_empty()
+                assert device_volume(one.id, input).is_some()
+            }
+        }
+        assert device_volume("nothing", true).is_none() && microphone_boost("nothing").is_none()
+        let player = open_player("nothing")
+        if move player is .Some(p) {
+            p.close()
+            assert false
+        }
+        let tap = open_tap(.Microphone("nothing"))
+        if move tap is .Some(t) {
+            t.close()
+            assert false
+        }
+        let _ = playing("", .None)
+        let list = processes()
+        assert list.len() > 5 && list.find_index({ one => one.0 == ScreenSys.current_process() }).is_some()
+    } }
+}
+
+test "what a program plays can be heard" {
+    provide { std.Unsafe } { provide { ComSys, SoundSys, ScreenSys, std.sys.Host } {
+        // This does not need a sound card.
+        let opened = open_tap(.Program(ScreenSys.current_process()))
+        if move opened is .Some(tap) {
+            let heard: Vec<f32> = []
+            std.sys.Clock.sleep(std.time.millis(200))
+            let good = tap.read(mut heard)
+            tap.close()
+            assert good && heard.len() % 2 == 0
+        } else {
+            assert false
+        }
+    } }
+}

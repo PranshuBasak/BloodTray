@@ -123,42 +123,34 @@ priv fn rows_in(news: Vec<News>) -> Vec<Row> {
     rows
 }
 
-test "the cover goes on and off" {
-    provide { std.Unsafe } { provide { std.sys.Host, std.tasks.PoolTasks, traylit.vision.VisionSys, traylit.win.WinSys, traylit.win.ScreenSys, traylit.win.NvidiaSys } {
-        let news = live("antiscreenshare", Places {}, [(0, "open", "en"), (100, "start", ""), (500, "stop", ""), (300, "open", "en")])
-        assert news.len() >= 3 && says(rows_in(news), "The cover is on") && !says(rows_in(news), "refused")
-        assert news[news.len() - 1] is .Show(last) && !last.busy
-        // F6 ends it as well.
-        let keyed = live("antiscreenshare", Places {}, [(0, "open", "en"), (0, "start", "")])
-        assert says(rows_in(keyed), "The cover is off")
-    } }
+priv fn tries_cover() needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Process, std.sys.Random, std.tasks.Tasks, traylit.vision.VisionSys, traylit.win.NvidiaSys, traylit.win.ScreenSys, traylit.win.WinSys } {
+    let news = live("antiscreenshare", Places {}, [(0, "open", "en"), (100, "start", ""), (500, "stop", ""), (300, "open", "en")])
+    assert news.len() >= 3 && says(rows_in(news), "The cover is on") && !says(rows_in(news), "refused")
+    assert news[news.len() - 1] is .Show(last) && !last.busy
+    // F6 ends it as well.
+    let keyed = live("antiscreenshare", Places {}, [(0, "open", "en"), (0, "start", "")])
+    assert says(rows_in(keyed), "The cover is off")
 }
 
-test "the whole screen is saved as a picture" {
-    provide { std.Unsafe } { provide { std.sys.Host, std.tasks.PoolTasks, traylit.vision.VisionSys, traylit.win.WinSys, traylit.win.ScreenSys, traylit.win.NvidiaSys } {
-        let folder = test_folder()?
-        let news = live("screenshot", Places { results: folder.clone() }, [(0, "open", "en"), (0, "screen", ""), (6000, "open", "en")])
-        assert news.contains(News.Window(false)) && news.contains(News.Window(true))
-        assert says(rows_in(news), "Screenshot saved")
-        let files = std.sys.Fs.list(join(folder, "Images"))?
-        assert files.len() == 1
-        std.sys.Fs.remove_tree(folder)?
-    } }
+priv fn tries_screenshot() needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Process, std.sys.Random, std.tasks.Tasks, traylit.vision.VisionSys, traylit.win.NvidiaSys, traylit.win.ScreenSys, traylit.win.WinSys } fails { std.sys.IoError } {
+    let folder = test_folder()?
+    let news = live("screenshot", Places { results: folder.clone() }, [(0, "open", "en"), (0, "screen", ""), (6000, "open", "en")])
+    assert news.contains(News.Window(false)) && news.contains(News.Window(true))
+    assert says(rows_in(news), "Screenshot saved")
+    let files = std.sys.Fs.list(join(folder, "Images"))?
+    assert files.len() == 1
+    std.sys.Fs.remove_tree(folder)?
 }
 
-test "the clicker counts down, clicks and stops" {
-    provide { std.Unsafe } { provide { std.sys.Host, std.tasks.PoolTasks, traylit.vision.VisionSys, traylit.win.WinSys, traylit.win.ScreenSys, traylit.win.NvidiaSys } {
-        let news = live("clicker", Places {}, [(0, "open", "en"), (0, "button", "middle"), (0, "countdown", "1"), (0, "start", ""), (2500, "stop", ""), (200, "open", "en")])
-        assert says(rows_in(news), "Clicking starts in 1 s")
-        assert news[news.len() - 1] is .Show(last) && !last.busy
-    } }
+priv fn tries_clicker() needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Process, std.sys.Random, std.tasks.Tasks, traylit.vision.VisionSys, traylit.win.NvidiaSys, traylit.win.ScreenSys, traylit.win.WinSys } {
+    let news = live("clicker", Places {}, [(0, "open", "en"), (0, "button", "middle"), (0, "countdown", "1"), (0, "start", ""), (2500, "stop", ""), (200, "open", "en")])
+    assert says(rows_in(news), "Clicking starts in 1 s")
+    assert news[news.len() - 1] is .Show(last) && !last.busy
 }
 
-test "the page of the colours shows the monitors" {
-    provide { std.Unsafe } { provide { std.sys.Host, std.tasks.PoolTasks, traylit.vision.VisionSys, traylit.win.WinSys, traylit.win.ScreenSys, traylit.win.NvidiaSys } {
-        let news = live("display", Places {}, [(0, "open", "en"), (0, "shadows", "20"), (0, "reset", ""), (0, "view", "profiles")])
-        assert says(rows_in(news), "Monitor 1")
-    } }
+priv fn tries_display() needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Process, std.sys.Random, std.tasks.Tasks, traylit.vision.VisionSys, traylit.win.NvidiaSys, traylit.win.ScreenSys, traylit.win.WinSys } {
+    let news = live("display", Places {}, [(0, "open", "en"), (0, "shadows", "20"), (0, "reset", ""), (0, "view", "profiles")])
+    assert says(rows_in(news), "Monitor 1")
 }
 
 test "text on a picture is read" {
@@ -180,4 +172,14 @@ test "a text is translated" {
         let got = translated("good morning", "auto", "cs", places) ?? ("", "")
         assert got.0.lower().contains("dobr") && got.1 == "en"
     }
+}
+
+// One after the other, because they share one screen and one mouse.
+test "the tools of the screen do their work" {
+    provide { std.Unsafe } { provide { std.sys.Host, std.tasks.PoolTasks, traylit.vision.VisionSys, traylit.win.WinSys, traylit.win.ScreenSys, traylit.win.NvidiaSys } {
+        tries_display()
+        tries_screenshot()?
+        tries_clicker()
+        tries_cover()
+    } }
 }
