@@ -19,15 +19,14 @@ test("typing and the groups narrow the list", async ({ page }) => {
   await page.locator("#tools label", { hasText: "Audio" }).click();
   await expect(rows).toHaveCount(10);
   await page.locator("#tools label", { hasText: /^All$/ }).click();
-  await expect(rows).toHaveCount(60);
+  await expect(rows).toHaveCount(103);
 });
 
-test("the planned tools join the list, marked and without a picture", async ({ page }) => {
+test("nothing is announced that is not there", async ({ page }) => {
   await page.goto("/");
-  await page.getByRole("switch", { name: /planned/ }).click();
-  const rows = page.locator("#tools [data-tool]");
-  await expect(rows).toHaveCount(103);
-  await expect(rows.filter({ hasText: "Soon" })).toHaveCount(43);
+  await expect(page.locator("#tools [data-tool]")).toHaveCount(103);
+  await expect(page.getByRole("switch", { name: /planned/ })).toHaveCount(0);
+  await expect(page.locator("#tools")).not.toContainText("Soon");
 });
 
 test("a row under the pointer shows its tool", async ({ page }, info) => {

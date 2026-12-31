@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 import { Mark } from "@/components/mark";
 import { release } from "@/lib/release";
 import { creator, site } from "@/lib/site";
-import { planned, working } from "@/lib/tools";
+import { working } from "@/lib/tools";
 
 const COLUMNS: { title: string; links: [name: string, href: string][] }[] = [
   {
@@ -67,8 +67,7 @@ export function Footer() {
             BloodTray
           </a>
           <p className="mt-5 max-w-[20.8em] leading-relaxed text-muted-foreground">
-            Small tools behind one icon beside the clock. {working.length} of {working.length + planned.length}{" "}
-            planned tools work today. For Windows 10 and 11, free and open source.
+            {working.length} small tools behind one icon beside the clock. For Windows 10 and 11, free and open source.
           </p>
           {release && <p className="mt-5 text-sm text-muted-foreground">Version {release.version}</p>}
         </div>

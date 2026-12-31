@@ -17,7 +17,7 @@ test.describe("on Windows", () => {
       await expect(section.getByRole("link", { name: "zip" })).toHaveAttribute("href", release.zip.url);
       await expect(section.getByRole("link", { name: "GitHub" })).toHaveAttribute("href", release.page);
     } else {
-      await expect(section).toContainText("The first preview comes out soon.");
+      await expect(section).toContainText("The download comes back soon.");
     }
   });
 

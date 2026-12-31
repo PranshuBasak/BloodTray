@@ -4,7 +4,7 @@ const SECTIONS = ["top", "opens", "kinds", "cutout", "convert", "local", "number
 
 test("the page has one heading and its nine sections in order", async ({ page }) => {
   await page.goto("/");
-  await expect(page.locator("h1")).toHaveText("Sixty small tools, one click from the clock.");
+  await expect(page.locator("h1")).toHaveText("103 small tools, one click from the clock.");
   await expect(page.locator("h1")).toBeVisible();
   const ids = await page.locator("main > section").evaluateAll((all) => all.map((s) => s.id));
   expect(ids).toEqual(SECTIONS);
@@ -12,12 +12,12 @@ test("the page has one heading and its nine sections in order", async ({ page })
 
 test("the words, the tools, the numbers and the credit are in the page", async ({ page }) => {
   await page.goto("/");
-  await expect(page.locator("#tools [data-tool]")).toHaveCount(60);
+  await expect(page.locator("#tools [data-tool]")).toHaveCount(103);
   const numbers = page.locator("#numbers");
   for (const words of ["0.3 s", "0.2 %", "86–97 MB", "5.5 MB"]) await expect(numbers).toContainText(words);
   await expect(page.getByRole("link", { name: "QUANT" }).first()).toHaveAttribute("href", "https://github.com/noqter/QUANT");
   await expect(page.getByRole("link", { name: "noqter" }).first()).toHaveAttribute("href", "https://github.com/noqter");
-  await expect(page.locator("#download")).toContainText("60 of 103");
+  await expect(page.locator("#download")).toContainText("103 tools");
 });
 
 test("nothing is wider than the window", async ({ page }) => {

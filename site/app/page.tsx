@@ -13,7 +13,7 @@ const about = {
   "@context": "https://schema.org",
   "@type": "SoftwareApplication",
   name: "BloodTray",
-  description: "Sixty small tools in the Windows tray: convert a photo, cut a clip, tidy a text.",
+  description: "103 small tools in the Windows tray: convert a photo, cut a clip, record the screen.",
   url: "https://traylit.pranshubasak.site",
   operatingSystem: "Windows 10, Windows 11",
   applicationCategory: "UtilitiesApplication",

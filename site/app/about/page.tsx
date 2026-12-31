@@ -3,12 +3,11 @@ import { Doc } from "@/components/pages/doc";
 import { facts } from "@/lib/facts";
 import { pageMetadata } from "@/lib/page-metadata";
 import { creator, site } from "@/lib/site";
-import { planned, working } from "@/lib/tools";
+import { working } from "@/lib/tools";
 
 export const metadata = pageMetadata("/about", "About", "What BloodTray is, why it exists, what it is built with, and what it owes to QUANT by noqter.");
 
 export default function About() {
-  const all = working.length + planned.length;
   return (
     <Doc
       title="About BloodTray"
@@ -26,12 +25,11 @@ export default function About() {
             <>
               <p>
                 One icon in the tray opens a window with {working.length} tools: crop a photo, take away its background,
-                shrink a video, level a recording, format JSON, make a QR code. Each does one thing, and does it on your
-                PC.
+                record the screen, shrink a video, change your voice, tidy the desktop, use your phone as a touchpad. Each
+                does one thing, and does it on your PC.
               </p>
               <p>
-                {all} tools are planned. The {planned.length} that are missing, such as screen recording, are marked
-                “Soon” in the app and on this site.
+                Until version 1.0 it was called Traylit, and had 60 of them.
               </p>
               <Image src="/shots/window.webp" alt="BloodTray's window with its image tools." width={1960} height={1320} sizes="(min-width: 1024px) 50rem, 92vw" className="mt-8 w-full max-w-[52rem] rounded-xl border" />
             </>
@@ -66,7 +64,7 @@ export default function About() {
                 idea, the choice of tools, the look, the icons and most of the words are theirs. The code of BloodTray is
                 written anew. Both are under the MIT licence.
               </p>
-              <p>QUANT does more than BloodTray does today. If BloodTray is missing something you need, have a look at it.</p>
+              <p>QUANT goes on, and runs on Linux and macOS too. If BloodTray is missing something you need, have a look at it.</p>
             </>
           ),
         },

@@ -34,8 +34,12 @@ export default function Terms() {
                 with it. If these terms and that licence disagree about the software, the licence counts.
               </p>
               <p>
-                This is a preview. Tools can change or disappear, and I may stop working on it at any time. What you have
-                downloaded keeps working.
+                Tools can change or disappear, and I may stop working on it at any time. What you have downloaded keeps
+                working, but for the tools that depend on a service on the internet.
+              </p>
+              <p>
+                You decide what you download, record and share with it. Save only what you may save, and record nobody
+                without their knowledge where the law asks for it.
               </p>
             </>
           ),

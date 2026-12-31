@@ -2,7 +2,7 @@ import { expect, test } from "@playwright/test";
 
 test("search engines and shared links get what they need", async ({ page, request }) => {
   await page.goto("/");
-  await expect(page).toHaveTitle("BloodTray: sixty small tools in the Windows tray");
+  await expect(page).toHaveTitle("BloodTray: 103 small tools in the Windows tray");
   const meta = (name: string) => page.locator(`meta[property="${name}"], meta[name="${name}"]`).first().getAttribute("content");
   expect((await meta("description"))!.length).toBeGreaterThan(60);
   expect(await meta("og:title")).toContain("BloodTray");

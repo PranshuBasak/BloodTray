@@ -14,6 +14,10 @@ const APP: Row[] = [
   ["ONNX Runtime", "https://github.com/microsoft/onnxruntime", "MIT", "Microsoft"],
   ["C++/WinRT", "https://github.com/microsoft/cppwinrt", "MIT", "Microsoft"],
   ["Spleeter, downloaded when used", "https://github.com/deezer/spleeter", "MIT", "Deezer"],
+  ["yt-dlp, downloaded when used", "https://github.com/yt-dlp/yt-dlp", "Unlicense, with parts under GPLv3 and others", "the yt-dlp contributors"],
+  ["Node.js, downloaded when used", "https://nodejs.org", "MIT, and those of its parts", "the Node.js contributors"],
+  ["WinDivert, downloaded when used", "https://github.com/basil00/WinDivert", "LGPLv3 or GPLv2", "basil00"],
+  ["Video Codec SDK header", "https://developer.nvidia.com/video-codec-sdk", "MIT", "NVIDIA"],
 ];
 
 const WEB: Row[] = [

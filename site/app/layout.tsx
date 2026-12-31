@@ -12,9 +12,9 @@ const martian = Martian_Mono({ variable: "--font-martian", subsets: ["latin"] })
 
 export const metadata: Metadata = {
   metadataBase: new URL("https://traylit.pranshubasak.site"),
-  title: "BloodTray: sixty small tools in the Windows tray",
+  title: "BloodTray: 103 small tools in the Windows tray",
   description:
-    "Convert a photo, cut a clip, tidy a text. BloodTray sits beside the clock in Windows, works on your PC and needs no account.",
+    "Convert a photo, cut a clip, record the screen. BloodTray sits beside the clock in Windows, works on your PC and needs no account.",
   alternates: { canonical: "/" },
   openGraph: { type: "website", url: "/", siteName: "BloodTray", locale: "en" },
   twitter: { card: "summary_large_image" },

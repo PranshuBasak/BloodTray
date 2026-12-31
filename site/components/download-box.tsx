@@ -29,7 +29,7 @@ export function DownloadBox() {
     return () => clearTimeout(timer);
   }, [copied]);
 
-  if (state === "soon" || !release) return <p className="text-lg font-medium">The first preview comes out soon.</p>;
+  if (state === "soon" || !release) return <p className="text-lg font-medium">The download comes back soon.</p>;
   if (state === "not-windows") {
     return (
       <div className="flex flex-col items-center gap-5">

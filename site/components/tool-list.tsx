@@ -54,10 +54,12 @@ export function ToolList({ working, planned }: { working: Tool[]; planned: Tool[
             </label>
           ))}
         </fieldset>
-        <label className="flex cursor-pointer items-center gap-3 text-sm text-muted-foreground lg:ml-auto">
-          <Switch checked={all} onCheckedChange={setAll} aria-label={`Show the ${planned.length} planned tools too`} />
-          With the {planned.length} to come
-        </label>
+        {planned.length > 0 && (
+          <label className="flex cursor-pointer items-center gap-3 text-sm text-muted-foreground lg:ml-auto">
+            <Switch checked={all} onCheckedChange={setAll} aria-label={`Show the ${planned.length} planned tools too`} />
+            With the {planned.length} to come
+          </label>
+        )}
       </div>
 
       <ul
