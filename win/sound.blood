@@ -203,7 +203,8 @@ priv fn sound_format() -> Vec<u16> {
 }
 
 /// Sound that comes in. Close it with `Tap.close`.
-pub linear struct Tap {
+@derive(Eq)
+pub struct Tap {
     priv client: u64,
     priv reader: u64,
 }
@@ -237,9 +238,9 @@ pub fn open_tap(what: TapOf) -> Option<Tap> needs { ComSys, SoundSys } {
     if client == 0 {
         return .None
     }
-    // Windows converts to the format that is asked for. The buffer holds a fifth of a second.
+    // Windows converts to the format that is asked for. The buffer holds two seconds.
     let reader: u64 = 0
-    if ComSys.start_stream(entry(client, 3), client, 0, flags | 0x8800_0000, 2_000_000, 0, sound_format().view_of(), 0) >= 0 {
+    if ComSys.start_stream(entry(client, 3), client, 0, flags | 0x8800_0000, 20_000_000, 0, sound_format().view_of(), 0) >= 0 {
         let _ = ComSys.cast(entry(client, 14), client, guid("c8adbd64-e71e-48a0-a4de-185c395cd317").view_of(), mut reader)
     }
     if reader == 0 || ComSys.plain(entry(client, 10), client) < 0 {
@@ -287,7 +288,8 @@ pub fn Tap.close(move t: Tap) needs { ComSys, SoundSys } {
 }
 
 /// Sound that goes out. Close it with `Player.close`.
-pub linear struct Player {
+@derive(Eq)
+pub struct Player {
     priv client: u64,
     priv writer: u64,
     priv room: u64,
@@ -318,6 +320,11 @@ pub fn open_player(id: str) -> Option<Player> needs { ComSys, SoundSys } {
 pub fn Player.space(p: Player) -> Option<u64> needs { ComSys, SoundSys } {
     let waiting: u64 = 0
     if ComSys.take(entry(p.client, 6), p.client, mut waiting) < 0 { .None } else { .Some(p.room - std.num.min(waiting & 0xFFFF_FFFF, p.room)) }
+}
+
+/// Whether nothing waits to be played, so that a gap can be heard.
+pub fn Player.dry(p: Player) -> bool needs { ComSys, SoundSys } {
+    p.space() == .Some(p.room)
 }
 
 /// Plays the samples, left and right in turn, which have to fit. False if the device is gone.

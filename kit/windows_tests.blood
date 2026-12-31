@@ -92,7 +92,7 @@ test "the rules of the sorter are kept" {
 
 /// Runs a tool as the app does. Each order goes out after so many milliseconds; what came by then is
 /// what it told.
-priv fn live(id: str, places: Places, steps: Vec<(i64, str, str)>) -> Vec<News> needs { std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Process, std.sys.Random, std.tasks.Tasks, traylit.vision.VisionSys, traylit.win.NvidiaSys, traylit.win.ScreenSys, traylit.win.WinSys } {
+priv fn live(id: str, places: Places, steps: Vec<(i64, str, str)>) -> Vec<News> needs { std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Process, std.sys.Random, std.tasks.Tasks, traylit.vision.VisionSys, traylit.win.ComSys, traylit.win.NvidiaSys, traylit.win.SoundSys, traylit.win.ScreenSys, traylit.win.WinSys } {
     let orders = std.sync.Channel.new<Order>(0)
     let news = std.sync.Channel.new<(str, News)>(0)
     let list: Vec<News> = []
@@ -123,7 +123,7 @@ priv fn rows_in(news: Vec<News>) -> Vec<Row> {
     rows
 }
 
-priv fn tries_cover() needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Process, std.sys.Random, std.tasks.Tasks, traylit.vision.VisionSys, traylit.win.NvidiaSys, traylit.win.ScreenSys, traylit.win.WinSys } {
+priv fn tries_cover() needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Process, std.sys.Random, std.tasks.Tasks, traylit.vision.VisionSys, traylit.win.ComSys, traylit.win.NvidiaSys, traylit.win.SoundSys, traylit.win.ScreenSys, traylit.win.WinSys } {
     let news = live("antiscreenshare", Places {}, [(0, "open", "en"), (100, "start", ""), (500, "stop", ""), (300, "open", "en")])
     assert news.len() >= 3 && says(rows_in(news), "The cover is on") && !says(rows_in(news), "refused")
     assert news[news.len() - 1] is .Show(last) && !last.busy
@@ -132,7 +132,7 @@ priv fn tries_cover() needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Ne
     assert says(rows_in(keyed), "The cover is off")
 }
 
-priv fn tries_screenshot() needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Process, std.sys.Random, std.tasks.Tasks, traylit.vision.VisionSys, traylit.win.NvidiaSys, traylit.win.ScreenSys, traylit.win.WinSys } fails { std.sys.IoError } {
+priv fn tries_screenshot() needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Process, std.sys.Random, std.tasks.Tasks, traylit.vision.VisionSys, traylit.win.ComSys, traylit.win.NvidiaSys, traylit.win.SoundSys, traylit.win.ScreenSys, traylit.win.WinSys } fails { std.sys.IoError } {
     let folder = test_folder()?
     let news = live("screenshot", Places { results: folder.clone() }, [(0, "open", "en"), (0, "screen", ""), (6000, "open", "en")])
     assert news.contains(News.Window(false)) && news.contains(News.Window(true))
@@ -142,13 +142,13 @@ priv fn tries_screenshot() needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.s
     std.sys.Fs.remove_tree(folder)?
 }
 
-priv fn tries_clicker() needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Process, std.sys.Random, std.tasks.Tasks, traylit.vision.VisionSys, traylit.win.NvidiaSys, traylit.win.ScreenSys, traylit.win.WinSys } {
+priv fn tries_clicker() needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Process, std.sys.Random, std.tasks.Tasks, traylit.vision.VisionSys, traylit.win.ComSys, traylit.win.NvidiaSys, traylit.win.SoundSys, traylit.win.ScreenSys, traylit.win.WinSys } {
     let news = live("clicker", Places {}, [(0, "open", "en"), (0, "button", "middle"), (0, "countdown", "1"), (0, "start", ""), (2500, "stop", ""), (200, "open", "en")])
     assert says(rows_in(news), "Clicking starts in 1 s")
     assert news[news.len() - 1] is .Show(last) && !last.busy
 }
 
-priv fn tries_display() needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Process, std.sys.Random, std.tasks.Tasks, traylit.vision.VisionSys, traylit.win.NvidiaSys, traylit.win.ScreenSys, traylit.win.WinSys } {
+priv fn tries_display() needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Process, std.sys.Random, std.tasks.Tasks, traylit.vision.VisionSys, traylit.win.ComSys, traylit.win.NvidiaSys, traylit.win.SoundSys, traylit.win.ScreenSys, traylit.win.WinSys } {
     let news = live("display", Places {}, [(0, "open", "en"), (0, "shadows", "20"), (0, "reset", ""), (0, "view", "profiles")])
     assert says(rows_in(news), "Monitor 1")
 }
@@ -174,12 +174,75 @@ test "a text is translated" {
     }
 }
 
+/// The first stream of this kind in the file, as ffprobe tells it.
+priv fn probed(path: str, stream: str, what: str) -> str needs { std.sys.Fs, std.sys.Process } {
+    let command = std.sys.command(traylit.engine.find_tool("", "ffprobe.exe"))
+    command.args = ["-v", "error", "-select_streams", stream.clone(), "-show_entries", what.clone(), "-of", "default=nw=1:nk=1", path.clone()]
+    let done = (try std.sys.run_batch([command], 1)).ok() ?? []
+    if done.len() == 1 { done[0].stdout.trim() } else { "" }
+}
+
+priv fn tries_capture() needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Process, std.sys.Random, std.tasks.Tasks, traylit.vision.VisionSys, traylit.win.ComSys, traylit.win.NvidiaSys, traylit.win.SoundSys, traylit.win.ScreenSys, traylit.win.WinSys } fails { std.sys.IoError } {
+    let folder = test_folder()?
+    let places = Places { results: folder.clone(), programs: traylit.engine.Programs { temp: folder.clone() } }
+    let news = live("capture", places, [(0, "open", "en"), (0, "fps", "30"), (0, "height", "720"), (0, "start", ""), (12_000, "stop", ""), (4000, "open", "en")])
+    let rows = rows_in(news)
+    assert !says(rows, "unexpectedly") && !says(rows, "needs ffmpeg")
+    assert news.contains(News.Tell("Recording saved"))
+    let files = std.sys.Fs.list(join(folder, "Recordings"))?
+    assert files.len() == 1 && files[0].name.ends_with(".mp4")
+    let path = join(join(folder, "Recordings"), files[0].name)
+    assert probed(path, "v:0", "stream=codec_name") == "h264" && probed(path, "a:0", "stream=codec_name") == "aac"
+    let seconds = (try std.num.parse_f64(probed(path, "v:0", "format=duration"))).ok() ?? 0.0
+    assert seconds > 2.0 && seconds < 13.0
+    std.sys.Fs.remove_tree(folder)?
+}
+
+priv fn tries_clips() needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Process, std.sys.Random, std.tasks.Tasks, traylit.vision.VisionSys, traylit.win.ComSys, traylit.win.NvidiaSys, traylit.win.SoundSys, traylit.win.ScreenSys, traylit.win.WinSys } fails { std.sys.IoError } {
+    let folder = test_folder()?
+    let places = Places { results: folder.clone(), programs: traylit.engine.Programs { temp: folder.clone() } }
+    let news = live("clipping", places, [(0, "open", "en"), (0, "fps", "30"), (0, "height", "720"), (0, "system", "off"), (0, "start", ""), (14_000, "clip", ""), (6000, "stop", ""), (3000, "open", "en")])
+    assert news.contains(News.Tell("Clip saved"))
+    let files = std.sys.Fs.list(join(folder, "Clips"))?
+    assert files.len() == 1 && probed(join(join(folder, "Clips"), files[0].name), "v:0", "stream=codec_name") == "h264"
+    // The pieces are gone with the memory.
+    assert std.sys.Fs.list(folder)?.len() == 1
+    std.sys.Fs.remove_tree(folder)?
+}
+
+/// The tools of the sound, with a virtual cable if there is one.
+priv fn tries_sound() needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Process, std.sys.Random, std.tasks.Tasks, traylit.vision.VisionSys, traylit.win.ComSys, traylit.win.NvidiaSys, traylit.win.SoundSys, traylit.win.ScreenSys, traylit.win.WinSys } fails { std.sys.IoError } {
+    let folder = test_folder()?
+    let places = Places { results: folder.clone() }
+    let (inputs, outputs) = (traylit.win.sound_devices(true), traylit.win.sound_devices(false))
+    let news = live("mixer", places, [(0, "open", "en"), (0, "all", "on"), (700, "shut", "")])
+    assert says(rows_in(news), "Nothing is playing") || !titles(rows_in(news)).is_empty()
+    if inputs.find_index({ one => one.name.contains("CABLE") }) is .Some(i) && outputs.find_index({ one => one.name.contains("CABLE") }) is .Some(o) {
+        let (input, output) = (inputs[i].id.clone(), outputs[o].id.clone())
+        let heard = rows_in(live("microphone", places, [(0, "open", "en"), (0, "input", input.clone()), (0, "output", output.clone()), (0, "listen", ""), (700, "stop", ""), (100, "open", "en")]))
+        assert titles(heard).contains("You hear yourself") && !says(heard, "Listening failed")
+        let voice = rows_in(live("voice", places, [(0, "open", "en"), (0, "mic", input.clone()), (0, "output", output.clone()), (0, "loud", "10"), (0, "preset", "high"), (0, "start", ""), (700, "stop", ""), (100, "open", "en")]))
+        assert titles(voice).contains("Voice") && !says(voice, "not available")
+        // Nothing listens there, so the model is said to be missing.
+        let model = rows_in(live("voice", places, [(0, "open", "en"), (0, "mic", input.clone()), (0, "output", output.clone()), (0, "port", "47999"), (0, "model", "on"), (0, "start", ""), (4000, "open", "en")]))
+        assert says(model, "w-okada does not answer")
+        let spoken = live("narration", places, [(0, "open", "en"), (0, "mic", input.clone()), (0, "record", ""), (2500, "stop", ""), (3000, "open", "en")])
+        assert spoken.contains(News.Tell("Recording saved"))
+        let files = std.sys.Fs.list(join(folder, "Voice"))?
+        assert files.len() == 1 && probed(join(join(folder, "Voice"), files[0].name), "a:0", "stream=codec_name") == "pcm_s16le"
+    }
+    std.sys.Fs.remove_tree(folder)?
+}
+
 // One after the other, because they share one screen and one mouse.
 test "the tools of the screen do their work" {
-    provide { std.Unsafe } { provide { std.sys.Host, std.tasks.PoolTasks, traylit.vision.VisionSys, traylit.win.WinSys, traylit.win.ScreenSys, traylit.win.NvidiaSys } {
+    provide { std.Unsafe } { provide { std.sys.Host, std.tasks.PoolTasks, traylit.vision.VisionSys, traylit.win.WinSys, traylit.win.ScreenSys, traylit.win.NvidiaSys, traylit.win.ComSys, traylit.win.SoundSys } {
         tries_display()
         tries_screenshot()?
         tries_clicker()
         tries_cover()
+        tries_capture()?
+        tries_clips()?
+        tries_sound()?
     } }
 }

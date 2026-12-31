@@ -615,3 +615,8 @@ pub fn text_mask(text: str, size: i32, bold: bool, room: i32) -> Option<(i32, i3
     let _ = ScreenSys.release_dc(0, screen)
     if out.is_empty() { .None } else { .Some((w, h, out)) }
 }
+
+/// The number that Windows gave this app.
+pub fn own_process() -> u32 needs { ScreenSys } {
+    ScreenSys.current_process()
+}

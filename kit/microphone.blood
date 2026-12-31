@@ -1,0 +1,165 @@
+namespace traylit.kit
+
+// The microphone: how loud it is, the boost its sound card has, and hearing oneself.
+
+priv struct Mic {
+    en: bool = true,
+    open: bool = false,
+    input: str = "",
+    output: str = "",
+    inputs: Vec<(str, str)> = [],
+    outputs: Vec<(str, str)> = [],
+    volume: Option<traylit.win.Volume> = .None,
+    boost: Option<traylit.win.Boost> = .None,
+    wire: Option<Wire> = .None,
+    /// How loud one hears oneself, in percent.
+    loud: i64 = 50,
+    peak: f32 = 0.0,
+    failed: bool = false,
+}
+
+priv fn stop_listening(mut s: Mic) needs { traylit.win.ComSys, traylit.win.SoundSys } {
+    if s.wire is .Some(w) {
+        w.tap.clone().close()
+        w.player.clone().close()
+    }
+    s.wire = .None
+    s.peak = 0.0
+}
+
+priv fn start_listening(mut s: Mic) needs { traylit.win.ComSys, traylit.win.SoundSys } {
+    stop_listening(mut s)
+    s.wire = open_wire(.Microphone(s.input.clone()), s.output)
+    s.failed = s.wire.is_none()
+}
+
+priv fn read_microphone(mut s: Mic) needs { traylit.win.ComSys, traylit.win.SoundSys } {
+    s.volume = traylit.win.device_volume(s.input, true)
+    s.boost = traylit.win.microphone_boost(s.input)
+}
+
+pub fn run_microphone(places: Places) needs { Desk, std.sys.Clock, std.sys.Fs, traylit.win.ComSys, traylit.win.SoundSys } {
+    let notes = load_notes(places, "microphone")
+    let s = Mic { input: notes.lookup("input") ?? "", output: notes.lookup("output") ?? "", loud: whole(notes.lookup("loud") ?? "50", 0, 100) }
+    let shown = 0u64
+    loop {
+        let wait = if s.wire.is_some() { 8_000_000 } else if s.open && !places.still { SECOND } else { 3600 * SECOND }
+        let changed = false
+        match Desk.next(wait) {
+            .Over => break,
+            .Quiet => {}
+            .Order(order) => {
+                changed = true
+                match order.key.clone() {
+                    "open" => {
+                        s.en = order.value == "en"
+                        s.open = true
+                        s.inputs = device_options(s.en, true)
+                        s.outputs = device_options(s.en, false)
+                    }
+                    // Nobody wants to hear oneself without seeing how to end it.
+                    "shut" => {
+                        s.open = false
+                        stop_listening(mut s)
+                    }
+                    "listen" => start_listening(mut s),
+                    "stop" => stop_listening(mut s),
+                    _ => {
+                        hear_microphone(mut s, order.key, order.value)
+                        let kept: Map<str, str> = Map.new()
+                        kept.insert("input", s.input.clone())
+                        kept.insert("output", s.output.clone())
+                        kept.insert("loud", "${s.loud}")
+                        save_notes(places, "microphone", kept)
+                    }
+                }
+            }
+        }
+        if s.wire is .Some(_) && !listen_on(mut s) {
+            stop_listening(mut s)
+            s.failed = true
+            changed = true
+        }
+        let now = std.sys.Clock.now()
+        if s.open && (changed || now - shown >= if s.wire.is_some() { SECOND / 12 } else { SECOND }) {
+            if changed || s.wire.is_none() {
+                read_microphone(mut s)
+            }
+            shown = now
+            show(microphone_rows(s), false)
+            s.peak = 0.0
+        }
+    }
+    stop_listening(mut s)
+}
+
+/// Plays what the microphone has heard since.
+priv fn listen_on(mut s: Mic) -> bool needs { traylit.win.ComSys, traylit.win.SoundSys } {
+    let gain = s.loud.to_f32() / 100.0
+    let .Some(old) = std.mem.replace(mut s.wire, .None) else { return false }
+    let wire = Wire { tap: old.tap.clone(), player: old.player.clone(), waiting: old.waiting.clone(), most: 1920 }
+    let fresh: Vec<f32> = []
+    let good = wire.tap.read(mut fresh)
+    s.peak = std.f32.max(s.peak, loudest(fresh))
+    good = good && send_on(mut wire, pairs_of(mono_of(fresh), gain))
+    s.wire = .Some(wire)
+    good
+}
+
+priv fn hear_microphone(mut s: Mic, key: str, value: str) needs { traylit.win.ComSys, traylit.win.SoundSys } {
+    match key {
+        "input" => {
+            s.input = value.clone()
+            if s.wire.is_some() {
+                start_listening(mut s)
+            }
+        }
+        "output" => {
+            s.output = value.clone()
+            if s.wire.is_some() {
+                start_listening(mut s)
+            }
+        }
+        "loud" => s.loud = whole(value, 0, 100),
+        "level" => if s.volume is .Some(v) {
+            let _ = traylit.win.set_device_volume(s.input, true, traylit.win.Volume { level: whole(value, 0, 100), muted: v.muted })
+        },
+        "mute" => if s.volume is .Some(v) {
+            let _ = traylit.win.set_device_volume(s.input, true, traylit.win.Volume { level: v.level, muted: !v.muted })
+        },
+        "boost" => if s.boost is .Some(b) {
+            // Only what the sound card knows: a step after the least.
+            let steps = std.f64.round((whole(value, 0, 100).to_f64() - b.least.to_f64()) / b.step.to_f64())
+            let _ = traylit.win.set_microphone_boost(s.input, std.f64.clamp(b.least.to_f64() + steps * b.step.to_f64(), b.least.to_f64(), b.most.to_f64()).to_f32())
+        },
+        _ => {}
+    }
+}
+
+priv fn microphone_rows(s: Mic) -> Vec<Row> {
+    let en = s.en
+    let rows: Vec<Row> = [.Choice { key: "input", label: tr(en, "Mikrofon", "Microphone"), options: s.inputs.clone(), value: s.input.clone() }]
+    let .Some(volume) = s.volume else {
+        rows.push(say(tr(en, "Mikrofon nenalezen.", "No microphone detected."), .Muted))
+        return rows
+    }
+    rows.push(number("level", tr(en, "Hlasitost %", "Volume %"), volume.level, 0, 100))
+    if s.boost is .Some(b) {
+        rows.push(number("boost", tr(en, "Zesílení zvukové karty (dB)", "Boost of the sound card (dB)"), b.now.to_i64(), b.least.to_i64(), b.most.to_i64()))
+    } else {
+        rows.push(say(tr(en, "Tahle zvuková karta nemá vlastní zesílení mikrofonu.", "This sound card has no microphone boost of its own."), .Muted))
+    }
+    rows.push(.Presses([Press { key: "mute", label: if volume.muted { tr(en, "Zapnout mikrofon", "Unmute") } else { tr(en, "Ztlumit mikrofon", "Mute") }, main: volume.muted }]))
+    rows.push(.Choice { key: "output", label: tr(en, "Poslouchat na", "Listen on"), options: s.outputs.clone(), value: s.output.clone() })
+    rows.push(number("loud", tr(en, "Hlasitost odposlechu %", "Listening volume %"), s.loud, 0, 100))
+    if s.wire.is_some() {
+        rows.push(.Item { title: tr(en, "Slyšíš se", "You hear yourself"), detail: "", share: level_share(s.peak), presses: [press("stop", tr(en, "Zastavit", "Stop"))] })
+    } else {
+        rows.push(.Presses([main_press("listen", tr(en, "Poslechnout se", "Hear yourself"), true)]))
+    }
+    if s.failed {
+        rows.push(say(tr(en, "Odposlech se nepovedl. Zkus jiné zařízení.", "Listening failed. Try another device."), .Bad))
+    }
+    rows.push(say(tr(en, "Použij sluchátka, jinak se zvuk bude vracet zpátky do mikrofonu.", "Use headphones, or the sound comes back into the microphone."), .Muted))
+    rows
+}

@@ -1,0 +1,545 @@
+namespace traylit.kit
+
+// Recording the screen. ffmpeg takes the picture from Windows and writes the file; the sound comes from
+// this app, through a pipe, so that no driver for recording what the computer plays is needed.
+
+@derive(std.Json, Eq)
+priv struct Reel {
+    /// A monitor by its name, `area` for `spot`, or `""` for the main monitor.
+    source: str = "",
+    spot: Vec<i64> = [],
+    fps: i64 = 60,
+    /// The height of the picture, 0 for that of the screen.
+    height: i64 = 0,
+    megabits: i64 = 16,
+    cursor: bool = true,
+    system: bool = true,
+    mic: bool = false,
+    output_device: str = "",
+    mic_device: str = "",
+    system_volume: i64 = 100,
+    mic_volume: i64 = 100,
+    /// The seconds that a clip holds, and the seconds before a recording begins.
+    seconds: i64 = 30,
+    delay: i64 = 0,
+    hide: bool = false,
+    key: bool = false,
+}
+
+priv fn sound_reel(r: Reel) -> Reel {
+    let out = r.clone()
+    out.fps = within(r.fps, 5, 144)
+    out.height = within(r.height, 0, 4320)
+    out.megabits = within(r.megabits, 1, 100)
+    out.system_volume = within(r.system_volume, 0, 200)
+    out.mic_volume = within(r.mic_volume, 0, 200)
+    out.seconds = within(r.seconds, 10, 300)
+    out.delay = within(r.delay, 0, 10)
+    if out.spot.len() != 4 {
+        out.spot = []
+    }
+    out
+}
+
+/// What is recorded, with sides that a video can have.
+priv fn reel_area(r: Reel) -> traylit.win.Area needs { traylit.win.ScreenSys } {
+    let list = traylit.win.monitors()
+    let area = if r.source == "area" && r.spot.len() == 4 {
+        traylit.win.Area { x: r.spot[0].to_i32(), y: r.spot[1].to_i32(), w: r.spot[2].to_i32(), h: r.spot[3].to_i32() }
+    } else {
+        let at = list.find_index({ m => m.name == r.source }) ?? list.find_index({ m => m.main }) ?? 0
+        if at < list.len() { list[at].area } else { traylit.win.desktop() }
+    }
+    // An area can lie partly on a monitor that is gone.
+    let all = traylit.win.desktop()
+    let (x, y) = (std.num.max(area.x, all.x), std.num.max(area.y, all.y))
+    let (w, h) = (std.num.min(area.x + area.w, all.x + all.w) - x, std.num.min(area.y + area.h, all.y + all.h) - y)
+    traylit.win.Area { x, y, w: std.num.max(w, 0) / 2 * 2, h: std.num.max(h, 0) / 2 * 2 }
+}
+
+/// What ffmpeg is told. `quick` takes the picture on the graphics card, which only works for the first
+/// monitor and needs its corner in `area` to be that of the monitor.
+priv fn reel_args(r: Reel, area: traylit.win.Area, encoder: str, quick: bool, folder: str, path: str) -> Vec<str> {
+    let size = "${area.w}x${area.h}"
+    let args: Vec<str> = ["-hide_banner", "-loglevel", "info", "-nostats", "-y", "-thread_queue_size", "64"]
+    if quick {
+        args.append_move(["-f", "lavfi", "-i", "ddagrab=framerate=${r.fps}:draw_mouse=${if r.cursor { "1" } else { "0" }}:offset_x=${area.x}:offset_y=${area.y}:video_size=$size,hwdownload,format=bgra"])
+    } else {
+        args.append_move(["-f", "gdigrab", "-framerate", "${r.fps}", "-draw_mouse", if r.cursor { "1" } else { "0" }, "-offset_x", "${area.x}", "-offset_y", "${area.y}", "-video_size", size, "-i", "desktop"])
+    }
+    let sound = r.system || r.mic
+    if sound {
+        args.append_move(["-thread_queue_size", "1024", "-f", "f32le", "-ar", "48000", "-ac", "2", "-i", "pipe:0", "-map", "0:v", "-map", "1:a", "-c:a", "aac", "-b:a", "192k"])
+    }
+    let scale = if r.height > 0 && r.height < area.h.to_i64() { "scale=-2:${r.height / 2 * 2}," } else { "" }
+    args.append_move(["-vf", "${scale}format=${if encoder == "libx264" { "yuv420p" } else { "nv12" }}", "-c:v", encoder.clone()])
+    if encoder == "libx264" {
+        args.append_move(["-preset", "veryfast"])
+    }
+    args.append_move(["-b:v", "${r.megabits}M", "-maxrate", "${r.megabits * 3 / 2}M", "-bufsize", "${r.megabits * 2}M"])
+    if folder.is_empty() {
+        args.append_move(["-g", "${r.fps * 2}"])
+        if sound {
+            args.push("-shortest")
+        }
+        args.append_move(["-f", "matroska", path.clone()])
+    } else {
+        // Pieces of a second, of which only the last ones are kept. Every one begins with a whole picture.
+        args.append_move(["-force_key_frames", "expr:gte(t,n_forced)", "-g", "${r.fps}", "-f", "segment", "-segment_time", "1", "-segment_format", "mpegts"])
+        args.append_move(["-segment_wrap", "${r.seconds + 8}", "-segment_list", join(folder, "list.csv"), "-segment_list_type", "csv", "-segment_list_size", "${r.seconds + 4}", join(folder, "piece%03d.ts")])
+    }
+    args
+}
+
+/// The names of the last `count` pieces in the list that ffmpeg keeps.
+priv fn last_pieces(list: str, count: u64) -> Vec<str> {
+    let names: Vec<str> = []
+    for line in std.text.lines(list) {
+        let name = std.text.split(line, ",")[0].clone()
+        // A line that is only half written yet does not count.
+        if name.starts_with("piece") && name.ends_with(".ts") && std.text.split(line, ",").len() == 3 {
+            names.push(name)
+        }
+    }
+    if names.len() <= count { names } else { names[names.len() - count..].to_vec() }
+}
+
+/// Runs ffmpeg to its end. What it said, or none if it failed.
+priv fn run_ffmpeg(places: Places, args: Vec<str>) -> Option<str> needs { std.sys.Fs, std.sys.Process } {
+    let command = std.sys.command(traylit.engine.find_tool(places.programs.tools_dir, "ffmpeg.exe"))
+    command.args = args.clone()
+    let done = (try std.sys.run_batch([command], 1)).ok() ?? []
+    if done.len() == 1 && done[0].status is .Code { code } && code == 0 { .Some(done[0].stderr.clone()) } else { .None }
+}
+
+/// The first encoder that works here: one of the graphics card, or else the processor.
+priv fn pick_encoder(places: Places) -> str needs { std.sys.Fs, std.sys.Process } {
+    for name in ["h264_nvenc", "h264_amf", "h264_qsv"] {
+        let args: Vec<str> = ["-hide_banner", "-loglevel", "error", "-f", "lavfi", "-i", "color=black:s=640x360:r=30", "-frames:v", "5", "-vf", "format=nv12", "-c:v", name.clone(), "-f", "null", "-"]
+        if run_ffmpeg(places, args).is_some() {
+            return name.clone()
+        }
+    }
+    "libx264"
+}
+
+@derive(Copy, Eq)
+priv enum ReelFault {
+    /// There is no ffmpeg.
+    Program,
+    /// It ended by itself.
+    Stopped,
+    Folder,
+    Empty,
+}
+
+priv struct Camera {
+    en: bool = true,
+    /// `capture` or `clipping`.
+    clips: bool = false,
+    reel: Reel = Reel {},
+    encoder: str = "",
+    monitors: Vec<traylit.win.Monitor> = [],
+    inputs: Vec<(str, str)> = [],
+    outputs: Vec<(str, str)> = [],
+    running: bool = false,
+    since: u64 = 0,
+    seconds: u64 = 0,
+    peak: f32 = 0.0,
+    lost: bool = false,
+    path: str = "",
+    fault: Option<ReelFault> = .None,
+    over: bool = false,
+}
+
+priv fn reel_tool(s: Camera) -> str {
+    if s.clips { "clipping" } else { "capture" }
+}
+
+priv fn save_reel(s: Camera, places: Places) needs { std.sys.Fs } {
+    let notes: Map<str, str> = Map.new()
+    notes.insert("reel", std.json.encode(s.reel))
+    save_notes(places, reel_tool(s), notes)
+}
+
+priv const REEL_KEY: u32 = 31
+
+/// How ffmpeg's part of the work ended.
+@derive(Copy, Eq)
+priv enum Rolled {
+    Stopped,
+    /// It never began, so another way can be tried.
+    NoStart,
+    Broke,
+    Missing,
+}
+
+/// Records until it is stopped, into `path`, or in pieces into `folder`.
+priv fn roll(mut s: Camera, places: Places, area: traylit.win.Area, quick: bool, folder: str, path: str) -> Rolled needs { Desk, std.sys.Clock, std.sys.Fs, std.sys.Process, traylit.win.ComSys, traylit.win.ScreenSys, traylit.win.SoundSys } {
+    let command = std.sys.command(traylit.engine.find_tool(places.programs.tools_dir, "ffmpeg.exe"))
+    command.args = reel_args(s.reel, area, s.encoder, quick, folder, path)
+    let options = std.sys.SpawnOptions { stdin: .Pipe, stdout: .Null, stderr: .Capture, own_group: true, reset_sigpipe: true }
+    let started = try std.sys.spawn_io(command, options)
+    let ended: Rolled = .Missing
+    if move started is .Ok(child) {
+        let sound = s.reel.system || s.reel.mic
+        let feed = start_feed(if s.reel.system { .Some(s.reel.output_device.clone()) } else { .None }, if s.reel.mic { .Some(s.reel.mic_device.clone()) } else { .None }, s.reel.system_volume.to_f32() / 100.0, s.reel.mic_volume.to_f32() / 100.0)
+        let frame: Option<traylit.win.Overlay> = if s.reel.source == "area" { traylit.win.open_frame() } else { .None }
+        if frame is .Some(o) {
+            o.keep_out()
+            o.surround(area)
+        }
+        let log = ""
+        let going = false
+        let bytes = std.bytes.Bytes.new()
+        let begun = std.sys.Clock.now()
+        ended = .Broke
+        loop {
+            bytes.clear()
+            // Nothing new there is the usual case.
+            let _ = try child.read_stderr_within(mut bytes, 1_000_000)
+            log.push(std.text.from_utf8_lossy(bytes.view_of()))
+            if !going && log.contains("Input #0") {
+                going = true
+                restart_feed(mut feed)
+                s.since = std.sys.Clock.now()
+                s.running = true
+            }
+            if log.len() > 20_000 {
+                log = std.text.from_utf8_lossy(std.bytes.of_str(log)[log.len() - 4000..])
+            }
+            if (try child.try_wait()).ok() is .Some(exit) && exit.is_some() {
+                ended = if going { .Broke } else { .NoStart }
+                break
+            }
+            if !going && std.sys.Clock.now() - begun > 20 * SECOND {
+                ended = .NoStart
+                break
+            }
+            if going && sound {
+                let samples = next_sound(mut feed)
+                if !samples.is_empty() && (try child.write_all(sound_bytes(samples).view_of())).is_err() {
+                    break
+                }
+                s.lost = feed.lost
+            }
+            let seconds = if going { (std.sys.Clock.now() - s.since) / SECOND } else { 0 }
+            if seconds != s.seconds {
+                s.seconds = seconds
+                s.peak = std.mem.replace(mut feed.peak, 0.0)
+                show(camera_rows(s), true)
+            }
+            let pressed = traylit.win.pump().contains(REEL_KEY)
+            let stop = false
+            match Desk.next(8_000_000) {
+                .Over => {
+                    s.over = true
+                    stop = true
+                }
+                .Quiet => {}
+                .Order(order) => match order.key.clone() {
+                    "stop" => stop = true,
+                    "open" => {
+                        s.en = order.value == "en"
+                        show(camera_rows(s), true)
+                    }
+                    "clip" => pressed = s.clips,
+                    "reveal" => Desk.send(.Reveal(s.path.clone())),
+                    _ => {}
+                },
+            }
+            if pressed && s.clips && going {
+                save_clip(mut s, places, folder)
+                Desk.send(.Tell(if s.fault.is_none() { tr(s.en, "Klip uložen", "Clip saved") } else { tr(s.en, "Klip se nepovedl", "The clip failed") }))
+                show(camera_rows(s), true)
+            }
+            if stop || pressed && !s.clips {
+                ended = .Stopped
+                break
+            }
+        }
+        if ended == .Stopped && going {
+            // The end of the sound is that of the file; without sound ffmpeg is asked by its own key.
+            if !sound {
+                let _ = try child.write_all(std.bytes.of_str("q"))
+            }
+            child.close_stdin()
+            for _ in 0u64..150 {
+                bytes.clear()
+                let _ = try child.read_stderr_within(mut bytes, 1_000_000)
+                if (try child.wait_within(100_000_000)).ok() is .Some(exit) && exit.is_some() {
+                    break
+                }
+            }
+        }
+        child.abort()
+        end_feed(move feed)
+        if move frame is .Some(o) {
+            o.close()
+        }
+    }
+    s.running = false
+    s.seconds = 0
+    ended
+}
+
+/// Joins the last pieces to a file.
+priv fn save_clip(mut s: Camera, places: Places, folder: str) needs { Desk, std.sys.Clock, std.sys.Fs, std.sys.Process } {
+    s.fault = .Some(.Empty)
+    // What happened just now is in a piece that is not closed yet; it takes a second at most.
+    let before = (try std.sys.Fs.read_text(join(folder, "list.csv"))).ok() ?? ""
+    let list = before.clone()
+    for _ in 0u64..15 {
+        std.sys.Clock.sleep(std.time.millis(100))
+        list = (try std.sys.Fs.read_text(join(folder, "list.csv"))).ok() ?? ""
+        if list != before && !list.is_empty() {
+            break
+        }
+    }
+    let names = last_pieces(list, s.reel.seconds.to_u64() + 1)
+    if names.is_empty() {
+        return
+    }
+    let text = ""
+    for name in names {
+        text.push("file '$name'\n")
+    }
+    let path = new_result(places, "Clips", tr(s.en, "Klip", "Clip"), "mp4")
+    if path.is_empty() || (try std.sys.write_text(join(folder, "clip.txt"), text)).is_err() {
+        s.fault = .Some(.Folder)
+        return
+    }
+    if run_ffmpeg(places, ["-hide_banner", "-loglevel", "error", "-f", "concat", "-safe", "0", "-i", join(folder, "clip.txt"), "-c", "copy", "-movflags", "+faststart", path.clone()]).is_some() {
+        s.path = path
+        s.fault = .None
+    }
+}
+
+/// Starts a recording or the memory for clips, and stays with it until it ends.
+priv fn film(mut s: Camera, places: Places) needs { Desk, std.sys.Clock, std.sys.Fs, std.sys.Process, traylit.win.ComSys, traylit.win.ScreenSys, traylit.win.SoundSys } {
+    s.fault = .None
+    s.lost = false
+    if s.encoder.is_empty() {
+        show([say(tr(s.en, "Zjišťuji, co umí grafická karta…", "Finding out what the graphics card can do…"), .Muted)], true)
+        s.encoder = pick_encoder(places)
+    }
+    let area = reel_area(s.reel)
+    if area.w < 16 || area.h < 16 {
+        s.fault = .Some(.Empty)
+        return
+    }
+    let (_, random) = std.sys.Fs.temp_seed("clip")
+    let folder = if s.clips { join(places.programs.temp, "traylit-clips-$random") } else { "" }
+    // A file that can be read even if the computer loses its power, until it becomes a usual one.
+    let path = if s.clips { "" } else { new_result(places, "Recordings", tr(s.en, "Záznam", "Recording"), "mkv") }
+    if s.clips && (try std.sys.Fs.make_dir_all(folder)).is_err() || !s.clips && path.is_empty() {
+        s.fault = .Some(.Folder)
+        return
+    }
+    if s.reel.hide {
+        Desk.send(.Window(false))
+    }
+    if s.reel.delay > 0 && !s.clips {
+        std.sys.Clock.sleep(std.time.millis(s.reel.delay * 1000))
+    }
+    // The quick way needs to know which output of the card is meant, which is sure only for one monitor.
+    let quick = traylit.win.monitors().len() == 1 && area.x >= 0 && area.y >= 0
+    let ended = roll(mut s, places, area, quick, folder, path)
+    if ended == .NoStart && quick {
+        ended = roll(mut s, places, area, false, folder, path)
+    }
+    if ended == .NoStart && s.encoder != "libx264" {
+        s.encoder = "libx264"
+        ended = roll(mut s, places, area, false, folder, path)
+    }
+    if s.clips {
+        // Only what this made itself is in there.
+        let _ = try std.sys.Fs.remove_tree(folder)
+    } else {
+        finish_film(mut s, places, path)
+    }
+    if ended != .Stopped {
+        s.fault = .Some(if ended == .Missing { .Program } else { .Stopped })
+    }
+    if s.reel.hide {
+        Desk.send(.Window(true))
+    }
+}
+
+/// Makes the usual kind of file of a recording. What cannot be made into one stays as it is.
+priv fn finish_film(mut s: Camera, places: Places, path: str) needs { std.sys.Fs, std.sys.Process } {
+    let size = if (try std.sys.Fs.stat(path)).ok() is .Some(info) { info.len } else { 0 }
+    if size == 0 {
+        let _ = try std.sys.Fs.remove(path)
+        return
+    }
+    let mp4 = "${path[..path.len() - 3]}mp4"
+    if run_ffmpeg(places, ["-hide_banner", "-loglevel", "error", "-i", path.clone(), "-c", "copy", "-movflags", "+faststart", mp4.clone()]).is_some() {
+        let _ = try std.sys.Fs.remove(path)
+        s.path = mp4
+    } else {
+        let _ = try std.sys.Fs.remove(mp4)
+        s.path = path.clone()
+    }
+}
+
+pub fn run_capture(places: Places, clips: bool) needs { Desk, std.sys.Clock, std.sys.Fs, std.sys.Process, traylit.win.ComSys, traylit.win.ScreenSys, traylit.win.SoundSys } {
+    let s = Camera { clips }
+    s.reel = sound_reel(noted<Reel>(load_notes(places, reel_tool(s)), "reel") ?? Reel { fps: 60, megabits: if clips { 12 } else { 16 }, height: if clips { 1080 } else { 0 } })
+    // Ctrl + Alt with F9 for a recording, and with F8 for a clip.
+    let code: u32 = if clips { 0x77 } else { 0x78 }
+    let taken = s.reel.key && !places.still && traylit.win.take_hotkey(REEL_KEY, 3, code)
+    loop {
+        let start = false
+        match Desk.next(if taken { 60_000_000 } else { 3600 * SECOND }) {
+            .Over => return,
+            .Quiet => start = taken && traylit.win.pump().contains(REEL_KEY),
+            .Order(order) => match order.key.clone() {
+                "open" => {
+                    s.en = order.value == "en"
+                    s.monitors = traylit.win.monitors()
+                    s.inputs = device_options(s.en, true)
+                    s.outputs = device_options(s.en, false)
+                }
+                "shut" | "stop" | "clip" => continue,
+                "start" => start = true,
+                "reveal" => Desk.send(.Reveal(s.path.clone())),
+                "key" => {
+                    if taken {
+                        traylit.win.drop_hotkey(REEL_KEY)
+                    }
+                    s.reel.key = order.value == "on"
+                    taken = s.reel.key && traylit.win.take_hotkey(REEL_KEY, 3, code)
+                    s.reel.key = taken
+                    save_reel(s, places)
+                }
+                "area" => {
+                    step_aside(0)
+                    if pick_area(s.en) is .Some(one) && one.color.is_none() {
+                        s.reel.source = "area"
+                        s.reel.spot = [one.area.x.to_i64(), one.area.y.to_i64(), one.area.w.to_i64(), one.area.h.to_i64()]
+                        save_reel(s, places)
+                    }
+                    Desk.send(.Window(true))
+                }
+                _ => {
+                    change_reel(mut s.reel, order.key, order.value)
+                    save_reel(s, places)
+                }
+            },
+        }
+        if start {
+            // The memory for clips always has its key while it runs.
+            let own = !taken && traylit.win.take_hotkey(REEL_KEY, 3, code)
+            film(mut s, places)
+            if own {
+                traylit.win.drop_hotkey(REEL_KEY)
+            }
+            if s.over {
+                return
+            }
+            if !clips && !s.path.is_empty() && s.fault.is_none() {
+                Desk.send(.Tell(tr(s.en, "Záznam uložen", "Recording saved")))
+            }
+        }
+        show(camera_rows(s), false)
+    }
+}
+
+priv fn change_reel(mut r: Reel, key: str, value: str) {
+    match key {
+        "source" => r.source = value.clone(),
+        "fps" => r.fps = whole(value, 5, 144),
+        "height" => r.height = whole(value, 0, 4320),
+        "megabits" => r.megabits = whole(value, 1, 100),
+        "cursor" => r.cursor = value == "on",
+        "system" => r.system = value == "on",
+        "mic" => r.mic = value == "on",
+        "output" => r.output_device = value.clone(),
+        "input" => r.mic_device = value.clone(),
+        "loud" => r.system_volume = whole(value, 0, 200),
+        "voice" => r.mic_volume = whole(value, 0, 200),
+        "seconds" => r.seconds = whole(value, 10, 300),
+        "delay" => r.delay = whole(value, 0, 10),
+        "hide" => r.hide = value == "on",
+        _ => {}
+    }
+}
+
+priv fn clock_words(seconds: u64) -> str {
+    let out = "${seconds / 60}:"
+    out.push_u64_pad_start(seconds % 60, 2, std.text.Char('0'))
+    out
+}
+
+priv fn camera_rows(s: Camera) -> Vec<Row> {
+    let en = s.en
+    let r = s.reel.clone()
+    let rows: Vec<Row> = []
+    let keys = if s.clips { "Ctrl + Alt + F8" } else { "Ctrl + Alt + F9" }
+    if s.running {
+        rows.push(.Facts([(if s.clips { tr(en, "V paměti", "In memory") } else { tr(en, "Nahrává se", "Recording") }, clock_words(if s.clips { std.num.min(s.seconds, r.seconds.to_u64()) } else { s.seconds }), "")]))
+        if r.system || r.mic {
+            rows.push(.Item { title: tr(en, "Zvuk", "Sound"), detail: "", share: level_share(s.peak), presses: [] })
+        }
+        if s.clips {
+            rows.push(.Presses([main_press("clip", tr(en, "Uložit klip", "Save clip"), true), press("stop", tr(en, "Vypnout", "Turn off"))]))
+        } else {
+            rows.push(.Presses([main_press("stop", tr(en, "Zastavit", "Stop"), true)]))
+        }
+        rows.push(say(if s.clips { tr(en, "$keys uloží klip odkudkoli.", "$keys saves a clip from anywhere.") } else { tr(en, "$keys zastaví nahrávání odkudkoli.", "$keys stops the recording from anywhere.") }, .Muted))
+    } else {
+        rows.push(.Presses([main_press("start", if s.clips { tr(en, "Zapnout paměť", "Turn on") } else { tr(en, "Nahrávat", "Record") }, true)]))
+    }
+    if s.lost {
+        rows.push(say(tr(en, "Některé zvukové zařízení není dostupné. Záznam jede bez něj.", "A sound device is not available. The recording goes on without it."), .Bad))
+    }
+    if s.fault is .Some(fault) {
+        rows.push(say(match fault {
+            .Program => tr(en, "Nahrávání potřebuje ffmpeg.", "Recording needs ffmpeg."),
+            .Stopped => tr(en, "Nahrávání se nečekaně zastavilo.", "The recording stopped unexpectedly."),
+            .Folder => tr(en, "Do složky pro výsledky nejde zapisovat.", "Cannot write to the folder for results."),
+            .Empty => if s.clips { tr(en, "V paměti zatím nic není.", "There is nothing in memory yet.") } else { tr(en, "Tahle část obrazovky tu není.", "This part of the screen is not there.") },
+        }, .Bad))
+    }
+    if !s.path.is_empty() {
+        rows.push(.Item { title: "${std.path.file_name_view_in(std.path.host_flavor(), s.path) ?? ""}", detail: "", share: -1.0, presses: [press("reveal", tr(en, "Ukázat ve složce", "Show in folder"))] })
+    }
+    if s.running {
+        return rows
+    }
+    let sources: Vec<(str, str)> = [(m.name.clone(), "${std.text.replace(m.name, r"\\.\DISPLAY", "Monitor ")} · ${m.area.w}×${m.area.h}") for m in s.monitors]
+    let main = s.monitors.find_index({ m => m.main }) ?? 0
+    let source = if r.source.is_empty() && main < s.monitors.len() { s.monitors[main].name.clone() } else { r.source.clone() }
+    if r.spot.len() == 4 {
+        sources.push(("area", "${tr(en, "Oblast", "Area")} · ${r.spot[2]}×${r.spot[3]}"))
+    }
+    rows.push(.Choice { key: "source", label: tr(en, "Obraz", "Picture"), options: sources, value: source })
+    rows.push(.Presses([press("area", tr(en, "Vybrat oblast nebo okno", "Choose an area or a window"))]))
+    if s.clips {
+        rows.push(number("seconds", tr(en, "Délka klipu (s)", "Length of a clip (s)"), r.seconds, 10, 300))
+    }
+    rows.push(.Choice { key: "height", label: tr(en, "Rozlišení", "Resolution"), options: [("0", tr(en, "Jako obrazovka", "As the screen")), ("1440", "1440p"), ("1080", "1080p"), ("720", "720p")], value: "${r.height}" })
+    rows.push(.Choice { key: "fps", label: tr(en, "Snímky za sekundu", "Frames per second"), options: [("30", "30"), ("60", "60"), ("120", "120")], value: "${r.fps}" })
+    rows.push(number("megabits", tr(en, "Kvalita (Mbit/s)", "Quality (Mbit/s)"), r.megabits, 1, 100))
+    rows.push(.Switch { key: "cursor", label: tr(en, "Nahrávat kurzor", "Record the cursor"), on: r.cursor })
+    rows.push(.Switch { key: "system", label: tr(en, "Zvuk počítače", "Sound of the computer"), on: r.system })
+    if r.system {
+        rows.push(.Choice { key: "output", label: tr(en, "Výstup", "Output"), options: s.outputs.clone(), value: r.output_device.clone() })
+        rows.push(number("loud", tr(en, "Hlasitost počítače %", "Volume of the computer %"), r.system_volume, 0, 200))
+    }
+    rows.push(.Switch { key: "mic", label: tr(en, "Mikrofon", "Microphone"), on: r.mic })
+    if r.mic {
+        rows.push(.Choice { key: "input", label: tr(en, "Vstup", "Input"), options: s.inputs.clone(), value: r.mic_device.clone() })
+        rows.push(number("voice", tr(en, "Hlasitost mikrofonu %", "Volume of the microphone %"), r.mic_volume, 0, 200))
+    }
+    if !s.clips {
+        rows.push(number("delay", tr(en, "Odpočet (s)", "Delay (s)"), r.delay, 0, 10))
+    }
+    rows.push(.Switch { key: "hide", label: tr(en, "Při nahrávání schovat Traylit", "Hide Traylit while recording"), on: r.hide })
+    rows.push(.Switch { key: "key", label: if s.clips { tr(en, "Zapínat zkratkou $keys", "Turn on with $keys") } else { tr(en, "Spouštět zkratkou $keys", "Start with $keys") }, on: r.key })
+    if !s.encoder.is_empty() {
+        rows.push(say(if s.encoder == "libx264" { tr(en, "Video počítá procesor.", "The processor encodes the video.") } else { tr(en, "Video počítá grafická karta.", "The graphics card encodes the video.") }, .Muted))
+    }
+    rows
+}

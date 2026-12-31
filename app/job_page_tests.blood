@@ -116,7 +116,7 @@ test "a drop where there is no file tool does nothing" {
         drop_on(mut rig, [SONG])
         assert page_is(rig, .Tools) && taken(mut rig).is_empty()
         assert rig.app.state.notice.is_none()
-        for id in ["uuid", "capture"] {
+        for id in ["uuid", "count"] {
             open_page(mut rig, id)
             let _ = taken(mut rig)
             drop_on(mut rig, [SONG])
@@ -897,7 +897,8 @@ test "the limits of a number and the kind of a tool come from the catalogue" {
         // A file tool that is not ported gets no page of one, and a ported one of another kind none.
         let capture = index_of(rig, "capture")
         rig.app.state.tools[capture].kind = "file"
-        open_page(mut rig, "capture")
+        rig.app.state.tools[capture].id = "later"
+        open_page(mut rig, "later")
         assert shows(rig, "Coming in a later version") && !has_button(rig, "Select or drop a file")
         rig.app.state.tools[volume].kind = "studio"
         open_page(mut rig, "volume")

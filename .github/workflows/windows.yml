@@ -29,6 +29,12 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/toolchain
+      # A sound card made of software, whose output is heard by its input. Without it the tests of the
+      # sound only check that nothing is there.
+      - name: Sound card
+        if: matrix.part == 'win' || matrix.part == 'kit'
+        continue-on-error: true
+        uses: LABSN/sound-ci-helpers@19599c3a177e6420c061a473b5aa63d1bc73c925 # v1.0.6
       - name: Test ${{ matrix.part }}
         shell: cmd
         env:

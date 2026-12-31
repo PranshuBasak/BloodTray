@@ -1,0 +1,384 @@
+namespace traylit.kit
+
+// Recording a voice over: the microphone is tuned to a voice, then ffmpeg writes a WAV file with the
+// rumble cut off, the noise taken out and loud and quiet words brought together.
+
+@derive(std.Json, Eq)
+priv struct Speech {
+    mic: str = "",
+    /// In decibels.
+    gain: f64 = 0.0,
+    denoise: bool = true,
+    low_cut: bool = true,
+    leveler: bool = true,
+}
+
+/// What was measured while somebody spoke.
+priv struct Tuning {
+    until: u64,
+    blocks: Vec<f32> = [],
+    peak: f32 = 0.0,
+}
+
+@derive(Eq)
+priv struct Tuned {
+    gain: f64,
+    denoise: bool,
+    voice: f64,
+    noise: f64,
+}
+
+@derive(Copy, Eq)
+priv enum SpeechFault {
+    Microphone,
+    Program,
+    Folder,
+    /// The voice was not clear enough to tune by.
+    Quiet,
+}
+
+priv struct Studio {
+    en: bool = true,
+    open: bool = false,
+    set: Speech = Speech {},
+    inputs: Vec<(str, str)> = [],
+    tap: Option<traylit.win.Tap> = .None,
+    /// Of the block that is not full yet, and what the filter of the low tones remembers.
+    rest: Vec<f32> = [],
+    last_in: f32 = 0.0,
+    last_out: f32 = 0.0,
+    peak: f32 = 0.0,
+    clipped: u64 = 0,
+    tuning: Option<Tuning> = .None,
+    tuned: Option<Tuned> = .None,
+    fault: Option<SpeechFault> = .None,
+    samples: u64 = 0,
+    recording: bool = false,
+    path: str = "",
+}
+
+/// Takes what is under 80 Hz out of the samples.
+priv fn cut_low(mut s: Studio, samples: Vec<f32>) -> Vec<f32> {
+    let a: f32 = 0.9896365
+    let out: Vec<f32> = []
+    for x in samples {
+        let y = a * (s.last_out + x - s.last_in)
+        s.last_in = x
+        s.last_out = y
+        out.push(y)
+    }
+    out
+}
+
+/// The loudness of blocks of a hundredth of a second.
+priv fn block_levels(samples: Vec<f32>) -> Vec<f32> {
+    let out: Vec<f32> = []
+    for i in 0..samples.len() / 480 {
+        let sum: f32 = 0.0
+        for at in i * 480..i * 480 + 480 {
+            sum += samples[at] * samples[at]
+        }
+        out.push(std.f32.sqrt(sum / 480.0))
+    }
+    out
+}
+
+/// A gain with which speech is around −20 dB and its peaks stay under −3 dB. None if there was no
+/// clear voice.
+priv fn tuned_by(blocks: Vec<f32>, peak: f32) -> Option<Tuned> {
+    if blocks.len() < 50 {
+        return .None
+    }
+    let levels = [decibels(x) for x in blocks]
+    levels.sort_by_key { x => (x * 1000.0).to_i64() }
+    let (noise, voice) = (levels[levels.len() / 10], levels[levels.len() * 9 / 10])
+    if voice - noise < 10.0 {
+        return .None
+    }
+    let gain = std.f64.round(std.f64.clamp(std.f64.min(-20.0 - voice, -3.0 - decibels(peak)), -20.0, 30.0) * 2.0) / 2.0
+    .Some(Tuned { gain, denoise: noise + gain > -60.0, voice, noise })
+}
+
+priv fn speech_filter(s: Speech) -> str {
+    let parts: Vec<str> = []
+    if s.low_cut {
+        parts.push("highpass=f=80")
+    }
+    let gain = ""
+    gain.push_f64(std.f64.clamp(s.gain, -20.0, 30.0), 1)
+    parts.push("volume=${gain}dB")
+    if s.denoise {
+        parts.push("afftdn=nr=18:nf=-45:tn=1")
+    }
+    if s.leveler {
+        parts.push("acompressor=threshold=-24dB:ratio=3:attack=5:release=120:makeup=6dB")
+    }
+    parts.push("alimiter=limit=0.97:level=0")
+    let out = ""
+    for i in 0..parts.len() {
+        out.push(if i > 0 { "," } else { "" })
+        out.push(parts[i])
+    }
+    out
+}
+
+priv fn speech_args(s: Speech, path: str) -> Vec<str> {
+    ["-hide_banner", "-loglevel", "error", "-y", "-f", "f32le", "-ar", "48000", "-ac", "1", "-i", "pipe:0", "-af", speech_filter(s), "-c:a", "pcm_s16le", "-ar", "48000", path.clone()]
+}
+
+priv fn save_speech(s: Studio, places: Places) needs { std.sys.Fs } {
+    let notes: Map<str, str> = Map.new()
+    notes.insert("speech", std.json.encode(s.set))
+    save_notes(places, "narration", notes)
+}
+
+priv fn close_studio(mut s: Studio) needs { traylit.win.ComSys, traylit.win.SoundSys } {
+    if s.tap is .Some(tap) {
+        tap.clone().close()
+    }
+    s.tap = .None
+    s.tuning = .None
+    s.rest = []
+}
+
+priv fn open_studio(mut s: Studio) needs { traylit.win.ComSys, traylit.win.SoundSys } {
+    if s.tap.is_none() {
+        s.tap = traylit.win.open_tap(.Microphone(s.set.mic.clone()))
+        s.fault = if s.tap.is_none() { .Some(.Microphone) } else { .None }
+    }
+}
+
+/// What the microphone has heard since, as one channel.
+priv fn hear_voice(mut s: Studio) -> Vec<f32> needs { std.sys.Clock, traylit.win.ComSys, traylit.win.SoundSys } {
+    let fresh: Vec<f32> = []
+    if s.tap is .Some(tap) && !tap.read(mut fresh) {
+        close_studio(mut s)
+        s.fault = .Some(.Microphone)
+        return []
+    }
+    let mono = mono_of(fresh)
+    let cut = if s.set.low_cut || s.tuning.is_some() { cut_low(mut s, mono) } else { mono.clone() }
+    let top = loudest(cut)
+    let now = std.sys.Clock.now()
+    let loud = top * gain_of(s.set.gain)
+    s.peak = std.f32.max(s.peak, loud)
+    if loud > 0.97 {
+        s.clipped = now
+    }
+    let old = std.mem.replace(mut s.tuning, .None)
+    if old is .Some(t) {
+        let more = Tuning { until: t.until, blocks: t.blocks.clone(), peak: std.f32.max(t.peak, top) }
+        s.rest.append_move(cut.clone())
+        more.blocks.append_move(block_levels(s.rest))
+        s.rest = s.rest[s.rest.len() / 480 * 480..].to_vec()
+        if now < more.until {
+            s.tuning = .Some(more)
+        } else {
+            s.tuned = tuned_by(more.blocks, more.peak)
+            if s.tuned is .Some(found) {
+                s.set.gain = found.gain
+                s.set.denoise = s.set.denoise || found.denoise
+                s.set.low_cut = true
+                s.set.leveler = true
+            } else {
+                s.fault = .Some(.Quiet)
+            }
+        }
+    }
+    mono
+}
+
+/// One order for the settings.
+priv fn hear_studio(mut s: Studio, places: Places, key: str, value: str) needs { std.sys.Clock, std.sys.Fs, traylit.win.ComSys, traylit.win.SoundSys } {
+    match key {
+        "mic" => {
+            s.set.mic = value.clone()
+            close_studio(mut s)
+            open_studio(mut s)
+        }
+        "gain" => s.set.gain = whole(value, -20, 30).to_f64(),
+        "denoise" => s.set.denoise = value == "on",
+        "low" => s.set.low_cut = value == "on",
+        "level" => s.set.leveler = value == "on",
+        "tune" => {
+            s.fault = .None
+            s.tuned = .None
+            s.rest = []
+            s.tuning = .Some(Tuning { until: std.sys.Clock.now() + 5 * SECOND })
+        }
+        _ => return,
+    }
+    save_speech(s, places)
+}
+
+/// Writes the voice into a file until it is stopped. False if the app ends.
+priv fn record_voice(mut s: Studio, places: Places) -> bool needs { Desk, std.sys.Clock, std.sys.Fs, std.sys.Process, traylit.win.ComSys, traylit.win.SoundSys } {
+    s.tuning = .None
+    s.fault = .None
+    let path = new_result(places, "Voice", tr(s.en, "Hlas", "Voice"), "wav")
+    if path.is_empty() {
+        s.fault = .Some(.Folder)
+        return true
+    }
+    let command = std.sys.command(traylit.engine.find_tool(places.programs.tools_dir, "ffmpeg.exe"))
+    command.args = speech_args(s.set, path)
+    let options = std.sys.SpawnOptions { stdin: .Pipe, stdout: .Null, stderr: .Null, own_group: true, reset_sigpipe: true }
+    let started = try std.sys.spawn_io(command, options)
+    let going = true
+    if move started is .Ok(child) {
+        s.recording = true
+        s.samples = 0
+        let _ = hear_voice(mut s)
+        let shown = 0u64
+        loop {
+            let stop = false
+            match Desk.next(20_000_000) {
+                .Over => {
+                    going = false
+                    stop = true
+                }
+                .Quiet => {}
+                .Order(order) => match order.key.clone() {
+                    "stop" => stop = true,
+                    "open" => {
+                        s.en = order.value == "en"
+                        s.open = true
+                        shown = 0
+                    }
+                    "shut" => s.open = false,
+                    _ => {}
+                },
+            }
+            let voice = hear_voice(mut s)
+            if !voice.is_empty() && (try child.write_all(sound_bytes(voice).view_of())).is_err() {
+                s.fault = .Some(.Program)
+                break
+            }
+            s.samples += voice.len()
+            if stop || s.tap.is_none() {
+                break
+            }
+            let now = std.sys.Clock.now()
+            if s.open && now - shown > SECOND / 12 {
+                shown = now
+                show(studio_rows(s, now), true)
+                s.peak = 0.0
+            }
+        }
+        child.close_stdin()
+        // What is left takes a moment at most.
+        let ended = (try child.wait_within(20 * SECOND)).ok()
+        child.abort()
+        s.recording = false
+        if ended is .Some(exit) && exit is .Some(status) && status is .Code { code } && code == 0 {
+            s.path = path
+            Desk.send(.Tell(tr(s.en, "Nahrávka uložena", "Recording saved")))
+        } else {
+            s.fault = .Some(.Program)
+        }
+    } else {
+        s.fault = .Some(.Program)
+    }
+    going
+}
+
+pub fn run_narration(places: Places) needs { Desk, std.sys.Clock, std.sys.Fs, std.sys.Process, traylit.win.ComSys, traylit.win.SoundSys } {
+    let s = Studio { set: noted<Speech>(load_notes(places, "narration"), "speech") ?? Speech {} }
+    let shown = 0u64
+    loop {
+        let live = s.tap.is_some()
+        let changed = false
+        match Desk.next(if live { 20_000_000 } else { 3600 * SECOND }) {
+            .Over => break,
+            .Quiet => {}
+            .Order(order) => {
+                changed = true
+                match order.key.clone() {
+                    "open" => {
+                        s.en = order.value == "en"
+                        s.open = true
+                        s.inputs = device_options(s.en, true)
+                        // The microphone is only open while its page is, or while it records.
+                        if !places.still {
+                            open_studio(mut s)
+                        }
+                    }
+                    "shut" => {
+                        s.open = false
+                        close_studio(mut s)
+                    }
+                    "record" => {
+                        open_studio(mut s)
+                        if s.tap.is_some() && !record_voice(mut s, places) {
+                            break
+                        }
+                        if !s.open {
+                            close_studio(mut s)
+                        }
+                    }
+                    "reveal" => Desk.send(.Reveal(s.path.clone())),
+                    _ => hear_studio(mut s, places, order.key, order.value),
+                }
+            }
+        }
+        if s.tap.is_some() {
+            let tuning = s.tuning.is_some()
+            let _ = hear_voice(mut s)
+            if tuning && s.tuning.is_none() {
+                save_speech(s, places)
+            }
+        }
+        let now = std.sys.Clock.now()
+        if s.open && (changed || now - shown > SECOND / 12) {
+            shown = now
+            show(studio_rows(s, now), false)
+            s.peak = 0.0
+        }
+    }
+    close_studio(mut s)
+}
+
+priv fn studio_rows(s: Studio, now: u64) -> Vec<Row> {
+    let en = s.en
+    let rows: Vec<Row> = []
+    if s.recording {
+        rows.push(.Facts([(tr(en, "Nahrává se", "Recording"), clock_words(s.samples / 48_000), "")]))
+        rows.push(.Item { title: tr(en, "Hlas", "Voice"), detail: "", share: level_share(s.peak), presses: [] })
+        rows.push(.Presses([main_press("stop", tr(en, "Zastavit", "Stop"), true)]))
+        if s.clipped > 0 && now - s.clipped < 2 * SECOND {
+            rows.push(say(tr(en, "Moc nahlas. Uber zesílení.", "Too loud. Lower the gain."), .Bad))
+        }
+        return rows
+    }
+    rows.push(.Choice { key: "mic", label: tr(en, "Mikrofon", "Microphone"), options: s.inputs.clone(), value: s.set.mic.clone() })
+    if s.tap.is_some() {
+        rows.push(.Item { title: tr(en, "Hlas", "Voice"), detail: "", share: level_share(s.peak), presses: [] })
+        if s.clipped > 0 && now - s.clipped < 2 * SECOND {
+            rows.push(say(tr(en, "Moc nahlas. Uber zesílení.", "Too loud. Lower the gain."), .Bad))
+        }
+    }
+    if s.tuning is .Some(t) {
+        rows.push(say(tr(en, "Mluv normálním hlasem… ${(t.until - std.num.min(now, t.until)) / SECOND + 1} s", "Speak in your normal voice… ${(t.until - std.num.min(now, t.until)) / SECOND + 1} s"), .Strong))
+    } else {
+        rows.push(.Presses([main_press("record", tr(en, "Nahrávat", "Record"), true), Press { key: "tune", label: tr(en, "Naladit mikrofon", "Tune the microphone"), ready: s.tap.is_some() }]))
+    }
+    if s.tuned is .Some(found) {
+        rows.push(say(tr(en, "Naladěno. Hlas ${found.voice.to_i64()} dB, šum ${found.noise.to_i64()} dB.", "Tuned. Voice ${found.voice.to_i64()} dB, noise ${found.noise.to_i64()} dB."), .Good))
+    }
+    if s.fault is .Some(fault) {
+        rows.push(say(match fault {
+            .Microphone => tr(en, "Mikrofon není dostupný.", "The microphone is not available."),
+            .Program => tr(en, "Nahrávku se nepovedlo zapsat. Potřebuje ffmpeg.", "The recording could not be written. It needs ffmpeg."),
+            .Folder => tr(en, "Do složky pro výsledky nejde zapisovat.", "Cannot write to the folder for results."),
+            .Quiet => tr(en, "Hlas nebyl dost slyšet. Přibliž se a zkus to znovu.", "The voice was not clear enough. Move closer and try again."),
+        }, .Bad))
+    }
+    if !s.path.is_empty() {
+        rows.push(.Item { title: "${std.path.file_name_view_in(std.path.host_flavor(), s.path) ?? ""}", detail: "", share: -1.0, presses: [press("reveal", tr(en, "Ukázat ve složce", "Show in folder"))] })
+    }
+    rows.push(number("gain", tr(en, "Zesílení (dB)", "Gain (dB)"), std.f64.round(s.set.gain).to_i64(), -20, 30))
+    rows.push(.Switch { key: "denoise", label: tr(en, "Potlačit šum", "Reduce noise"), on: s.set.denoise })
+    rows.push(.Switch { key: "low", label: tr(en, "Odříznout hluboké dunění", "Cut low rumble"), on: s.set.low_cut })
+    rows.push(.Switch { key: "level", label: tr(en, "Vyrovnat hlasitost", "Even out the volume"), on: s.set.leveler })
+    rows
+}

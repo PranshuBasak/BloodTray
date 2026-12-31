@@ -513,7 +513,9 @@ test "a click outside or Esc closes the menu, which stays inside the window" {
 test "a tool that is not ported yet says so in both languages" {
     provide { std.sys.SystemFs } {
         let rig = english()?
-        activate(mut rig, "Recording")
+        let capture = index_of(rig, "capture")
+        rig.app.state.tools[capture].id = "later"
+        deliver(mut rig, .Open(capture))
         assert page_is(rig, .Tool)
         assert shows(rig, "Coming in a later version")
         activate(mut rig, "Back")
@@ -523,7 +525,8 @@ test "a tool that is not ported yet says so in both languages" {
         assert !shows(rig, "Coming in a later version")
 
         let czech = open_rig(state_in(false, true)?, 980.0, 660.0)
-        activate(mut czech, "Nahrávání")
+        czech.app.state.tools[capture].id = "later"
+        deliver(mut czech, .Open(capture))
         assert shows(czech, "Přijde v některé z dalších verzí")
     }
 }

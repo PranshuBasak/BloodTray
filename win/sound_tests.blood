@@ -30,18 +30,83 @@ test "devices of sound are listed, and what is not there is refused" {
     } }
 }
 
-test "what a program plays can be heard" {
+/// How loud a tone of 1000 Hz is in these samples, from 0 to 1.
+priv fn tone_in(samples: Vec<f32>) -> f64 {
+    let (a, b) = (0.0f64, 0.0f64)
+    let count = samples.len() / 2
+    for i in 0..count {
+        let turn = 6.283185307179586 * (i % 48).to_f64() / 48.0
+        a += samples[i * 2].to_f64() * std.f64.cos(turn)
+        b += samples[i * 2].to_f64() * std.f64.sin(turn)
+    }
+    if count == 0 { 0.0 } else { 2.0 * std.f64.sqrt(a * a + b * b) / count.to_f64() }
+}
+
+test "a tone is measured" {
+    let samples: Vec<f32> = []
+    for i in 0u64..4800 {
+        let x = (0.25 * std.f64.sin(6.283185307179586 * i.to_f64() / 48.0)).to_f32()
+        samples.push(x)
+        samples.push(x)
+    }
+    let found = tone_in(samples)
+    assert found > 0.24 && found < 0.26 && tone_in(Vec.filled<f32>(960, 0.1)) < 0.01
+}
+
+test "what this program plays is heard on the output, on the other end of the cable and by itself" {
     provide { std.Unsafe } { provide { ComSys, SoundSys, ScreenSys, std.sys.Host } {
-        // This does not need a sound card.
-        let opened = open_tap(.Program(ScreenSys.current_process()))
-        if move opened is .Some(tap) {
-            let heard: Vec<f32> = []
-            std.sys.Clock.sleep(std.time.millis(200))
-            let good = tap.read(mut heard)
-            tap.close()
-            assert good && heard.len() % 2 == 0
-        } else {
-            assert false
+        // Only on a virtual cable, so that nobody's speakers make a sound in a test.
+        let (outputs, inputs) = (sound_devices(false), sound_devices(true))
+        let (out, back) = (outputs.find_index({ one => one.name.contains("CABLE Input") }), inputs.find_index({ one => one.name.contains("CABLE Output") }))
+        // The machine that builds this has one.
+        assert std.sys.Env.var("TRAYLIT_ONLINE").is_none() || out.is_some() && back.is_some()
+        let (.Some(o), .Some(i)) = (out, back) else { return }
+        let opened = open_player(outputs[o].id)
+        assert opened.is_some()
+        if opened is .Some(found) {
+            let player = found.clone()
+            let taps: Vec<Tap> = []
+            for what in [TapOf.Output(outputs[o].id.clone()), TapOf.Microphone(inputs[i].id.clone()), TapOf.Program(ScreenSys.current_process())] {
+                let tap = open_tap(what)
+                if tap is .Some(t) {
+                    taps.push(t.clone())
+                }
+            }
+            assert taps.len() == 3
+            let heard: Vec<Vec<f32>> = [[], [], []]
+            let sent = 0u64
+            for _ in 0u64..150 {
+                let space = player.space() ?? 0
+                let part: Vec<f32> = []
+                for at in 0..space {
+                    let x = (0.25 * std.f64.sin(6.283185307179586 * ((sent + at) % 48).to_f64() / 48.0)).to_f32()
+                    part.push(x)
+                    part.push(x)
+                }
+                sent += space
+                assert player.write(part.view_of())
+                std.sys.Clock.sleep(std.time.millis(10))
+                for t in 0..taps.len() {
+                    assert taps[t].read(mut heard[t])
+                }
+            }
+            let list = playing(outputs[o].id, .None)
+            player.close()
+            let tones: Vec<i64> = []
+            for t in 0..taps.len() {
+                taps[t].clone().close()
+                let last = std.num.min(heard[t].len(), 48_000)
+                tones.push((tone_in(heard[t][heard[t].len() - last..].to_vec()) * 1000.0).to_i64())
+            }
+            // This app leaves itself out of the list of programs.
+            assert list.find_index({ one => one.process == ScreenSys.current_process() }).is_none()
+            // All three heard the tone, which has 250.
+            assert tones[0] > 50 && tones[1] > 50 && tones[2] > 50
+            // The volumes of the cable, set and set back.
+            let before = device_volume(inputs[i].id, true) ?? Volume { level: 100, muted: false }
+            assert set_device_volume(inputs[i].id, true, Volume { level: 37, muted: true })
+            assert device_volume(inputs[i].id, true) == .Some(Volume { level: 37, muted: true })
+            assert set_device_volume(inputs[i].id, true, before)
         }
     } }
 }

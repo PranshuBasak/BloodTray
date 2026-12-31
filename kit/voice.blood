@@ -1,0 +1,339 @@
+namespace traylit.kit
+
+// The voice of the microphone, changed and played on an output at once. Other programs hear it if that
+// output is a virtual cable, whose other end is a microphone to them.
+
+/// Changes the pitch by playing the last samples faster or slower from two places, of which one fades
+/// out where the other fades in.
+priv struct Effect {
+    delay: Vec<f32>,
+    at: u64 = 0,
+    phase: f64 = 0.0,
+    low: f32 = 0.0,
+    pitch: f64,
+    tone: f32,
+}
+
+priv fn new_effect(semitones: i64, tone: f32) -> Effect {
+    Effect { delay: Vec.filled<f32>(2048, 0.0), pitch: std.f64.pow(2.0, semitones.to_f64() / 12.0), tone }
+}
+
+priv fn behind(e: Effect, phase: f64) -> f32 {
+    let far = phase * 1680.0 + 2.0
+    let step = far.to_u64()
+    let part = (far - step.to_f64()).to_f32()
+    let j = (e.at + 2048 - step) % 2048
+    let x = e.delay[j] * (1.0 - part) + e.delay[(j + 2047) % 2048] * part
+    let fade = std.f64.sin(3.14159265358979 * phase)
+    x * (fade * fade).to_f32()
+}
+
+/// The fraction of a number, always from 0 on.
+priv fn fraction(x: f64) -> f64 {
+    let y = x - x.to_i64().to_f64()
+    if y < 0.0 { y + 1.0 } else { y }
+}
+
+priv fn changed_voice(mut e: Effect, samples: Vec<f32>) -> Vec<f32> {
+    let out: Vec<f32> = []
+    for x in samples {
+        e.delay[e.at] = x
+        let y = if e.pitch == 1.0 { x } else { behind(e, e.phase) + behind(e, fraction(e.phase + 0.5)) }
+        e.phase = fraction(e.phase + (1.0 - e.pitch) / 1680.0)
+        e.at = (e.at + 1) % 2048
+        e.low += 0.12 * (y - e.low)
+        out.push(std.f32.max(-1.0, std.f32.min(1.0, y + e.tone * (y - 1.6 * e.low))))
+    }
+    out
+}
+
+@derive(std.Json, Eq)
+priv struct VoiceSet {
+    mic: str = "",
+    output: str = "",
+    loud: i64 = 45,
+    pitch: i64 = 0,
+    /// From −50 for dark to 50 for bright.
+    tone: i64 = 0,
+    /// Let w-okada's voice changer on this computer do it.
+    model: bool = false,
+    port: i64 = 18888,
+}
+
+@derive(Copy, Eq)
+priv enum VoiceFault {
+    Devices,
+    /// The voice changer with the model does not answer, or has no model.
+    Model,
+}
+
+priv struct Changer {
+    en: bool = true,
+    open: bool = false,
+    set: VoiceSet = VoiceSet {},
+    inputs: Vec<(str, str)> = [],
+    outputs: Vec<(str, str)> = [],
+    wire: Option<Wire> = .None,
+    effect: Effect,
+    /// The samples that do not fill a block for the model yet.
+    rest: Vec<f32> = [],
+    blocks: u64 = 0,
+    peak: f32 = 0.0,
+    fault: Option<VoiceFault> = .None,
+}
+
+priv const MODEL_BLOCK: u64 = 6144
+
+@derive(std.Json)
+priv struct ModelAsk {
+    timestamp: u64,
+    buffer: str,
+}
+
+@derive(std.Json)
+priv struct ModelAnswer {
+    changedVoiceBase64: str = "",
+}
+
+/// The body of the answer to a request to a program on this computer, or none.
+priv fn ask_local(port: u16, path: str, body: str, ns: u64) -> Option<str> needs { std.sys.Clock, std.sys.Net } {
+    let until = std.sys.Clock.now() + ns
+    let opened = try std.sys.Net.connect(std.sys.SocketAddr.localhost(port), .Some(std.os.Timespec { sec: 1, nsec: 0 }))
+    let answer = std.bytes.Bytes.new()
+    if move opened is .Ok(fd) {
+        let head = "POST $path HTTP/1.1\r\nHost: 127.0.0.1:$port\r\nConnection: close\r\nContent-Type: application/json\r\nContent-Length: ${body.len()}\r\n\r\n"
+        if (try std.sys.Net.send(fd, std.bytes.of_str("$head$body").view_of())).is_ok() && (try std.sys.Net.set_nonblocking(fd, true)).is_ok() {
+            while std.sys.Clock.now() < until && answer.len() < 1_000_000 {
+                let came = try std.sys.Net.recv(fd, mut answer)
+                match came {
+                    .Ok(n) => if n == 0 || whole_answer(std.text.from_utf8_lossy(answer.view_of())) { break },
+                    .Err(fault) => {
+                        if !(fault.kind is .WouldBlock) {
+                            break
+                        }
+                        std.sys.Clock.sleep(std.time.millis(2))
+                    }
+                }
+            }
+        }
+        std.sys.Net.close_quiet(move fd)
+    }
+    let text = std.text.from_utf8_lossy(answer.view_of())
+    let .Some(at) = (try text.find("\r\n\r\n")).ok() else { return .None }
+    if std.text.split(text, " ").len() > 1 && std.text.split(text, " ")[1] == "200" { .Some("${text[at + 4..]}") } else { .None }
+}
+
+/// Whether all of the answer is there, by the length that it names.
+priv fn whole_answer(text: str) -> bool {
+    let .Some(at) = (try text.find("\r\n\r\n")).ok() else { return false }
+    for line in std.text.lines("${text[..at]}") {
+        if line.lower().starts_with("content-length:") {
+            return text.len() >= at + 4 + ((try std.num.parse_u64(line[15..].trim())).ok() ?? 0)
+        }
+    }
+    false
+}
+
+/// What the model makes of a block.
+priv fn by_model(samples: Vec<f32>, port: u16, number: u64) -> Option<Vec<f32>> needs { std.sys.Clock, std.sys.Net } {
+    let body = std.json.encode(ModelAsk { timestamp: number, buffer: std.enc.base64_str(short_bytes(samples).view_of(), .Standard) })
+    let .Some(text) = ask_local(port, "/test", body, 2 * SECOND) else { return .None }
+    let .Some(answer) = (try std.json.decode<ModelAnswer>(text)).ok() else { return .None }
+    let .Some(raw) = (try std.enc.base64_decode_vec(std.bytes.of_str(answer.changedVoiceBase64).view_of(), .Standard)).ok() else { return .None }
+    if raw.is_empty() || raw.len() > samples.len() * 4 { .None } else { .Some(from_short(raw)) }
+}
+
+/// The samples as whole numbers of two bytes.
+priv fn short_bytes(samples: Vec<f32>) -> Vec<u8> {
+    let out: Vec<u8> = []
+    for x in samples {
+        let n = (std.f32.max(-1.0, std.f32.min(1.0, x)) * 32767.0).to_i32()
+        let bits = if n < 0 { (n + 65536).to_u32() } else { n.to_u32() }
+        out.push((bits & 255).to_u8())
+        out.push((bits >> 8).to_u8())
+    }
+    out
+}
+
+priv fn from_short(bytes: Vec<u8>) -> Vec<f32> {
+    let out: Vec<f32> = []
+    for i in 0..bytes.len() / 2 {
+        let n = bytes[i * 2].to_i32() + bytes[i * 2 + 1].to_i32() * 256
+        out.push((if n >= 32768 { n - 65536 } else { n }).to_f32() / 32768.0)
+    }
+    out
+}
+
+priv fn stop_voice(mut s: Changer) needs { traylit.win.ComSys, traylit.win.SoundSys } {
+    if s.wire is .Some(w) {
+        w.tap.clone().close()
+        w.player.clone().close()
+    }
+    s.wire = .None
+    s.rest = []
+    s.peak = 0.0
+}
+
+priv fn start_voice(mut s: Changer) needs { traylit.win.ComSys, traylit.win.SoundSys } {
+    stop_voice(mut s)
+    s.effect = new_effect(s.set.pitch, s.set.tone.to_f32() / 50.0)
+    s.wire = open_wire(.Microphone(s.set.mic.clone()), s.set.output)
+    s.fault = if s.wire.is_none() { .Some(.Devices) } else { .None }
+}
+
+/// Changes and plays what the microphone has heard since. False if that no longer works.
+priv fn speak_on(mut s: Changer) -> bool needs { std.sys.Clock, std.sys.Net, traylit.win.ComSys, traylit.win.SoundSys } {
+    let .Some(old) = std.mem.replace(mut s.wire, .None) else { return false }
+    let wire = Wire { tap: old.tap.clone(), player: old.player.clone(), waiting: old.waiting.clone(), most: if s.set.model { MODEL_BLOCK * 2 } else { 1920 } }
+    let fresh: Vec<f32> = []
+    let good = wire.tap.read(mut fresh)
+    if !good {
+        s.fault = .Some(.Devices)
+    }
+    let mono = mono_of(fresh)
+    let out: Vec<f32> = []
+    if s.set.model {
+        s.rest.append_move(mono)
+        if s.rest.len() > MODEL_BLOCK * 2 {
+            s.rest = s.rest[s.rest.len() - MODEL_BLOCK * 2..].to_vec()
+        }
+        if s.rest.len() >= MODEL_BLOCK {
+            s.blocks += 1
+            let made = by_model(s.rest[..MODEL_BLOCK].to_vec(), s.set.port.to_u16(), s.blocks)
+            s.rest = s.rest[MODEL_BLOCK..].to_vec()
+            if made is .Some(voice) {
+                out = voice.clone()
+            } else {
+                s.fault = .Some(.Model)
+                good = false
+            }
+        }
+    } else {
+        let effect = std.mem.replace(mut s.effect, new_effect(0, 0.0))
+        out = changed_voice(mut effect, mono)
+        s.effect = effect
+    }
+    s.peak = std.f32.max(s.peak, loudest(out))
+    if good && !send_on(mut wire, pairs_of(out, s.set.loud.to_f32() / 100.0)) {
+        s.fault = .Some(.Devices)
+        good = false
+    }
+    s.wire = .Some(wire)
+    good
+}
+
+pub fn run_voice(places: Places) needs { Desk, std.sys.Clock, std.sys.Fs, std.sys.Net, traylit.win.ComSys, traylit.win.SoundSys } {
+    let s = Changer { set: noted<VoiceSet>(load_notes(places, "voice"), "voice") ?? VoiceSet {}, effect: new_effect(0, 0.0) }
+    let shown = 0u64
+    loop {
+        let changed = false
+        match Desk.next(if s.wire.is_some() { 8_000_000 } else { 3600 * SECOND }) {
+            .Over => break,
+            .Quiet => {}
+            .Order(order) => {
+                changed = true
+                match order.key.clone() {
+                    "open" => {
+                        s.en = order.value == "en"
+                        s.open = true
+                        s.inputs = device_options(s.en, true)
+                        s.outputs = device_options(s.en, false)
+                    }
+                    // It goes on while one is in a game or a call.
+                    "shut" => s.open = false,
+                    "start" => start_voice(mut s),
+                    "stop" => stop_voice(mut s),
+                    "site" => Desk.send(.Open(order.value.clone())),
+                    _ => {
+                        change_voice(mut s.set, order.key, order.value)
+                        if s.wire.is_some() && (order.key == "mic" || order.key == "output") {
+                            start_voice(mut s)
+                        }
+                        s.effect.pitch = std.f64.pow(2.0, s.set.pitch.to_f64() / 12.0)
+                        s.effect.tone = s.set.tone.to_f32() / 50.0
+                        let notes: Map<str, str> = Map.new()
+                        notes.insert("voice", std.json.encode(s.set))
+                        save_notes(places, "voice", notes)
+                    }
+                }
+            }
+        }
+        if s.wire.is_some() && !speak_on(mut s) {
+            stop_voice(mut s)
+            changed = true
+            Desk.send(.Tell(tr(s.en, "Měnič hlasu se zastavil", "The voice changer stopped")))
+        }
+        let now = std.sys.Clock.now()
+        if s.open && (changed || now - shown > SECOND / 12) {
+            shown = now
+            show(voice_rows(s), s.wire.is_some())
+            s.peak = 0.0
+        }
+    }
+    stop_voice(mut s)
+}
+
+/// The ready voices: the pitch in halftones and the tone.
+priv fn ready_voice(id: str) -> (i64, i64) {
+    match id {
+        "deep" => (-4, -21),
+        "bright" => (3, 20),
+        "high" => (6, 10),
+        _ => (0, 0),
+    }
+}
+
+priv fn change_voice(mut v: VoiceSet, key: str, value: str) {
+    match key {
+        "mic" => v.mic = value.clone(),
+        "output" => v.output = value.clone(),
+        "loud" => v.loud = whole(value, 0, 100),
+        "pitch" => v.pitch = whole(value, -12, 12),
+        "tone" => v.tone = whole(value, -50, 50),
+        "model" => v.model = value == "on",
+        "port" => v.port = whole(value, 1024, 65_535),
+        "preset" => {
+            let (pitch, tone) = ready_voice(value)
+            v.pitch = pitch
+            v.tone = tone
+        }
+        _ => {}
+    }
+}
+
+priv fn voice_rows(s: Changer) -> Vec<Row> {
+    let en = s.en
+    let on = s.wire.is_some()
+    let rows: Vec<Row> = [
+        .Choice { key: "mic", label: tr(en, "Mikrofon", "Microphone"), options: s.inputs.clone(), value: s.set.mic.clone() },
+        .Choice { key: "output", label: tr(en, "Výstup", "Output"), options: s.outputs.clone(), value: s.set.output.clone() },
+        number("loud", tr(en, "Hlasitost výstupu %", "Output volume %"), s.set.loud, 0, 100),
+        .Switch { key: "model", label: tr(en, "AI hlas přes w-okada", "AI voice through w-okada"), on: s.set.model },
+    ]
+    if s.set.model {
+        rows.push(number("port", "Port", s.set.port, 1024, 65_535))
+        rows.push(say(tr(en, "Spusť w-okada Voice Changer na tomhle počítači a nahraj v něm model. Hlas nikam jinam neposílám.", "Start w-okada Voice Changer on this computer and load a model in it. Your voice goes nowhere else."), .Muted))
+        rows.push(.Presses([Press { key: "site", value: "https://github.com/w-okada/voice-changer", label: "w-okada" }]))
+    } else {
+        let presses: Vec<Press> = []
+        for (id, cs, english) in [("deep", "Hluboký", "Deep"), ("clean", "Čistý", "Clean"), ("bright", "Jasný", "Bright"), ("high", "Vysoký", "High")] {
+            presses.push(Press { key: "preset", value: id.clone(), label: tr(en, cs, english), main: ready_voice(id) == (s.set.pitch, s.set.tone) })
+        }
+        rows.push(.Presses(presses))
+        rows.push(number("pitch", tr(en, "Výška (půltóny)", "Pitch (halftones)"), s.set.pitch, -12, 12))
+        rows.push(number("tone", tr(en, "Barva", "Tone"), s.set.tone, -50, 50))
+    }
+    if on {
+        rows.push(.Item { title: tr(en, "Hlas", "Voice"), detail: "", share: level_share(s.peak), presses: [press("stop", tr(en, "Zastavit", "Stop"))] })
+    } else {
+        rows.push(.Presses([main_press("start", tr(en, "Spustit", "Start"), true)]))
+    }
+    if s.fault is .Some(fault) {
+        rows.push(say(match fault {
+            .Devices => tr(en, "Mikrofon nebo výstup není dostupný.", "The microphone or the output is not available."),
+            .Model => tr(en, "w-okada neodpovídá, nebo nemá nahraný model.", "w-okada does not answer, or has no model loaded."),
+        }, .Bad))
+    }
+    rows.push(say(tr(en, "Aby tě tak slyšel Discord nebo hra, vyber jako výstup virtuální kabel, třeba VB-CABLE, a v nich jeho druhý konec jako mikrofon.", "For Discord or a game to hear it, choose a virtual cable such as VB-CABLE as the output, and its other end as the microphone there."), .Muted))
+    rows
+}
