@@ -38,7 +38,7 @@ All four ids are in `SOUND_PORTED`.
 
 - Work on a block of 10 ms, release build: boost 0.015 ms, listening 0.083, voice changer 0.123, recording 0.090. In the build of the tests half a millisecond at most.
 - Noise filter on made-up speech with hiss: the pauses are 17.6 dB quieter; the tones of the voice stay within -1.5 and +1 dB. It is 10 ms late.
-- Voice changer: 220 Hz moved by -9 to +9 half tones comes out within 6 Hz. See "Known problems".
+- Voice changer: 220 Hz moved by -9 to +9 half tones comes out within 10 Hz, and unchanged within 1. See "Known problems".
 - Real Windows, with this test's own tone 100 dB below full scale, which nobody can hear: it comes back through process loopback exactly as loud as it was played, and quieter once the volume of the test's own session was at 50 %. That session was put back to 100 %. Windows itself remembers such a volume for a program, here the test runner.
 - A boosted sound comes 71 ms after the original: the short echo that the page names.
 - Listing the programs of this PC takes 36 ms.
@@ -73,7 +73,7 @@ The pages were pictured and looked at in both layouts and both languages, and so
 
 ## The sound after a screenshot (`cues.rs`), for the area "desk"
 
-The area "record" has built the three cues already: `traylit.record.Studio.cue(.Saved, volume)`, volume in per cent, setting `capture.cue_volume`. A second copy here would only be twice the same. After the merge `desk` can call that one.
+The area "record" has built the three cues already: `traylit.record.Studio.cue(.Saved, volume)`, or right from the shim `traylit.record.RecordSys.cue(2, volume, 0)`; volume in per cent, setting `capture.cue_volume` (as its worktree stands on 31 December, not yet merged). A second copy here would only be twice the same. After the merge `desk` can call that one.
 
 ## Helper programs
 
