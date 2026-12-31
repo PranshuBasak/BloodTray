@@ -20,7 +20,7 @@ priv fn names_left(folder: str) -> Vec<str> needs { std.sys.Fs } fails { std.sys
 }
 
 test "a work folder's name is the engine's prefix and digits, and nothing else" {
-    for name in [".bloodtray-0", ".bloodtray-42", ".bloodtray-999999999"] {
+    for name in [".traylit-7", ".bloodtray-0", ".bloodtray-42", ".bloodtray-999999999"] {
         assert is_work_folder_name(name)
     }
     let others: Vec<str> = [

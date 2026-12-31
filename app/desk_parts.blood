@@ -215,8 +215,8 @@ priv fn desk_button(mut v: ui.View<Msg>, key: str, words: str, name: str, width:
 /// How a tool that goes on by itself stands: a dot, what it does, and a line about it.
 priv fn desk_status(mut v: ui.View<Msg>, on: bool, status: str, detail: str, compact: bool, width: f32) {
     let fill = if on { ui.Color.mix_srgb(background(), accent(), 0.2) } else { field_fill() }
-    let box = v.style(ui.Style { bg: .Some(fill), border_w: 1.0, border: .Some(if on { accent() } else { line() }), radius: 9.0 })
-    let dot = v.style(ui.Style { bg: .Some(if on { accent() } else { muted() }), radius: 4.0 })
+    let box = v.style(ui.Style { bg: .Some(fill), border_w: 1.0, border: .Some(if on { accent_ink() } else { line() }), radius: 9.0 })
+    let dot = v.style(ui.Style { bg: .Some(if on { accent_ink() } else { muted() }), radius: 4.0 })
     let strong = text_style(mut v, bold(if compact { 14.0 } else { 16.0 }), ink())
     let small = regular(if compact { 12.0 } else { 13.5 })
     let quiet = text_style(mut v, small, muted())

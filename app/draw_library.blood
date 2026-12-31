@@ -103,7 +103,7 @@ priv fn shelf_orders(en: bool) -> Vec<str> {
 /// The kind of a file as its badge says it, and the colour of the badge's dot.
 priv fn badge_of(kind: bloodtray.engine.Kind, en: bool) -> (str, ui.Color) {
     match kind {
-        .Clip => (tr(en, "Klip", "Clip"), accent()),
+        .Clip => (tr(en, "Klip", "Clip"), accent_ink()),
         .Recording => (tr(en, "Záznam", "Recording"), rgb(255, 92, 108)),
         .Voice => (tr(en, "Hlas", "Voice"), rgb(196, 140, 255)),
         .Video => ("Video", rgb(125, 194, 255)),

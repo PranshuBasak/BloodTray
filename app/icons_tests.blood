@@ -128,7 +128,7 @@ test "each icon is wished for in the colour the original shows it in" {
         assert wished(wishes, "volume") == "volume 240,185,119"
         assert wished(wishes, "tiktokaudio") == "tiktokaudio 240,185,119"
         assert wished(wishes, "ytvideo") == "ytvideo 133,188,255"
-        assert wished(wishes, "clicker") == "clicker 255,66,88"
+        assert wished(wishes, "clicker") == "clicker 245,38,58"
         assert wished(wishes, "watch") == "watch 114,216,224"
         assert wished(wishes, "count") == "count 188,178,255"
         assert wished(wishes, "finder") == "finder 218,162,241"
@@ -212,7 +212,7 @@ test "the brand mark is drawn in ink at the side asked for" {
         assert found.is_some()
         if found is .Some(mark) {
             assert mark.key == "brand"
-            assert sound(mark, 42, bloodtray.core.Rgb { r: 255, g: 66, b: 88 })
+            assert sound(mark, 42, bloodtray.core.Rgb { r: 210, g: 10, b: 34 })
             // The middle of its cross of arrows, and the corner outside it.
             assert mark.rgba[(21 * 42 + 21) * 4 + 3] == 255
             assert mark.rgba[3] == 0

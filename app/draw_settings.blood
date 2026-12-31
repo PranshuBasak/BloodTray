@@ -90,7 +90,7 @@ priv fn switch_face(mut v: ui.View<Msg>, on: bool, over: bool) {
         if over { rgb(89, 89, 99) } else { rgb(65, 65, 73) }
     }
     let track = v.style(ui.Style { bg: .Some(fill), radius: 10.0 })
-    let knob = v.style(ui.Style { bg: .Some(background()), radius: 7.0 })
+    let knob = v.style(ui.Style { bg: .Some(if on { ink() } else { background() }), radius: 7.0 })
     let before: f32 = if on { 17.0 } else { 3.0 }
     v.row("track", ui.Box { w: .Fixed(34.0), h: .Fixed(20.0), align: .Center, style: track }) { mut v =>
         v.spacer("before", .Fixed(before), .Fill)

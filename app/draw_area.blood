@@ -384,7 +384,7 @@ priv fn text_area(mut v: ui.View<Msg>, id: AreaId, label: str, a: TextArea, hint
     }
 
     // The toolkit shows the focus of a button by its fill, which would be hidden here.
-    let ring = if is_focused(a) { accent() } else { line() }
+    let ring = if is_focused(a) { accent_ink() } else { line() }
     let frame = v.style(ui.Style { bg: .Some(field_fill()), border_w: 1.0, border: .Some(ring), radius: WIDGET_RADIUS })
     // Nothing of the field itself is seen: it holds the name, the text for screen readers and the
     // keyboard.

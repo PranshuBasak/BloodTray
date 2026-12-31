@@ -31,7 +31,7 @@ priv fn platform_icon(platform: str) -> str {
 /// The icon at the head of the page of the tool `id`, in the accent. `main` has only that of the open
 /// tool there: the UI library has room for 256 images in all.
 priv fn page_wish(id: str) -> IconWish {
-    wish("page-$id", id, ACCENT)
+    wish("page-$id", id, ACCENT_INK)
 }
 
 /// Every icon the window draws, in every colour it needs, but `page_wish`. A tool's is under its id.
@@ -68,14 +68,14 @@ pub fn icon_wishes(tools: Vec<bloodtray.core.Tool>) -> Vec<IconWish> {
         wish("result-folder", "folder", INK),
         // The page of the library.
         wish("find", "glass", INK),
-        wish("find-on", "glass", ACCENT),
+        wish("find-on", "glass", ACCENT_INK),
         wish("refresh", "refresh", INK),
         wish("rename", "rename", INK),
         wish("share", "share", INK),
         wish("download", "download", INK),
         wish("trash", "trash", bloodtray.core.Rgb { r: 255, g: 178, b: 84 }),
         wish("open", "open", INK),
-        wish("picked", "check", BACKGROUND),
+        wish("picked", "check", INK),
         wish("kind-audio", "audio", MUTED),
         wish("kind-image", "image", MUTED),
         wish("kind-paper", "paper", MUTED),
@@ -152,7 +152,7 @@ pub fn load_icons(json: str, side: u32, wishes: Vec<IconWish>) -> Vec<IconBitmap
 }
 
 /// The brand mark, `side` pixels square, from `png`, the bytes of `assets/mark.png`. Its shape is
-/// drawn in the accent, the red of Blood. `.None` if there is no picture to show.
+/// drawn in the accent, the red of blood. `.None` if there is no picture to show.
 pub fn load_mark(png: [u8], side: u32) -> Option<IconBitmap> {
     if side == 0 {
         return .None

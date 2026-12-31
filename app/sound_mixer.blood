@@ -135,7 +135,7 @@ priv fn draw_mixer(s: State, mut v: ui.View<Msg>, compact: bool, width: f32) {
     }
     draw_sound_device(s, mut v, "mixer", tr(en, "Výstup", "Output"), view.id, view.devices, "", compact, width)
     let bold_font = bold(if compact { 12.0 } else { 13.0 })
-    let (plain, boost) = (text_style(mut v, bold_font, accent()), text_style(mut v, bold_font, sound_gold()))
+    let (plain, boost) = (text_style(mut v, bold_font, accent_ink()), text_style(mut v, bold_font, sound_gold()))
     v.row("legend", ui.Box { gap: 18.0 }) { mut v =>
         v.col("windows", ui.Box { w: .Hug }) { mut v => v.text("words", "Windows  0–100 %", plain) }
         v.col("boost", ui.Box { w: .Hug }) { mut v => v.text("words", tr(en, "Zesílení  101–200 %", "Boost  101–200 %"), boost) }

@@ -108,7 +108,7 @@ priv fn is_protected(path: str, p: Places) -> bool {
         }
     }
     // What Windows, its own apps and this app keep in the profile.
-    for (folder, name) in [(p.roaming.clone(), "Microsoft"), (p.roaming.clone(), "BloodTray"), (p.local.clone(), "Microsoft"), (p.local.clone(), "Packages")] {
+    for (folder, name) in [(p.roaming.clone(), "Microsoft"), (p.roaming.clone(), "BloodTray"), (p.roaming.clone(), "Traylit"), (p.local.clone(), "Microsoft"), (p.local.clone(), "Packages")] {
         if parts_of(within(folder, name)) is .Some(whole) && is_in(parts, whole) {
             return true
         }

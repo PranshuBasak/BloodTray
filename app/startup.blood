@@ -6,6 +6,9 @@ namespace bloodtray.app
 priv struct Folders {
     /// The settings, `%APPDATA%\BloodTray`.
     priv data: str,
+    /// The same while the app was called Traylit, and its results.
+    priv before: str = "",
+    priv results_before: str = "",
     /// The original app's settings, only read.
     priv old: str,
     /// Results, unless the settings name another folder.
@@ -21,10 +24,30 @@ priv fn folders(app_data: Option<str>, downloads: Option<str>, profile: Option<s
     let found = downloads ?? inside(profile ?? "", "Downloads")
     Folders {
         data: inside(roaming, "BloodTray"),
+        before: inside(roaming, "Traylit"),
+        results_before: inside(found, "Traylit"),
         old: inside(roaming, "QUANT"),
         results: inside(found, "BloodTray"),
         old_results: inside(found, "QUANT"),
     }
+}
+
+priv fn is_there(path: str) -> bool needs { std.sys.Fs } {
+    !path.is_empty() && ((try std.sys.Fs.exists(path)).ok() ?? false)
+}
+
+/// The app was called Traylit once. At the first start under its new name all that it kept, the settings,
+/// the models and the helper programs, moves on with it. If that fails, the settings are read from there.
+priv fn take_over(f: Folders) needs { std.sys.Fs } {
+    if !f.data.is_empty() && !is_there(f.data) && is_there(f.before) {
+        let _ = (try std.sys.Fs.rename(f.before, f.data)).is_ok()
+    }
+}
+
+/// Where results go unless the settings name a folder. Who has results of Traylit goes on in their folder,
+/// so that the library still has them.
+priv fn results_home(f: Folders) -> str needs { std.sys.Fs } {
+    if is_there(f.results_before) && !is_there(f.results) { f.results_before.clone() } else { f.results.clone() }
 }
 
 /// `name` in the folder `dir`, or `""` if the folder is not known.
@@ -56,8 +79,10 @@ priv fn load_settings(f: Folders, english: bool) -> bloodtray.core.Prefs needs {
         prefs.en = english
         return prefs
     }
-    let prefs = bloodtray.core.load_prefs(f.data, f.old, f.old_results)
-    prefs.en = bloodtray.core.saved_language(f.data, f.old) ?? english
+    let mine = is_there(inside(f.before, "preferences.json"))
+    let old = if mine { f.before.clone() } else { f.old.clone() }
+    let prefs = bloodtray.core.load_prefs(f.data, old, if mine { "" } else { f.old_results.clone() })
+    prefs.en = bloodtray.core.saved_language(f.data, old) ?? english
     prefs
 }
 

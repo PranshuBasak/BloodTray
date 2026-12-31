@@ -49,7 +49,7 @@ priv fn draw_drop_area(s: State, mut v: ui.View<Msg>, compact: bool, width: f32)
         pressed_bg: .Some(line()),
         border_w: 1.0,
         border: .Some(edge),
-        hover_border: .Some(accent()),
+        hover_border: .Some(accent_ink()),
         pressed_border: .Some(ink()),
         radius: 11.0,
     }

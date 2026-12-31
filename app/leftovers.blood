@@ -7,6 +7,8 @@ priv const LEFTOVER_NS: i64 = 86_400_000_000_000
 
 /// What the engine's work folders are called, before their number.
 priv const WORK_PREFIX: str = ".bloodtray-"
+/// The same while the app was called Traylit.
+priv const WORK_PREFIX_BEFORE: str = ".traylit-"
 
 /// What the programs say goes into this file of the work folder.
 priv const WORK_LOG: str = "stderr.log"
@@ -131,12 +133,13 @@ priv fn is_old(info: std.sys.Stat, now_ns: i64) -> bool {
     info.modified.ns < now_ns - LEFTOVER_NS
 }
 
-/// Whether `name` is one the engine gives a work folder: `.bloodtray-` and one to nine digits.
+/// Whether `name` is one the engine gives a work folder, or gave: `.bloodtray-` and one to nine digits.
 priv fn is_work_folder_name(name: str) -> bool {
-    if !name.starts_with(WORK_PREFIX) || name.len() == WORK_PREFIX.len() || name.len() > WORK_PREFIX.len() + 9 {
+    let start = if name.starts_with(WORK_PREFIX_BEFORE) { WORK_PREFIX_BEFORE.len() } else { WORK_PREFIX.len() }
+    if !(name.starts_with(WORK_PREFIX) || name.starts_with(WORK_PREFIX_BEFORE)) || name.len() == start || name.len() > start + 9 {
         return false
     }
-    for i in WORK_PREFIX.len()..name.len() {
+    for i in start..name.len() {
         if name.byte(i) < '0' || name.byte(i) > '9' {
             return false
         }

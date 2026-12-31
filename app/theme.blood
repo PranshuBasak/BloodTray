@@ -1,6 +1,6 @@
 namespace bloodtray.app
 
-// The look of the original, its fonts and the sizes of both layouts, in the red of Blood.
+// The look of the original, its fonts and the sizes of both layouts, in the red of blood.
 
 /// Below this width the window shows the compact layout.
 priv const NARROW: f32 = 580.0
@@ -13,8 +13,10 @@ priv const BACKGROUND: bloodtray.core.Rgb = bloodtray.core.Rgb { r: 11, g: 11, b
 priv const FIELD_RGB: bloodtray.core.Rgb = bloodtray.core.Rgb { r: 25, g: 25, b: 29 }
 priv const INK: bloodtray.core.Rgb = bloodtray.core.Rgb { r: 247, g: 247, b: 250 }
 priv const MUTED: bloodtray.core.Rgb = bloodtray.core.Rgb { r: 182, g: 182, b: 191 }
-/// The bright one of Blood's two reds, as dark words are easy to read on it.
-priv const ACCENT: bloodtray.core.Rgb = bloodtray.core.Rgb { r: 255, g: 66, b: 88 }
+/// Blood: what is filled, such as a button, and the mark. Words on it are light.
+priv const ACCENT: bloodtray.core.Rgb = bloodtray.core.Rgb { r: 210, g: 10, b: 34 }
+/// The same for words, small icons and thin lines on the dark page, where blood itself is hard to read.
+priv const ACCENT_INK: bloodtray.core.Rgb = bloodtray.core.Rgb { r: 245, g: 38, b: 58 }
 /// What went well. The accent would look like a failure.
 priv const GOOD: bloodtray.core.Rgb = bloodtray.core.Rgb { r: 126, g: 211, b: 162 }
 /// An entry of the sidebar that is not selected, and a tab that is not chosen.
@@ -64,7 +66,12 @@ priv fn accent() -> ui.Color {
 
 /// The accent under the pointer.
 priv fn accent_lit() -> ui.Color {
-    rgb(255, 104, 121)
+    rgb(224, 21, 44)
+}
+
+/// The accent of words and thin lines on the dark page.
+priv fn accent_ink() -> ui.Color {
+    paint(ACCENT_INK)
 }
 
 priv fn good() -> ui.Color {
@@ -96,7 +103,7 @@ priv fn tool_tint(t: bloodtray.core.Tool) -> bloodtray.core.Rgb {
     match kind {
         "audio" => bloodtray.core.Rgb { r: 240, g: 185, b: 119 },
         "video" => bloodtray.core.Rgb { r: 133, g: 188, b: 255 },
-        "utils" => ACCENT,
+        "utils" => ACCENT_INK,
         "time" => bloodtray.core.Rgb { r: 114, g: 216, b: 224 },
         "text" => bloodtray.core.Rgb { r: 188, g: 178, b: 255 },
         _ => if t.category == "images" { bloodtray.core.Rgb { r: 218, g: 162, b: 241 } } else { bloodtray.core.Rgb { r: 252, g: 156, b: 165 } },

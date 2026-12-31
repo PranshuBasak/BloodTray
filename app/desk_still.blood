@@ -207,7 +207,7 @@ priv fn paint_desk_area(mut v: ui.View<Msg>, p: DeskStill, room: bloodtray.pictu
         }
     }
     if x1 > x0 && y1 > y0 {
-        let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(x0, y0, x1 - x0, y1 - y0), fill: ui.Color.clear(), border_w: 1.5, border_color: accent() })
+        let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(x0, y0, x1 - x0, y1 - y0), fill: ui.Color.clear(), border_w: 1.5, border_color: accent_ink() })
     }
     for corner in p.area.corners() {
         let (x, y) = desk_still_place(room, lens, corner)

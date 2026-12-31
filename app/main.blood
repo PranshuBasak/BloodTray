@@ -145,6 +145,9 @@ priv fn launch(render: bool, args: Vec<str>) -> u8 needs { ui.WindowHost, bloodt
         bloodtray.host.known_folder(.Downloads),
         std.sys.Env.var("USERPROFILE"),
     )
+    if !render {
+        take_over(places)
+    }
     let prefs = load_settings(places, english_for(bloodtray.host.display_language()))
     let program_path = (try std.sys.Process.self_path()).ok() ?? ""
     let beside = (try std.path.parent_in(std.path.host_flavor(), program_path)).ok() ?? ""
@@ -165,7 +168,7 @@ priv fn launch(render: bool, args: Vec<str>) -> u8 needs { ui.WindowHost, bloodt
     let bitmaps = load_icons(assets.icons, ICON_SIDE, icon_wishes(assets.english))
     let pictured = pictured_page(args, assets.english)
     let state = State.new(if pictured.is_some() { picture_prefs() } else { move prefs }, assets.english.clone(), assets.czech.clone(), tray)
-    state.default_folder = places.results.clone()
+    state.default_folder = if render { places.results.clone() } else { results_home(places) }
     if !render {
         state.program = program_path.clone()
         state.autostart = keep_autostart(program_path)

@@ -403,9 +403,9 @@ test "a result's name says which subfolder it belongs in" {
 }
 
 test "clips, recordings and voice notes are told by how the name starts" {
-    check_folder("Clips", ["BloodTray Clip 1.mp4", "QUANT Clip 1.mp4", "Quiver Clip 1.mkv", "Vectra Clip 1.mov", "Vectra-Clip-1.webm", "BloodTray Clip 1.avi"])
-    check_folder("Recordings", ["BloodTray Recording 1.mp4", "QUANT Recording 1.mp4", "Quiver Recording 1.mkv", "Vectra Recording 1.mov", "Vectra-Recording-1.webm"])
-    check_folder("Voice", ["BloodTray Voice 1.wav", "QUANT Voice 1.wav"])
+    check_folder("Clips", ["BloodTray Clip 1.mp4", "Traylit Clip 1.mp4", "QUANT Clip 1.mp4", "Quiver Clip 1.mkv", "Vectra Clip 1.mov", "Vectra-Clip-1.webm", "BloodTray Clip 1.avi"])
+    check_folder("Recordings", ["BloodTray Recording 1.mp4", "Traylit Recording 1.mp4", "QUANT Recording 1.mp4", "Quiver Recording 1.mkv", "Vectra Recording 1.mov", "Vectra-Recording-1.webm"])
+    check_folder("Voice", ["BloodTray Voice 1.wav", "Traylit Voice 1.wav", "QUANT Voice 1.wav"])
     // Only those spellings, and only for the kind of file that each of them is.
     check_folder("Videos", ["my QUANT Clip 1.mp4", "BloodTray-Clip-1.mp4", "quant clip 1.mp4", "BloodTray Voice 1.mp4", "BloodTray Clip 1.gif", "BloodTray Clip 1.m4v"])
     check_folder("Audio", ["Quiver Voice 1.wav", "Vectra Voice 1.wav", "BloodTray Voice 1.mp3", "BloodTray Clip 1.wav"])

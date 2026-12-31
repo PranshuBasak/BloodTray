@@ -10,8 +10,13 @@ RequestExecutionLevel user
 !include x64.nsh
 !include WinVer.nsh
 !include FileFunc.nsh
+!include Sections.nsh
 
 !define KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\BloodTray"
+; What the app was called before 1.0.
+!define KEY_BEFORE "Software\Microsoft\Windows\CurrentVersion\Uninstall\Traylit"
+; As the settings page writes it (host\native\place.cpp).
+!define RUN "Software\Microsoft\Windows\CurrentVersion\Run"
 
 Name "BloodTray"
 OutFile "${OUTPUT}"
@@ -52,6 +57,8 @@ LangString STUCK ${LANG_ENGLISH} "BloodTray did not close. Quit it from its icon
 LangString STUCK ${LANG_CZECH} "BloodTray se nezavřel. Ukonči ho přes ikonu vedle hodin a zkus to znovu."
 LangString DESKTOP ${LANG_ENGLISH} "Shortcut on the desktop"
 LangString DESKTOP ${LANG_CZECH} "Zástupce na ploše"
+LangString STARTS ${LANG_ENGLISH} "Start with Windows"
+LangString STARTS ${LANG_CZECH} "Spouštět s Windows"
 LangString FORGET ${LANG_ENGLISH} "Also delete BloodTray's settings and its list of results?$\n$\nThe files it made in your Downloads stay either way."
 LangString FORGET ${LANG_CZECH} "Smazat i nastavení BloodTrayu a jeho seznam výsledků?$\n$\nSoubory, které vytvořil ve Stažených souborech, zůstanou tak jako tak."
 
@@ -86,14 +93,20 @@ FunctionEnd
 !insertmacro CLOSE_BLOODTRAY ""
 !insertmacro CLOSE_BLOODTRAY "un."
 
-Function .onInit
-  ${IfNot} ${RunningX64}
-  ${OrIfNot} ${AtLeastWin10}
-    MessageBox MB_OK|MB_ICONSTOP "$(NEEDS)" /SD IDOK
-    SetErrorLevel 2
-    Abort
+; Removes the app as it was called before. Its own uninstaller closes it, and keeps the settings, which BloodTray
+; takes over at its first start, and whatever the user has put into its folder.
+Function RemoveTraylit
+  ReadRegStr $3 HKCU "${KEY_BEFORE}" "InstallLocation"
+  ${If} $3 == ""
+  ${OrIfNot} ${FileExists} "$3\uninstall.exe"
+    Return
   ${EndIf}
-  SetRegView 64
+  ExecWait '"$3\uninstall.exe" /S _?=$3' $4
+  ${If} $4 = 0
+    ; Run so, it cannot remove itself.
+    Delete "$3\uninstall.exe"
+    RMDir "$3"
+  ${EndIf}
 FunctionEnd
 
 Function un.onInit
@@ -103,6 +116,7 @@ FunctionEnd
 Section "BloodTray"
   SectionIn RO
   Call CloseBloodTray
+  Call RemoveTraylit
   SetOverwrite on
   !define INSTALL
   !include "${FILES}"
@@ -124,11 +138,39 @@ Section "BloodTray"
   WriteRegDWORD HKCU "${KEY}" "NoRepair" 1
   ${GetSize} "$INSTDIR" "/S=0K" $0 $1 $2
   WriteRegDWORD HKCU "${KEY}" "EstimatedSize" $0
+  ; The next section writes it again, if it is chosen.
+  DeleteRegValue HKCU "${RUN}" "BloodTray"
 SectionEnd
 
-Section /o "$(DESKTOP)"
+Section "$(STARTS)" AUTOSTART
+  WriteRegStr HKCU "${RUN}" "BloodTray" '"$INSTDIR\BloodTray.exe" --autostart'
+SectionEnd
+
+Section /o "$(DESKTOP)" ONDESKTOP
   CreateShortcut "$DESKTOP\BloodTray.lnk" "$INSTDIR\BloodTray.exe"
 SectionEnd
+
+Function .onInit
+  ${IfNot} ${RunningX64}
+  ${OrIfNot} ${AtLeastWin10}
+    MessageBox MB_OK|MB_ICONSTOP "$(NEEDS)" /SD IDOK
+    SetErrorLevel 2
+    Abort
+  ${EndIf}
+  SetRegView 64
+  ; An update leaves the start with Windows and the shortcut as the user has them.
+  ReadRegStr $0 HKCU "${KEY}" "InstallLocation"
+  ${If} $0 != ""
+    ReadRegStr $1 HKCU "${RUN}" "BloodTray"
+    ${If} $1 == ""
+      !insertmacro UnselectSection ${AUTOSTART}
+    ${EndIf}
+  ${EndIf}
+  ${If} ${FileExists} "$DESKTOP\BloodTray.lnk"
+  ${OrIf} ${FileExists} "$DESKTOP\Traylit.lnk"
+    !insertmacro SelectSection ${ONDESKTOP}
+  ${EndIf}
+FunctionEnd
 
 Section "Uninstall"
   Call un.CloseBloodTray
@@ -140,7 +182,7 @@ Section "Uninstall"
   Delete "$DESKTOP\BloodTray.lnk"
   DeleteRegKey HKCU "${KEY}"
   ; What the settings page writes for "Start with Windows".
-  DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "BloodTray"
+  DeleteRegValue HKCU "${RUN}" "BloodTray"
   MessageBox MB_YESNO|MB_ICONQUESTION|MB_DEFBUTTON2 "$(FORGET)" /SD IDNO IDNO +2
   RMDir /r "$APPDATA\BloodTray"
 SectionEnd

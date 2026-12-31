@@ -211,8 +211,8 @@ pub fn programs_in(apps: Vec<Program>, path: str) -> u64 {
 }
 
 /// Names that say nothing about whose folder it is.
-priv const COMMON_NAMES: [str; 29] = [
-    "windows", "microsoft", "packages", "programs", "temp", "common files", "quant", "bloodtray", "users", "system", "nvidia",
+priv const COMMON_NAMES: [str; 30] = [
+    "windows", "microsoft", "packages", "programs", "temp", "common files", "quant", "bloodtray", "traylit", "users", "system", "nvidia",
     "google", "mozilla", "adobe", "apple", "intel", "amd", "common", "shared", "system32", "desktop", "downloads", "documents",
     "public", "local", "roaming", "default", "cache", "data",
 ]

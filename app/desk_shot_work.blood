@@ -7,7 +7,7 @@ priv const DESK_SHOT_SIDE: u32 = 1200
 
 /// The accent of the app as one number.
 priv fn desk_accent_number() -> u32 {
-    ACCENT.r.to_u32() * 65536 + ACCENT.g.to_u32() * 256 + ACCENT.b.to_u32()
+    ACCENT_INK.r.to_u32() * 65536 + ACCENT_INK.g.to_u32() * 256 + ACCENT_INK.b.to_u32()
 }
 
 priv fn desk_shot_work(orders: std.sync.Channel<DeskShotOrder>, news: std.sync.Channel<DeskMsg>, halt: std.sync.Shared<std.sync.Atomic<u64>>) needs { bloodtray.desk.DeskSys, std.sys.Clock, std.sys.Fs } {

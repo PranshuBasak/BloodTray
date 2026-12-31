@@ -49,10 +49,8 @@ priv fn action(mut v: ui.View<Msg>, key: str, words: str, weight: Weight, enable
         background()
     } else if !enabled {
         rgb(128, 128, 138)
-    } else if weight == .Plain {
-        ink()
     } else {
-        background()
+        ink()
     }
     let st = text_style(mut v, bold(size), color)
     v.stack(key, ui.Box { h: .Fixed(height) }) { mut v =>

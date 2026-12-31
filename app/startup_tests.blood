@@ -184,6 +184,37 @@ test "while a page is pictured only the time and the end of the run are heard" {
     assert !heard_still(.Back) && !heard_still(.Go(.Tools)) && !heard_still(.Search("a"))
 }
 
+test "what the app kept as Traylit moves on with it, once, and its results stay in sight" {
+    provide { std.sys.SystemFs, std.sys.SystemEnv } {
+        let temp = std.r#test.TempDir.with_prefix("bloodtray-before")?
+        defer std.r#test.TempDir.close_quiet(move temp)
+        let root = std.r#test.TempDir.path(temp)
+        let f = folders(.Some("$root\\roaming"), .Some("$root\\downloads"), .None)
+        // Nothing there: nothing is made.
+        take_over(f)
+        assert !std.sys.Fs.exists(f.data)? && results_home(f) == f.results
+        std.sys.Fs.make_dir_all("${f.before}\\Models")?
+        std.sys.write_text("${f.before}\\Models\\a.onnx", "model")?
+        std.sys.write_text("${f.before}\\preferences.json", "{\"en\":true,\"pinned\":true}")?
+        std.sys.Fs.make_dir_all(f.old)?
+        std.sys.write_text("${f.old}\\preferences.json", "{\"en\":false}")?
+        std.sys.Fs.make_dir_all(f.results_before)?
+        // Also where the move fails, its settings go before those of the original.
+        assert load_settings(f, false).pinned && load_settings(f, false).en
+        assert results_home(f) == f.results_before
+        take_over(f)
+        assert !std.sys.Fs.exists(f.before)? && std.sys.Fs.read_text("${f.data}\\Models\\a.onnx")? == "model"
+        assert load_settings(f, false).pinned && load_settings(f, false).en
+        // Settings that are there are never replaced.
+        std.sys.Fs.make_dir_all(f.before)?
+        std.sys.write_text("${f.before}\\preferences.json", "{\"en\":false}")?
+        take_over(f)
+        assert std.sys.Fs.exists(f.before)? && load_settings(f, false).en
+        std.sys.Fs.make_dir_all(f.results)?
+        assert results_home(f) == f.results
+    }
+}
+
 test "the original's default folder is known, and its settings naming it give BloodTray's own" {
     provide { std.sys.SystemFs, std.sys.SystemEnv } {
         assert folders(.None, .Some(r"D:\Stažené"), .Some(r"C:\u")).old_results == r"D:\Stažené\QUANT"

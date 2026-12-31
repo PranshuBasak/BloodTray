@@ -90,7 +90,7 @@ priv fn part_of(x: f32) -> f32 {
 priv fn draw_dial(s: State, mut v: ui.View<Msg>, side: f32) {
     let stage = check_stage(s)
     let running = s.online.checking
-    let tint = if stage == 0 { ping_ink() } else if stage == 1 { accent() } else { upload_ink() }
+    let tint = if stage == 0 { ping_ink() } else if stage == 1 { accent_ink() } else { upload_ink() }
     let level = bloodtray.online.on_dial(s.online.needle)
     let c = side / 2.0
     let r = c - 3.0
@@ -187,7 +187,7 @@ priv fn draw_speeds(s: State, mut v: ui.View<Msg>, width: f32, height: f32) {
                 if count < 2 {
                     continue
                 }
-                let tint = if side == 0 { accent() } else { upload_ink() }
+                let tint = if side == 0 { accent_ink() } else { upload_ink() }
                 // A half that runs fills at its real pace, and one that is over uses all its room.
                 let full = (if live == side + 1 { std.num.max(count, FULL_HALF) } else { count }) - 1
                 let pieces = std.num.min(count - 1, PIECES)
@@ -207,7 +207,7 @@ priv fn draw_speeds(s: State, mut v: ui.View<Msg>, width: f32, height: f32) {
 priv fn draw_results_of_check(s: State, mut v: ui.View<Msg>, width: f32, height: f32, small: bool) {
     let c = s.online.check
     let names = check_names(s.prefs.en)
-    let tints: Vec<ui.Color> = [ping_ink(), accent(), upload_ink()]
+    let tints: Vec<ui.Color> = [ping_ink(), accent_ink(), upload_ink()]
     let results: Vec<Option<f64>> = [c.ping, c.down, c.up]
     let label = text_style(mut v, regular(if small { 10.0 } else { 13.0 }), muted())
     let number = text_style(mut v, bold(if small { 16.0 } else { 21.0 }), ink())
