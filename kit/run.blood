@@ -25,6 +25,7 @@ pub fn run_tool(id: str, places: Places, orders: std.sync.Channel<Order>, news: 
             "microphone" => run_microphone(places),
             "narration" => run_narration(places),
             "voice" => run_voice(places),
+            "phone" | "touchpad" | "clipboard" | "second" | "speaker" | "wifimic" | "wificam" => run_phone(places, id),
             _ => {}
         }
     }

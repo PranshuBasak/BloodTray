@@ -354,10 +354,16 @@ test "the cards of tools that are not there yet say so, in both layouts and lang
     provide { std.sys.SystemFs } {
         let widths: [f32; 2] = [980.0, 460.0]
         for width in widths {
-            let rig = open_rig(state_in(true, true)?, width, 4000.0)
+            // All of them are there by now, so one of them gets an id that nobody knows.
+            let state = state_in(true, true)?
+            let capture = state.tools.find_index({ t => t.id == "capture" }) ?? 0
+            state.tools[capture].id = "later"
+            let rig = open_rig(state, width, 4000.0)
             assert drawn_all(rig).contains("Soon · Screen, window & audio")
             assert drawn_all(rig).contains("Characters, words, lines") && !drawn_all(rig).contains("Soon · Characters")
             deliver(mut rig, .ToggleLanguage)
+            rig.app.state.tools[capture].id = "later"
+            frame(mut rig)
             assert drawn_all(rig).contains("Brzy · ") && !drawn_all(rig).contains("Soon · ")
         }
     }
@@ -1078,12 +1084,15 @@ test "the page of one tool does not start where another was left" {
     provide { std.sys.SystemFs } {
         // So low that even these short pages scroll.
         let rig = open_rig(state_in(true, true)?, 476.0, 70.0)
-        deliver(mut rig, .Open(index_of(rig, "capture")))
+        let (capture, clipping) = (index_of(rig, "capture"), index_of(rig, "clipping"))
+        rig.app.state.tools[capture].id = "later"
+        rig.app.state.tools[clipping].id = "even later"
+        deliver(mut rig, .Open(capture))
         let top = rig.scene.rect_of(about_tool_id(rig.app.state)) ?? ui.Rect.zero()
         input(mut rig, .Wheel { x: 300.0, y: 60.0, dy: 100.0 })
         let scrolled = rig.scene.rect_of(about_tool_id(rig.app.state)) ?? ui.Rect.zero()
         assert top.w > 0.0 && scrolled.y < top.y
-        deliver(mut rig, .Open(index_of(rig, "clipping")))
+        deliver(mut rig, .Open(clipping))
         let other = rig.scene.rect_of(about_tool_id(rig.app.state)) ?? ui.Rect.zero()
         assert other.y == top.y
     }

@@ -35,6 +35,15 @@ jobs:
         if: matrix.part == 'win' || matrix.part == 'kit'
         continue-on-error: true
         uses: LABSN/sound-ci-helpers@19599c3a177e6420c061a473b5aa63d1bc73c925 # v1.0.6
+      - name: Sound of Windows
+        if: matrix.part == 'win' || matrix.part == 'kit'
+        shell: pwsh
+        run: |
+          # A server leaves these off.
+          Set-Service Audiosrv -StartupType Manual
+          Start-Service AudioEndpointBuilder, Audiosrv
+          Get-Service AudioEndpointBuilder, Audiosrv
+          Get-PnpDevice -Class AudioEndpoint -ErrorAction SilentlyContinue | Format-Table Status, FriendlyName
       - name: Test ${{ matrix.part }}
         shell: cmd
         env:

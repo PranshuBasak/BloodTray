@@ -1,0 +1,538 @@
+namespace traylit.kit
+
+// A small server for the browser of a phone in the same network. One task looks after all connections
+// in turn, and none of them ever makes it wait.
+
+/// A connection, plain or with TLS.
+priv enum Link {
+    Plain(std.os.Fd),
+    Greeting(tls.io.Handshake),
+    Secure(tls.io.Stream),
+}
+
+@derive(Copy, Eq)
+priv enum Came {
+    Some,
+    Nothing,
+    /// The other side is gone.
+    Gone,
+}
+
+@derive(Eq)
+priv struct Request {
+    method: str = "",
+    path: str = "",
+    /// By their names in small letters.
+    heads: Map<str, str> = Map.new(),
+}
+
+@derive(Eq)
+priv struct Reply {
+    status: str = "200 OK",
+    kind: str = "text/plain; charset=utf-8",
+    body: Vec<u8> = [],
+    /// More lines for the head, each with its end.
+    extra: str = "",
+    /// Send this file, of this length, in place of `body`.
+    file: str = "",
+    length: u64 = 0,
+    /// Keep the line open and send every new picture of the camera.
+    watch: bool = false,
+}
+
+/// What is to happen with a request whose head has come.
+priv enum Plan {
+    Answer(Reply),
+    /// Wait for a body of at most so many bytes.
+    Collect(u64),
+    /// Write the body into this file.
+    Store(str),
+}
+
+priv enum Stage {
+    Head,
+    Body,
+    Store,
+    Send,
+    Watch,
+}
+
+/// How far the talk on a connection has come.
+priv struct Talk {
+    /// On the listener that only this computer reaches.
+    own: bool,
+    stage: Stage = .Head,
+    inbox: std.bytes.Bytes,
+    out: std.bytes.Bytes,
+    sent: u64 = 0,
+    request: Request = Request {},
+    /// What is still to come of the body.
+    need: u64 = 0,
+    path: str = "",
+    at: u64 = 0,
+    left: u64 = 0,
+    last: u64,
+    ends: bool = false,
+    /// The number of the last picture that was sent.
+    seen: u64 = 0,
+}
+
+priv struct Conn {
+    link: Link,
+    talk: Talk,
+}
+
+priv const HEAD_MOST: u64 = 16_384
+priv const PIECE: u64 = 262_144
+
+/// The head of a request, up to its empty line. None if it is not one.
+priv fn parse_request(text: str) -> Option<Request> {
+    let lines = std.text.split(text, "\r\n")
+    let first = std.text.split(lines[0], " ")
+    if first.len() != 3 || !first[2].starts_with("HTTP/1.") || !first[1].starts_with("/") {
+        return .None
+    }
+    let heads: Map<str, str> = Map.new()
+    for i in 1..lines.len() {
+        let line = lines[i].clone()
+        if line.is_empty() {
+            continue
+        }
+        let .Some(at) = (try line.find(":")).ok() else { return .None }
+        let name = "${line[..at]}".lower()
+        // Two lengths, or two hosts, are how one server is made to see something else than another.
+        if name.is_empty() || name != "${name.trim()}" || heads.get_view(name) is .Some(_) && (name == "host" || name == "content-length") {
+            return .None
+        }
+        heads.insert(name, "${line[at + 1..].trim()}")
+    }
+    .Some(Request { method: first[0].clone(), path: first[1].clone(), heads })
+}
+
+priv fn head_of(r: Request, name: str) -> str {
+    r.heads.lookup(name) ?? ""
+}
+
+priv fn text_reply(status: str) -> Reply {
+    Reply { status: status.clone(), body: std.bytes.of_str(status) }
+}
+
+/// The bytes before the body.
+priv fn reply_head(r: Reply, ends: bool) -> str {
+    let length = if r.file.is_empty() { r.body.len() } else { r.length }
+    let size = if r.watch { "" } else { "Content-Length: $length\r\n" }
+    "HTTP/1.1 ${r.status}\r\nConnection: ${if ends { "close" } else { "keep-alive" }}\r\nContent-Type: ${r.kind}\r\n${size}Cache-Control: no-store\r\nReferrer-Policy: no-referrer\r\nX-Content-Type-Options: nosniff\r\nX-Frame-Options: DENY\r\nContent-Security-Policy: default-src 'none'; script-src 'unsafe-inline' blob:; worker-src blob:; style-src 'unsafe-inline'; img-src 'self' blob:; media-src blob:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'\r\n${r.extra}\r\n"
+}
+
+/// Reads what has come, at most about a megabyte.
+priv fn take_in(move link: Link, mut into: std.bytes.Bytes) -> (Link, Came) needs { std.sys.Net } {
+    match move link {
+        .Plain(fd) => {
+            let came: Came = .Nothing
+            for _ in 0u64..8 {
+                let got = try std.sys.Net.recv_upto(fd, mut into, 131_072)
+                if got is .Ok(n) {
+                    if n == 0 {
+                        came = .Gone
+                        break
+                    }
+                    came = .Some
+                } else {
+                    if got is .Err(fault) && !(fault.kind is .WouldBlock) {
+                        came = .Gone
+                    }
+                    break
+                }
+            }
+            (Link.Plain(fd), came)
+        }
+        .Greeting(hs) => {
+            let went = try hs.advance()
+            match move went {
+                .Ok(.Waiting { hs: next }) => (Link.Greeting(next), Came.Nothing),
+                .Ok(.Open { stream }) => (Link.Secure(stream), Came.Some),
+                // The connection is closed already; a line that is closed too stands in its place.
+                .Err(_) => (dead_link(), Came.Gone),
+            }
+        }
+        .Secure(stream) => {
+            let came: Came = .Nothing
+            let now = move stream
+            for _ in 0u64..32 {
+                let (next, flow) = now.read(mut into)
+                now = next
+                match flow {
+                    .Moved { .. } => came = .Some,
+                    .Blocked => break,
+                    .Ended | .Failed { .. } => {
+                        came = .Gone
+                        break
+                    }
+                }
+            }
+            (Link.Secure(now), came)
+        }
+    }
+}
+
+/// Stands where a connection was that is closed already.
+priv fn dead_link() -> Link {
+    Link.Plain(std.os.from_raw(0 - 1))
+}
+
+priv fn close_link(move link: Link) needs { std.sys.Net } {
+    match move link {
+        .Plain(fd) => std.sys.Net.close_quiet(move fd),
+        .Greeting(hs) => hs.close(),
+        .Secure(stream) => {
+            // A clean end if it can be said at once.
+            let _ = stream.shutdown_write().close()
+        }
+    }
+}
+
+/// Sends of `out` from `from` on what the network takes now: how much that was, or none if the other
+/// side is gone.
+priv fn give_out(move link: Link, out: std.bytes.Bytes, from: u64) -> (Link, Option<u64>) needs { std.sys.Net } {
+    match move link {
+        .Plain(fd) => {
+            let sent = try std.sys.Net.send_from(fd, out, from)
+            let answer: Option<u64> = match sent {
+                .Ok(n) => .Some(n),
+                .Err(fault) => if fault.kind is .WouldBlock { .Some(0) } else { .None },
+            }
+            (Link.Plain(fd), answer)
+        }
+        .Greeting(hs) => (Link.Greeting(hs), Option.Some(0)),
+        .Secure(stream) => {
+            if stream.wants_write() {
+                let flushed = stream.flush()
+                if flushed is .Failed { .. } {
+                    return (Link.Secure(stream), Option.None)
+                }
+                if flushed is .Pending {
+                    return (Link.Secure(stream), Option.Some(0))
+                }
+            }
+            let (next, flow) = stream.write(out.view_range(from, std.num.min(out.len(), from + 65_536)))
+            let answer: Option<u64> = match flow {
+                .Moved { n } => .Some(n),
+                .Blocked => .Some(0),
+                .Ended | .Failed { .. } => .None,
+            }
+            (Link.Secure(next), answer)
+        }
+    }
+}
+
+/// Whether bytes that were taken for sent still wait here.
+priv fn still_sending(link: Link) -> bool {
+    if link is .Secure(stream) { stream.wants_write() } else { false }
+}
+
+/// Puts a reply at the end of what goes out.
+priv fn queue_reply(mut t: Talk, r: Reply) {
+    t.out.push_str(reply_head(r, t.ends))
+    if r.watch {
+        t.stage = .Watch
+        return
+    }
+    t.stage = .Send
+    if r.file.is_empty() {
+        t.out.push_bytes(r.body.view_of())
+    } else {
+        t.path = r.file.clone()
+        t.at = 0
+        t.left = r.length
+    }
+}
+
+/// Reads the next piece of a file. None if it is not as long as it was.
+priv fn file_piece(path: str, at: u64, len: u64) -> Option<Vec<u8>> needs { std.sys.Fs } {
+    let opened = try std.sys.Fs.open(path, .Read)
+    let out: Option<Vec<u8>> = .None
+    if move opened is .Ok(fd) {
+        out = (try std.sys.Fs.read_exact_at(fd, at, len)).ok()
+        std.sys.Fs.close_quiet(move fd)
+    }
+    out
+}
+
+priv fn add_to_file(path: str, bytes: [u8]) -> bool needs { std.sys.Fs } {
+    let opened = try std.sys.Fs.open(path, .Append)
+    let good = false
+    if move opened is .Ok(fd) {
+        good = (try std.sys.Fs.write_all(fd, bytes)).is_ok()
+        std.sys.Fs.close_quiet(move fd)
+    }
+    good
+}
+
+/// Takes the head of the next request from what has come. False if there is none yet.
+priv fn take_head(mut t: Talk) -> bool {
+    let bytes = t.inbox.view_of()
+    let end: Option<u64> = .None
+    let most = std.num.min(bytes.len(), HEAD_MOST)
+    let i: u64 = 0
+    while i + 4 <= most {
+        if bytes[i] == 13 && bytes[i + 1] == 10 && bytes[i + 2] == 13 && bytes[i + 3] == 10 {
+            end = .Some(i + 4)
+            break
+        }
+        i += 1
+    }
+    let .Some(n) = end else {
+        if bytes.len() >= HEAD_MOST {
+            t.ends = true
+            queue_reply(mut t, text_reply("431 Header too large"))
+        }
+        return false
+    }
+    let text = std.text.from_utf8_lossy(bytes[..n])
+    t.inbox.consume(n)
+    if parse_request(text) is .Some(request) {
+        t.request = Request { method: request.method.clone(), path: request.path.clone(), heads: request.heads.clone() }
+        t.ends = head_of(request, "connection").lower() == "close"
+        return true
+    }
+    t.ends = true
+    queue_reply(mut t, text_reply("400 Bad Request"))
+    false
+}
+
+/// Goes on with one connection as far as it can without waiting. False once it is over; the second
+/// answer is whether anything happened.
+priv fn talk_on(mut conn: Conn, mut s: Phone, now: u64) -> (bool, bool) needs { std.sys.Fs, std.sys.Net } {
+    let link = std.mem.replace(mut conn.link, dead_link())
+    let busy = false
+    // What is still going out makes the other side wait.
+    let gone = false
+    if !(conn.talk.stage is .Send) && conn.talk.inbox.len() < 2 * PIECE + HEAD_MOST {
+        let (next, came) = take_in(move link, mut conn.talk.inbox)
+        link = next
+        gone = came == .Gone
+        busy = came == .Some
+    }
+    if busy {
+        conn.talk.last = now
+    }
+    let good = hear_talk(mut conn.talk, mut s, now)
+    // Many small steps for a file, so that a fast network is used.
+    for _ in 0u64..16 {
+        if conn.talk.sent >= conn.talk.out.len() {
+            conn.talk.out.clear()
+            conn.talk.sent = 0
+            if !(conn.talk.stage is .Send) || conn.talk.left == 0 {
+                break
+            }
+            let count = std.num.min(conn.talk.left, PIECE)
+            if file_piece(conn.talk.path, conn.talk.at, count) is .Some(piece) {
+                conn.talk.out.push_bytes(piece.view_of())
+                conn.talk.at += count
+                conn.talk.left -= count
+                s.moved += count
+            } else {
+                good = false
+                break
+            }
+        }
+        let (next, sent) = give_out(move link, conn.talk.out, conn.talk.sent)
+        link = next
+        let .Some(n) = sent else {
+            good = false
+            break
+        }
+        if n == 0 {
+            break
+        }
+        conn.talk.sent += n
+        conn.talk.last = now
+        busy = true
+    }
+    if conn.talk.stage is .Send && conn.talk.left == 0 && conn.talk.sent >= conn.talk.out.len() && !still_sending(link) {
+        conn.talk.out.clear()
+        conn.talk.sent = 0
+        if !conn.talk.path.is_empty() {
+            sent_file(mut s, now)
+            conn.talk.path = ""
+        }
+        conn.talk.stage = .Head
+        if conn.talk.ends {
+            good = false
+        }
+    }
+    close_link(std.mem.replace(mut conn.link, link))
+    // A phone that is silent in the middle of something, or keeps a line that nobody needs.
+    let patience: u64 = match conn.talk.stage {
+        .Head => 75,
+        _ => 20,
+    }
+    if gone || now > conn.talk.last + patience * SECOND {
+        good = false
+    }
+    (good, busy)
+}
+
+/// What came is understood here: heads, bodies, and files.
+priv fn hear_talk(mut t: Talk, mut s: Phone, now: u64) -> bool needs { std.sys.Fs, std.sys.Net } {
+    if t.stage is .Head && take_head(mut t) {
+        let r = std.mem.replace(mut t.request, Request {})
+        let length = (try std.num.parse_u64(head_of(r, "content-length"))).ok()
+        if r.heads.contains("transfer-encoding") || r.method == "POST" && length.is_none() {
+            t.ends = true
+            queue_reply(mut t, text_reply("411 Length Required"))
+        } else {
+            let need = if r.method == "POST" { length ?? 0 } else { 0 }
+            match plan_for(mut s, r, need, t.own, now) {
+                .Answer(reply) => {
+                    // The body of a request that is refused is not waited for.
+                    t.ends = t.ends || need > 0
+                    queue_reply(mut t, reply)
+                }
+                .Collect(most) => if need > most {
+                    t.ends = true
+                    queue_reply(mut t, text_reply("413 Too Large"))
+                } else {
+                    t.need = need
+                    t.stage = .Body
+                },
+                .Store(path) => {
+                    t.need = need
+                    t.path = path.clone()
+                    t.stage = .Store
+                }
+            }
+        }
+        t.request = r
+    }
+    if t.stage is .Body && t.inbox.len() >= t.need {
+        let body = std.slice.to_vec(t.inbox.view_range(0, t.need))
+        t.inbox.consume(t.need)
+        t.need = 0
+        let r = std.mem.replace(mut t.request, Request {})
+        queue_reply(mut t, hear_body(mut s, r, body, now))
+    }
+    if t.stage is .Store {
+        let count = std.num.min(t.need, t.inbox.len())
+        if count > 0 {
+            if !add_to_file(t.path, t.inbox.view_range(0, count)) {
+                return false
+            }
+            t.inbox.consume(count)
+            t.need -= count
+            s.moved += count
+        }
+        if t.need == 0 {
+            let path = std.mem.replace(mut t.path, "")
+            queue_reply(mut t, stored_file(mut s, path, now))
+        }
+    }
+    if t.stage is .Watch && t.sent >= t.out.len() && t.seen != s.frame_number {
+        t.seen = s.frame_number
+        if s.frame.is_empty() {
+            return false
+        }
+        t.out.push_str("--frame\r\nContent-Type: image/jpeg\r\nContent-Length: ${s.frame.len()}\r\n\r\n")
+        t.out.push_bytes(s.frame.view_of())
+        t.out.push_str("\r\n")
+    }
+    if t.stage is .Watch {
+        t.last = now
+    }
+    true
+}
+
+// The certificate. A phone only gives its camera and microphone to a page over HTTPS, and nobody could
+// vouch for a computer in a home network, so it vouches for itself and the phone asks once.
+
+@derive(std.Json, Eq)
+priv struct Identity {
+    host: str = "",
+    /// In seconds since 1970.
+    until: i64 = 0,
+    key: str = "",
+    cert: str = "",
+    authority: str = "",
+}
+
+priv fn random_text(n: u64) -> str needs { std.sys.Random } {
+    if (try std.sys.Random.bytes(n)).ok() is .Some(bytes) { std.enc.hex_str(bytes.view_of()) } else { "" }
+}
+
+priv fn random_key() -> Option<[u8; 32]> needs { std.sys.Random } {
+    let .Some(bytes) = (try std.sys.Random.bytes(32)).ok() else { return .None }
+    // Under the order of the curve in any case.
+    bytes[0] = bytes[0] & 0x7F
+    .Some(tls.array32(bytes.view_of()))
+}
+
+priv fn random_serial() -> [u8; 16] needs { std.sys.Random } {
+    let out: [u8; 16] = [1; 16]
+    if (try std.sys.Random.bytes(16)).ok() is .Some(bytes) {
+        for i in 1u64..16 {
+            out[i] = bytes[i]
+        }
+    }
+    out
+}
+
+/// A new certificate for this address.
+priv fn new_identity(host: str, now: std.time.Timestamp) -> Option<Identity> needs { std.sys.Random } {
+    let (.Some(root), .Some(leaf)) = (random_key(), random_key()) else { return .None }
+    let day = 86_400 * 1_000_000_000i64
+    let validity = tls.CertValidity { not_before: std.time.Timestamp { ns: now.ns - day }, not_after: std.time.Timestamp { ns: now.ns + 365 * day } }
+    let .Some(authority) = (try tls.cert_ca_p256(tls.CertAuthority { common_name: "Traylit", key: root, serial: random_serial(), validity })).ok() else { return .None }
+    let .Some(cert) = (try tls.cert_leaf_p256(host, validity, authority.view_of(), root, leaf, random_serial())).ok() else { return .None }
+    // The key of the authority is forgotten here, so nothing else can ever be signed with it.
+    .Some(Identity { host: host.clone(), until: (now.ns + 364 * day) / 1_000_000_000, key: std.enc.hex_str(leaf), cert: std.enc.hex_str(cert.view_of()), authority: std.enc.hex_str(authority.view_of()) })
+}
+
+/// The certificate of last time, as the phone knows that one, or else a new one.
+priv fn identity_for(places: Places, host: str) -> Option<Identity> needs { std.sys.Clock, std.sys.Fs, std.sys.Random } {
+    let notes = load_notes(places, "certificate")
+    let now = std.sys.Clock.wall()
+    if noted<Identity>(notes, "identity") is .Some(old) && old.host == host && old.until > now.ns / 1_000_000_000 {
+        return .Some(old.clone())
+    }
+    let made = new_identity(host, now)
+    if made is .Some(one) {
+        let kept: Map<str, str> = Map.new()
+        kept.insert("identity", std.json.encode(one))
+        save_notes(places, "certificate", kept)
+    }
+    made
+}
+
+priv fn unhex(text: str) -> Vec<u8> {
+    std.text.from_hex(text) ?? []
+}
+
+/// What a browser shows as the SHA-256 of the certificate.
+priv fn fingerprint(one: Identity) -> str {
+    let hex = std.enc.hex_str(std.crypto.sha256(unhex(one.cert).view_of())).upper()
+    let out = ""
+    for i in 0u64..32 {
+        out.push(if i > 0 { ":" } else { "" })
+        out.push("${hex[i * 2..i * 2 + 2]}")
+    }
+    out
+}
+
+priv fn secure_server(one: Identity) -> Option<tls.TlsServer> {
+    let raw = unhex(one.key)
+    if raw.len() != 32 {
+        return .None
+    }
+    let key = try tls.ServerKey.p256(tls.array32(raw.view_of()))
+    if move key is .Ok(k) {
+        let made = try tls.TlsServer.from_config(tls.ServerConfig {
+            identities: [tls.ServerIdentity { chain: [unhex(one.cert), unhex(one.authority)], key: k }],
+            fallback: .Some(0),
+            alpn: ["http/1.1"],
+        })
+        if move made is .Ok(server) {
+            return .Some(server)
+        }
+    }
+    .None
+}

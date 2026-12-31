@@ -124,3 +124,23 @@ test "windows over the others: a picture, a cover for recorders and a frame" {
         shows_cover()
     }
 }
+
+test "a text goes to the clipboard and back" {
+    provide { ScreenSys, std.sys.Host } {
+        let before = clipboard_text() ?? ""
+        let turn = clipboard_turn()
+        for text in ["Žluťoučký kůň 🙂\r\nsecond line", before] {
+            // Another program may look at it at the same moment.
+            let done = false
+            for _ in 0u64..40 {
+                if copy_text(text) && clipboard_text() == .Some(text.clone()) {
+                    done = true
+                    break
+                }
+                std.sys.Clock.sleep(std.time.millis(25))
+            }
+            assert done
+        }
+        assert clipboard_turn() != turn
+    }
+}

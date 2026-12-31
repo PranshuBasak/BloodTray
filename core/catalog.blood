@@ -43,7 +43,7 @@ pub enum Order {
 }
 
 /// The tools Traylit can run so far.
-pub const PORTED: [str; 95] = [
+pub const PORTED: [str; 102] = [
     "count", "case", "lines", "json", "b64", "urlencode", "password", "uuid", "color", "epoch",
     "units", "percent", "draw", "watch", "countdown", "contrast", "shades", "gradient", "symbols",
     "speed", "fps", "vsize", "turn", "vcrop", "repeat", "mp4", "normalize", "denoise", "mono",
@@ -56,6 +56,7 @@ pub const PORTED: [str; 95] = [
     "dailymotionvideo", "dailymotionaudio", "twittervideo", "twitteraudio", "netcheck", "duplicate", "restore", "filelink", "disk", "uninstall", "sorter",
     "display", "clicker", "antiscreenshare", "screenshot", "ocr", "translate", "capture", "clipping",
     "mixer", "microphone", "narration", "voice",
+    "phone", "touchpad", "clipboard", "second", "speaker", "wifimic", "wificam",
 ]
 
 pub fn is_ported(id: str) -> bool {

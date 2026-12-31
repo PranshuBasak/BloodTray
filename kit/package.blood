@@ -1,7 +1,7 @@
 Package {
     name: "traylit.kit"
     version: "0.1.0"
-    caps: []
+    caps: [.Fs, .Net]
     test_caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Scheduler, .Stdio]
     ffi: .Some { value: Ffi {} }
     deps: [
@@ -10,6 +10,10 @@ Package {
         Dep { name: "traylit.vision", allow_ffi: true }
         Dep { name: "traylit.win", allow_ffi: true }
         Dep { name: "image", source: .Blood }
+        // The pages for a phone go over HTTPS, without which its browser gives neither camera nor
+        // microphone.
+        Dep { name: "tls", source: .Blood, caps: [.Fs] }
+        Dep { name: "tls.io", source: .Blood, caps: [.Fs, .Net] }
         Dep { name: "traylit.engine", allow_ffi: true }
     ]
 }

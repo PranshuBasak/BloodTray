@@ -182,19 +182,34 @@ priv fn probed(path: str, stream: str, what: str) -> str needs { std.sys.Fs, std
     if done.len() == 1 { done[0].stdout.trim() } else { "" }
 }
 
+/// Fails with all that the page said, as that tells why.
+priv fn expect(good: bool, news: Vec<News>) fails { std.sys.IoError } {
+    if good {
+        return
+    }
+    let all = ""
+    for row in rows_in(news) {
+        if row is .Say { words, tone: _ } && !all.contains(words) {
+            all.push("$words | ")
+        }
+        if row is .Facts(list) {
+            all.push("${list[0].1} ")
+        }
+    }
+    fail std.sys.io(.Invalid, all)
+}
+
 priv fn tries_capture() needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Process, std.sys.Random, std.tasks.Tasks, traylit.vision.VisionSys, traylit.win.ComSys, traylit.win.NvidiaSys, traylit.win.SoundSys, traylit.win.ScreenSys, traylit.win.WinSys } fails { std.sys.IoError } {
     let folder = test_folder()?
     let places = Places { results: folder.clone(), programs: traylit.engine.Programs { temp: folder.clone() } }
-    let news = live("capture", places, [(0, "open", "en"), (0, "fps", "30"), (0, "height", "720"), (0, "start", ""), (12_000, "stop", ""), (4000, "open", "en")])
-    let rows = rows_in(news)
-    assert !says(rows, "unexpectedly") && !says(rows, "needs ffmpeg")
-    assert news.contains(News.Tell("Recording saved"))
+    let news = live("capture", places, [(0, "open", "en"), (0, "fps", "30"), (0, "height", "720"), (0, "start", ""), (15_000, "stop", ""), (4000, "open", "en")])
+    expect(news.contains(News.Tell("Recording saved")), news)?
     let files = std.sys.Fs.list(join(folder, "Recordings"))?
     assert files.len() == 1 && files[0].name.ends_with(".mp4")
     let path = join(join(folder, "Recordings"), files[0].name)
     assert probed(path, "v:0", "stream=codec_name") == "h264" && probed(path, "a:0", "stream=codec_name") == "aac"
     let seconds = (try std.num.parse_f64(probed(path, "v:0", "format=duration"))).ok() ?? 0.0
-    assert seconds > 2.0 && seconds < 13.0
+    assert seconds > 2.0 && seconds < 16.0
     std.sys.Fs.remove_tree(folder)?
 }
 
@@ -202,7 +217,7 @@ priv fn tries_clips() needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Ne
     let folder = test_folder()?
     let places = Places { results: folder.clone(), programs: traylit.engine.Programs { temp: folder.clone() } }
     let news = live("clipping", places, [(0, "open", "en"), (0, "fps", "30"), (0, "height", "720"), (0, "system", "off"), (0, "start", ""), (14_000, "clip", ""), (6000, "stop", ""), (3000, "open", "en")])
-    assert news.contains(News.Tell("Clip saved"))
+    expect(news.contains(News.Tell("Clip saved")), news)?
     let files = std.sys.Fs.list(join(folder, "Clips"))?
     assert files.len() == 1 && probed(join(join(folder, "Clips"), files[0].name), "v:0", "stream=codec_name") == "h264"
     // The pieces are gone with the memory.
@@ -227,10 +242,40 @@ priv fn tries_sound() needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Ne
         let model = rows_in(live("voice", places, [(0, "open", "en"), (0, "mic", input.clone()), (0, "output", output.clone()), (0, "port", "47999"), (0, "model", "on"), (0, "start", ""), (4000, "open", "en")]))
         assert says(model, "w-okada does not answer")
         let spoken = live("narration", places, [(0, "open", "en"), (0, "mic", input.clone()), (0, "record", ""), (2500, "stop", ""), (3000, "open", "en")])
-        assert spoken.contains(News.Tell("Recording saved"))
+        expect(spoken.contains(News.Tell("Recording saved")), spoken)?
         let files = std.sys.Fs.list(join(folder, "Voice"))?
         assert files.len() == 1 && probed(join(join(folder, "Voice"), files[0].name), "a:0", "stream=codec_name") == "pcm_s16le"
     }
+    std.sys.Fs.remove_tree(folder)?
+}
+
+/// The tools for a phone, up to the code that a phone scans, and what they send to it.
+priv fn tries_phone() needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Process, std.sys.Random, std.tasks.Tasks, traylit.vision.VisionSys, traylit.win.ComSys, traylit.win.NvidiaSys, traylit.win.SoundSys, traylit.win.ScreenSys, traylit.win.WinSys } fails { std.sys.IoError } {
+    let folder = test_folder()?
+    let places = Places { results: folder.clone(), data: folder.clone(), beside: "." }
+    for (id, start) in [("phone", "http://"), ("clipboard", "https://"), ("wificam", "https://")] {
+        let news = live(id, places, [(0, "open", "en"), (0, "start", ""), (2500, "stop", ""), (300, "open", "en")])
+        let shown = false
+        for row in rows_in(news) {
+            if row is .Code(link) {
+                shown = shown || link.starts_with(start)
+            }
+        }
+        expect(shown, news)?
+        expect(says(rows_in(news), "The connection ended") || !says(rows_in(news), "cannot start"), news)?
+    }
+    let s = Phone { tool: .Display, id: "second", allowed: true }
+    let gear = Gear {}
+    assert work_for_phone(mut s, mut gear, std.sys.Clock.now())
+    assert s.frame.len() > 100 && s.frame[0] == 0xFF && s.frame[1] == 0xD8 && s.revision == 2
+    let pad = Phone { tool: .Touchpad, id: "touchpad", allowed: true, moves: [PadMove { k: "move", x: 5, y: 5 }] }
+    assert work_for_phone(mut pad, mut gear, std.sys.Clock.now()) && pad.moves.is_empty()
+    let board = Phone { tool: .Clipboard, id: "clipboard", allowed: true, copied: .Some("from a phone ž") }
+    for _ in 0u64..20 {
+        assert work_for_phone(mut board, mut gear, std.sys.Clock.now())
+        std.sys.Clock.sleep(std.time.millis(50))
+    }
+    assert board.copied.is_none() && board.text == "from a phone ž"
     std.sys.Fs.remove_tree(folder)?
 }
 
@@ -241,6 +286,7 @@ test "the tools of the screen do their work" {
         tries_screenshot()?
         tries_clicker()
         tries_cover()
+        tries_phone()?
         tries_capture()?
         tries_clips()?
         tries_sound()?

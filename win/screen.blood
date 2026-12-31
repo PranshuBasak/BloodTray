@@ -69,6 +69,10 @@ pub shareable extern service ScreenSys {
     fn empty_clipboard() -> i32 = "EmptyClipboard"
     fn close_clipboard() -> i32 = "CloseClipboard"
     fn give_clipboard(kind: u32, memory: u64) -> u64 = "SetClipboardData"
+    fn clipboard_turn() -> u32 = "GetClipboardSequenceNumber"
+    fn clipboard_memory(kind: u32) -> u64 = "GetClipboardData"
+    fn memory_size(memory: u64) -> u64 = "GlobalSize"
+    fn read_memory(@ptr mut to: [u16], from: u64, n: u64) -> u64 = "memmove"
     fn clipboard_kind(@ptr name: [u16]) -> u32 = "RegisterClipboardFormatW"
     fn take_memory(how: u32, bytes: u64) -> u64 = "GlobalAlloc"
     fn lock_memory(memory: u64) -> u64 = "GlobalLock"
@@ -523,6 +527,48 @@ priv fn give(kind: u32, bytes: [u8]) -> bool needs { ScreenSys } {
     }
     let _ = ScreenSys.free_memory(memory)
     false
+}
+
+/// A number that is another one after each change of the clipboard.
+pub fn clipboard_turn() -> u32 needs { ScreenSys } {
+    ScreenSys.clipboard_turn()
+}
+
+/// The text on the clipboard, `""` if something else is there. None while another program holds it.
+pub fn clipboard_text() -> Option<str> needs { ScreenSys } {
+    if ScreenSys.open_clipboard(0) == 0 {
+        return .None
+    }
+    let text = ""
+    let memory = ScreenSys.clipboard_memory(13)
+    let at = if memory == 0 { 0u64 } else { ScreenSys.lock_memory(memory) }
+    if at != 0 {
+        // Nobody copies more than this to read it on a phone.
+        let units = Vec.filled<u16>(std.num.min(ScreenSys.memory_size(memory) / 2, 200_000), 0)
+        let bytes = units.len() * 2
+        let _ = ScreenSys.read_memory(mut units, at, bytes)
+        let _ = ScreenSys.unlock_memory(memory)
+        text = narrow(units.view_of())
+    }
+    let _ = ScreenSys.close_clipboard()
+    .Some(text)
+}
+
+/// Puts a text on the clipboard. False while another program holds it.
+pub fn copy_text(text: str) -> bool needs { ScreenSys } {
+    if ScreenSys.open_clipboard(0) == 0 {
+        return false
+    }
+    let _ = ScreenSys.empty_clipboard()
+    let bytes: Vec<u8> = []
+    for unit in std.utf16.utf8_to_utf16(text) {
+        bytes.push((unit & 255).to_u8())
+        bytes.push((unit >> 8).to_u8())
+    }
+    bytes.append_move([0, 0])
+    let given = give(13, bytes.view_of())
+    let _ = ScreenSys.close_clipboard()
+    given
 }
 
 /// Puts a picture on the clipboard: as a PNG, and as the bitmap that every program takes.

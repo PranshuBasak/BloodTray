@@ -1,0 +1,1049 @@
+namespace traylit.kit
+
+// The tools that work together with a phone. It opens a page of this app in its browser: files go over
+// plain HTTP under an address that nobody can guess, everything else over HTTPS and only after the code
+// on the phone was compared here.
+
+@derive(Copy, Eq)
+priv enum PhoneTool {
+    Files,
+    Touchpad,
+    Clipboard,
+    Display,
+    Speaker,
+    Microphone,
+    Camera,
+}
+
+priv fn phone_tool(id: str) -> PhoneTool {
+    match id {
+        "touchpad" => .Touchpad,
+        "clipboard" => .Clipboard,
+        "second" => .Display,
+        "speaker" => .Speaker,
+        "wifimic" => .Microphone,
+        "wificam" => .Camera,
+        _ => .Files,
+    }
+}
+
+@derive(Eq)
+priv struct Shared {
+    id: u64,
+    path: str,
+    size: u64,
+}
+
+@derive(Copy, Eq)
+priv enum PhoneFault {
+    Network,
+    Ended,
+    /// The output for the microphone, or the sound of the computer, is not there.
+    Sound,
+    Display,
+    Folder,
+}
+
+priv struct Phone {
+    tool: PhoneTool,
+    id: str,
+    en: bool = true,
+    open: bool = false,
+    /// The addresses of this computer, and the one in use.
+    hosts: Vec<str> = [],
+    host: str = "",
+    html: str = "",
+    /// While a session runs.
+    on: bool = false,
+    since: u64 = 0,
+    url: str = "",
+    /// The address and port, as the browser says it, and where the paths begin.
+    name: str = "",
+    route: str = "",
+    print: str = "",
+    /// The address of the picture on this computer.
+    view: str = "",
+    view_name: str = "",
+    view_route: str = "",
+    fault: Option<PhoneFault> = .None,
+    said: str = "",
+
+    // The phone.
+    client: str = "",
+    code: str = "",
+    allowed: bool = false,
+    last: u64 = 0,
+    ended: bool = false,
+
+    // Files.
+    files: Vec<Shared> = [],
+    next: u64 = 1,
+    revision: u64 = 1,
+    folder: str = "",
+    received: u64 = 0,
+    sent: u64 = 0,
+    used: u64 = 0,
+    moved: u64 = 0,
+    newest: str = "",
+    /// How long the address still works.
+    seconds: u64 = 0,
+
+    // What goes to and fro.
+    text: str = "",
+    /// What the phone sent for the clipboard.
+    copied: Option<str> = .None,
+    frame: Vec<u8> = [],
+    frame_number: u64 = 0,
+    sequence: u64 = 0,
+    counted: u64 = 0,
+    counted_at: u64 = 0,
+    rate: u64 = 0,
+    moves: Vec<PadMove> = [],
+    sound: Vec<f32> = [],
+    monitor: str = "",
+    output: str = "",
+    loud: i64 = 45,
+    monitors: Vec<traylit.win.Monitor> = [],
+    outputs: Vec<(str, str)> = [],
+}
+
+/// What the touchpad on the phone sends.
+@derive(std.Json, Eq)
+priv struct PadMove {
+    k: str = "",
+    x: i64 = 0,
+    y: i64 = 0,
+    text: str = "",
+}
+
+@derive(std.Json)
+priv struct FileCard {
+    id: u64,
+    name: str,
+    size: u64,
+}
+
+priv const FILE_MOST: u64 = 2_147_483_648
+priv const FILES_TIME: u64 = 900
+
+/// A name of a file that Windows takes and that opens nothing by itself.
+priv fn safe_name(name: str) -> str {
+    let clean = ""
+    for c in name.chars() {
+        let code: u32 = c
+        let bad: Vec<u32> = [34, 42, 47, 58, 60, 62, 63, 92, 124]
+        clean.push_char(if code < 32 || code == 127 || bad.contains(code) { std.text.Char('_') } else { c })
+    }
+    let out = trimmed_name(clean)
+    if out.len() > 120 {
+        // A cut end would leave a file that nothing opens.
+        let ext = std.path.extension_view_in(.Windows, out) ?? ""
+        let tail = if ext.is_empty() || ext.len() > 16 { "" } else { ".$ext" }
+        let short = ""
+        for c in out.chars() {
+            if short.len() + tail.len() > 116 {
+                break
+            }
+            short.push_char(c)
+        }
+        out = "${trimmed_name(short)}$tail"
+    }
+    if out.is_empty() {
+        return "file"
+    }
+    if traylit.engine.is_reserved("${std.text.split(out, ".")[0].trim()}") {
+        out = "_$out"
+    }
+    let low = out.lower()
+    let opens = low == "desktop.ini"
+    for end in [".lnk", ".scf", ".url", ".library-ms", ".search-ms"] {
+        opens = opens || low.ends_with(end)
+    }
+    if opens { "$out.download" } else { out }
+}
+
+/// Without spaces around it and dots at its ends, which Windows leaves out.
+priv fn trimmed_name(name: str) -> str {
+    let out = "${name.trim()}"
+    while out.ends_with(".") || out.ends_with(" ") {
+        out = "${out[..out.len() - 1]}"
+    }
+    while out.starts_with(".") || out.starts_with(" ") {
+        out = "${out[1..]}"
+    }
+    out
+}
+
+/// Text as a part of an address.
+priv fn as_part(text: str) -> str {
+    let out = ""
+    for byte in std.bytes.of_str(text) {
+        let plain = byte >= 48 && byte <= 57 || byte >= 65 && byte <= 90 || byte >= 97 && byte <= 122 || byte == 45 || byte == 46 || byte == 95
+        if plain {
+            out.push_char(std.text.Char(byte.to_u32()))
+        } else {
+            out.push("%${std.enc.hex_str([byte]).upper()}")
+        }
+    }
+    out
+}
+
+/// What to do with a request.
+priv fn plan_for(mut s: Phone, r: Request, need: u64, own: bool, now: u64) -> Plan needs { std.sys.Fs } {
+    if own {
+        return view_plan(s, r)
+    }
+    if head_of(r, "host") != s.name || !s.on {
+        return .Answer(text_reply("403 Forbidden"))
+    }
+    if !r.path.starts_with(s.route) {
+        return .Answer(text_reply("404 Not Found"))
+    }
+    let what = "${r.path[s.route.len()..]}"
+    if s.tool == .Files { file_plan(mut s, r, what, need) } else { page_plan(mut s, r, what, now) }
+}
+
+/// The picture of the camera for OBS, on this computer only.
+priv fn view_plan(s: Phone, r: Request) -> Plan {
+    if r.method != "GET" || head_of(r, "host") != s.view_name {
+        return .Answer(text_reply("404 Not Found"))
+    }
+    if r.path == s.view_route {
+        return .Answer(Reply { kind: "text/html; charset=utf-8", body: std.bytes.of_str(VIEW_PAGE) })
+    }
+    if r.path == "${s.view_route}/status" {
+        return .Answer(Reply { status: if s.frame.is_empty() { "204 No Content" } else { "200 OK" } })
+    }
+    if r.path == "${s.view_route}/stream" && !s.frame.is_empty() {
+        return .Answer(Reply { kind: "multipart/x-mixed-replace; boundary=frame", watch: true })
+    }
+    .Answer(text_reply("404 Not Found"))
+}
+
+priv const VIEW_PAGE: str = "<!doctype html><style>body{background:black;margin:0}img{width:100%;height:100%;object-fit:contain;position:fixed;inset:0}</style><img alt=''><script>const img=document.querySelector('img');function connect(){img.src=location.pathname+'/stream?'+Date.now()}img.onerror=()=>img.removeAttribute('src');setInterval(async()=>{try{const r=await fetch(location.pathname+'/status');if(r.status===204)img.removeAttribute('src');else if(!img.hasAttribute('src'))connect()}catch{img.removeAttribute('src')}},750)</script>"
+
+// Files.
+
+priv fn seconds_left(s: Phone, now: u64) -> u64 {
+    let end = s.last + FILES_TIME * SECOND
+    if end > now { (end - now) / SECOND } else { 0 }
+}
+
+priv fn file_plan(mut s: Phone, r: Request, what: str, need: u64) -> Plan needs { std.sys.Fs } {
+    if r.method == "GET" {
+        if what.is_empty() {
+            return .Answer(Reply { kind: "text/html; charset=utf-8", body: std.bytes.of_str(s.html) })
+        }
+        if what == "files" {
+            return .Answer(files_reply(s, head_of(r, "x-revision")))
+        }
+        if what.starts_with("file/") {
+            let id = (try std.num.parse_u64("${what[5..]}")).ok() ?? 0
+            if s.files.find_index({ f => f.id == id }) is .Some(i) {
+                let file = s.files[i].path.clone()
+                if (try std.sys.Fs.stat(file)).ok() is .Some(info) {
+                    let name = "${std.path.file_name_view_in(std.path.host_flavor(), file) ?? ""}"
+                    let simple = ""
+                    for c in name.chars() {
+                        let code: u32 = c
+                        simple.push_char(if code < 128 && code > 31 && code != 34 && code != 92 { c } else { std.text.Char('_') })
+                    }
+                    return .Answer(Reply { kind: "application/octet-stream", extra: "Content-Disposition: attachment; filename=\"$simple\"; filename*=UTF-8''${as_part(name)}\r\n", file, length: info.len })
+                }
+            }
+        }
+        return .Answer(text_reply("404 Not Found"))
+    }
+    if r.method != "POST" || !what.starts_with("upload/") {
+        return .Answer(text_reply("404 Not Found"))
+    }
+    let from = head_of(r, "origin")
+    // Another page in the same browser cannot send this line without asking, and is not allowed to.
+    if head_of(r, "x-traylit") != "1" || !from.is_empty() && from != "http://${s.name}" {
+        return .Answer(text_reply("403 Forbidden"))
+    }
+    let given = ""
+    std.enc.push_percent_decode_lossy(mut given, "${what[7..]}")
+    if given.is_empty() || given == "." || given == ".." || given.contains("/") || given.contains("\\") {
+        return .Answer(text_reply("400 Bad Request"))
+    }
+    if need > FILE_MOST || s.used + need > 4 * FILE_MOST || s.received >= 1000 {
+        return .Answer(text_reply("413 Too Large"))
+    }
+    s.used += need
+    s.next += 1
+    // The name for later is in the name for now, after its number.
+    let path = join(s.folder, "~${s.next} ${safe_name(given)}.part")
+    if (try std.sys.Fs.write(path, [])).is_err() { .Answer(text_reply("500 Transfer failed")) } else { .Store(path) }
+}
+
+priv fn files_reply(s: Phone, revision: str) -> Reply {
+    let cards: Vec<FileCard> = [FileCard { id: f.id, name: "${std.path.file_name_view_in(std.path.host_flavor(), f.path) ?? ""}", size: f.size } for f in s.files]
+    let list = if revision == "${s.revision}" { "null" } else { std.json.encode(cards) }
+    Reply { kind: "application/json", body: std.bytes.of_str("{\"files\":$list,\"revision\":${s.revision},\"seconds\":${s.seconds}}") }
+}
+
+/// Gives a file that has come its own name.
+priv fn stored_file(mut s: Phone, path: str, now: u64) -> Reply needs { std.sys.Fs } {
+    let part = "${std.path.file_name_view_in(std.path.host_flavor(), path) ?? ""}"
+    let at = (try part.find(" ")).ok() ?? 0
+    let name = "${part[at + 1..part.len() - 5]}"
+    let ext = std.path.extension_view_in(std.path.host_flavor(), name) ?? ""
+    let tail = if ext.is_empty() { "" } else { ".$ext" }
+    let stem = "${name[..name.len() - tail.len()]}"
+    for i in 0u64..1000 {
+        let next = if i == 0 { name.clone() } else { "$stem ($i)$tail" }
+        let to = join(s.folder, next)
+        if (try std.sys.Fs.exists(to)).ok() ?? true {
+            continue
+        }
+        if (try std.sys.Fs.rename(path, to)).is_ok() {
+            s.received += 1
+            s.newest = to
+            s.last = now
+            return Reply { status: "201 Created", kind: "application/json", body: std.bytes.of_str("{\"name\":${std.json.encode(next)}}") }
+        }
+        break
+    }
+    let _ = try std.sys.Fs.remove(path)
+    text_reply("500 Transfer failed")
+}
+
+priv fn sent_file(mut s: Phone, now: u64) {
+    s.sent += 1
+    s.last = now
+}
+
+/// The files that the phone can take. One that it knows already keeps its number, as a link must never
+/// begin to give another file.
+priv fn offer_files(mut s: Phone, paths: Vec<str>) needs { std.sys.Fs } {
+    for path in paths {
+        if s.files.find_index({ f => f.path == path }).is_some() || s.files.len() >= 500 {
+            continue
+        }
+        if (try std.sys.Fs.stat(path)).ok() is .Some(info) && info.kind is .File {
+            s.next += 1
+            s.files.push(Shared { id: s.next, path: path.clone(), size: info.len })
+        }
+    }
+    s.revision += 1
+}
+
+// The other tools: one phone, let in by its code.
+
+priv fn is_client(text: str) -> bool {
+    if text.len() != 32 {
+        return false
+    }
+    for byte in std.bytes.of_str(text) {
+        if !(byte >= 48 && byte <= 57 || byte >= 97 && byte <= 102) {
+            return false
+        }
+    }
+    true
+}
+
+/// How much one message of this tool may hold.
+priv fn message_most(tool: PhoneTool) -> u64 {
+    match tool {
+        .Camera => 640_000,
+        .Microphone => 65_536,
+        .Clipboard => 65_536,
+        .Touchpad => 2048,
+        _ => 0,
+    }
+}
+
+priv fn page_plan(mut s: Phone, r: Request, what: str, now: u64) -> Plan {
+    if r.method == "GET" && what.is_empty() {
+        let page = std.text.replace(std.text.replace(std.text.replace(s.html, "__MODE__", s.id), "__LANG__", if s.en { "en" } else { "cs" }), "__API__", s.route)
+        return .Answer(Reply { kind: "text/html; charset=utf-8", body: std.bytes.of_str(page) })
+    }
+    let id = head_of(r, "x-traylit")
+    if r.method != "POST" || head_of(r, "origin") != "https://${s.name}" || !is_client(id) {
+        return .Answer(text_reply("403 Forbidden"))
+    }
+    if what == "pair" && s.client.is_empty() {
+        s.client = id.clone()
+        s.last = now
+    }
+    if s.client != id {
+        return .Answer(text_reply(if s.client.is_empty() { "403 Forbidden" } else { "409 Conflict" }))
+    }
+    if what == "bye" {
+        s.ended = true
+        return .Answer(text_reply("200 OK"))
+    }
+    if what == "pair" {
+        s.last = now
+        return .Answer(Reply { body: std.bytes.of_str(if s.allowed { "ok" } else { s.code }) })
+    }
+    if !s.allowed {
+        return .Answer(text_reply("403 Forbidden"))
+    }
+    s.last = now
+    match what {
+        "ping" => .Answer(text_reply("200 OK")),
+        "get" => .Answer(news_for_phone(mut s, head_of(r, "x-revision"))),
+        "clear" => {
+            s.frame = []
+            s.frame_number += 1
+            .Answer(text_reply("200 OK"))
+        }
+        "put" => if message_most(s.tool) > 0 { .Collect(message_most(s.tool)) } else { .Answer(text_reply("404 Not Found")) },
+        _ => .Answer(text_reply("404 Not Found")),
+    }
+}
+
+/// What the phone asks for: text, a picture or sound.
+priv fn news_for_phone(mut s: Phone, revision: str) -> Reply {
+    match s.tool {
+        .Clipboard | .Display => {
+            let known = revision == "${s.revision}" || s.tool == .Display && s.frame.is_empty()
+            if known {
+                return Reply { status: "204 No Content" }
+            }
+            let extra = "X-Revision: ${s.revision}\r\n"
+            if s.tool == .Display { Reply { kind: "image/jpeg", body: s.frame.clone(), extra } } else { Reply { body: std.bytes.of_str(s.text), extra } }
+        }
+        .Speaker => {
+            if s.sound.is_empty() {
+                return Reply { status: "204 No Content" }
+            }
+            let samples = std.mem.replace(mut s.sound, [])
+            Reply { kind: "application/octet-stream", body: short_bytes(samples) }
+        }
+        _ => text_reply("404 Not Found"),
+    }
+}
+
+/// What the phone sent.
+priv fn hear_body(mut s: Phone, r: Request, body: Vec<u8>, now: u64) -> Reply {
+    match s.tool {
+        .Clipboard => s.copied = .Some(std.text.from_utf8_lossy(body.view_of())),
+        .Touchpad => {
+            let .Some(one) = (try std.json.decode<PadMove>(std.text.from_utf8_lossy(body.view_of()))).ok() else { return text_reply("400 Bad Request") }
+            if s.moves.len() < 64 {
+                s.moves.push(one)
+            }
+        }
+        .Microphone => {
+            if body.len() % 2 != 0 {
+                return text_reply("400 Bad Request")
+            }
+            s.sound.append_move(from_short(body))
+        }
+        .Camera => {
+            if body.len() < 4 || body[0] != 0xFF || body[1] != 0xD8 {
+                return text_reply("400 Bad Request")
+            }
+            // They can overtake each other on their way.
+            let number = (try std.num.parse_u64(head_of(r, "x-sequence"))).ok() ?? s.sequence + 1
+            if number > s.sequence {
+                s.sequence = number
+                s.frame = body.clone()
+                s.frame_number += 1
+                s.counted += 1
+                if now > s.counted_at + SECOND {
+                    s.rate = s.counted * SECOND / (now - s.counted_at)
+                    s.counted = 0
+                    s.counted_at = now
+                }
+            }
+        }
+        _ => return text_reply("404 Not Found"),
+    }
+    text_reply("200 OK")
+}
+
+/// The key of Windows for one of the touchpad's.
+priv fn pad_key(k: str) -> Option<u16> {
+    match k {
+        "erase" => .Some(0x08),
+        "delete" => .Some(0x2E),
+        "cursorLeft" => .Some(0x25),
+        "cursorRight" => .Some(0x27),
+        "space" => .Some(0x20),
+        "back" => .Some(0x21),
+        "forward" => .Some(0x22),
+        "enter" => .Some(0x0D),
+        "play" => .Some(0xB3),
+        "prev" => .Some(0xB1),
+        "next" => .Some(0xB0),
+        "less" => .Some(0xAE),
+        "more" => .Some(0xAF),
+        _ => .None,
+    }
+}
+
+/// The text without what is no letter, and not longer than one message holds.
+priv fn typed_text(text: str) -> str {
+    let out = ""
+    let count = 0u64
+    for c in text.chars() {
+        if c >= 32 && c != 127 && count < 400 {
+            out.push_char(c)
+            count += 1
+        }
+    }
+    out
+}
+
+priv fn do_move(one: PadMove) needs { traylit.win.ScreenSys } {
+    match one.k.clone() {
+        "move" => traylit.win.mouse_move(within(one.x, -300, 300).to_i32(), within(one.y, -300, 300).to_i32()),
+        "left" | "right" => {
+            let button: traylit.win.MouseButton = if one.k == "left" { .Left } else { .Right }
+            let _ = traylit.win.mouse_button(button, true)
+            let _ = traylit.win.mouse_button(button, false)
+        }
+        "up" => traylit.win.mouse_wheel(120, false),
+        "down" => traylit.win.mouse_wheel(-120, false),
+        "text" => traylit.win.type_text(typed_text(one.text)),
+        _ => if pad_key(one.k) is .Some(code) {
+            let _ = traylit.win.key_input(code, true, false)
+            let _ = traylit.win.key_input(code, false, false)
+        },
+    }
+}
+
+/// The addresses of this computer that phones at home can reach.
+priv fn home_addresses() -> Vec<str> needs { std.sys.Net } {
+    let out: Vec<str> = []
+    for ip in (try std.sys.Net.local_addrs()).ok() ?? [] {
+        let part = ip.octets()
+        if part[0] == 192 && part[1] == 168 || part[0] == 10 || part[0] == 172 && part[1] >= 16 && part[1] < 32 {
+            out.push(ip.text())
+        }
+    }
+    // The usual network at home first.
+    out.sort_by_key { ip => if ip.starts_with("192.168.") { 0u8 } else { 1 } }
+    out
+}
+
+priv fn new_code() -> str needs { std.sys.Random } {
+    let bytes = (try std.sys.Random.bytes(4)).ok() ?? [1, 2, 3, 4]
+    let x = bytes[0].to_u64() | bytes[1].to_u64() << 8 | bytes[2].to_u64() << 16 | bytes[3].to_u64() << 24
+    "${100_000 + x % 900_000}"
+}
+
+/// A listener on this address, at a port that Windows picks.
+priv fn listen_at(host: str) -> Option<(std.os.Fd, u16)> needs { std.sys.Net } {
+    let .Some(address) = (try std.sys.SocketAddr.parse("$host:0")).ok() else { return .None }
+    let opened = try std.sys.Net.listen(address, std.sys.ListenOptions {})
+    if move opened is .Ok(fd) {
+        let port = (try std.sys.Net.local_port(fd)).ok() ?? 0
+        if port > 0 && (try std.sys.Net.set_nonblocking(fd, true)).is_ok() {
+            return .Some((fd, port))
+        }
+        std.sys.Net.close_quiet(move fd)
+    }
+    .None
+}
+
+priv fn fresh_talk(own: bool, now: u64) -> Talk {
+    Talk { own, inbox: std.bytes.Bytes.new(), out: std.bytes.Bytes.new(), last: now }
+}
+
+priv const LINES_MOST: u64 = 16
+
+/// Takes the connections that wait at the door.
+priv fn let_in(listener: std.os.Fd, server: Option<tls.TlsServer>, own: bool, now: u64, mut conns: Vec<Conn>) needs { std.sys.Net, std.sys.Random } {
+    while conns.len() < LINES_MOST {
+        let came = try std.sys.Net.accept_nonblocking(listener)
+        if move came is .Ok(fd) {
+            // The view of the camera is asked for on this computer only.
+            let link = if !own && server is .Some(s) {
+                if random_key() is .Some(seed) { Link.Greeting(tls.io.Handshake.server_manual(s, move fd, seed)) } else { Link.Plain(fd) }
+            } else {
+                Link.Plain(fd)
+            }
+            conns.push_linear(Conn { link, talk: fresh_talk(own, now) })
+        } else {
+            return
+        }
+    }
+}
+
+/// Goes on with all connections. True if there was something to do.
+priv fn talk_to_all(mut conns: Vec<Conn>, mut s: Phone, now: u64) -> bool needs { std.sys.Fs, std.sys.Net } {
+    let busy = false
+    let count = conns.len()
+    let next = Vec.new_linear<Conn>()
+    for _ in 0..count {
+        let taken = try conns.pop_linear()
+        if move taken is .Ok(conn) {
+            let one = move conn
+            let (good, did) = talk_on(mut one, mut s, now)
+            busy = busy || did
+            if good {
+                next.push_linear(move one)
+            } else {
+                // A file that did not come whole is of no use.
+                if one.talk.stage is .Store && !one.talk.path.is_empty() {
+                    let _ = try std.sys.Fs.remove(one.talk.path)
+                }
+                close_conn(move one)
+            }
+        }
+    }
+    let empty = std.mem.replace(mut conns, next)
+    Vec.drain_with<Conn>(move empty) { move c => close_conn(move c) }
+    busy
+}
+
+priv fn close_conn(move c: Conn) needs { std.sys.Net } {
+    let Conn { link, talk: _ } = move c
+    close_link(move link)
+}
+
+/// What a session needs of Windows while it runs.
+priv struct Gear {
+    tap: Option<traylit.win.Tap> = .None,
+    player: Option<traylit.win.Player> = .None,
+    waiting: Vec<f32> = [],
+    clipboard: u32 = 0,
+    looked: u64 = 0,
+    picture: Vec<u8> = [],
+}
+
+/// Does what the tool is for, once the phone was let in. False if that is over.
+priv fn work_for_phone(mut s: Phone, mut g: Gear, now: u64) -> bool needs { traylit.win.ComSys, traylit.win.ScreenSys, traylit.win.SoundSys } {
+    match s.tool {
+        .Touchpad => {
+            for one in std.mem.replace(mut s.moves, []) {
+                do_move(one)
+            }
+        }
+        .Clipboard => {
+            if s.copied is .Some(text) && traylit.win.copy_text(text) {
+                s.copied = .None
+            }
+            let turn = traylit.win.clipboard_turn()
+            if now > g.looked + SECOND / 3 && turn != g.clipboard {
+                g.looked = now
+                if traylit.win.clipboard_text() is .Some(text) {
+                    g.clipboard = turn
+                    let short = if text.len() > 65_536 { "" } else { text.clone() }
+                    if short != s.text {
+                        s.text = short
+                        s.revision += 1
+                    }
+                }
+            }
+        }
+        .Display => {
+            if now > g.looked + SECOND / 10 {
+                g.looked = now
+                let .Some(area) = shared_area(s) else {
+                    s.fault = .Some(.Display)
+                    return false
+                }
+                if traylit.win.grab(area) is .Some(pixels) && pixels != g.picture {
+                    let img = image.Image { w: area.w.to_u32(), h: area.h.to_u32(), pixels: pixels.clone() }
+                    if (try traylit.pictures.small_copy(img)).ok() is .Some(small) && (try traylit.pictures.save(small, "jpg", 72)).ok() is .Some(jpeg) {
+                        s.frame = jpeg.clone()
+                        s.revision += 1
+                        s.counted += 1
+                    }
+                    g.picture = pixels.clone()
+                }
+                if now > s.counted_at + SECOND {
+                    s.rate = s.counted
+                    s.counted = 0
+                    s.counted_at = now
+                }
+            }
+        }
+        .Speaker => if g.tap is .Some(tap) {
+            let fresh: Vec<f32> = []
+            if !tap.read(mut fresh) {
+                s.fault = .Some(.Sound)
+                return false
+            }
+            s.sound.append_move(fresh)
+            // The phone falls behind when the network does; then the oldest is left out.
+            if s.sound.len() > 28_800 {
+                s.sound = s.sound[s.sound.len() - 28_800..].to_vec()
+            }
+        },
+        .Microphone => {
+            let heard = pairs_of(std.mem.replace(mut s.sound, []), s.loud.to_f32() / 100.0)
+            let old = std.mem.replace(mut g.player, .None)
+            if old is .Some(p) {
+                let player = p.clone()
+                let good = feed_player(mut player, mut g.waiting, 9600, heard)
+                g.player = .Some(player)
+                if !good {
+                    s.fault = .Some(.Sound)
+                    return false
+                }
+            }
+        }
+        _ => {}
+    }
+    true
+}
+
+/// The monitor that is shared, none once it is gone.
+priv fn shared_area(s: Phone) -> Option<traylit.win.Area> needs { traylit.win.ScreenSys } {
+    let list = traylit.win.monitors()
+    let at = if s.monitor.is_empty() { list.find_index({ m => m.main }) } else { list.find_index({ m => m.name == s.monitor }) }
+    if at is .Some(i) { .Some(list[i].area) } else { .None }
+}
+
+/// The certificate and what talks TLS with it. Files go without: no page asks the phone for anything there.
+priv fn server_for(mut s: Phone, places: Places) -> Option<tls.TlsServer> needs { std.sys.Clock, std.sys.Fs, std.sys.Random } {
+    if s.tool == .Files {
+        return .None
+    }
+    let .Some(identity) = identity_for(places, s.host) else { return .None }
+    s.print = fingerprint(identity)
+    secure_server(identity)
+}
+
+/// One session, from its address to its end. False if the app ends.
+priv fn phone_session(mut s: Phone, places: Places) -> bool needs { Desk, std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Random, traylit.win.ComSys, traylit.win.ScreenSys, traylit.win.SoundSys, traylit.win.WinSys } {
+    s.fault = .Some(.Network)
+    let files = s.tool == .Files
+    if files {
+        let base = Desk.results()
+        s.folder = join(if base.is_empty() { places.results.clone() } else { base }, "Phone")
+        if (try std.sys.Fs.make_dir_all(s.folder)).is_err() {
+            s.fault = .Some(.Folder)
+            return true
+        }
+    }
+    s.html = (try std.sys.Fs.read_text(join(join(places.beside, "assets"), if files { "phone.html" } else { "mobile.html" }))).ok() ?? ""
+    let secret = random_text(20)
+    if s.html.is_empty() || s.host.is_empty() || secret.is_empty() {
+        return true
+    }
+    let server = server_for(mut s, places)
+    let more = true
+    let opened = listen_at(s.host)
+    if move opened is .Some(pair) {
+        let (listener, port) = move pair
+        // Nothing but a phone with TLS gets at the other tools.
+        if files || server.is_some() {
+            s.name = "${s.host}:$port"
+            s.route = "/$secret/"
+            s.url = "${if files { "http" } else { "https" }}://${s.name}${s.route}"
+            more = run_session(mut s, places, listener, server)
+        }
+        std.sys.Net.close_quiet(move listener)
+    }
+    if move server is .Some(one) {
+        one.close()
+    }
+    s.on = false
+    s.url = ""
+    s.client = ""
+    s.allowed = false
+    s.html = ""
+    more
+}
+
+priv fn run_session(mut s: Phone, places: Places, listener: std.os.Fd, server: Option<tls.TlsServer>) -> bool needs { Desk, std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Random, traylit.win.ComSys, traylit.win.ScreenSys, traylit.win.SoundSys, traylit.win.WinSys } {
+    let begun = std.sys.Clock.now()
+    s.fault = .None
+    s.on = true
+    s.since = begun
+    s.last = begun
+    s.ended = false
+    s.code = new_code()
+    s.text = ""
+    s.frame = []
+    s.sound = []
+    s.sequence = 0
+    s.rate = 0
+    s.received = 0
+    s.sent = 0
+    s.used = 0
+    s.newest = ""
+    s.counted_at = begun
+    let view: Option<(std.os.Fd, u16)> = if s.tool == .Camera { listen_at("127.0.0.1") } else { .None }
+    if view is .Some(pair) {
+        s.view_name = "127.0.0.1:${pair.1}"
+        s.view_route = "/${random_text(20)}"
+        s.view = "http://${s.view_name}${s.view_route}"
+    }
+    let gear = Gear {}
+    if s.tool == .Speaker {
+        gear.tap = traylit.win.open_tap(.Output(""))
+    }
+    if s.tool == .Microphone {
+        gear.player = traylit.win.open_player(s.output)
+    }
+    let good = !(s.tool == .Speaker && gear.tap.is_none()) && !(s.tool == .Microphone && gear.player.is_none())
+    if !good {
+        s.fault = .Some(.Sound)
+    }
+    let conns = Vec.new_linear<Conn>()
+    let (more, busy) = (true, false)
+    let (shown, moved) = (0u64, 0u64)
+    while good {
+        let changed = false
+        let wait: u64 = if busy { 1 } else if conns.len() > 0 || s.client != "" { 4_000_000 } else { 40_000_000 }
+        match Desk.next(wait) {
+            .Over => {
+                more = false
+                break
+            }
+            .Quiet => {}
+            .Order(order) => {
+                changed = true
+                match order.key.clone() {
+                    "stop" => break,
+                    "open" => {
+                        s.en = order.value == "en"
+                        s.open = true
+                    }
+                    "shut" => s.open = false,
+                    "allow" => if !s.client.is_empty() {
+                        s.allowed = true
+                        s.last = std.sys.Clock.now()
+                    },
+                    _ => hear_phone(mut s, places, order.key, order.value),
+                }
+            }
+        }
+        let now = std.sys.Clock.now()
+        let_in(listener, server, false, now, mut conns)
+        if view is .Some(pair) {
+            let_in(pair.0, server, true, now, mut conns)
+        }
+        let before = (s.client.is_empty(), s.received, s.sent)
+        busy = talk_to_all(mut conns, mut s, now)
+        if before != (s.client.is_empty(), s.received, s.sent) {
+            changed = true
+        }
+        if s.allowed && !work_for_phone(mut s, mut gear, now) {
+            break
+        }
+        if s.moved != moved {
+            moved = s.moved
+            s.last = now
+        }
+        s.seconds = seconds_left(s, now)
+        let patience = if s.tool == .Files { FILES_TIME } else if s.allowed { 20u64 } else { 180 }
+        if s.ended || now > s.last + patience * SECOND || now > begun + 7200 * SECOND {
+            // The last answer still goes out.
+            for _ in 0u64..20 {
+                std.sys.Clock.sleep(std.time.millis(5))
+                let _ = talk_to_all(mut conns, mut s, now)
+            }
+            s.fault = .Some(.Ended)
+            break
+        }
+        if s.open && (changed || now > shown + SECOND / 2) {
+            shown = now
+            show(phone_rows(s), true)
+        }
+    }
+    if move view is .Some(pair) {
+        let (door, _) = move pair
+        std.sys.Net.close_quiet(move door)
+    }
+    s.view = ""
+    if gear.tap is .Some(tap) {
+        tap.clone().close()
+    }
+    if gear.player is .Some(player) {
+        player.clone().close()
+    }
+    let rest = std.mem.replace(mut conns, Vec.new_linear<Conn>())
+    Vec.drain_with<Conn>(move rest) { move c => forget_conn(move c) }
+    Vec.drain_with<Conn>(move conns) { move c => close_conn(move c) }
+    more
+}
+
+/// Closes a connection in the middle of whatever it does.
+priv fn forget_conn(move c: Conn) needs { std.sys.Fs, std.sys.Net } {
+    if c.talk.stage is .Store && !c.talk.path.is_empty() {
+        let _ = try std.sys.Fs.remove(c.talk.path)
+    }
+    close_conn(move c)
+}
+
+/// An order that means the same with and without a session.
+priv fn hear_phone(mut s: Phone, places: Places, key: str, value: str) needs { Desk, std.sys.Fs, std.sys.Net, traylit.win.ComSys, traylit.win.ScreenSys, traylit.win.SoundSys, traylit.win.WinSys } {
+    match key {
+        "open" => {
+            s.en = value == "en"
+            s.open = true
+            s.hosts = home_addresses()
+            if !s.hosts.contains(s.host) {
+                s.host = if s.hosts.is_empty() { "" } else { s.hosts[0].clone() }
+            }
+            s.monitors = traylit.win.monitors()
+            if s.tool == .Microphone {
+                s.outputs = device_options(s.en, false)
+            }
+        }
+        "shut" => s.open = false,
+        "host" => if s.hosts.contains(value) {
+            s.host = value.clone()
+        },
+        "monitor" => s.monitor = value.clone(),
+        "output" => s.output = value.clone(),
+        "loud" => s.loud = whole(value, 0, 100),
+        "files" => offer_files(mut s, std.text.lines(value)),
+        "take back" => {
+            let id = (try std.num.parse_u64(value)).ok() ?? 0
+            if s.files.find_index({ f => f.id == id }) is .Some(i) {
+                let _ = s.files.try_remove(i)
+                s.revision += 1
+            }
+        }
+        "copy" => Desk.send(.Copy(value.clone())),
+        "folder" => Desk.send(.Open(s.folder.clone())),
+        "reveal" => Desk.send(.Reveal(s.newest.clone())),
+        // A phone gets in only if the firewall of Windows lets it. One question to the user is refused
+        // for good by one wrong click, and this takes that back.
+        "firewall" => {
+            let program = join(places.beside, "Traylit.exe")
+            if !program.contains("\"") && !program.contains("%") {
+                let netsh = join(places.programs.system_dir, "netsh.exe")
+                let rule = "advfirewall firewall add rule name=\"Traylit\" dir=in action=allow protocol=TCP remoteip=localsubnet profile=any program=\"$program\""
+                let _ = traylit.win.shell_as_admin(join(places.programs.system_dir, "cmd.exe"), "/s /c \"\"$netsh\" advfirewall firewall delete rule name=all dir=in program=\"$program\" & \"$netsh\" $rule\"")
+            }
+        }
+        _ => {}
+    }
+}
+
+/// Runs one of the tools for a phone.
+pub fn run_phone(places: Places, id: str) needs { Desk, std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Random, traylit.win.ComSys, traylit.win.ScreenSys, traylit.win.SoundSys, traylit.win.WinSys } {
+    let notes = load_notes(places, id)
+    let s = Phone { tool: phone_tool(id), id: id.clone(), host: notes.lookup("host") ?? "", monitor: notes.lookup("monitor") ?? "", output: notes.lookup("output") ?? "", loud: whole(notes.lookup("loud") ?? "45", 0, 100) }
+    loop {
+        match Desk.next(3600 * SECOND) {
+            .Over => return,
+            .Quiet => continue,
+            .Order(order) => match order.key.clone() {
+                "stop" | "allow" => continue,
+                "start" => {
+                    if !phone_session(mut s, places) {
+                        return
+                    }
+                    if !s.open {
+                        Desk.send(.Tell(tr(s.en, "Spojení s telefonem skončilo", "The connection to the phone ended")))
+                    }
+                }
+                _ => {
+                    hear_phone(mut s, places, order.key, order.value)
+                    if order.key is "host" | "monitor" | "output" | "loud" {
+                        let kept: Map<str, str> = Map.new()
+                        kept.insert("host", s.host.clone())
+                        kept.insert("monitor", s.monitor.clone())
+                        kept.insert("output", s.output.clone())
+                        kept.insert("loud", "${s.loud}")
+                        save_notes(places, id, kept)
+                    }
+                }
+            },
+        }
+        show(phone_rows(s), false)
+    }
+}
+
+priv fn phone_about(s: Phone) -> str {
+    let en = s.en
+    match s.tool {
+        .Files => tr(en, "Posílej soubory mezi počítačem a telefonem na stejné Wi-Fi. V telefonu stačí prohlížeč.", "Send files between this computer and a phone on the same Wi-Fi. The phone only needs its browser."),
+        .Touchpad => tr(en, "Telefon bude moci ovládat kurzor, psát do aktivního okna a ovládat média.", "The phone can move the mouse, type into the active window and control media."),
+        .Clipboard => tr(en, "Sdílí text ze schránky oběma směry, včetně hesel. Citlivý text předtím smaž.", "Shares clipboard text both ways, passwords included. Clear sensitive text before you start."),
+        .Display => tr(en, "Ukáže monitor v telefonu nebo tabletu. Plochu rozšíří, jen když vybereš obrazovku, kterou už Windows mají přidanou.", "Shows a monitor on a phone or tablet. It extends the desktop only if you choose a screen that Windows already has."),
+        .Speaker => tr(en, "Pošle zvuk výchozího výstupu do telefonu. V telefonu klepni na Přehrát.", "Sends the sound of the default output to the phone. Tap Play there."),
+        .Microphone => tr(en, "Mikrofon telefonu hraje na výstupu počítače. Když je to virtuální kabel, jako VB-CABLE, vidí ho ostatní programy jako mikrofon.", "The microphone of the phone plays on an output of this computer. If that is a virtual cable, such as VB-CABLE, other programs see it as a microphone."),
+        .Camera => tr(en, "Kamera telefonu jako webkamera: v OBS přidej zdroj Prohlížeč s místní adresou a spusť tam virtuální kameru.", "The camera of the phone as a webcam: add the local address as a Browser source in OBS and start its virtual camera."),
+    }
+}
+
+priv fn phone_rows(s: Phone) -> Vec<Row> {
+    let en = s.en
+    let rows: Vec<Row> = []
+    if s.on {
+        if s.tool == .Files {
+            files_rows(s, mut rows)
+        } else if s.allowed {
+            rows.push(say(tr(en, "Telefon je připojený.", "The phone is connected."), .Good))
+            if s.tool == .Camera || s.tool == .Display {
+                rows.push(.Facts([(tr(en, "Snímky za sekundu", "Frames per second"), "${s.rate}", "")]))
+            }
+            if s.tool == .Camera {
+                rows.push(.Presses([Press { key: "copy", value: s.view.clone(), label: tr(en, "Kopírovat adresu pro OBS", "Copy the address for OBS"), main: true }]))
+            }
+            if s.tool == .Microphone {
+                rows.push(number("loud", tr(en, "Hlasitost %", "Volume %"), s.loud, 0, 100))
+            }
+            rows.push(say(phone_about(s), .Muted))
+        } else if !s.client.is_empty() {
+            rows.push(.Facts([(tr(en, "Kód", "Code"), s.code.clone(), "")]))
+            rows.push(say(tr(en, "Vidíš v telefonu stejný kód? Povol jen svůj telefon.", "Does your phone show the same code? Only allow your own phone."), .Strong))
+            rows.push(say(phone_about(s), .Muted))
+            rows.push(.Presses([main_press("allow", tr(en, "Povolit připojení", "Allow connection"), true)]))
+        } else {
+            rows.push(.Code(s.url.clone()))
+            rows.push(say(tr(en, "Na stejné Wi-Fi načti kód fotoaparátem telefonu. Prohlížeč se zeptá na certifikát, protože za počítač doma nikdo neručí: zvol Pokročilé a pokračuj.", "Scan the code with the phone's camera on the same Wi-Fi. The browser asks about the certificate, as nobody vouches for a computer at home: choose Advanced and go on."), .Plain))
+            rows.push(say("SHA-256 ${s.print}", .Muted))
+        }
+        rows.push(.Presses([press("stop", tr(en, "Ukončit", "Stop"))]))
+        if s.client.is_empty() && s.received + s.sent == 0 {
+            firewall_rows(en, mut rows)
+        }
+        return rows
+    }
+    rows.push(say(phone_about(s), .Plain))
+    if s.fault is .Some(fault) {
+        rows.push(say(match fault {
+            .Network => tr(en, "Na téhle síti to nejde spustit.", "It cannot start on this network."),
+            .Ended => tr(en, "Spojení skončilo.", "The connection ended."),
+            .Sound => tr(en, "Zvukové zařízení není dostupné.", "The sound device is not available."),
+            .Display => tr(en, "Obrazovka je odpojená.", "The display is disconnected."),
+            .Folder => tr(en, "Do složky pro výsledky nejde zapisovat.", "Cannot write to the folder for results."),
+        }, if fault == .Ended { .Muted } else { .Bad }))
+    }
+    if s.hosts.is_empty() {
+        rows.push(say(tr(en, "Počítač není v místní síti. Připoj ho k Wi-Fi nebo kabelem.", "This computer is not in a local network. Connect it to Wi-Fi or a cable."), .Bad))
+    } else if s.hosts.len() > 1 {
+        rows.push(.Choice { key: "host", label: tr(en, "Síť", "Network"), options: [(ip.clone(), ip.clone()) for ip in s.hosts], value: s.host.clone() })
+    }
+    if s.tool == .Display {
+        let main = s.monitors.find_index({ m => m.main }) ?? 0
+        rows.push(.Choice { key: "monitor", label: tr(en, "Obrazovka", "Display"), options: [(m.name.clone(), "${std.text.replace(m.name, r"\\.\DISPLAY", "Monitor ")} · ${m.area.w}×${m.area.h}") for m in s.monitors], value: if s.monitor.is_empty() && main < s.monitors.len() { s.monitors[main].name.clone() } else { s.monitor.clone() } })
+    }
+    if s.tool == .Microphone {
+        rows.push(.Choice { key: "output", label: tr(en, "Výstup", "Output"), options: s.outputs.clone(), value: s.output.clone() })
+        rows.push(number("loud", tr(en, "Hlasitost %", "Volume %"), s.loud, 0, 100))
+    }
+    if s.tool == .Files {
+        offered_rows(s, mut rows)
+    }
+    rows.push(.Presses([main_press("start", if s.tool == .Files { tr(en, "Zobrazit QR kód", "Show the QR code") } else { tr(en, "Připojit telefon", "Connect a phone") }, !s.hosts.is_empty())]))
+    rows
+}
+
+priv fn firewall_rows(en: bool, mut rows: Vec<Row>) {
+    rows.push(say(tr(en, "Načítá se stránka v telefonu bez konce? Brána firewall ve Windows ho nepouští.", "Does the page load forever on the phone? Then the firewall of Windows keeps it out."), .Muted))
+    rows.push(.Presses([press("firewall", tr(en, "Povolit telefony v bráně firewall", "Let phones through the firewall"))]))
+}
+
+priv fn files_rows(s: Phone, mut rows: Vec<Row>) {
+    let en = s.en
+    rows.push(.Code(s.url.clone()))
+    rows.push(say(tr(en, "Načti kód fotoaparátem telefonu na stejné Wi-Fi. Kdo zná adresu, může posílat i stahovat, tak ji nikomu nedávej.", "Scan the code with the phone's camera on the same Wi-Fi. Whoever knows the address can send and take files, so give it to nobody else."), .Muted))
+    rows.push(.Facts([(tr(en, "Přijato", "Received"), "${s.received}", ""), (tr(en, "Odesláno", "Sent"), "${s.sent}", ""), (tr(en, "Končí za", "Ends in"), clock_words(s.seconds), "")]))
+    if !s.newest.is_empty() {
+        rows.push(.Item { title: "${std.path.file_name_view_in(std.path.host_flavor(), s.newest) ?? ""}", detail: tr(en, "Poslední z telefonu", "The last one from the phone"), share: -1.0, presses: [press("reveal", tr(en, "Ukázat ve složce", "Show in folder"))] })
+    }
+    offered_rows(s, mut rows)
+}
+
+priv fn offered_rows(s: Phone, mut rows: Vec<Row>) {
+    rows.push(.Drop { label: tr(s.en, "Přidej soubory pro telefon", "Add files for the phone"), many: true })
+    for f in s.files {
+        rows.push(.Item { title: "${std.path.file_name_view_in(std.path.host_flavor(), f.path) ?? ""}", detail: size_words(f.size), share: -1.0, presses: [Press { key: "take back", value: "${f.id}", label: tr(s.en, "Odebrat", "Remove") }] })
+    }
+}

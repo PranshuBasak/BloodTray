@@ -187,24 +187,29 @@ priv fn close_wire(move w: Wire) needs { traylit.win.ComSys, traylit.win.SoundSy
 
 /// Sends these samples on, and what still waits. False if the output is gone.
 priv fn send_on(mut w: Wire, fresh: Vec<f32>) -> bool needs { traylit.win.ComSys, traylit.win.SoundSys } {
-    w.waiting.append_move(fresh.clone())
-    if w.waiting.len() > w.most * 2 {
-        w.waiting = w.waiting[w.waiting.len() - w.most * 2..].to_vec()
+    feed_player(mut w.player, mut w.waiting, w.most, fresh)
+}
+
+/// Plays what waits and then `fresh`, as far as it fits now. At most `most` pairs go on waiting.
+priv fn feed_player(mut player: traylit.win.Player, mut waiting: Vec<f32>, most: u64, fresh: Vec<f32>) -> bool needs { traylit.win.ComSys, traylit.win.SoundSys } {
+    waiting.append_move(fresh.clone())
+    if waiting.len() > most * 2 {
+        waiting = waiting[waiting.len() - most * 2..].to_vec()
     }
-    if w.waiting.is_empty() {
+    if waiting.is_empty() {
         return true
     }
-    if w.player.dry() {
+    if player.dry() {
         // A little silence first keeps small delays of this loop from being heard.
         let cushion = Vec.filled<f32>(1920, 0.0)
-        if !w.player.write(cushion.view_of()) {
+        if !player.write(cushion.view_of()) {
             return false
         }
     }
-    let .Some(space) = w.player.space() else { return false }
-    let count = std.num.min(space * 2, w.waiting.len())
-    let good = w.player.write(w.waiting[..count])
-    w.waiting = w.waiting[count..].to_vec()
+    let .Some(space) = player.space() else { return false }
+    let count = std.num.min(space * 2, waiting.len())
+    let good = player.write(waiting[..count])
+    waiting = waiting[count..].to_vec()
     good
 }
 

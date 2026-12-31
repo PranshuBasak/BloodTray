@@ -149,6 +149,8 @@ priv struct Camera {
     lost: bool = false,
     path: str = "",
     fault: Option<ReelFault> = .None,
+    /// The last that ffmpeg said when it did not go as it should.
+    said: str = "",
     over: bool = false,
 }
 
@@ -274,6 +276,13 @@ priv fn roll(mut s: Camera, places: Places, area: traylit.win.Area, quick: bool,
         }
         child.abort()
         end_feed(move feed)
+        if ended != .Stopped {
+            for line in std.text.lines(log) {
+                if !line.trim().is_empty() {
+                    s.said = "${line.trim()}"
+                }
+            }
+        }
         if move frame is .Some(o) {
             o.close()
         }
@@ -501,6 +510,9 @@ priv fn camera_rows(s: Camera) -> Vec<Row> {
             .Folder => tr(en, "Do složky pro výsledky nejde zapisovat.", "Cannot write to the folder for results."),
             .Empty => if s.clips { tr(en, "V paměti zatím nic není.", "There is nothing in memory yet.") } else { tr(en, "Tahle část obrazovky tu není.", "This part of the screen is not there.") },
         }, .Bad))
+        if (fault == .Stopped || fault == .Program) && !s.said.is_empty() {
+            rows.push(say("ffmpeg: ${s.said}", .Muted))
+        }
     }
     if !s.path.is_empty() {
         rows.push(.Item { title: "${std.path.file_name_view_in(std.path.host_flavor(), s.path) ?? ""}", detail: "", share: -1.0, presses: [press("reveal", tr(en, "Ukázat ve složce", "Show in folder"))] })
