@@ -102,6 +102,55 @@ test "a phone is let in, gets its file and sends one, with the few rights that t
     }
 }
 
+test "a file goes to whoever opens the link first, over a relay of this test, and to nobody after" {
+    provide { LinkNative, LinkSys.Live, std.sys.Host } {
+        let root = root_here()?
+        let folder = std.r#test.TempDir.with_prefix("traylit-relay")?
+        defer std.r#test.TempDir.close_quiet(move folder)
+        let path = std.path.join_in(std.path.host_flavor(), std.path.normalize(folder.path()), "Příběh #1.dat")
+        std.sys.write_text(path, "x".repeat(700_000))?
+        let node = node_here()?
+        let run = "$root/link/scripts/relay.cjs"
+        let relay = Helper { id: LinkSys.helper_start(std.bytes.of_str(node), std.bytes.of_str(command_line([node.clone(), run])), environment_of(env_here())), left: std.bytes.Bytes.new() }
+        let until = std.sys.Clock.now() + 15_000_000_000
+        let said: Vec<str> = []
+        while said.is_empty() && std.sys.Clock.now() < until {
+            said.append_move(lines_of(mut relay))
+            std.sys.Clock.sleep(std.time.millis(5))
+        }
+        let tools = Tools { node: node.clone(), scripts: "$root/assets".replace("/", "\\"), env: env_here() }
+        let started = start_upload(path, 700_000, tools, "http://127.0.0.1:${said[0]}/")
+        let .Some(upload) = move started else { fail std.NotFound {} }
+        while upload.stand == .Connects && std.sys.Clock.now() < until {
+            let _ = upload.turn()
+            std.sys.Clock.sleep(std.time.millis(5))
+        }
+        assert upload.stand == .Waits
+        // Somebody opens the link, and somebody else a moment later.
+        assert tell(relay, upload.link)
+        while !upload.over() && std.sys.Clock.now() < until {
+            let _ = upload.turn()
+            std.sys.Clock.sleep(std.time.millis(5))
+        }
+        assert upload.stand == .Done
+        said = []
+        while said.len() < 2 && std.sys.Clock.now() < until {
+            said.append_move(lines_of(mut relay))
+            std.sys.Clock.sleep(std.time.millis(5))
+        }
+        assert said == ["200 700000 P%C5%99%C3%ADb%C4%9Bh%20%231.dat", "404 0 "]
+        LinkSys.helper_stop(relay.id)
+        // Without a relay the link fails.
+        let lost = start_upload(path, 700_000, tools, "http://127.0.0.1:9/")
+        let .Some(none) = move lost else { fail std.NotFound {} }
+        while !none.over() && std.sys.Clock.now() < until {
+            let _ = none.turn()
+            std.sys.Clock.sleep(std.time.millis(5))
+        }
+        assert none.stand == .Failed(.Network)
+    }
+}
+
 test "a file from elsewhere is marked as one" {
     provide { LinkNative, LinkSys.Live, std.sys.Host } {
         let folder = std.r#test.TempDir.with_prefix("traylit-mark")?

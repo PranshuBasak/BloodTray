@@ -108,7 +108,10 @@ priv fn do_link_order(mut h: LinkHands, order: LinkOrder, news: std.sync.Channel
             end_link_session(mut h)
             h.number = number
             h.folder = folder.clone()
-            if begin_link(mut h, setup, programs) is .Some(end) {
+            // The program is run only while it is byte for byte the one that was fetched.
+            let whole = traylit.engine.missing_helpers(setup.mode, programs).is_empty()
+            let failed: Option<traylit.link.End> = if whole { begin_link(mut h, setup, programs) } else { .Some(.Broken) }
+            if failed is .Some(end) {
                 end_link_session(mut h)
                 tell_link(news, .News(number, .Ended(end)))
             }
@@ -143,7 +146,8 @@ priv fn do_link_order(mut h: LinkHands, order: LinkOrder, news: std.sync.Channel
         .Send(number, path, size) => {
             end_link_upload(mut h)
             h.upload = number
-            let started = traylit.link.start_upload(path, size, link_tools(programs), relay)
+            let whole = traylit.engine.missing_helpers("filelink", programs).is_empty()
+            let started: Option<traylit.link.Upload> = if whole { traylit.link.start_upload(path, size, link_tools(programs), relay) } else { .None }
             if move started is .Some(upload) {
                 h.uploads.push(move upload)
             } else {
@@ -156,9 +160,6 @@ priv fn do_link_order(mut h: LinkHands, order: LinkOrder, news: std.sync.Channel
 
 /// Starts the session `setup`, or says why there is none.
 priv fn begin_link(mut h: LinkHands, setup: traylit.link.Setup, programs: traylit.engine.Programs) -> Option<traylit.link.End> needs { traylit.link.LinkSys, std.sys.Clock, std.sys.Fs } {
-    if !traylit.engine.missing_helpers(setup.mode, programs).is_empty() {
-        return .Some(.Broken)
-    }
     let .Some((cert, key)) = link_certificate(programs, setup.ip) else { return .Some(.Broken) }
     let ours = setup.clone()
     if setup.mode == "phone" {
