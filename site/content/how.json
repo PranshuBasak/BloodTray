@@ -1,0 +1,807 @@
+{
+ "capture": {
+  "use": "Record a screen, a window or an area, with the sound of the PC and the microphone.",
+  "how": "Windows hands over each picture on the graphics chip, and the chip encodes it there. Picture and sound both carry the time that Windows gave them, which keeps them together.",
+  "files": [
+   "record/session.blood",
+   "record/native/screen.cpp",
+   "record/native/encoders.cpp"
+  ]
+ },
+ "clicker": {
+  "use": "Choose points, order and delay, and let the PC click. Its key and Esc stop it.",
+  "how": "A thread of its own counts down and clicks through Windows' SendInput. It looks for the stop key at least every 25 ms, also during long delays.",
+  "files": [
+   "desk/click.blood"
+  ]
+ },
+ "finder": {
+  "use": "Open a photo, zoom in and click a pixel to copy its colour. The arrow keys go on pixel by pixel.",
+  "how": "Only the part that shows is drawn, at the size of your screen: every dot asks which pixel it lies in. Up close there are lines between the pixels.",
+  "files": [
+   "pictures/look.blood",
+   "app/draw_photo.blood"
+  ]
+ },
+ "palette": {
+  "use": "Open a photo and copy its main colours.",
+  "how": "All colours are sorted into 512 boxes, eight steps each for red, green and blue. The fullest boxes are the main colours.",
+  "files": [
+   "pictures/look.blood"
+  ]
+ },
+ "imageinfo": {
+  "use": "Open a photo to see its size in pixels and its aspect ratio.",
+  "how": "The picture is decoded as for the other tools, turned the way the camera held it.",
+  "files": [
+   "pictures/read.blood"
+  ]
+ },
+ "contrast": {
+  "use": "Choose a text colour and a background and see whether people can read it.",
+  "how": "The formula is the one of the web's accessibility rules (WCAG): how bright each colour is to the eye, and how far the two are apart. AA and AAA are fixed limits on that number.",
+  "files": [
+   "core/color.blood"
+  ]
+ },
+ "shades": {
+  "use": "Choose a colour and copy any of its lighter and darker shades.",
+  "how": "The colour is mixed with white and black in fixed steps.",
+  "files": [
+   "core/color.blood"
+  ]
+ },
+ "gradient": {
+  "use": "Choose two colours and an angle, and copy the finished CSS.",
+  "how": "The preview is drawn by the window library, and the CSS line is put together from the same three values.",
+  "files": [
+   "core/color.blood",
+   "app/draw_color.blood"
+  ]
+ },
+ "mega": {
+  "use": "Drop files and choose one of 34 formats. Many files at once are fine.",
+  "how": "A table says for each format which codecs and settings ffmpeg gets. Files that can't become a format are not offered it.",
+  "files": [
+   "engine/mega.blood"
+  ]
+ },
+ "ytvideo": {
+  "use": "Paste the link of one public video that you may save, and choose the quality.",
+  "how": "The address is taken apart, checked and put together anew. yt-dlp then finds and fetches the video, and ffmpeg joins picture and sound. No cookies and no settings of your browsers are read.",
+  "files": [
+   "engine/address.blood",
+   "engine/download.blood"
+  ]
+ },
+ "ytaudio": {
+  "use": "Paste the link of a public video that you may save, and get its sound as an MP3.",
+  "how": "As for the video, but only the sound is fetched where the platform offers it alone. ffmpeg turns it into an MP3.",
+  "files": [
+   "engine/address.blood",
+   "engine/download.blood"
+  ]
+ },
+ "tiktokvideo": {
+  "use": "Paste the link of one public video that you may save, and choose the quality.",
+  "how": "The address is taken apart, checked and put together anew. yt-dlp then finds and fetches the video, and ffmpeg joins picture and sound. No cookies and no settings of your browsers are read.",
+  "files": [
+   "engine/address.blood",
+   "engine/download.blood"
+  ]
+ },
+ "tiktokaudio": {
+  "use": "Paste the link of a public video that you may save, and get its sound as an MP3.",
+  "how": "As for the video, but only the sound is fetched where the platform offers it alone. ffmpeg turns it into an MP3.",
+  "files": [
+   "engine/address.blood",
+   "engine/download.blood"
+  ]
+ },
+ "twitchvideo": {
+  "use": "Paste the link of one public video that you may save, and choose the quality.",
+  "how": "The address is taken apart, checked and put together anew. yt-dlp then finds and fetches the video, and ffmpeg joins picture and sound. No cookies and no settings of your browsers are read.",
+  "files": [
+   "engine/address.blood",
+   "engine/download.blood"
+  ]
+ },
+ "twitchaudio": {
+  "use": "Paste the link of a public video that you may save, and get its sound as an MP3.",
+  "how": "As for the video, but only the sound is fetched where the platform offers it alone. ffmpeg turns it into an MP3.",
+  "files": [
+   "engine/address.blood",
+   "engine/download.blood"
+  ]
+ },
+ "kickvideo": {
+  "use": "Paste the link of one public video that you may save, and choose the quality.",
+  "how": "The address is taken apart, checked and put together anew. yt-dlp then finds and fetches the video, and ffmpeg joins picture and sound. No cookies and no settings of your browsers are read.",
+  "files": [
+   "engine/address.blood",
+   "engine/download.blood"
+  ]
+ },
+ "kickaudio": {
+  "use": "Paste the link of a public video that you may save, and get its sound as an MP3.",
+  "how": "As for the video, but only the sound is fetched where the platform offers it alone. ffmpeg turns it into an MP3.",
+  "files": [
+   "engine/address.blood",
+   "engine/download.blood"
+  ]
+ },
+ "frame": {
+  "use": "Pick a time and save that picture of the video as a PNG.",
+  "how": "ffmpeg jumps to the key frame before that time and decodes from there, which is why it is quick in long videos too.",
+  "files": [
+   "engine/argv.blood",
+   "engine/job.blood"
+  ]
+ },
+ "volume": {
+  "use": "Make sound louder or quieter, from 1 to 400 %.",
+  "how": "The samples are multiplied, and a limiter keeps the peaks below full scale.",
+  "files": [
+   "engine/argv.blood",
+   "engine/run.blood"
+  ]
+ },
+ "rotate": {
+  "use": "Turn a photo by 90° or 180°, or mirror it.",
+  "how": "Only the order of the pixels changes. It is done in small squares, so that the processor finds the next pixel in its cache, and several rows at a time on all processors.",
+  "files": [
+   "pictures/filters.blood",
+   "pictures/read.blood",
+   "engine/work.blood"
+  ]
+ },
+ "gif": {
+  "use": "Turn the first 3, 5 or 10 seconds into a GIF.",
+  "how": "ffmpeg looks through the scene for the best 256 colours first and then draws it with them. Only the seconds that are wanted are read.",
+  "files": [
+   "engine/argv.blood",
+   "engine/job.blood"
+  ]
+ },
+ "mute": {
+  "use": "Take the sound out of a video.",
+  "how": "The picture is encoded anew at a high quality, without the sound.",
+  "files": [
+   "engine/argv.blood",
+   "engine/job.blood"
+  ]
+ },
+ "cutout": {
+  "use": "Open a photo with one clear subject. The background becomes see-through.",
+  "how": "A small network called U-2-Net looks at a copy of 320 by 320 pixels and says for each place how much it belongs to the subject. That map, made large again, becomes the transparency. It runs on your PC.",
+  "files": [
+   "engine/cutout.blood",
+   "vision/native/onnx.cpp"
+  ]
+ },
+ "convert": {
+  "use": "Turn a photo into JPG, PNG or WebP.",
+  "how": "The picture is decoded and written anew. PNG and WebP lose nothing.",
+  "files": [
+   "pictures/save.blood",
+   "engine/work.blood"
+  ]
+ },
+ "compress": {
+  "use": "Make a video smaller. Start with Medium.",
+  "how": "x264 gets a target for quality (CRF 23, 28 or 33) and spends as few bits as that takes.",
+  "files": [
+   "engine/argv.blood",
+   "engine/job.blood"
+  ]
+ },
+ "extract": {
+  "use": "Save the sound of a video as MP3, WAV or FLAC.",
+  "how": "The first sound track is taken. WAV and FLAC lose nothing.",
+  "files": [
+   "engine/argv.blood",
+   "engine/job.blood"
+  ]
+ },
+ "resize": {
+  "use": "Make a photo smaller. Its shape stays, and it is never made larger.",
+  "how": "Each new pixel is a weighted mixture of the old ones around it (Lanczos), which keeps edges sharp.",
+  "files": [
+   "pictures/filters.blood",
+   "engine/work.blood"
+  ]
+ },
+ "qr": {
+  "use": "Type a link or a text and get a QR code as a PNG.",
+  "how": "The code is made from scratch: the text as bits, spare words that repair up to 15 % damage, and the one of eight patterns that is easiest to scan.",
+  "files": [
+   "pictures/qr.blood"
+  ]
+ },
+ "speed": {
+  "use": "Play a video slower or faster. The voices keep their pitch.",
+  "how": "The time of each picture is divided by the speed, and the sound is stretched without changing its height.",
+  "files": [
+   "engine/argv.blood",
+   "engine/job.blood"
+  ]
+ },
+ "fps": {
+  "use": "Give a video 24, 30, 50 or 60 pictures a second.",
+  "how": "Pictures are repeated or left out so that they come evenly.",
+  "files": [
+   "engine/argv.blood",
+   "engine/job.blood"
+  ]
+ },
+ "vsize": {
+  "use": "Choose the height in pixels. The width follows.",
+  "how": "ffmpeg scales each picture and keeps both sides even, as H.264 wants it.",
+  "files": [
+   "engine/argv.blood",
+   "engine/job.blood"
+  ]
+ },
+ "turn": {
+  "use": "Rotate or mirror a video.",
+  "how": "Each picture is turned and encoded anew, so that every player shows it the right way.",
+  "files": [
+   "engine/argv.blood",
+   "engine/job.blood"
+  ]
+ },
+ "vcrop": {
+  "use": "Cut the middle of a video to a shape.",
+  "how": "The largest piece of that shape is taken from the middle of each picture.",
+  "files": [
+   "engine/argv.blood",
+   "engine/job.blood"
+  ]
+ },
+ "repeat": {
+  "use": "Play a video 2, 3 or 5 times in one file.",
+  "how": "ffmpeg reads the source again and again and encodes it as one video.",
+  "files": [
+   "engine/argv.blood",
+   "engine/job.blood"
+  ]
+ },
+ "mp4": {
+  "use": "Turn nearly any video into an MP4 that plays everywhere.",
+  "how": "H.264 for the picture and AAC for the sound, with the index at the front so that it starts at once on the web.",
+  "files": [
+   "engine/argv.blood",
+   "engine/job.blood"
+  ]
+ },
+ "normalize": {
+  "use": "Give a recording an even, usual loudness. −16 suits speech.",
+  "how": "The loudness is measured as people hear it (LUFS) and evened out while the file is read.",
+  "files": [
+   "engine/argv.blood",
+   "engine/run.blood"
+  ]
+ },
+ "denoise": {
+  "use": "Take away steady noise such as hiss and fans.",
+  "how": "ffmpeg takes the sound apart into tones and turns down those that are only noise.",
+  "files": [
+   "engine/argv.blood",
+   "engine/run.blood"
+  ]
+ },
+ "mono": {
+  "use": "Mix both channels, or keep the left or the right one.",
+  "how": "One filter, chosen by the button.",
+  "files": [
+   "engine/argv.blood",
+   "engine/run.blood"
+  ]
+ },
+ "tempo": {
+  "use": "Play sound slower or faster at the same pitch.",
+  "how": "The sound is cut into short pieces that overlap more or less.",
+  "files": [
+   "engine/argv.blood",
+   "engine/run.blood"
+  ]
+ },
+ "bass": {
+  "use": "Raise the low tones by 3, 6 or 9 dB.",
+  "how": "A shelf filter below 100 Hz, and a limiter after it so that nothing clips.",
+  "files": [
+   "engine/argv.blood",
+   "engine/run.blood"
+  ]
+ },
+ "fade": {
+  "use": "Let the sound come in softly over 1, 2 or 5 seconds.",
+  "how": "The volume rises from nothing over that time.",
+  "files": [
+   "engine/argv.blood",
+   "engine/run.blood"
+  ]
+ },
+ "silence": {
+  "use": "Cut pauses longer than 0.7 seconds.",
+  "how": "What stays below a level for that long goes, but for a short rest that keeps the speech natural.",
+  "files": [
+   "engine/argv.blood",
+   "engine/run.blood"
+  ]
+ },
+ "crop": {
+  "use": "Cut the middle of a photo to a square, 16:9, 9:16 or 4:5.",
+  "how": "The rows of the middle are copied as they are.",
+  "files": [
+   "pictures/filters.blood",
+   "engine/work.blood"
+  ]
+ },
+ "effects": {
+  "use": "Make a photo gray, warm or negative.",
+  "how": "Eight pixels are worked on at once, in pieces that the processors share. Warm is a turn of the colours by 12 degrees and a little more contrast.",
+  "files": [
+   "pictures/filters.blood",
+   "engine/work.blood"
+  ]
+ },
+ "blur": {
+  "use": "Soften a photo, a little or a lot.",
+  "how": "A Gauss filter: every pixel becomes a mixture of its neighbours. It is done sideways first and then downwards, which gives the same picture with far less work.",
+  "files": [
+   "pictures/filters.blood",
+   "pictures/blur.blood",
+   "engine/work.blood"
+  ]
+ },
+ "jpeg": {
+  "use": "Save a photo as a smaller JPEG and choose the quality.",
+  "how": "JPEG keeps what the eye notices and drops the rest. What is see-through becomes white, as JPEG has nothing else for it.",
+  "files": [
+   "pictures/save.blood",
+   "engine/work.blood"
+  ]
+ },
+ "pixel": {
+  "use": "Hide something behind blocks of 6, 12 or 24 pixels.",
+  "how": "The photo is made very small and then large again without smoothing.",
+  "files": [
+   "pictures/filters.blood",
+   "engine/work.blood"
+  ]
+ },
+ "sharpen": {
+  "use": "Bring out details in a photo that is a little soft.",
+  "how": "The photo is blurred, and what the blur took away is added once more. Differences too small to matter are left alone, so that grain isn't sharpened.",
+  "files": [
+   "pictures/filters.blood",
+   "pictures/blur.blood",
+   "engine/work.blood"
+  ]
+ },
+ "avatar": {
+  "use": "Make a round picture for a profile.",
+  "how": "The middle is cut out and made smaller, and the edge of the circle fades within one pixel.",
+  "files": [
+   "pictures/filters.blood",
+   "engine/work.blood"
+  ]
+ },
+ "border": {
+  "use": "Put a white margin around a photo.",
+  "how": "Opaque pixels are copied eight at a time, and see-through ones are mixed with white.",
+  "files": [
+   "pictures/filters.blood",
+   "engine/work.blood"
+  ]
+ },
+ "count": {
+  "use": "Type or paste a text. Characters, words and lines are counted as you type.",
+  "how": "The text is read 32 bytes at a time. For each block the processor answers with bit masks: which bytes are spaces, which are line breaks, which start a character. Words are the places where a space is followed by something else, so counting them is counting bits. Only blocks with rare Unicode spaces are read letter by letter.",
+  "files": [
+   "core/text.blood"
+  ]
+ },
+ "case": {
+  "use": "Paste a text and choose ABC, abc or Abc.",
+  "how": "Blocks of 32 plain letters are turned at once by flipping one bit of each letter. Other letters come from a table made from the Unicode data, with full forms such as ß to SS and the Greek final sigma.",
+  "files": [
+   "core/case.blood",
+   "core/case_table.blood"
+  ]
+ },
+ "lines": {
+  "use": "Paste lines and choose to clean them, sort them or keep each only once. Empty lines and spaces at the ends always go.",
+  "how": "The lines are never copied. Only their places in the text are kept, sorted and compared. Two numbers made from the first 16 letters settle most comparisons, and a table of places finds repeats.",
+  "files": [
+   "core/text.blood"
+  ]
+ },
+ "json": {
+  "use": "Paste JSON to make it readable, or to take out all spaces.",
+  "how": "The text is checked and then written anew piece by piece, without building a tree of it. So numbers and strings stay exactly as they were typed.",
+  "files": [
+   "core/json_format.blood"
+  ]
+ },
+ "b64": {
+  "use": "Turn a text into Base64, or back.",
+  "how": "Blood's own library packs three bytes into four letters. Decoding refuses anything that isn't proper Base64 or proper text afterwards.",
+  "files": [
+   "core/text.blood"
+  ]
+ },
+ "urlencode": {
+  "use": "Make a text safe for a web address, or read one that is escaped.",
+  "how": "Every byte that may not stand in an address becomes a % and two digits. Decoding leaves a lone % as it is, as QUANT does.",
+  "files": [
+   "core/text.blood"
+  ]
+ },
+ "password": {
+  "use": "Choose a length and whether symbols are allowed.",
+  "how": "Each letter is drawn with random numbers of Windows made for secrets. Letters that look alike, such as l and 1, are left out.",
+  "files": [
+   "core/live.blood"
+  ]
+ },
+ "uuid": {
+  "use": "Choose how many you need and copy them.",
+  "how": "Version 4 identifiers: 122 random bits from Windows each.",
+  "files": [
+   "core/live.blood"
+  ]
+ },
+ "color": {
+  "use": "Pick a colour or type it as HEX or RGB, and copy either.",
+  "how": "One small parser reads the usual notations. The picker works in hue, saturation and brightness, and the result is written back as HEX and RGB.",
+  "files": [
+   "core/color.blood",
+   "app/draw_color.blood"
+  ]
+ },
+ "epoch": {
+  "use": "Type a timestamp or a date and see the other one.",
+  "how": "A number with more than ten digits is taken as milliseconds. The local time comes from the time zone of Windows.",
+  "files": [
+   "core/live.blood"
+  ]
+ },
+ "units": {
+  "use": "Type a size and see it in B, KB, MB, GB and TB.",
+  "how": "Steps of 1000, as disks are sold. Numbers are written as the shortest decimal that means the same.",
+  "files": [
+   "core/text.blood",
+   "core/number.blood"
+  ]
+ },
+ "percent": {
+  "use": "Type a price and a per cent and see the discount and the increase.",
+  "how": "Plain arithmetic, written with the same shortest decimals.",
+  "files": [
+   "core/text.blood"
+  ]
+ },
+ "watch": {
+  "use": "Start, pause and note laps. It goes on while the window is hidden.",
+  "how": "It counts nothing. It remembers when it was started and subtracts, so it can't drift, however slowly the window is drawn.",
+  "files": [
+   "core/clock.blood"
+  ]
+ },
+ "countdown": {
+  "use": "Set the minutes. At the end a notification of Windows tells you, without a sound.",
+  "how": "The same clock as the stopwatch, read the other way round.",
+  "files": [
+   "core/clock.blood",
+   "app/update_clock.blood"
+  ]
+ },
+ "draw": {
+  "use": "Paste a list and let chance pick from it.",
+  "how": "The lines are shuffled only as far as they are needed (Fisher and Yates), with Windows' random numbers, so every line is as likely as any other.",
+  "files": [
+   "core/live.blood"
+  ]
+ },
+ "display": {
+  "use": "Bring out dark places in games and save a profile for each. Ctrl+Alt+F12 puts everything back.",
+  "how": "The sliders become a curve of 256 steps for each colour, which Windows gives to the graphics chip. A second small process watches and puts the screen back whatever happens to BloodTray.",
+  "files": [
+   "desk/color.blood",
+   "desk/display.blood"
+  ]
+ },
+ "mixer": {
+  "use": "Set the volume of each program, up to 200 %, and give it an output of its own.",
+  "how": "Up to 100 % it is the volume of Windows. Above it, BloodTray listens to the program and plays the missing part beside it, with a limiter over both.",
+  "files": [
+   "sound/mixer.blood",
+   "sound/lines.blood"
+  ]
+ },
+ "microphone": {
+  "use": "Set the level and the boost of the microphone and listen to yourself.",
+  "how": "The amplifier of the input has coarse steps. BloodTray takes the next larger one and has Windows take off what is too much.",
+  "files": [
+   "sound/gain.blood"
+  ]
+ },
+ "phone": {
+  "use": "Send files and text between PC and phone. Scan the code, compare six digits, allow.",
+  "how": "The phone needs no app, only its browser. Files wait under a number until they are whole, and only then get a name that BloodTray has checked.",
+  "files": [
+   "link/session.blood",
+   "engine/receive.blood"
+  ]
+ },
+ "filelink": {
+  "use": "Send one file to somebody elsewhere by a link that works once, for half an hour.",
+  "how": "The relay ppng.io passes the file on while both are connected. It keeps nothing, but it can see what goes through, and the page says so.",
+  "files": [
+   "link/relay.blood",
+   "assets/send.cjs"
+  ]
+ },
+ "sorter": {
+  "use": "Tidy the desktop or any folder by rules. You see first where each file would go, and can take it back later.",
+  "how": "Before anything moves, a list of all moves is written to the disk. That is what makes taking back possible, even after a crash. No file is ever replaced.",
+  "files": [
+   "files/sort.blood",
+   "files/rules.blood"
+  ]
+ },
+ "clipping": {
+  "use": "Keep the last 5 to 600 seconds in memory and save them when something great happened. It is off until you switch it on.",
+  "how": "The encoded pictures wait in a ring in memory. Saving writes them into an MP4 without encoding again, so it takes a moment and not minutes.",
+  "files": [
+   "record/ring.blood",
+   "record/session_files.blood"
+  ]
+ },
+ "voice": {
+  "use": "Change the height and the tone of your voice live. For other programs you need a virtual cable such as VB-CABLE.",
+  "how": "Two reading heads run over a short tape of your voice at another speed and take turns. All of it happens in blocks of 10 ms, without asking for memory once.",
+  "files": [
+   "sound/effects.blood",
+   "sound/lines.blood"
+  ]
+ },
+ "wifimic": {
+  "use": "Use the phone as a microphone. For other programs you need VB-CABLE.",
+  "how": "The phone's browser sends its sound to the PC in small pieces, and BloodTray plays them on the output you chose.",
+  "files": [
+   "link/session.blood",
+   "link/native/stream.cpp"
+  ]
+ },
+ "wificam": {
+  "use": "Use the phone as a webcam in OBS Studio.",
+  "how": "The phone sends pictures, and BloodTray offers them at an address that only this PC can reach.",
+  "files": [
+   "link/session.blood",
+   "assets/bridge.cjs"
+  ]
+ },
+ "touchpad": {
+  "use": "Control the pointer, the keys and the music from the sofa.",
+  "how": "The phone sends short lines such as “move by 5, 2”. A list of allowed keys decides what gets through.",
+  "files": [
+   "link/session.blood",
+   "link/input.blood"
+  ]
+ },
+ "clipboard": {
+  "use": "Copy on one device and paste on the other.",
+  "how": "What a password manager marks as private, and what was copied before the phone came, stays on the PC.",
+  "files": [
+   "link/session.blood",
+   "link/talk.blood"
+  ]
+ },
+ "second": {
+  "use": "Show a screen of the PC on the phone or tablet.",
+  "how": "Up to ten pictures a second go to the phone as JPEG.",
+  "files": [
+   "link/session.blood",
+   "link/native/screen.cpp"
+  ]
+ },
+ "ocr": {
+  "use": "Choose an area of the screen and copy its text, once or again and again.",
+  "how": "Windows has a reader for text in pictures. BloodTray hands it the area, and when it goes on reading it looks about twice a second.",
+  "files": [
+   "desk/reader.blood",
+   "desk/native/ocr.cpp"
+  ]
+ },
+ "speaker": {
+  "use": "Hear the sound of the PC on the phone.",
+  "how": "BloodTray records what the PC plays and sends it over your network.",
+  "files": [
+   "link/session.blood",
+   "link/native/stream.cpp"
+  ]
+ },
+ "translate": {
+  "use": "Translate a part of the screen, your reply or a picture.",
+  "how": "The text is read as in Live OCR on your PC. Only the text goes to Google's translation service, and only after you have agreed.",
+  "files": [
+   "desk/translate.blood",
+   "desk/reader.blood"
+  ]
+ },
+ "disk": {
+  "use": "Choose a drive or a folder and see what takes up space, as a map and as a list.",
+  "how": "Eight threads list the folders, each with one buffer that it uses again and again. All names lie in one long text and all entries in one row, which is why millions fit into memory. On the map each rectangle is as large as its share.",
+  "files": [
+   "files/scan.blood",
+   "files/tree.blood",
+   "files/tiles.blood"
+  ]
+ },
+ "uninstall": {
+  "use": "Remove a program with its own uninstaller, and then the folders it left.",
+  "how": "The list is the one of Windows. BloodTray only starts uninstallers that it can recognise for sure. For all others it opens the settings of Windows.",
+  "files": [
+   "files/programs.blood",
+   "files/guard.blood"
+  ]
+ },
+ "narration": {
+  "use": "Set up your microphone in five seconds and record speech, with noise filter and leveler.",
+  "how": "BloodTray measures how loud you speak and chooses the gain. The noise filter learns each tone's strength while nobody speaks and turns those down.",
+  "files": [
+   "sound/take.blood",
+   "sound/hush.blood"
+  ]
+ },
+ "instagramvideo": {
+  "use": "Paste the link of one public video that you may save, and choose the quality.",
+  "how": "The address is taken apart, checked and put together anew. yt-dlp then finds and fetches the video, and ffmpeg joins picture and sound. No cookies and no settings of your browsers are read.",
+  "files": [
+   "engine/address.blood",
+   "engine/download.blood"
+  ]
+ },
+ "instagramaudio": {
+  "use": "Paste the link of a public video that you may save, and get its sound as an MP3.",
+  "how": "As for the video, but only the sound is fetched where the platform offers it alone. ffmpeg turns it into an MP3.",
+  "files": [
+   "engine/address.blood",
+   "engine/download.blood"
+  ]
+ },
+ "fit": {
+  "use": "Type a limit in megabytes, for example 10 for Discord. The video will be under it.",
+  "how": "The length and the limit give the bits per second. ffmpeg goes through the video twice, first to see where it is difficult. If the file is still too large it tries again with less, three times at most.",
+  "files": [
+   "engine/video.blood"
+  ]
+ },
+ "voicesplit": {
+  "use": "Split a song or a recording into voice and background. The models (49 MB) are fetched once, after you agree.",
+  "how": "Two small Spleeter networks look at the sound as a picture of time and pitch and say for each spot how much is voice. The sound is shared out by that, on your PC.",
+  "files": [
+   "engine/split.blood",
+   "vision/native/onnx.cpp"
+  ]
+ },
+ "reframe": {
+  "use": "Make a wide video upright for Reels and Shorts.",
+  "how": "For the automatic way BloodTray looks at two tiny gray pictures a second and finds where something moves. The frame follows that calmly.",
+  "files": [
+   "engine/video.blood"
+  ]
+ },
+ "duplicate": {
+  "use": "Find files that are there twice, and if you like pictures and videos that look alike. Nothing is deleted.",
+  "how": "Only files of the same size can be copies. Of those the first 64 KB are compared by a checksum (SHA-256), and only if that is equal the whole. Six files are read at once.",
+  "files": [
+   "files/twins.blood"
+  ]
+ },
+ "restore": {
+  "use": "Get back deleted files with Microsoft's Windows File Recovery.",
+  "how": "BloodTray writes the command for that program and starts it. It asks you itself before it does anything.",
+  "files": [
+   "files/recover.blood"
+  ]
+ },
+ "limiter": {
+  "use": "Choose the whole PC or one program and hold its downloads to a speed.",
+  "how": "A second copy of BloodTray with administrator rights loads the driver WinDivert, which hands it the packets that arrive. It holds back those that come too early. It ends with BloodTray.",
+  "files": [
+   "online/limiter.blood",
+   "online/native/limiter.cpp"
+  ]
+ },
+ "streamablevideo": {
+  "use": "Paste the link of one public video that you may save, and choose the quality.",
+  "how": "The address is taken apart, checked and put together anew. yt-dlp then finds and fetches the video, and ffmpeg joins picture and sound. No cookies and no settings of your browsers are read.",
+  "files": [
+   "engine/address.blood",
+   "engine/download.blood"
+  ]
+ },
+ "streamableaudio": {
+  "use": "Paste the link of a public video that you may save, and get its sound as an MP3.",
+  "how": "As for the video, but only the sound is fetched where the platform offers it alone. ffmpeg turns it into an MP3.",
+  "files": [
+   "engine/address.blood",
+   "engine/download.blood"
+  ]
+ },
+ "dailymotionvideo": {
+  "use": "Paste the link of one public video that you may save, and choose the quality.",
+  "how": "The address is taken apart, checked and put together anew. yt-dlp then finds and fetches the video, and ffmpeg joins picture and sound. No cookies and no settings of your browsers are read.",
+  "files": [
+   "engine/address.blood",
+   "engine/download.blood"
+  ]
+ },
+ "dailymotionaudio": {
+  "use": "Paste the link of a public video that you may save, and get its sound as an MP3.",
+  "how": "As for the video, but only the sound is fetched where the platform offers it alone. ffmpeg turns it into an MP3.",
+  "files": [
+   "engine/address.blood",
+   "engine/download.blood"
+  ]
+ },
+ "twittervideo": {
+  "use": "Paste the link of one public video that you may save, and choose the quality.",
+  "how": "The address is taken apart, checked and put together anew. yt-dlp then finds and fetches the video, and ffmpeg joins picture and sound. No cookies and no settings of your browsers are read.",
+  "files": [
+   "engine/address.blood",
+   "engine/download.blood"
+  ]
+ },
+ "twitteraudio": {
+  "use": "Paste the link of a public video that you may save, and get its sound as an MP3.",
+  "how": "As for the video, but only the sound is fetched where the platform offers it alone. ffmpeg turns it into an MP3.",
+  "files": [
+   "engine/address.blood",
+   "engine/download.blood"
+  ]
+ },
+ "screenshot": {
+  "use": "Take an area, a window, the whole screen or the colour of a dot, also with a shortcut.",
+  "how": "The screen is frozen as a picture first, and you choose in that. So menus and films hold still.",
+  "files": [
+   "app/desk_shot.blood",
+   "desk/native/picker.cpp"
+  ]
+ },
+ "netcheck": {
+  "use": "Press start and read ping, download and upload.",
+  "how": "First seven short questions measure the delay. Then several transfers run at once for about seven seconds each way, and what comes in is counted ten times a second. At most 150 MB come and 50 MB go.",
+  "files": [
+   "online/netcheck.blood",
+   "online/native/lines.cpp"
+  ]
+ },
+ "paper": {
+  "use": "Turn Word, Excel and pictures into a PDF, pages into pictures, scans into text, or make a PDF smaller.",
+  "how": "Windows draws and reads PDF pages. LibreOffice and Ghostscript do the rest if you have them.",
+  "files": [
+   "engine/paper.blood",
+   "vision/native/pdf.cpp"
+  ]
+ },
+ "symbols": {
+  "use": "Search arrows, currencies, letters and more. A click copies the symbol.",
+  "how": "The groups are part of the program. The search compares your word with the names in English and Czech.",
+  "files": [
+   "core/symbols.blood"
+  ]
+ },
+ "antiscreenshare": {
+  "use": "Cover all monitors, so that captures and shared screens show black. You see everything as before.",
+  "how": "A see-through window lies over the screens, and Windows is told that it may only show on real monitors. In a capture it is black, and it covers everything.",
+  "files": [
+   "desk/native/desk.cpp",
+   "app/desk_cover.blood"
+  ]
+ }
+}

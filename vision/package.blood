@@ -1,6 +1,6 @@
 Package {
     name: "bloodtray.vision"
-    version: "1.0.0"
+    version: "1.1.0"
     caps: []
     // Only for the tests, which write PDF files and read pictures of their pages.
     test_caps: [.Clock, .Env, .Fs, .Process]

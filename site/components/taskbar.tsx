@@ -7,6 +7,8 @@ const LINKS = [
   ["/#local", "Your PC"],
   ["/#numbers", "Numbers"],
   ["/#tools", "All tools"],
+  ["/compare", "Compare"],
+  ["/learn", "Learn"],
   ["/about", "About"],
 ] as const;
 
@@ -26,7 +28,7 @@ export function Taskbar() {
           <li key={href}>
             <a
               href={href}
-              className="taskbar-link relative flex h-10 items-center rounded-lg px-3.5 text-sm text-muted-foreground hover:bg-foreground/8 hover:text-foreground"
+              className="taskbar-link relative flex h-10 items-center rounded-lg px-2.5 text-sm whitespace-nowrap text-muted-foreground xl:px-3.5 hover:bg-foreground/8 hover:text-foreground"
             >
               {name}
             </a>

@@ -1,0 +1,81 @@
+export const meta = { title: "Decisions", description: "The larger choices behind BloodTray: what was chosen, what was not, and what it costs.", module: null, hours: 1, order: 31 };
+
+<Step title="A rewrite, not a port">
+**Chosen:** the same tools, options, numbers and texts as QUANT, but the code written anew.
+
+**Instead of:** translating Rust line by line.
+
+**Why:** the question was what Blood is like. A translation would have shown what Rust looks like in Blood.
+
+**Cost:** mistakes of our own, where QUANT had already mended its own. QUANT's behaviour at version 1.24.1 is the specification.
+</Step>
+
+<Step title="Decisions in Blood, calls in C++">
+**Chosen:** C++ calls Windows and reports. Everything with an "if" that matters is Blood.
+
+**Instead of:** larger C++ modules, or Windows calls written directly in Blood.
+
+**Why:** decisions can be tested without a PC around them. And Windows' newer interfaces are made for C++.
+
+**Cost:** a border to look after. Texts and lists have to be packed on one side and unpacked on the other.
+</Step>
+
+<Step title="A child for files from outside">
+**Chosen:** pictures, and all that needs much memory, are done in a second process.
+
+**Instead of:** doing it in the app, as QUANT does.
+
+**Why:** a broken file must not end a program that may be recording.
+
+**Cost:** about 20 ms for each picture. In the measurements this time is counted.
+</Step>
+
+<Step title="PNG fast rather than small">
+**Chosen:** a writer on all processors that looks for repeats only where it finds some.
+
+**Instead of:** the thorough one of Blood's library.
+
+**Why:** four times as fast, and you wait for it each time.
+
+**Cost:** photos with grain grow by about a seventh. That is the size that QUANT's files have.
+</Step>
+
+<Step title="ffmpeg is not in the box">
+**Chosen:** BloodTray uses the ffmpeg you have, or one in its `tools` folder.
+
+**Instead of:** shipping it, as QUANT does.
+
+**Why:** the setup stays at 12 MB instead of 148, and you get the security updates of ffmpeg yourself.
+
+**Cost:** one more thing to install before video tools work. The page says how.
+</Step>
+
+<Step title="Nothing in the background">
+**Chosen:** clipping is off, updates aren't looked for, no numbers are sent.
+
+**Instead of:** clipping from the first start, as in QUANT.
+
+**Why:** a program should do what it was asked for.
+
+**Cost:** the great moment before you switched it on isn't saved. And you have to look for new versions yourself.
+</Step>
+
+<Step title="Only the Recycle Bin">
+**Chosen:** no tool deletes anything for good.
+
+**Instead of:** a switch for it.
+
+**Why:** the disk map makes it easy to click on something large.
+
+**Cost:** the space is only free once you empty the bin.
+</Step>
+
+<Step title="Arithmetic instead of a network">
+**Chosen:** a noise filter that computes.
+
+**Instead of:** RNNoise, a trained network, as in QUANT.
+
+**Why:** it is small, it can be read and explained, and it needs no data of unknown origin.
+
+**Cost:** a door or a dog stays. A trained filter removes those too.
+</Step>

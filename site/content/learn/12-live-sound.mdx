@@ -1,0 +1,114 @@
+export const meta = { title: "Live sound", description: "A hundred deadlines a second: the mixer, the voice changer and a noise filter that learns.", module: 12, hours: 3, order: 12 };
+
+<Step title="Ten milliseconds">
+Live sound comes in blocks of 10 ms: 480 numbers for each ear. For every block there are 10 ms to work on it. Come one millisecond late, and there is a crackle.
+
+That is a different kind of fast. An average doesn't count. **The slowest block counts.**
+
+<Predict
+  q="A block takes 1 ms, but every fifteenth takes 30. On average that is 3 ms of 10. Will you hear it?"
+  options={["No, there is plenty of time", "Yes, each time"]}
+  answer={1}
+  explain="One block can't use the time that another one saved, unless some are kept ready ahead. And that is heard as delay."
+>
+
+<Deadline />
+
+</Predict>
+
+So the thread that works on the sound follows strict rules ([lines.blood](gh:sound/lines.blood)):
+
+- It never asks for memory, because that can take long.
+- It never waits for a lock, because somebody else may hold it.
+- It never touches a file.
+
+A test runs the effects under `@budget(max_heap_allocs: 0)`. That line makes Blood stop the test if anything in it asks for memory even once.
+
+<Check
+  q="A block usually takes 0.1 ms and once in a while 30 ms. Good enough?"
+  options={["Yes, the average is fine", "No, each of these times you hear a gap", "Only for music"]}
+  answer={1}
+  explain="The deadline is 10 ms, every time."
+/>
+</Step>
+
+<Step title="Who does what">
+Three kinds of threads share the work:
+
+| Thread | Job |
+|---|---|
+| One in C++ for each stream | Takes blocks from Windows and gives them back, with high priority |
+| One in Blood | Works on the blocks |
+| The worker | Everything slow: asking Windows for devices, writing files |
+
+Between them are queues of a fixed size and single numbers. If the page moves a slider, it changes one number. The sound thread reads it at its next block. Nobody waits for anybody.
+
+<Check
+  q="How does a slider reach the sound thread?"
+  options={["It stops the thread", "One number changes, and the thread reads it", "Through a file"]}
+  answer={1}
+  explain="A single number can be written and read safely without a lock."
+/>
+</Step>
+
+<Step title="Louder than 100 %">
+Windows' volume ends at 100 %. The **App mixer** goes to 200. How?
+
+BloodTray listens to what the program plays and plays it a second time, beside it. At 150 % the second one has half the strength.
+
+The catch: two loud sounds together can go beyond what a sound card can play. It then cuts the peaks off, and that sounds broken. So a **limiter** watches the sum and turns it down for a moment, softly, before a peak.
+
+As the second sound is BloodTray's, it ends with BloodTray. Your program is never left too loud.
+</Step>
+
+<Step title="A voice at another height">
+Play a tape faster, and the voice gets higher, but it is also over sooner. Live, that can't be.
+
+The trick is a short loop of tape with **two reading heads** ([effects.blood](gh:sound/effects.blood)). Your voice is written onto the tape at normal speed. The first head reads faster, so the tone is higher. Soon it catches up with the writing. Just before that, it fades out, and the second head, further back, fades in.
+
+You hear a higher voice, in time. If you listen closely to a long, even tone, you can hear the heads take turns: it trembles a little. That is the price of this simple way.
+
+<Check
+  q="Why are there two heads?"
+  options={["For stereo", "One has to jump back now and then, and the other covers that", "To be louder"]}
+  answer={1}
+  explain="A single jump would be a click."
+/>
+</Step>
+
+<Step title="A filter that learns silence">
+QUANT removes noise with a trained network. BloodTray uses arithmetic instead ([hush.blood](gh:sound/hush.blood)):
+
+1. Each block is taken apart into its tones.
+2. For every tone the filter remembers the quietest moment of the last second or so. While you speak, a tone goes up and down. The fan of the PC doesn't. So the lowest value *is* the noise.
+3. Tones that are hardly above their noise are turned down.
+
+It takes away what is always there: fans, hiss, hum. A door that slams passes, as it isn't always there. And if you hum one note for long, the filter begins to think that you are a fan. Both follow from how it works, and both are written in its description.
+
+<Check
+  q="Which of these will the filter not remove?"
+  options={["The hum of a fan", "A barking dog", "Hiss of the microphone"]}
+  answer={1}
+  explain="It only knows what stays the same."
+/>
+</Step>
+
+<Step title="A microphone that is off">
+A program that can hear you should make clear when it does. In BloodTray the microphone is open only
+
+- while you listen to yourself,
+- while the voice changer is on,
+- while the page for recording speech is in sight, as its bar shows how loud you are,
+- while you record.
+
+Hide the window, and listening ends. A voice changer or a recording that goes on is shown on its page, and Windows shows its own microphone sign beside the clock.
+</Step>
+
+<Step title="Quiz">
+<Quiz questions={[
+  { q: "How long is a block of sound here, in ms?", type: "input", answer: ["10", "10 ms"], placeholder: "ms", explain: "A hundred of them a second." },
+  { q: "What must the sound thread never do?", type: "multi", options: ["Ask for memory", "Wait for a lock", "Multiply", "Write a file"], answer: [0, 1, 3], explain: "All three can take long at a bad moment." },
+  { q: "Why does the mixer need a limiter?", options: ["To save power", "The sum of two sounds can be too loud for the card", "Windows demands it"], answer: 1, explain: "Peaks that are cut off sound broken." },
+  { q: "How does the noise filter know the noise?", options: ["From examples it was trained with", "It is the lowest strength each tone had lately", "You record it first"], answer: 1, explain: "What never gets quieter is noise." }
+]} />
+</Step>

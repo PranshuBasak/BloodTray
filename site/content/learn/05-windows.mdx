@@ -1,0 +1,112 @@
+export const meta = { title: "Talking to Windows", description: "The tray icon, the shortcut, one copy of the app, dropped files: how Blood calls C++ and stays safe.", module: 5, hours: 3, order: 5 };
+
+<Step title="Where Blood ends">
+Drawing the window is done by Blood's own library `ui`, on the graphics chip. But a tray app needs things that no general library has: an icon beside the clock, a shortcut that works everywhere, the file dialogs, the clipboard with files in it.
+
+These are in [host](gh:host): one Blood file and three C++ files. The app calls Blood functions such as `bloodtray.host.notify(title, text)` and never sees the C++ behind them.
+</Step>
+
+<Step title="An outside function">
+```blood
+pub extern service HostSys {
+    fn first_instance() -> u32 = "bloodtray_host_first_instance"
+    fn copy(text: [u8]) -> u32 = "bloodtray_host_copy"
+    fn next(mut line: [u8]) -> u64 = "bloodtray_host_next"
+    // …
+}
+```
+
+On the C++ side:
+
+```cpp
+extern "C" uint32_t bloodtray_host_copy(const uint8_t* text, size_t len);
+```
+
+Three things to notice:
+
+- It is a **service**. A function that calls Windows says `needs { HostSys }`, like any other wish.
+- Only plain things cross the border: numbers, and pieces of memory with their length. No objects, no exceptions.
+- In C++ a text is an address and a length that don't know each other. In Blood they are one value, so they can't be mixed up. The border is where care is needed, and it is short.
+
+The package's manifest has to allow it too: `Dep { name: "bloodtray.host", allow_ffi: true }`. A library can't bring in C++ without you noticing.
+
+<Check
+  q="Why do C++ functions belong to a service in Blood?"
+  options={["It is faster", "So that `needs` shows which functions reach outside", "C++ has no functions"]}
+  answer={1}
+  explain="A call into C++ can do anything, so it has to be announced."
+/>
+</Step>
+
+<Step title="Events come as lines">
+Windows calls *you*: here is a click on your icon, here are three dropped files. These calls arrive on different threads and at bad moments. Calling into Blood from there would be asking for trouble.
+
+So the C++ side writes each event as one line of text into a queue, and Blood takes them out when it is ready:
+
+```text
+tray      0  0     0   folder
+hotkey    7  0     0
+right     0  30.5  42
+```
+
+[host.blood](gh:host/host.blood) reads a line and makes a proper `Event` of it. The reader is tested with random garbage: whatever comes in, the app must not fall over.
+
+The queue has a limit. If the app were stuck, a flood of events could not eat the memory. Only one kind is never thrown away: the answer of a dialog, because the app waits for it.
+
+<EventQueue />
+
+<Check
+  q="Why is there a queue instead of a direct call?"
+  options={["Lines are smaller", "Windows calls at any time and on any thread, but the app wants one thing after the other", "C++ can't call functions"]}
+  answer={1}
+  explain="The queue turns 'any time' into 'in order'."
+/>
+</Step>
+
+<Step title="Only one copy">
+Start BloodTray twice, and the first window comes to the front. How does the second one know?
+
+1. It asks Windows for a named object, `CreateMutex`. If that name is taken, somebody was faster.
+2. It sends the first copy a message: show yourself.
+3. It ends, before it has touched the settings.
+
+The third point matters. Two copies that write the same settings file would overwrite each other. So the check is the very first thing in `launch` ([main.blood](gh:app/main.blood)).
+</Step>
+
+<Step title="A child for dangerous work">
+A broken JPEG from the internet can make a decoder ask for enormous memory. Windows would end the program. For a tray app that also records your game, that would be bad.
+
+So pictures are worked on in a **child**: BloodTray starts itself a second time.
+
+```text
+BloodTray.exe --work blur 5 en C:\Photos\sea.jpg …
+```
+
+The child has no window. It does one job, writes the result into the work folder and ends. If it dies, the app says "this picture can't be opened" and goes on ([engine/work.blood](gh:engine/work.blood)).
+
+Starting a program takes about 20 ms. That is the price, and you pay it for each picture. You will meet it again in the measurements.
+
+<Check
+  q="A file kills the decoder. What do you see?"
+  options={["BloodTray disappears", "A message about this file", "Nothing at all"]}
+  answer={1}
+  explain="Only the child died."
+/>
+</Step>
+
+<Step title="Icons on one sheet">
+The library `ui` shows pictures that lie on the graphics chip. Each one gets a texture of its own there, and the chip rounds its size up to 64 KB. A small icon needs 9.
+
+BloodTray has about 150 icons. As single textures they took far more memory than all their pixels. So they are drawn onto **one sheet**, and each icon shows the whole sheet, enlarged so that its own cell just fills the place, with the rest cut off.
+
+`put_icon` in [draw_shell.blood](gh:app/draw_shell.blood) does it with three numbers: how much larger, and around which point. Games have done this since the 1980s and call it a sprite sheet.
+</Step>
+
+<Step title="Quiz">
+<Quiz questions={[
+  { q: "What may cross the border between Blood and C++?", options: ["Any object", "Numbers and pieces of memory with their length", "Only text"], answer: 1, explain: "Plain things are easy to check on both sides." },
+  { q: "What does a second start of the app do first?", options: ["Read the settings", "Look whether another copy runs", "Open a window"], answer: 1, explain: "Before anything that both could change." },
+  { q: "Which work is done in a child process?", type: "multi", options: ["Decoding a photo", "Drawing the window", "Remove background", "Searching the tool list"], answer: [0, 2], explain: "Files from outside, and what needs a lot of memory." },
+  { q: "About how long does starting the child take, in ms?", type: "input", answer: ["20", "20 ms", "about 20"], placeholder: "ms", explain: "Some 20 ms on the PC of the measurements." }
+]} />
+</Step>

@@ -1,0 +1,349 @@
+export const meta = { title: "Blood from zero", description: "Values, functions, types, choices, loops and tests: enough to read most of the app.", module: 1, hours: 4, order: 1 };
+
+<Step title="Your first file">
+A program is made of files that end in `.blood`. Save this as `hello.blood`:
+
+```blood checked
+namespace hello
+
+pub fn main() -> u8 {
+    provide { std.sys.Host } {
+        try {
+            std.sys.Stdio.write_out("Hello from Blood\n")?
+            0
+        } catch {
+            _ => 1,
+        }
+    }
+}
+```
+
+```powershell
+blood run hello.blood
+```
+
+A lot for one line of text? Each part is there for a reason that you will soon know: `provide` says that this program may use the outside world, `?` says that writing can fail, and the number at the end tells Windows whether all went well.
+
+There is nothing to import. Every name has its full address, such as `std.sys.Stdio.write_out`.
+
+<Check
+  q="What does `main` give back here?"
+  options={["The text", "0 if all went well, else 1", "Nothing"]}
+  answer={1}
+  explain="`-> u8` is a small number. Windows calls it the exit code, and 0 means that all is well."
+/>
+</Step>
+
+<Step title="Values and their types">
+```blood checked
+namespace values
+
+test "names for values" {
+    let tools: u64 = 103
+    let name = "BloodTray"
+    let ratio = tools.to_f64() / 2.0
+    tools += 1
+    assert tools == 104
+    assert name.len() == 9
+    assert ratio > 51.0 && ratio < 52.0
+}
+```
+
+- `let` gives a value a name. You may change it later.
+- `u64` is a whole number from 0 up, `i64` one with a sign, `f64` one with decimals. The number is how many bits it has.
+- A type is written only where Blood can't tell. `103` alone could be many types, so it needs one.
+- Types never change by themselves. `tools.to_f64()` says it out loud.
+
+A sum that doesn't fit into its type **stops the program**, also in the finished build. It never goes on with a wrong number. Remember that for module 15: this safety costs a little time, and the app pays it.
+
+<Fits />
+
+<Check
+  q="`let small: u8 = 250`, then `small += 10`. What happens?"
+  options={["`small` is 260", "`small` is 4", "The program stops with an error"]}
+  answer={2}
+  explain="A `u8` ends at 255. In C the result would silently be 4. Blood checks every sum, unless a function says that it wants the numbers to wrap around."
+/>
+</Step>
+
+<Step title="Functions">
+```blood checked
+namespace functions
+
+/// How many bytes a picture has in memory: four for each pixel.
+pub fn bytes_of(w: u64, h: u64) -> u64 {
+    w * h * 4
+}
+
+priv fn half(n: u64) -> u64 {
+    if n % 2 == 0 { n / 2 } else { n / 2 + 1 }
+}
+
+test "a picture of 4000 by 3000" {
+    assert bytes_of(4000, 3000) == 48_000_000
+    assert half(7) == 4
+}
+```
+
+- The last line of a function is its result. There is no `return` needed, but you may leave early with one.
+- `if` is a value too, so it can be the last line.
+- `pub` can be used by other packages, `priv` only here.
+- Three slashes make a description that the tools show.
+
+That example is real arithmetic of the app: a photo of 12 megapixels takes 48 MB in memory, though its file has only 2.
+
+<Check
+  type="input"
+  q="What does `half(10)` give?"
+  answer={["5"]}
+  placeholder="a number"
+  explain="10 is even, so the first branch counts: 10 / 2."
+/>
+</Step>
+
+<Step title="Your own types">
+A `struct` puts values together. An `enum` is one of several things.
+
+```blood checked
+namespace shapes
+
+pub struct Job {
+    pub kind: str
+    pub option: str = ""
+    pub english: bool = true
+}
+
+@derive(Copy, Eq)
+pub enum Step {
+    Waiting
+    Running { percent: u64 }
+    Done
+}
+
+pub fn words(s: Step) -> str {
+    match s {
+        .Waiting => "not started",
+        .Running(percent) => "$percent % done",
+        .Done => "finished",
+    }
+}
+
+test "a job and its steps" {
+    let job = Job { kind: "blur", option: "5" }
+    assert job.english && job.option == "5"
+    assert words(.Running(40)) == "40 % done"
+}
+```
+
+`match` must name every case. If somebody adds `Failed` to `Step`, the compiler lists every place that has to think about it. In an app with many states that is worth more than any test.
+
+`"$percent % done"` puts the value into the text.
+
+<Check
+  q="Somebody adds a case `Failed` to `Step` and forgets `words`. What happens?"
+  options={["`words` gives an empty text", "It doesn't compile", "It fails when a job fails"]}
+  answer={1}
+  explain="A `match` without the new case is refused, with the file and the line."
+/>
+</Step>
+
+<Step title="Maybe there is nothing">
+Blood has no `null`. Where a value can be missing, the type says so: `Option<T>` is `.Some(value)` or `.None`.
+
+```blood checked
+namespace maybe
+
+fn first_red(names: Vec<str>) -> Option<u64> {
+    for i in 0..names.len() {
+        if names[i] == "red" {
+            return .Some(i)
+        }
+    }
+    .None
+}
+
+test "looking for red" {
+    let names: Vec<str> = ["blue", "red"]
+    if first_red(names) is .Some(at) {
+        assert at == 1
+    }
+    let nothing: Vec<str> = []
+    assert (first_red(nothing) ?? 99) == 99
+}
+```
+
+- `is .Some(at)` asks and unpacks in one go.
+- `?? 99` means "or else 99".
+- `let .Some(x) = … else { return }` leaves at once if there is nothing. You will see it all over the app.
+
+You can't forget to ask: an `Option<u64>` is not a number, so adding 1 to it doesn't compile.
+</Step>
+
+<Step title="Lists, maps and loops">
+```blood checked
+namespace lists
+
+test "lists and maps" {
+    let sizes: Vec<u64> = [40, 7, 19]
+    sizes.push(3)
+    sizes.sort()
+    assert sizes == [3, 7, 19, 40]
+
+    let total: u64 = 0
+    for size in sizes {
+        total += size
+    }
+    assert total == 69
+
+    let doubled: Vec<u64> = [s * 2 for s in sizes if s > 5]
+    assert doubled == [14, 38, 80]
+
+    let count: Map<str, u64> = Map.new()
+    for word in ["tray", "blood", "tray"] {
+        count.insert(word.clone(), (count.lookup(word) ?? 0) + 1)
+    }
+    assert count.lookup("tray") == .Some(2)
+}
+```
+
+`Vec` is a list that grows. `Map` finds a value by its key. The line with `for` inside brackets builds a list from another one.
+
+`names[i]` checks that `i` is inside the list. Past the end the program stops, instead of reading somebody else's memory. That one rule removes the most common security hole of programs written in C.
+
+<Check
+  q="What is `[n + 1 for n in [1, 2, 3] if n != 2]`?"
+  options={["[2, 4]", "[2, 3, 4]", "[1, 3]"]}
+  answer={0}
+  explain="2 is left out, and the others get one more."
+/>
+</Step>
+
+<Step title="Watch a function run">
+Reading code means running it in your head. Here the computer does it with you: one line after the other, with everything the function knows at that moment.
+
+It counts words in the plain way, one letter at a time. Change the text and try two spaces in a row, or a space at the start.
+
+<Predict
+  q="`count` goes up when a word *begins*. Why not when it ends?"
+  options={["It would be slower", "The last word may end without a space", "There is no difference"]}
+  answer={1}
+  explain="At the end of the text there is no space that says so. Whoever counts ends has to look once more after the loop, and that is easily forgotten."
+>
+
+<WordTrace />
+
+</Predict>
+
+The app's own word counter gives the same answer in another way, 32 letters at a time. That is module 6.
+</Step>
+
+<Step title="When something goes wrong">
+A function that can fail says so, with the kind of failure:
+
+```blood checked
+namespace failures
+
+@derive(Eq)
+pub struct BadPercent { typed: str }
+
+pub fn percent(typed: str) -> u64 fails { BadPercent } {
+    let n = (try std.num.parse_u64(typed)).ok() ?? 101
+    if n > 100 {
+        fail BadPercent { typed: typed.clone() }
+    }
+    n
+}
+
+pub fn half_of(typed: str) -> u64 fails { BadPercent } {
+    percent(typed)? / 2
+}
+
+test "good and bad" {
+    assert half_of("80")? == 40
+    let answer = try { half_of("lots")? } catch { BadPercent { .. } => 0 }
+    assert answer == 0
+}
+```
+
+- `fail` leaves the function with a failure.
+- `?` means: if this failed, I fail in the same way.
+- `try … catch` handles it here.
+
+There are no hidden exceptions. Reading the first line of a function tells you everything that can go wrong in it. In the app, [engine/error.blood](gh:engine/error.blood) lists every reason why a job can fail, and one function turns each into a sentence in English and Czech.
+
+<Check
+  q="A function calls `percent(x)?` but has no `fails` in its first line. What does the compiler do?"
+  options={["It adds it silently", "It refuses the function", "It ignores the failure"]}
+  answer={1}
+  explain="A failure is either handled or announced. There is no third way."
+/>
+</Step>
+
+<Step title="Functions as values">
+You can hand over a piece of code in braces:
+
+```blood checked
+namespace closures
+
+test "sorting by size, then by name" {
+    let files: Vec<(str, u64)> = [("b", 5), ("a", 5), ("c", 9)]
+    files.sort_by { x, y =>
+        let size = y.1.cmp(x.1)
+        if size is .Equal { x.0.cmp(y.0) } else { size }
+    }
+    assert files[0].0 == "c" && files[1].0 == "a"
+}
+```
+
+`{ x, y => … }` is a function without a name. `sort_by` calls it whenever it has to know which of two comes first. The duplicates tool sorts its files in just this way: the largest first, and by name if they are equal ([files/twins.blood](gh:files/twins.blood)).
+
+`x.0` and `x.1` are the parts of a pair.
+</Step>
+
+<Step title="Tests live beside the code">
+You have written tests all along. `test "…" { … }` can stand in any file. In the app they are in files that end in `_tests.blood`.
+
+```powershell
+blood test                  # everything that is touched by a change
+blood test -k "looking"     # only tests with this word in the name
+```
+
+A test needs no framework and no setup. If an `assert` is wrong, Blood shows both sides.
+
+<Task id="count-vowels" title="Try it">
+Write `fn vowels(s: str) -> u64` that counts a, e, i, o and u, and a test for it. `for c in s.chars()` goes through the letters, and `c == 'a'` compares one.
+</Task>
+
+<Task id="count-vowels-break" title="Break it">
+Now break the function on purpose and run the test again. Read the message: which line, which values?
+</Task>
+</Step>
+
+<Step title="Reading real code">
+This is from [core/clock.blood](gh:core/clock.blood), the stopwatch of the app. You can read all of it now:
+
+```blood
+/// The time that has passed, at the reading `now_ns`.
+pub fn Clock.elapsed(c: Clock, now_ns: u64) -> u64
+```
+
+The name `Clock.elapsed` makes it a method: you can write `clock.elapsed(now)`. And look at what it asks for: `now_ns`. The stopwatch doesn't read the time itself, it is told. So a test can say "three hours later" without waiting for three hours.
+
+<Check
+  q="Why is the time handed to the stopwatch as a number?"
+  options={["Reading the clock is slow", "So that a test can choose the time", "Blood has no clock"]}
+  answer={1}
+  explain="A function that only works with what it is given is easy to test. You will see this idea everywhere in the app."
+/>
+</Step>
+
+<Step title="Quiz">
+<Quiz questions={[
+  { q: "What is the result of a function in Blood?", options: ["Whatever follows `return`, always", "Its last line, unless it returns earlier", "The first value it computes"], answer: 1, explain: "The last expression is the result." },
+  { q: "Which of these stop the program instead of going on with nonsense?", type: "multi", options: ["Adding past the end of a number type", "Reading past the end of a list", "Dividing by zero", "Comparing two texts"], answer: [0, 1, 2], explain: "All three are checked, also in a release build." },
+  { q: "`lookup` on a map gives an `Option`. Why?", options: ["Maps are slow", "The key may not be there", "To save memory"], answer: 1, explain: "A missing key is normal, so the type says so." },
+  { q: "What does the `?` after a call mean?", options: ["The call may be skipped", "If it fails, this function fails too", "The result may be missing"], answer: 1, explain: "It passes the failure on to whoever called." },
+  { q: "Which word hides a function from other packages?", type: "input", answer: ["priv"], placeholder: "four letters", explain: "`priv` is private, `pub` is public." },
+  { q: "Where do tests live?", options: ["In a separate project", "Beside the code, in any .blood file", "On a server"], answer: 1, explain: "`test \"name\" { … }` can stand anywhere." }
+]} />
+</Step>

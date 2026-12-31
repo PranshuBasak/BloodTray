@@ -1,0 +1,122 @@
+export const meta = { title: "Test, build, ship", description: "What is tested and how, what the build does, and the way from a file on your PC to a setup for others.", module: 17, hours: 3, order: 17 };
+
+<Step title="Three kinds of tests">
+| Kind | Example | How many |
+|---|---|---|
+| Of one function | A curve never goes down | Hundreds, in thousandths of a second |
+| Of a whole page | Open a tool, drop a file, press start, read the banner | More than 400 in `app` |
+| Of the real thing | ffmpeg makes a file, and ffmpeg reads it back | Some dozens, with files of their own |
+
+A page test runs `update` and `draw` for real and looks at what would be on the screen: texts, places, names for screen readers. It does so in both languages and several widths. That finds words that don't fit before anybody sees them.
+
+```powershell
+tools\b.cmd blood test core
+tools\b.cmd blood test app -k "library"
+```
+
+`tools\b.cmd` sets the paths for the compiler and the Windows headers. Run every `blood` command through it.
+</Step>
+
+<Step title="Rules for tests on somebody's PC">
+The tests of this app run on a PC that somebody uses. So they have rules:
+
+- Files are made, moved and deleted only in a temporary folder of the test's own.
+- No setting of Windows is changed: no colours, no volume of other programs, no registry outside a key for tests.
+- No camera, no microphone, no picture of the real screen.
+- No server on the internet. A server on `127.0.0.1` plays its part.
+
+What can't be tested within these rules is tested as far as it goes, and the rest is written down under "Not tried".
+
+<Check
+  q="A test needs a full disk. What do you do?"
+  options={["Fill the disk", "Provide a file system that says it is full", "Leave it out silently"]}
+  answer={1}
+  explain="Module 3 again: whoever provides the service decides what the world looks like."
+/>
+</Step>
+
+<Step title="Tests with random input">
+Some rules hold for *any* input. "Whatever the text, the formatter doesn't crash." "What was encoded comes back when decoded." Such tests get random input, with a number that makes the same randomness again:
+
+```powershell
+blood test --seeds 200
+blood test --replay <token>
+```
+
+When one fails, Blood looks for a smaller input that fails too. You get "fails for a text with one letter" instead of a page of garbage. This function should leave no two spaces side by side, and it has a mistake:
+
+<RandomTest />
+
+There is another kind of comparison that this app likes: the quick way against the slow one. A blur that works on eight numbers at once is compared, pixel by pixel, with a blur that follows the definition word by word.
+</Step>
+
+<Step title="What the build does">
+```powershell
+tools\build.cmd
+```
+
+1. Blood reads all packages and checks types, owners and needs. If one thing is wrong, nothing is built.
+2. It keeps only what `main` can reach. A function that nobody calls isn't in the program.
+3. LLVM turns it into machine code and makes it fast.
+4. The C++ files are compiled with Clang and put in.
+5. Texts, icons and the model for Remove background are copied beside the program.
+
+The result is one `BloodTray.exe` of about 8 MB. It needs no runtime to be installed.
+
+Blood remembers what it has done. A small change in one package is built in some seconds.
+</Step>
+
+<Step title="A language that moves">
+Blood is not finished. There is a new version every few days, and new versions may break old code. So the version is written down in [workspace.blood](gh:workspace.blood):
+
+```blood
+Workspace { members: ["core", "pictures", …], toolchain: "0.0.28" }
+```
+
+`package.lock` does the same for the libraries, with a checksum of each. So the app can be built in a year just as today.
+
+Changing the version is a job of its own: read the notes, let `blood rewrite` do what it can, run all tests, and look at the pages. From 0.0.23 to 0.0.28 that was mostly an hour each.
+
+<Check
+  q="Why is the version of the compiler written into the project?"
+  options={["To save disk space", "So that everybody builds with the same one, also later", "Blood demands it"]}
+  answer={1}
+  explain="With a young language this is not a detail."
+/>
+</Step>
+
+<Step title="From the program to the setup">
+| Script | What it makes |
+|---|---|
+| [package.ps1](gh:tools/package.ps1) | A zip with everything the program needs |
+| [installer.ps1](gh:tools/installer.ps1) | A setup, made with NSIS |
+| [installer_test.ps1](gh:tools/installer_test.ps1) | Installs it, looks at every file, removes it, and looks again |
+
+The last one is easily forgotten. A setup that leaves things behind, or takes away what wasn't its own, is the first and the last thing somebody sees of an app.
+
+The setup installs for one user and needs no administrator. It is not signed: a certificate costs money every year. So Windows warns at the first start. The site shows the SHA-256 of the file, for those who want to compare it.
+</Step>
+
+<Step title="Your first change">
+<Task id="first-change" title="Give the pixel tool a new size">
+Make **Pixelate** offer 48 pixels as well.
+
+1. Find the tool in [assets/en.json](gh:assets/en.json) and `cs.json` and add the option to both.
+2. Allow it in `apply` in [filters.blood](gh:pictures/filters.blood).
+3. Look for the test that lists the options of every tool, and add yours.
+4. `tools\b.cmd blood test pictures`, then `blood test app`, then `tools\build.cmd`.
+</Task>
+
+<Task id="first-pull" title="Share it">
+Fork the repository, make a branch, and open a pull request. Say what you changed, how you tested it, and what you didn't try.
+</Task>
+</Step>
+
+<Step title="Quiz">
+<Quiz questions={[
+  { q: "What does a page test need?", type: "multi", options: ["A real window", "The state", "`update` and `draw`", "A mouse"], answer: [1, 2], explain: "Everything else is left out." },
+  { q: "Which file pins the version of Blood?", type: "input", answer: ["workspace.blood"], placeholder: "a file name", explain: "`toolchain: \"0.0.28\"`" },
+  { q: "Why does BloodTray compare a fast function with a slow one?", options: ["To measure the difference", "The slow one is so simple that it is easy to trust", "Out of habit"], answer: 1, explain: "The simple way is the definition, and the fast one must agree with it." },
+  { q: "What does installer_test.ps1 look at after removing the app?", options: ["Whether anything was left, or too much taken", "The speed", "The version"], answer: 0, explain: "Both would be bad manners." }
+]} />
+</Step>

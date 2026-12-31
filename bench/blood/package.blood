@@ -1,6 +1,6 @@
 Package {
     name: "bloodtray.bench"
-    version: "1.0.0"
+    version: "1.1.0"
     // Times BloodTray's tools beside QUANT's, see bench/README.md.
     entry: "bloodtray.bench.main"
     caps: [.Clock, .Env, .Fs, .Process, .Random, .Scheduler, .Stdio]

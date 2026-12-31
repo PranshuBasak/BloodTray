@@ -1,0 +1,110 @@
+export const meta = { title: "Orientation", description: "What BloodTray is, which parts it has, where everything lives, and how to run it.", module: 0, hours: 1, order: 0 };
+
+<Step title="BloodTray in three sentences">
+BloodTray is one icon beside the clock of Windows. A click opens a window with 103 small tools: blur a photo, shrink a video, record the screen, find what fills the disk, use a phone as a touchpad. Everything that can happen on your PC happens on your PC.
+
+It is a rewrite of [QUANT](https://github.com/noqter/QUANT), an app by noqter written in Rust. BloodTray does the same jobs in **Blood**, a language that is only a few months old. The question behind it: how far does a brand-new language carry a real program?
+
+This course answers that from the ground up. You need no Blood, and no knowledge of Windows programming. It helps if you have written a small program in any language.
+
+<Check
+  q="What is the point of BloodTray, besides being useful?"
+  options={["To replace Windows' own tools", "To see how a very young language holds up in a real app", "To sell a subscription"]}
+  answer={1}
+  explain="The tools are useful, but the experiment is the language. That is why there is a rival to measure against."
+/>
+</Step>
+
+<Step title="The parts, from the outside in">
+The program is cut into packages. Each is a folder with its own tests.
+
+| Package | What it knows |
+|---|---|
+| [app](gh:app) | The window: what is shown, what a click means |
+| [core](gh:core) | Texts, numbers, colours, the list of tools, the settings |
+| [pictures](gh:pictures) | Decoding, filters, saving, QR codes |
+| [engine](gh:engine) | Jobs that turn a file into another one, with ffmpeg and others |
+| [files](gh:files) | Disk map, duplicates, sorter, uninstaller |
+| [desk](gh:desk) | Display colours, clicker, screenshots, reading the screen |
+| [record](gh:record) | Recording and clipping |
+| [sound](gh:sound) | Mixer, microphone, voice |
+| [link](gh:link) | Everything with a phone |
+| [online](gh:online) | Speed test and limiter |
+| [vision](gh:vision) | PDF pages and small neural networks |
+| [host](gh:host) | Tray icon, hotkeys, dialogs, clipboard |
+
+Only `app` knows that there is a window. `core` doesn't even know that there is a Windows. You can read, test and reuse each one alone.
+
+<Check
+  q="You want to change how a word is counted. Where do you look?"
+  options={["app", "core", "host"]}
+  answer={1}
+  explain="Counting words has nothing to do with windows or files, so it is in `core/text.blood`."
+/>
+</Step>
+
+<Step title="Blood and C++">
+About 44,000 lines are Blood, without the tests. Some 16,000 lines are C or C++. They are in folders called `native`, and there is a rule for them: **C++ only calls Windows. Decisions are made in Blood.**
+
+Why C++ at all? Windows offers many things, such as capturing the screen, only through interfaces made for C++. Part of that code, for capture and video encoding, was taken over from QUANT with its notice.
+
+The rule pays off in the tests. A decision in Blood can be tested in a thousandth of a second. A call to Windows can only be tried.
+
+<Callout kind="decision" title="Decisions in Blood, calls in C++">
+[Why this line was drawn, and what it costs](/learn/decisions#decisions-in-blood-calls-in-c).
+</Callout>
+</Step>
+
+<Step title="Follow one click">
+This is the whole app in one picture. Press **Next** and follow what happens after you press a button. You will meet every one of these files again.
+
+<Flow name="turn" />
+
+<Check
+  type="order"
+  q="Put these in the order in which they happen."
+  items={["The button sends a message", "`update` changes the state", "The worker does the job", "The answer comes back as a message", "The window is drawn anew"]}
+  explain="A click and an answer from a worker come in through the same door: both are messages."
+/>
+</Step>
+
+<Step title="Run it yourself">
+You need Windows 10 or 11. In a folder of your choice:
+
+```powershell
+git clone https://github.com/PranshuBasak/BloodTray
+cd BloodTray
+powershell -ExecutionPolicy Bypass -File tools\setup.ps1
+tools\build.cmd
+out\BloodTray.exe
+```
+
+`setup.ps1` looks for the compiler and what Windows programs need, and says how to get what is missing. The first build takes a few minutes, later ones about one.
+
+<Task id="first-build" title="Build it">
+Build the app and open **Word count**. Then run its tests: `tools\b.cmd blood test core`. They should all pass in a few seconds.
+</Task>
+
+<Callout kind="tip" title="Only the language?">
+For modules 1 to 3 you don't need the app. The compiler alone is enough: [get Blood](https://github.com/anomalyco/blood).
+</Callout>
+</Step>
+
+<Step title="How to use this course">
+Modules 1 to 3 teach Blood with small examples. Modules 4 to 14 walk through the app, one area at a time. Module 15 is about speed, and module 16 puts BloodTray beside QUANT.
+
+- In a hurry? Take the **core path** on the [overview](/learn).
+- Looking for one tool? [Every tool, and how it works](/learn/tools) has all 103, with links to the code.
+- Names like [core/text.blood](gh:core/text.blood) open the file on GitHub.
+
+All Blood examples in modules 1 to 3 are run through the compiler before this page is published.
+</Step>
+
+<Step title="Quiz">
+<Quiz questions={[
+  { q: "Which package knows that there is a window?", options: ["core", "app", "engine"], answer: 1, explain: "Only `app` does. That is why the others can be tested without one." },
+  { q: "What may C++ code in BloodTray do?", options: ["Decide what a click means", "Call Windows and pass the answer on", "Keep the settings"], answer: 1, explain: "Calls in C++, decisions in Blood." },
+  { q: "Which of these leave your PC when you use Blur image?", options: ["The photo", "Its name", "Nothing"], answer: 2, explain: "Only tools that need the internet use it, and only while you use them." },
+  { q: "What is QUANT?", type: "multi", options: ["The app that BloodTray was rewritten from", "A part of Blood", "A program in Rust", "The rival in the measurements"], answer: [0, 2, 3], explain: "The idea, the tools and the look come from QUANT by noqter." }
+]} />
+</Step>

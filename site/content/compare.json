@@ -1,0 +1,373 @@
+{
+ "about": {
+  "date": "2027-01-01",
+  "processor": "12th Gen Intel(R) Core(TM) i7-1255U",
+  "threads": 12,
+  "memoryGb": 16,
+  "rounds": 5,
+  "quant": "1.27.0",
+  "bloodtray": "1.1.0"
+ },
+ "app": {
+  "bloodtray": {
+   "openMs": 157,
+   "workingSetMb": 145,
+   "privateMb": 191,
+   "hiddenWorkingSetMb": 2,
+   "idleOpenPercent": 0.04,
+   "idleHiddenPercent": 0.04,
+   "programMb": 8.2,
+   "folderMb": 29,
+   "downloadMb": 11.6
+  },
+  "quant": {
+   "openMs": 150,
+   "workingSetMb": 120,
+   "privateMb": 74,
+   "hiddenWorkingSetMb": 97,
+   "idleOpenPercent": 0.2,
+   "idleHiddenPercent": 0.04,
+   "programMb": 16.9,
+   "folderMb": 380,
+   "downloadMb": 147.7
+  }
+ },
+ "tools": [
+  {
+   "tool": "count",
+   "option": "",
+   "what": "counting 3.7 MB of text",
+   "bloodtray": 0.3451,
+   "quant": 13.4
+  },
+  {
+   "tool": "case",
+   "option": "ABC",
+   "what": "3.7 MB of text to ABC",
+   "bloodtray": 8.419,
+   "quant": 15.03
+  },
+  {
+   "tool": "case",
+   "option": "abc",
+   "what": "3.7 MB of text to abc",
+   "bloodtray": 8.425,
+   "quant": 17.23
+  },
+  {
+   "tool": "case",
+   "option": "Abc",
+   "what": "3.7 MB of text to Abc",
+   "bloodtray": 27.29,
+   "quant": 168.2
+  },
+  {
+   "tool": "lines",
+   "option": "Sort",
+   "what": "sorting 60,000 lines",
+   "bloodtray": 13.9,
+   "quant": 15.4
+  },
+  {
+   "tool": "lines",
+   "option": "Unique",
+   "what": "removing repeats from 60,000 lines",
+   "bloodtray": 5.824,
+   "quant": 11.2
+  },
+  {
+   "tool": "json",
+   "option": "Format",
+   "what": "making 4 MB of JSON readable",
+   "bloodtray": 13.2,
+   "quant": 13.21
+  },
+  {
+   "tool": "json",
+   "option": "Minify",
+   "what": "making 4 MB of JSON small",
+   "bloodtray": 12.36,
+   "quant": 18.28
+  },
+  {
+   "tool": "b64",
+   "option": "Encode",
+   "what": "encoding 3.7 MB of text",
+   "bloodtray": 1.226,
+   "quant": 4.752
+  },
+  {
+   "tool": "urlencode",
+   "option": "Encode",
+   "what": "escaping 3.7 MB of text",
+   "bloodtray": 12.67,
+   "quant": 19.23
+  },
+  {
+   "tool": "convert",
+   "option": "jpg",
+   "what": "a photo of 12 megapixels to JPG",
+   "bloodtray": 170.3,
+   "quant": 7654
+  },
+  {
+   "tool": "convert",
+   "option": "png",
+   "what": "a photo of 12 megapixels to PNG",
+   "bloodtray": 156.8,
+   "quant": 174.3
+  },
+  {
+   "tool": "convert",
+   "option": "webp",
+   "what": "a photo of 12 megapixels to WEBP",
+   "bloodtray": 127.8,
+   "quant": 164.1
+  },
+  {
+   "tool": "resize",
+   "option": "1280",
+   "what": "a photo of 12 megapixels to 1280 pixels",
+   "bloodtray": 105,
+   "quant": 289.3
+  },
+  {
+   "tool": "jpeg",
+   "option": "75",
+   "what": "a photo of 12 megapixels at 75 %",
+   "bloodtray": 135.2,
+   "quant": 3476
+  },
+  {
+   "tool": "crop",
+   "option": "square",
+   "what": "a photo of 12 megapixels",
+   "bloodtray": 144.3,
+   "quant": 156.4
+  },
+  {
+   "tool": "rotate",
+   "option": "right",
+   "what": "a photo of 12 megapixels",
+   "bloodtray": 165.4,
+   "quant": 223.2
+  },
+  {
+   "tool": "effects",
+   "option": "gray",
+   "what": "a photo of 12 megapixels, gray",
+   "bloodtray": 113.6,
+   "quant": 130.7
+  },
+  {
+   "tool": "effects",
+   "option": "warm",
+   "what": "a photo of 12 megapixels, warm",
+   "bloodtray": 162.2,
+   "quant": 377.5
+  },
+  {
+   "tool": "effects",
+   "option": "negative",
+   "what": "a photo of 12 megapixels, negative",
+   "bloodtray": 153,
+   "quant": 185.9
+  },
+  {
+   "tool": "blur",
+   "option": "5",
+   "what": "a photo of 12 megapixels",
+   "bloodtray": 209.1,
+   "quant": 653.7
+  },
+  {
+   "tool": "sharpen",
+   "option": "2",
+   "what": "a photo of 12 megapixels",
+   "bloodtray": 212.9,
+   "quant": 623.9
+  },
+  {
+   "tool": "pixel",
+   "option": "12",
+   "what": "a photo of 12 megapixels",
+   "bloodtray": 94.6,
+   "quant": 324.4
+  },
+  {
+   "tool": "avatar",
+   "option": "512",
+   "what": "a photo of 12 megapixels",
+   "bloodtray": 96.62,
+   "quant": 208.4
+  },
+  {
+   "tool": "border",
+   "option": "16",
+   "what": "a photo of 12 megapixels",
+   "bloodtray": 176.1,
+   "quant": 493.7
+  },
+  {
+   "tool": "qr",
+   "option": "",
+   "what": "a QR code for a link",
+   "bloodtray": 5.622,
+   "quant": 6.371
+  },
+  {
+   "tool": "speed",
+   "option": "fast",
+   "what": "10 seconds of 1080p video",
+   "bloodtray": 1175,
+   "quant": 1815
+  },
+  {
+   "tool": "fps",
+   "option": "30",
+   "what": "10 seconds of 1080p video",
+   "bloodtray": 1833,
+   "quant": 3021
+  },
+  {
+   "tool": "vsize",
+   "option": "720",
+   "what": "10 seconds of 1080p video",
+   "bloodtray": 1244,
+   "quant": 1675
+  },
+  {
+   "tool": "turn",
+   "option": "right",
+   "what": "10 seconds of 1080p video",
+   "bloodtray": 1586,
+   "quant": 2873
+  },
+  {
+   "tool": "vcrop",
+   "option": "square",
+   "what": "10 seconds of 1080p video",
+   "bloodtray": 1074,
+   "quant": 1820
+  },
+  {
+   "tool": "repeat",
+   "option": "2",
+   "what": "10 seconds of 1080p video",
+   "bloodtray": 2935,
+   "quant": 5278
+  },
+  {
+   "tool": "mp4",
+   "option": "",
+   "what": "10 seconds of 1080p video",
+   "bloodtray": 1520,
+   "quant": 2572
+  },
+  {
+   "tool": "mute",
+   "option": "",
+   "what": "10 seconds of 1080p video",
+   "bloodtray": 1515,
+   "quant": 1522
+  },
+  {
+   "tool": "compress",
+   "option": "28",
+   "what": "10 seconds of 1080p video",
+   "bloodtray": 1471,
+   "quant": 1969
+  },
+  {
+   "tool": "gif",
+   "option": "3",
+   "what": "the first 3 seconds of a video",
+   "bloodtray": 1245,
+   "quant": 1365
+  },
+  {
+   "tool": "frame",
+   "option": "2",
+   "what": "one frame of a video",
+   "bloodtray": 323.3,
+   "quant": 462.9
+  },
+  {
+   "tool": "normalize",
+   "option": "16",
+   "what": "one minute of speech",
+   "bloodtray": 1797,
+   "quant": 1816
+  },
+  {
+   "tool": "denoise",
+   "option": "12",
+   "what": "one minute of speech",
+   "bloodtray": 481.9,
+   "quant": 612.1
+  },
+  {
+   "tool": "mono",
+   "option": "mix",
+   "what": "one minute of speech",
+   "bloodtray": 216.3,
+   "quant": 311.2
+  },
+  {
+   "tool": "tempo",
+   "option": "fast",
+   "what": "one minute of speech",
+   "bloodtray": 279.1,
+   "quant": 311.8
+  },
+  {
+   "tool": "bass",
+   "option": "6",
+   "what": "one minute of speech",
+   "bloodtray": 373.7,
+   "quant": 461.7
+  },
+  {
+   "tool": "fade",
+   "option": "2",
+   "what": "one minute of speech",
+   "bloodtray": 345.5,
+   "quant": 462.9
+  },
+  {
+   "tool": "silence",
+   "option": "40",
+   "what": "one minute of speech",
+   "bloodtray": 338.4,
+   "quant": 461.1
+  },
+  {
+   "tool": "volume",
+   "option": "150",
+   "what": "one minute of speech",
+   "bloodtray": 370.1,
+   "quant": 462.2
+  },
+  {
+   "tool": "extract",
+   "option": "mp3",
+   "what": "the sound of a video as MP3",
+   "bloodtray": 153.2,
+   "quant": 161.8
+  },
+  {
+   "tool": "duplicate",
+   "option": "",
+   "what": "2,000 files with 500 copies",
+   "bloodtray": 130.3,
+   "quant": 217
+  },
+  {
+   "tool": "disk",
+   "option": "",
+   "what": "a folder with 42,000 files",
+   "bloodtray": 54.42,
+   "quant": 77.79
+  }
+ ]
+}

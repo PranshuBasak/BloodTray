@@ -1,0 +1,177 @@
+export const meta = { title: "Who owns what", description: "Borrowing, changing and giving away: how Blood frees memory without a garbage collector, and why that is fast.", module: 2, hours: 3, order: 2 };
+
+<Step title="The problem">
+Your program asks Windows for 48 MB for a photo. Who gives them back, and when?
+
+- **By hand** (C): the programmer. Forget it, and memory runs out. Do it twice, or too early, and the program crashes or can be attacked.
+- **A garbage collector** (Java, C#, JavaScript, Go): a helper that looks through memory now and then. Safe, but it needs time and extra memory, and nobody knows exactly when.
+- **Ownership** (Rust, Blood): every value has one owner. When the owner is done, the memory goes back, at a place that the compiler knows.
+
+Blood writes the "give it back" into your program while compiling. It costs nothing to find out later, because there is nothing to find out.
+
+<Check
+  q="When is the memory of a photo given back in Blood?"
+  options={["When a collector finds it", "Where its owner is done with it", "When the program ends"]}
+  answer={1}
+  explain="The compiler knows that place, so the photo is gone the moment it isn't needed, and never earlier."
+/>
+</Step>
+
+<Step title="Three ways to hand something over">
+When you give a list to a function, there are three possibilities. Try each.
+
+<OwnershipLab />
+
+In code:
+
+| You write | It means |
+|---|---|
+| `count(names)` | Look at it. This is the normal case. |
+| `add(mut names, "Ada")` | You may change it. |
+| `finish(move names)` | It is yours now. |
+
+`mut` and `move` stand at the call as well. So you see in one line that `add` changes your list, without opening its file.
+
+<Check
+  q="What does `count(names)` copy?"
+  options={["The whole list", "Nothing but its address", "The first name"]}
+  answer={1}
+  explain="Lending is the default, and it is free: a photo of 48 MB is handed over as fast as a single number."
+/>
+</Step>
+
+<Step title="Try to break it">
+```blood
+fn finish(move names: Vec<str>) -> str { std.text.join(names, ", ") }
+
+let names: Vec<str> = ["Linus", "Grace"]
+let all = finish(move names)
+names.push("Ada")          // refused: `names` was given away
+```
+
+This doesn't compile. In C++ it would, and `push` would write into memory that may already belong to something else.
+
+The compiler finds this without running anything, so there is no test to write for it and nothing to check while the program runs.
+
+<Task id="use-after-move" title="See the message">
+Put the lines into a test and read what the compiler says. It names both places: where the list went, and where you wanted it again.
+</Task>
+</Step>
+
+<Step title="Copies are visible">
+If you want two of something, say so with `.clone()`:
+
+```blood checked
+namespace copies
+
+test "a copy is one you can see" {
+    let a: Vec<u64> = [1, 2, 3]
+    let b = a.clone()
+    b.push(4)
+    assert a.len() == 3 && b.len() == 4
+}
+```
+
+Small values such as numbers copy themselves. For anything that has memory of its own, a copy is a word in the code. That makes slow programs easy to find: search for `clone` in a loop.
+
+This is not theory. The QR code tool once built a tiny list for each of a million pixels. Building each row once and repeating it made the tool almost four times as fast. [pictures/qr.blood](gh:pictures/qr.blood) has the loop.
+
+<Check
+  q="Why is it good that a copy has to be written out?"
+  options={["It is faster to type", "You see where time and memory go", "Copies are forbidden otherwise"]}
+  answer={1}
+  explain="Hidden copies are one of the usual reasons for slow programs."
+/>
+</Step>
+
+<Step title="A view into something else">
+`text[6..11]` is not a new text. It is a **view**: an address and a length, inside the old one.
+
+```blood checked
+namespace views
+
+fn first_word(s: str) -> str {
+    let end = (try s.find(" ")).ok() ?? s.len()
+    s[..end].clone()
+}
+
+test "a part of a text" {
+    let line = "Blood in the tray"
+    assert line[9..12] == "the"
+    assert first_word(line) == "Blood"
+}
+```
+
+A view must not outlive what it looks into. `first_word` gives back a text of its own, so it clones the few letters.
+
+**Clean lines** uses this idea. Sorting 60,000 lines used to copy every line into a text of its own first. Now it keeps two numbers for each line, where it starts and where it ends, and sorts those. The lines never move ([core/text.blood](gh:core/text.blood)).
+
+<Check
+  q="What does the view `line[9..12]` hold?"
+  options={["Three copied letters", "Where to look and how far", "A new text"]}
+  answer={1}
+  explain="That is why cutting a text into a million pieces can cost next to nothing."
+/>
+</Step>
+
+<Step title="Changing a value in place">
+A function can take something over, change it and give it back. Nobody else can see it meanwhile, so there is no need for a second one:
+
+```blood
+priv fn sharpened(move img: image.Image, sigma: f64) -> image.Image
+```
+
+That is [pictures/filters.blood](gh:pictures/filters.blood). The photo comes in with `move`, is changed where it lies, and goes out again. 48 MB, and not one of them is copied for that.
+
+In a language where anybody might still hold the photo, the careful thing would be to copy it first.
+
+<Callout kind="tip" title="A rule of thumb">
+Look: no word. Change: `mut`. Keep or use up: `move`.
+</Callout>
+</Step>
+
+<Step title="Cleaning up on every way out">
+Some things are more than memory: an open file, a folder, a running program. `defer` says at once how they end:
+
+```blood
+let work = make_work_folder(root)?
+defer remove_work_folder(work)
+```
+
+From here on it doesn't matter how the function ends, with a result, with a failure or with a cancel: the folder goes. The two lines stand together, so you can see that nothing was forgotten ([engine/job.blood](gh:engine/job.blood)).
+
+For some types the compiler even insists. An open file is **linear**: it must be used up exactly once. Forget to close it, and the program doesn't compile.
+
+<Check
+  q="The job fails in the middle. Does the work folder go?"
+  options={["No, only after a success", "Yes, `defer` runs on every way out", "Only after a restart"]}
+  answer={1}
+  explain="That is the point of `defer`. Only a crash of the whole program can prevent it, and for that the app looks for old folders at the next start."
+/>
+</Step>
+
+<Step title="Why this is fast">
+- **No collector.** No pauses, no thread that searches memory, no second or third copy of everything "for later".
+- **No counting.** Many languages count how many use a value and update that number all the time. Blood does it only where several threads really share something.
+- **Values lie side by side.** A `Vec` of a million pairs is one block of memory. The processor loads the next ones before you ask.
+- **Short texts need no memory of their own.** Up to 23 letters lie in the value itself. Most file names are that short.
+- **Nobody else is writing.** The compiler knows it, so it may keep values in the processor instead of reading them again.
+
+<Check
+  type="multi"
+  q="Which costs does Blood avoid with ownership?"
+  options={["A garbage collector", "Checking the end of a list", "Counting users of every value", "Protective copies"]}
+  answer={[0, 2, 3]}
+  explain="The end of a list is still checked. Module 15 shows how to make that cheap."
+/>
+</Step>
+
+<Step title="Quiz">
+<Quiz questions={[
+  { q: "How many owners does a value have?", type: "input", answer: ["1", "one"], placeholder: "a number", explain: "Exactly one. Others can borrow it." },
+  { q: "`save(img)` is called without `mut` or `move`. What may `save` do with `img`?", options: ["Change it", "Look at it", "Free it"], answer: 1, explain: "It is lent for looking." },
+  { q: "Match the need: the function should keep the list for later.", options: ["`names`", "`mut names`", "`move names`"], answer: 2, explain: "Keeping means owning." },
+  { q: "What does `defer close(file)` do?", options: ["Closes it now", "Closes it when the function ends, however that happens", "Closes it if there was no failure"], answer: 1, explain: "Every way out runs it." },
+  { q: "Why did Clean lines get faster when it stopped copying lines?", options: ["Two numbers are quicker to move than a text", "It sorts less lines", "It uses the graphics card"], answer: 0, explain: "It sorts places in the text instead of the texts." }
+]} />
+</Step>

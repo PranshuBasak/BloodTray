@@ -1,3 +1,5 @@
+import { existsSync, readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import { describe, expect, test } from "vitest";
 import { previewPlace } from "@/components/effects/preview-place";
 import { findTools, working } from "@/lib/tools";
@@ -48,5 +50,16 @@ describe("the preview beside the pointer", () => {
     const { x } = previewPlace({ x: 250, y: 300 }, size, { width: 500, height: 744 });
     expect(x).toBeGreaterThanOrEqual(0);
     expect(x + size.width).toBeLessThanOrEqual(500);
+  });
+});
+
+describe("how each tool works", () => {
+  test("is told for every tool that works, with files that are there", () => {
+    const how = JSON.parse(readFileSync(new URL("../content/how.json", import.meta.url), "utf8")) as Record<string, { use: string; how: string; files: string[] }>;
+    expect(Object.keys(how).sort()).toEqual(working.map((t) => t.id).sort());
+    for (const [id, { use, how: works, files }] of Object.entries(how)) {
+      expect(use.length > 20 && works.length > 20 && files.length > 0, id).toBe(true);
+      for (const file of files) expect(existsSync(fileURLToPath(new URL(`../../${file}`, import.meta.url))), `${id}: ${file}`).toBe(true);
+    }
   });
 });

@@ -1,0 +1,97 @@
+export const meta = { title: "The screen tools", description: "Display colours with a safety net, a clicker that always stops, screenshots, and reading what is on the screen.", module: 10, hours: 3, order: 10 };
+
+<Step title="Light and dark places">
+**Display colour** makes dark corners in games visible. How can a program change the colours of everything?
+
+The graphics chip has a small table for each colour: 256 inputs, 256 outputs. "Whatever wants to be 20 becomes 45." The monitor gets what stands in the table. Windows lets programs write it, and it costs no time at all, as the chip looks there anyway.
+
+[desk/color.blood](gh:desk/color.blood) turns the sliders into that curve. It must never go down: if 30 came out darker than 20, faces would look like a photo negative.
+
+Somebody waits in this dark room, and there is a door. Make them easy to see, and keep black black.
+
+<DisplayCurve />
+
+<Check
+  q="Does this slow down a game?"
+  options={["Yes, each picture is worked on", "No, the chip uses its table in any case", "Only in full screen"]}
+  answer={1}
+  explain="Only the contents of the table change."
+/>
+</Step>
+
+<Step title="A net under the rope">
+What if BloodTray crashes while your screen is bright green? Windows wouldn't put it back.
+
+So before the first change BloodTray starts itself a second time as a **watch**. That small process notes how the screen is, says "ready", and only then is anything changed. It does nothing but wait. When BloodTray is gone, for whatever reason, the watch puts the screen back and ends. Ctrl+Alt+F12 does the same by hand ([display.blood](gh:desk/display.blood)).
+
+The order is the whole trick: **first the way back, then the way in.** You saw it with the work folder and with the sorter's list.
+
+<Check
+  q="Why does the watch have to be ready before the change?"
+  options={["It needs time to load", "Else a crash in between would leave the screen changed", "It shows the preview"]}
+  answer={1}
+  explain="A net that is put up after the first step is no net for that step."
+/>
+</Step>
+
+<Step title="A clicker that stops">
+The **auto clicker** moves the pointer and clicks. The danger is easy to imagine: it goes on, and you can't stop it because it has the mouse.
+
+So the stop key is looked for every few thousandths of a second, also in the middle of a delay of an hour. Waiting isn't one long sleep but many short ones. In the tests it stops within 25 ms at every setting ([click.blood](gh:desk/click.blood)).
+
+The mouse is behind a service called `Hand`. In a test it clicks into nothing and keeps a list. That is how "the second click of a double click never comes after a stop" can be tested, thousands of times, without a pointer going wild.
+</Step>
+
+<Step title="Black in the capture">
+**Anti screen share** makes shared screens and recordings black while you see everything as usual. It is one flag of Windows: `SetWindowDisplayAffinity` with `WDA_MONITOR` shows a window only on real monitors.
+
+BloodTray lays a see-through window over all screens and gives it that flag. You look through it. A capture sees a black window that covers everything.
+
+It is a cover, not a safe. A phone pointed at your monitor sees it all.
+</Step>
+
+<Step title="Freeze first, choose later">
+A **screenshot** of an open menu is hard: click anywhere, and the menu is gone.
+
+BloodTray takes the picture first and then shows it to you, over the whole screen. You choose the area in the frozen picture. It looks like the real screen, so nobody notices. The magnifier, the lines and the colour of the dot under the pointer all come from that picture.
+
+It works with the keyboard alone, too: arrows, space bar, Enter.
+
+<Check
+  q="Why does the open menu stay in the screenshot?"
+  options={["Windows keeps menus open", "The picture was taken before you started to choose", "BloodTray presses it again"]}
+  answer={1}
+  explain="What you see while choosing is already a picture."
+/>
+</Step>
+
+<Step title="Reading the screen">
+**Live OCR** turns an area of the screen into text. Windows 10 and 11 have a reader for that, with a language pack for each language. It runs on your PC.
+
+The reader gives lines with their places. Two columns side by side come out mixed, so BloodTray puts the lines in order and drops empty ones ([reader.blood](gh:desk/reader.blood)).
+
+The **Live Translator** goes one step further and shows the text in another language. That step needs a service: Google's. Only the text goes there, no picture, no name, no cookie, and only after you agreed once on the page. You can take that back at any time. In chats the names and times at the start of the lines are kept back.
+
+<Check
+  type="multi"
+  q="What leaves your PC with the translator?"
+  options={["The text in the area", "A picture of the area", "The names in a chat", "Nothing before you agree"]}
+  answer={[0, 3]}
+  explain="The picture is read on your PC."
+/>
+</Step>
+
+<Step title="Six threads that don't wait">
+Taking a screenshot must work while the clicker runs and the translator waits for an answer. So this area has six threads, each with its own channel: clicker, displays, screenshots, reading, side jobs, quick jobs ([desk_work.blood](gh:app/desk_work.blood)).
+
+One more rule of Windows is behind the C++ side: a window belongs to the thread that made it. All small windows over the screen therefore live on a single thread, and the others send it work.
+</Step>
+
+<Step title="Quiz">
+<Quiz questions={[
+  { q: "What holds the new colours of the screen?", options: ["Every program", "A table in the graphics chip", "The monitor's menu"], answer: 1, explain: "256 values for each colour." },
+  { q: "What does the watch do while all is well?", options: ["It checks the colours", "It waits", "It draws"], answer: 1, explain: "It wakes when BloodTray is gone." },
+  { q: "Which idea returns in the watch, the sorter's list and the work folder?", options: ["Prepare the way back first", "Use more threads", "Ask the user twice"], answer: 0, explain: "If anything fails afterwards, there is a way back." },
+  { q: "Where is the text of Live OCR read?", options: ["On your PC", "At Google", "At Microsoft"], answer: 0, explain: "By the reader that Windows has built in." }
+]} />
+</Step>

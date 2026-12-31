@@ -1,40 +1,44 @@
 {
     "bloodtray":  {
-                      "openMs":  149,
+                      "openMs":  157,
                       "openAll":  [
-                                      275,
-                                      137,
-                                      149,
-                                      151,
-                                      132
+                                      286,
+                                      150,
+                                      157,
+                                      140,
+                                      160,
+                                      159,
+                                      149
                                   ],
-                      "workingSetMb":  144,
+                      "workingSetMb":  145,
                       "privateMb":  191,
                       "threads":  34,
-                      "handles":  358,
-                      "idleOpenPercent":  0.26,
+                      "handles":  354,
+                      "idleOpenPercent":  0.04,
                       "programMb":  8.2,
                       "hiddenWorkingSetMb":  2,
                       "hiddenPrivateMb":  191,
-                      "idleHiddenPercent":  0.26
+                      "idleHiddenPercent":  0.04
                   },
     "quant":  {
-                  "openMs":  168,
+                  "openMs":  150,
                   "openAll":  [
+                                  199,
+                                  150,
+                                  143,
+                                  147,
                                   166,
-                                  215,
-                                  168,
-                                  166,
-                                  168
+                                  184,
+                                  148
                               ],
-                  "workingSetMb":  116,
-                  "privateMb":  70,
+                  "workingSetMb":  120,
+                  "privateMb":  74,
                   "threads":  14,
-                  "handles":  393,
-                  "idleOpenPercent":  0.13,
+                  "handles":  389,
+                  "idleOpenPercent":  0.2,
                   "programMb":  16.9,
-                  "hiddenWorkingSetMb":  89,
-                  "hiddenPrivateMb":  43,
-                  "idleHiddenPercent":  0.39
+                  "hiddenWorkingSetMb":  97,
+                  "hiddenPrivateMb":  51,
+                  "idleHiddenPercent":  0.04
               }
 }

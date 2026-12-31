@@ -1,0 +1,944 @@
+[
+ {
+  "slug": "00-orientation",
+  "title": "Orientation",
+  "description": "What BloodTray is, which parts it has, where everything lives, and how to run it.",
+  "module": 0,
+  "hours": 1,
+  "order": 0,
+  "core": true,
+  "steps": [
+   {
+    "id": "bloodtray-in-three-sentences",
+    "title": "BloodTray in three sentences"
+   },
+   {
+    "id": "the-parts-from-the-outside-in",
+    "title": "The parts, from the outside in"
+   },
+   {
+    "id": "blood-and-c",
+    "title": "Blood and C++"
+   },
+   {
+    "id": "follow-one-click",
+    "title": "Follow one click"
+   },
+   {
+    "id": "run-it-yourself",
+    "title": "Run it yourself"
+   },
+   {
+    "id": "how-to-use-this-course",
+    "title": "How to use this course"
+   },
+   {
+    "id": "quiz",
+    "title": "Quiz"
+   }
+  ],
+  "checks": 3,
+  "quizCount": 4,
+  "tasks": [
+   "first-build"
+  ]
+ },
+ {
+  "slug": "01-blood-from-zero",
+  "title": "Blood from zero",
+  "description": "Values, functions, types, choices, loops and tests: enough to read most of the app.",
+  "module": 1,
+  "hours": 4,
+  "order": 1,
+  "core": true,
+  "steps": [
+   {
+    "id": "your-first-file",
+    "title": "Your first file"
+   },
+   {
+    "id": "values-and-their-types",
+    "title": "Values and their types"
+   },
+   {
+    "id": "functions",
+    "title": "Functions"
+   },
+   {
+    "id": "your-own-types",
+    "title": "Your own types"
+   },
+   {
+    "id": "maybe-there-is-nothing",
+    "title": "Maybe there is nothing"
+   },
+   {
+    "id": "lists-maps-and-loops",
+    "title": "Lists, maps and loops"
+   },
+   {
+    "id": "watch-a-function-run",
+    "title": "Watch a function run"
+   },
+   {
+    "id": "when-something-goes-wrong",
+    "title": "When something goes wrong"
+   },
+   {
+    "id": "functions-as-values",
+    "title": "Functions as values"
+   },
+   {
+    "id": "tests-live-beside-the-code",
+    "title": "Tests live beside the code"
+   },
+   {
+    "id": "reading-real-code",
+    "title": "Reading real code"
+   },
+   {
+    "id": "quiz",
+    "title": "Quiz"
+   }
+  ],
+  "checks": 7,
+  "quizCount": 6,
+  "tasks": [
+   "count-vowels",
+   "count-vowels-break"
+  ]
+ },
+ {
+  "slug": "02-ownership",
+  "title": "Who owns what",
+  "description": "Borrowing, changing and giving away: how Blood frees memory without a garbage collector, and why that is fast.",
+  "module": 2,
+  "hours": 3,
+  "order": 2,
+  "core": true,
+  "steps": [
+   {
+    "id": "the-problem",
+    "title": "The problem"
+   },
+   {
+    "id": "three-ways-to-hand-something-over",
+    "title": "Three ways to hand something over"
+   },
+   {
+    "id": "try-to-break-it",
+    "title": "Try to break it"
+   },
+   {
+    "id": "copies-are-visible",
+    "title": "Copies are visible"
+   },
+   {
+    "id": "a-view-into-something-else",
+    "title": "A view into something else"
+   },
+   {
+    "id": "changing-a-value-in-place",
+    "title": "Changing a value in place"
+   },
+   {
+    "id": "cleaning-up-on-every-way-out",
+    "title": "Cleaning up on every way out"
+   },
+   {
+    "id": "why-this-is-fast",
+    "title": "Why this is fast"
+   },
+   {
+    "id": "quiz",
+    "title": "Quiz"
+   }
+  ],
+  "checks": 6,
+  "quizCount": 5,
+  "tasks": [
+   "use-after-move"
+  ]
+ },
+ {
+  "slug": "03-effects",
+  "title": "Asking for the outside world",
+  "description": "needs and provide: why a function can't read your files in secret, and how a whole app is tested without touching a PC.",
+  "module": 3,
+  "hours": 3,
+  "order": 3,
+  "core": true,
+  "steps": [
+   {
+    "id": "a-function-that-tells-the-truth",
+    "title": "A function that tells the truth"
+   },
+   {
+    "id": "services",
+    "title": "Services"
+   },
+   {
+    "id": "the-same-code-in-two-worlds",
+    "title": "The same code in two worlds"
+   },
+   {
+    "id": "why-this-matters-for-a-tool-like-this",
+    "title": "Why this matters for a tool like this"
+   },
+   {
+    "id": "a-limit-for-the-whole-package",
+    "title": "A limit for the whole package"
+   },
+   {
+    "id": "threads-are-a-service-too",
+    "title": "Threads are a service too"
+   },
+   {
+    "id": "quiz",
+    "title": "Quiz"
+   }
+  ],
+  "checks": 4,
+  "quizCount": 4,
+  "tasks": []
+ },
+ {
+  "slug": "04-one-turn",
+  "title": "One turn of the app",
+  "description": "State, message, update, draw: the loop that everything hangs on, and how the workers talk to it.",
+  "module": 4,
+  "hours": 3,
+  "order": 4,
+  "core": true,
+  "steps": [
+   {
+    "id": "four-words",
+    "title": "Four words"
+   },
+   {
+    "id": "a-message-for-everything",
+    "title": "A message for everything"
+   },
+   {
+    "id": "update-cant-do-anything",
+    "title": "update can't do anything"
+   },
+   {
+    "id": "the-walk-again-more-closely",
+    "title": "The walk again, more closely"
+   },
+   {
+    "id": "the-workers",
+    "title": "The workers"
+   },
+   {
+    "id": "how-to-stop-a-job",
+    "title": "How to stop a job"
+   },
+   {
+    "id": "sleeping-well",
+    "title": "Sleeping well"
+   },
+   {
+    "id": "two-languages-two-layouts",
+    "title": "Two languages, two layouts"
+   },
+   {
+    "id": "quiz",
+    "title": "Quiz"
+   }
+  ],
+  "checks": 4,
+  "quizCount": 4,
+  "tasks": [
+   "find-a-text"
+  ]
+ },
+ {
+  "slug": "05-windows",
+  "title": "Talking to Windows",
+  "description": "The tray icon, the shortcut, one copy of the app, dropped files: how Blood calls C++ and stays safe.",
+  "module": 5,
+  "hours": 3,
+  "order": 5,
+  "core": false,
+  "steps": [
+   {
+    "id": "where-blood-ends",
+    "title": "Where Blood ends"
+   },
+   {
+    "id": "an-outside-function",
+    "title": "An outside function"
+   },
+   {
+    "id": "events-come-as-lines",
+    "title": "Events come as lines"
+   },
+   {
+    "id": "only-one-copy",
+    "title": "Only one copy"
+   },
+   {
+    "id": "a-child-for-dangerous-work",
+    "title": "A child for dangerous work"
+   },
+   {
+    "id": "icons-on-one-sheet",
+    "title": "Icons on one sheet"
+   },
+   {
+    "id": "quiz",
+    "title": "Quiz"
+   }
+  ],
+  "checks": 3,
+  "quizCount": 4,
+  "tasks": []
+ },
+ {
+  "slug": "06-text",
+  "title": "The text tools",
+  "description": "Counting, sorting and changing case: from the obvious way to 32 letters with one instruction.",
+  "module": 6,
+  "hours": 2,
+  "order": 6,
+  "core": false,
+  "steps": [
+   {
+    "id": "the-simplest-tools",
+    "title": "The simplest tools"
+   },
+   {
+    "id": "counting-words-the-obvious-way",
+    "title": "Counting words the obvious way"
+   },
+   {
+    "id": "many-letters-with-one-instruction",
+    "title": "Many letters with one instruction"
+   },
+   {
+    "id": "words-are-bits",
+    "title": "Words are bits"
+   },
+   {
+    "id": "the-world-is-not-ascii",
+    "title": "The world is not ASCII"
+   },
+   {
+    "id": "changing-case-by-flipping-a-bit",
+    "title": "Changing case by flipping a bit"
+   },
+   {
+    "id": "sorting-without-moving",
+    "title": "Sorting without moving"
+   },
+   {
+    "id": "json-without-a-tree",
+    "title": "JSON without a tree"
+   },
+   {
+    "id": "quiz",
+    "title": "Quiz"
+   }
+  ],
+  "checks": 4,
+  "quizCount": 4,
+  "tasks": []
+ },
+ {
+  "slug": "07-pictures",
+  "title": "The picture tools",
+  "description": "From the file to pixels and back: decoding, a blur that is cheap, and a PNG that all processors write together.",
+  "module": 7,
+  "hours": 4,
+  "order": 7,
+  "core": true,
+  "steps": [
+   {
+    "id": "read-change-save",
+    "title": "Read, change, save"
+   },
+   {
+    "id": "where-did-the-time-go",
+    "title": "Where did the time go?"
+   },
+   {
+    "id": "how-a-png-is-packed",
+    "title": "How a PNG is packed"
+   },
+   {
+    "id": "strips",
+    "title": "Strips"
+   },
+   {
+    "id": "a-fair-price",
+    "title": "A fair price"
+   },
+   {
+    "id": "a-blur-and-why-it-is-cheap",
+    "title": "A blur, and why it is cheap"
+   },
+   {
+    "id": "see-through-pixels",
+    "title": "See-through pixels"
+   },
+   {
+    "id": "turning-and-the-cache",
+    "title": "Turning, and the cache"
+   },
+   {
+    "id": "remove-background",
+    "title": "Remove background"
+   },
+   {
+    "id": "quiz",
+    "title": "Quiz"
+   }
+  ],
+  "checks": 5,
+  "quizCount": 5,
+  "tasks": []
+ },
+ {
+  "slug": "08-media-files",
+  "title": "Video and sound files",
+  "description": "How 30 tools share one engine: ffmpeg, a work folder, a cancel that works, and results that never replace anything.",
+  "module": 8,
+  "hours": 2,
+  "order": 8,
+  "core": false,
+  "steps": [
+   {
+    "id": "not-everything-has-to-be-written-anew",
+    "title": "Not everything has to be written anew"
+   },
+   {
+    "id": "building-the-sentence-safely",
+    "title": "Building the sentence safely"
+   },
+   {
+    "id": "the-life-of-a-job",
+    "title": "The life of a job"
+   },
+   {
+    "id": "names-that-nobody-has",
+    "title": "Names that nobody has"
+   },
+   {
+    "id": "what-makes-these-tools-quick",
+    "title": "What makes these tools quick"
+   },
+   {
+    "id": "a-video-under-a-limit",
+    "title": "A video under a limit"
+   },
+   {
+    "id": "voice-split",
+    "title": "Voice Split"
+   },
+   {
+    "id": "quiz",
+    "title": "Quiz"
+   }
+  ],
+  "checks": 5,
+  "quizCount": 4,
+  "tasks": []
+ },
+ {
+  "slug": "09-files",
+  "title": "The file tools",
+  "description": "Millions of names in memory, copies found without reading everything, and a guard that says no.",
+  "module": 9,
+  "hours": 3,
+  "order": 9,
+  "core": false,
+  "steps": [
+   {
+    "id": "five-tools-that-can-do-harm",
+    "title": "Five tools that can do harm"
+   },
+   {
+    "id": "the-guard",
+    "title": "The guard"
+   },
+   {
+    "id": "walking-through-a-drive",
+    "title": "Walking through a drive"
+   },
+   {
+    "id": "a-million-names-without-a-million-texts",
+    "title": "A million names without a million texts"
+   },
+   {
+    "id": "from-numbers-to-a-map",
+    "title": "From numbers to a map"
+   },
+   {
+    "id": "finding-copies",
+    "title": "Finding copies"
+   },
+   {
+    "id": "alike-not-equal",
+    "title": "Alike, not equal"
+   },
+   {
+    "id": "tidying-up-with-a-way-back",
+    "title": "Tidying up, with a way back"
+   },
+   {
+    "id": "quiz",
+    "title": "Quiz"
+   }
+  ],
+  "checks": 5,
+  "quizCount": 4,
+  "tasks": []
+ },
+ {
+  "slug": "10-screen",
+  "title": "The screen tools",
+  "description": "Display colours with a safety net, a clicker that always stops, screenshots, and reading what is on the screen.",
+  "module": 10,
+  "hours": 3,
+  "order": 10,
+  "core": false,
+  "steps": [
+   {
+    "id": "light-and-dark-places",
+    "title": "Light and dark places"
+   },
+   {
+    "id": "a-net-under-the-rope",
+    "title": "A net under the rope"
+   },
+   {
+    "id": "a-clicker-that-stops",
+    "title": "A clicker that stops"
+   },
+   {
+    "id": "black-in-the-capture",
+    "title": "Black in the capture"
+   },
+   {
+    "id": "freeze-first-choose-later",
+    "title": "Freeze first, choose later"
+   },
+   {
+    "id": "reading-the-screen",
+    "title": "Reading the screen"
+   },
+   {
+    "id": "six-threads-that-dont-wait",
+    "title": "Six threads that don't wait"
+   },
+   {
+    "id": "quiz",
+    "title": "Quiz"
+   }
+  ],
+  "checks": 4,
+  "quizCount": 4,
+  "tasks": []
+ },
+ {
+  "slug": "11-recording",
+  "title": "Recording and clipping",
+  "description": "Sixty pictures a second without a stutter: the graphics chip, two clocks, and the last minute kept in memory.",
+  "module": 11,
+  "hours": 3,
+  "order": 11,
+  "core": false,
+  "steps": [
+   {
+    "id": "how-much-is-that",
+    "title": "How much is that?"
+   },
+   {
+    "id": "from-the-screen-to-the-file",
+    "title": "From the screen to the file"
+   },
+   {
+    "id": "two-clocks",
+    "title": "Two clocks"
+   },
+   {
+    "id": "the-last-minute-always",
+    "title": "The last minute, always"
+   },
+   {
+    "id": "a-machine-with-a-plan-for-bad-days",
+    "title": "A machine with a plan for bad days"
+   },
+   {
+    "id": "what-has-not-been-tried",
+    "title": "What has not been tried"
+   },
+   {
+    "id": "quiz",
+    "title": "Quiz"
+   }
+  ],
+  "checks": 4,
+  "quizCount": 4,
+  "tasks": [
+   "untried"
+  ]
+ },
+ {
+  "slug": "12-live-sound",
+  "title": "Live sound",
+  "description": "A hundred deadlines a second: the mixer, the voice changer and a noise filter that learns.",
+  "module": 12,
+  "hours": 3,
+  "order": 12,
+  "core": false,
+  "steps": [
+   {
+    "id": "ten-milliseconds",
+    "title": "Ten milliseconds"
+   },
+   {
+    "id": "who-does-what",
+    "title": "Who does what"
+   },
+   {
+    "id": "louder-than-100-",
+    "title": "Louder than 100 %"
+   },
+   {
+    "id": "a-voice-at-another-height",
+    "title": "A voice at another height"
+   },
+   {
+    "id": "a-filter-that-learns-silence",
+    "title": "A filter that learns silence"
+   },
+   {
+    "id": "a-microphone-that-is-off",
+    "title": "A microphone that is off"
+   },
+   {
+    "id": "quiz",
+    "title": "Quiz"
+   }
+  ],
+  "checks": 4,
+  "quizCount": 4,
+  "tasks": []
+ },
+ {
+  "slug": "13-online",
+  "title": "The online tools",
+  "description": "Addresses taken apart, helpers that are checked, a fair speed test and a limiter that holds packets back.",
+  "module": 13,
+  "hours": 2,
+  "order": 13,
+  "core": false,
+  "steps": [
+   {
+    "id": "nothing-happens-by-itself",
+    "title": "Nothing happens by itself"
+   },
+   {
+    "id": "an-address-from-a-stranger",
+    "title": "An address from a stranger"
+   },
+   {
+    "id": "helpers-from-the-internet",
+    "title": "Helpers from the internet"
+   },
+   {
+    "id": "measuring-a-connection",
+    "title": "Measuring a connection"
+   },
+   {
+    "id": "holding-packets-back",
+    "title": "Holding packets back"
+   },
+   {
+    "id": "quiz",
+    "title": "Quiz"
+   }
+  ],
+  "checks": 4,
+  "quizCount": 4,
+  "tasks": []
+ },
+ {
+  "slug": "14-phone",
+  "title": "The phone tools",
+  "description": "A phone without an app: a small server at home, six digits, and what to do with files from a stranger.",
+  "module": 14,
+  "hours": 3,
+  "order": 14,
+  "core": false,
+  "steps": [
+   {
+    "id": "no-app-on-the-phone",
+    "title": "No app on the phone"
+   },
+   {
+    "id": "getting-in",
+    "title": "Getting in"
+   },
+   {
+    "id": "a-server-with-its-hands-tied",
+    "title": "A server with its hands tied"
+   },
+   {
+    "id": "a-file-name-is-an-attack",
+    "title": "A file name is an attack"
+   },
+   {
+    "id": "every-line-is-a-letter-from-a-stranger",
+    "title": "Every line is a letter from a stranger"
+   },
+   {
+    "id": "microphone-camera-speaker",
+    "title": "Microphone, camera, speaker"
+   },
+   {
+    "id": "quiz",
+    "title": "Quiz"
+   }
+  ],
+  "checks": 3,
+  "quizCount": 4,
+  "tasks": []
+ },
+ {
+  "slug": "15-speed",
+  "title": "Where the speed comes from",
+  "description": "What Blood gives you for free, what you have to do yourself, and what neither can change.",
+  "module": 15,
+  "hours": 4,
+  "order": 15,
+  "core": true,
+  "steps": [
+   {
+    "id": "the-honest-beginning",
+    "title": "The honest beginning"
+   },
+   {
+    "id": "what-blood-brings-along",
+    "title": "What Blood brings along"
+   },
+   {
+    "id": "what-blood-costs",
+    "title": "What Blood costs"
+   },
+   {
+    "id": "rule-1-measure-first",
+    "title": "Rule 1: measure first"
+   },
+   {
+    "id": "rule-2-do-less",
+    "title": "Rule 2: do less"
+   },
+   {
+    "id": "rule-3-many-at-once",
+    "title": "Rule 3: many at once"
+   },
+   {
+    "id": "rule-4-all-processors",
+    "title": "Rule 4: all processors"
+   },
+   {
+    "id": "what-nobody-can-speed-up",
+    "title": "What nobody can speed up"
+   },
+   {
+    "id": "before-and-after",
+    "title": "Before and after"
+   },
+   {
+    "id": "quiz",
+    "title": "Quiz"
+   }
+  ],
+  "checks": 4,
+  "quizCount": 4,
+  "tasks": [
+   "profile"
+  ]
+ },
+ {
+  "slug": "16-side-by-side",
+  "title": "Beside QUANT",
+  "description": "Drag the clock and see who is done first, also where it isn't BloodTray.",
+  "module": 16,
+  "hours": 1,
+  "order": 16,
+  "core": true,
+  "steps": [
+   {
+    "id": "a-fair-rival",
+    "title": "A fair rival"
+   },
+   {
+    "id": "texts-and-pictures",
+    "title": "Texts and pictures"
+   },
+   {
+    "id": "video-sound-and-files",
+    "title": "Video, sound and files"
+   },
+   {
+    "id": "the-programs-themselves",
+    "title": "The programs themselves"
+   },
+   {
+    "id": "what-numbers-dont-say",
+    "title": "What numbers don't say"
+   }
+  ],
+  "checks": 2,
+  "quizCount": 0,
+  "tasks": []
+ },
+ {
+  "slug": "17-build-and-ship",
+  "title": "Test, build, ship",
+  "description": "What is tested and how, what the build does, and the way from a file on your PC to a setup for others.",
+  "module": 17,
+  "hours": 3,
+  "order": 17,
+  "core": false,
+  "steps": [
+   {
+    "id": "three-kinds-of-tests",
+    "title": "Three kinds of tests"
+   },
+   {
+    "id": "rules-for-tests-on-somebodys-pc",
+    "title": "Rules for tests on somebody's PC"
+   },
+   {
+    "id": "tests-with-random-input",
+    "title": "Tests with random input"
+   },
+   {
+    "id": "what-the-build-does",
+    "title": "What the build does"
+   },
+   {
+    "id": "a-language-that-moves",
+    "title": "A language that moves"
+   },
+   {
+    "id": "from-the-program-to-the-setup",
+    "title": "From the program to the setup"
+   },
+   {
+    "id": "your-first-change",
+    "title": "Your first change"
+   },
+   {
+    "id": "quiz",
+    "title": "Quiz"
+   }
+  ],
+  "checks": 2,
+  "quizCount": 4,
+  "tasks": [
+   "first-change",
+   "first-pull"
+  ]
+ },
+ {
+  "slug": "18-exam",
+  "title": "Final exam",
+  "description": "Twenty questions across the whole course, and a project to prove it.",
+  "module": 18,
+  "hours": 2,
+  "order": 18,
+  "core": false,
+  "steps": [
+   {
+    "id": "build-something",
+    "title": "Build something"
+   },
+   {
+    "id": "the-exam",
+    "title": "The exam"
+   },
+   {
+    "id": "where-to-go-from-here",
+    "title": "Where to go from here"
+   }
+  ],
+  "checks": 0,
+  "quizCount": 20,
+  "tasks": [
+   "project-hash",
+   "project-filter",
+   "project-speed"
+  ]
+ },
+ {
+  "slug": "tools",
+  "title": "Every tool, and how it works",
+  "description": "All 103 tools: what happens inside each, and which files to read.",
+  "module": null,
+  "hours": 1,
+  "order": 30,
+  "core": false,
+  "steps": [
+   {
+    "id": "all-103-tools",
+    "title": "All 103 tools"
+   }
+  ],
+  "checks": 0,
+  "quizCount": 0,
+  "tasks": []
+ },
+ {
+  "slug": "decisions",
+  "title": "Decisions",
+  "description": "The larger choices behind BloodTray: what was chosen, what was not, and what it costs.",
+  "module": null,
+  "hours": 1,
+  "order": 31,
+  "core": false,
+  "steps": [
+   {
+    "id": "a-rewrite-not-a-port",
+    "title": "A rewrite, not a port"
+   },
+   {
+    "id": "decisions-in-blood-calls-in-c",
+    "title": "Decisions in Blood, calls in C++"
+   },
+   {
+    "id": "a-child-for-files-from-outside",
+    "title": "A child for files from outside"
+   },
+   {
+    "id": "png-fast-rather-than-small",
+    "title": "PNG fast rather than small"
+   },
+   {
+    "id": "ffmpeg-is-not-in-the-box",
+    "title": "ffmpeg is not in the box"
+   },
+   {
+    "id": "nothing-in-the-background",
+    "title": "Nothing in the background"
+   },
+   {
+    "id": "only-the-recycle-bin",
+    "title": "Only the Recycle Bin"
+   },
+   {
+    "id": "arithmetic-instead-of-a-network",
+    "title": "Arithmetic instead of a network"
+   }
+  ],
+  "checks": 0,
+  "quizCount": 0,
+  "tasks": []
+ }
+]

@@ -1,0 +1,90 @@
+export const meta = { title: "The phone tools", description: "A phone without an app: a small server at home, six digits, and what to do with files from a stranger.", module: 14, hours: 3, order: 14 };
+
+<Step title="No app on the phone">
+Eight tools join PC and phone: files, microphone, camera, touchpad, clipboard, second screen, speaker, and a link for somebody elsewhere. On the phone you install nothing. It opens a page in its browser, and that page comes from your PC.
+
+So for the time of the session your PC is a small web server. That is powerful, and it is the part of BloodTray where a mistake would be worst: anyone in the same network could knock at that door.
+</Step>
+
+<Step title="Getting in">
+<Flow name="pairing" />
+
+There are two locks, against two kinds of trouble:
+
+- The **secret** in the QR code keeps out everyone who can't see your screen.
+- The **six digits** keep out everyone who can. Somebody in the café photographs the code? Then two phones ask, and you see digits that aren't on yours.
+
+<Check
+  q="What are the six digits for, if there is a secret already?"
+  options={["For phones without a camera", "To make sure that it is really your phone that asks", "To encrypt the files"]}
+  answer={1}
+  explain="A code on a screen can be photographed. The digits show who is at the door."
+/>
+</Step>
+
+<Step title="A server with its hands tied">
+The server is a script for Node.js. BloodTray starts it for one session, and gives it as little as possible:
+
+- It listens on **one** address of your home network. If that isn't a private address, it doesn't start.
+- It may read its own scripts and write one folder. Node.js itself enforces that.
+- It can't start other programs. Windows enforces that.
+- After the pairing it talks to one phone only, even if somebody else has the secret.
+- There are limits for everything: connections, sizes, requests a second, silence.
+
+When the session ends, or BloodTray does, the server is gone within a tenth of a second.
+
+<Check
+  type="multi"
+  q="Somebody finds a hole in the server. What can they still not do?"
+  options={["Start a program on your PC", "Write outside the one folder", "Send strange data to BloodTray"]}
+  answer={[0, 1]}
+  explain="The last one they can, and so BloodTray checks every line. That is the next step."
+/>
+</Step>
+
+<Step title="A file name is an attack">
+Whoever holds the phone chooses the name of the file that comes. Look at what a name can do:
+
+| Name | What it tries |
+|---|---|
+| `..\..\Startup\x.bat` | To land in another folder |
+| `photo.jpg:hidden` | To hide in a stream of another file |
+| `CON` | To be a device |
+| `photo‮gpj.exe` | To look like a picture: a sign in it turns the rest of the text around |
+
+So the name never becomes part of a path on the server. A file waits as "number 7". Only when it is complete does Blood make a name from what the phone said, keeping what is harmless ([names.blood](gh:link/names.blood)). It never replaces a file, and Windows is told that it came from elsewhere. Then Windows asks before it starts such a file.
+
+<Check
+  q="Under which name does a file arrive on the PC?"
+  options={["The one the phone sent", "A number", "Its checksum"]}
+  answer={1}
+  explain="A number can't point anywhere."
+/>
+</Step>
+
+<Step title="Every line is a letter from a stranger">
+What the phone does reaches BloodTray as lines of JSON: `{"move":[5,2]}`. The app reads them as if they came from an enemy ([talk.blood](gh:link/talk.blood), [input.blood](gh:link/input.blood)):
+
+- Is it too long? Away with it.
+- Is a number really a number, and in a sensible range?
+- Is the key one of the few that the touchpad may press? There is a list. Anything else is passed over.
+
+This is where Blood's types help. A line becomes a value such as `.Move(5, 2)` or it becomes nothing. The rest of the program only knows the values and never sees the text.
+</Step>
+
+<Step title="Microphone, camera, speaker">
+Sound goes in small pieces over the same connection and is played by the stream you know from [module 12](/learn/12-live-sound).
+
+For other programs, such as Discord, a microphone has to look like a sound card. BloodTray doesn't install a driver for that. It uses [VB-CABLE](https://vb-audio.com/Cable/), if you have it: what is played into one end comes out as a microphone at the other. In the same way the camera needs OBS Studio.
+
+That is a choice. A driver of our own would be more comfortable, but it would need administrator rights and would stay on your PC for good.
+</Step>
+
+<Step title="Quiz">
+<Quiz questions={[
+  { q: "What has to be installed on the phone?", options: ["An app", "A certificate", "Nothing"], answer: 2, explain: "Its browser is enough. It warns about the certificate, as no authority knows your PC." },
+  { q: "On which address does the server listen?", options: ["On all of them", "On one of your home network", "On a public one"], answer: 1, explain: "Anything else is refused." },
+  { q: "Order the steps of a pairing.", type: "order", items: ["BloodTray starts the server", "The phone scans the code", "Both show six digits", "You press Allow"], explain: "Until the last step the phone can do nothing." },
+  { q: "`..\\..\\evil.bat` arrives as a file name. What happens?", options: ["The file lands two folders up", "The harmless part of the name is kept, in the right folder", "BloodTray crashes"], answer: 1, explain: "Folders in a name are never followed." }
+]} />
+</Step>

@@ -9,6 +9,8 @@
 | `components/ui/image-compare.tsx` | [Bencho](https://bencho.dev/blocks/image-compare), free block | MIT, © 2026 Lorenzo Cabra |
 | `components/ui/text-scramble.tsx` | [beUI](https://beui.dev), `text-scramble` | MIT, © starc007 (beUI) |
 | the questions' motion in `app/globals.css` | [transitions.dev](https://transitions.dev/transitions/accordion/) | free to use in a site, © 2026 Jakub Antalik |
+| `public/quant/` | [QUANT](https://github.com/noqter/QUANT) 1.27.0: pictures of its pages, cut and made smaller by `scripts/sync-quant.mjs` | MIT, © noqter and QUANT contributors |
+| `lib/learn/blood.tmLanguage.json` | [Blood](https://github.com/anomalyco/blood) 0.0.28, its grammar for editors | MIT, © the Blood authors |
 | `components/ui/` button, input, switch, tooltip | [shadcn/ui](https://ui.shadcn.com) | MIT, © 2023 shadcn |
 
 Each of these files says what was changed. The packages in `package.json` keep their own licences:

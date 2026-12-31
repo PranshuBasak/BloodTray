@@ -10,6 +10,7 @@ const COLUMNS: { title: string; links: [name: string, href: string][] }[] = [
     links: [
       ["Download", "/#download"],
       ["All tools", "/#tools"],
+      ["Beside QUANT", "/compare"],
       ["What is new", "/changelog"],
       ["Questions", "/#questions"],
       ["Source code", site.source],
@@ -20,6 +21,7 @@ const COLUMNS: { title: string; links: [name: string, href: string][] }[] = [
     title: "Behind it",
     links: [
       ["About BloodTray", "/about"],
+      ["Learn how it is built", "/learn"],
       ["The creator", "/creator"],
       ["Contact", "/contact"],
       ["QUANT", site.quant],

@@ -1,6 +1,6 @@
 Package {
     name: "bloodtray.core"
-    version: "1.0.0"
+    version: "1.1.0"
     caps: []
     // Only for the tests of the random and time tools and of the shipped catalogues, on the
     // system's own layers.
