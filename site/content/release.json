@@ -1,12 +1,12 @@
 {
-  "version": "0.1.0-preview",
-  "url": "https://zbxkfdcxkpnbdcgstdtp.supabase.co/storage/v1/object/public/releases/v0.1.0-preview/Traylit-0.1.0-preview-setup.exe",
-  "bytes": 10394174,
-  "sha256": "37ad482273a85291e59720836892afd5e5595af13a7ede5a6847d1c18608c5f7",
+  "version": "1.0.0",
+  "url": "https://zbxkfdcxkpnbdcgstdtp.supabase.co/storage/v1/object/public/releases/v1.0.0/BloodTray-1.0.0-setup.exe",
+  "bytes": 11581044,
+  "sha256": "2752b04ac3bb695433cfed0fa0c842eb142a15ed22b6565d71e71b299e85a20e",
   "zip": {
-    "url": "https://zbxkfdcxkpnbdcgstdtp.supabase.co/storage/v1/object/public/releases/v0.1.0-preview/Traylit-0.1.0-preview-x64.zip",
-    "bytes": 12649668,
-    "sha256": "27dc2fea9a3ec422fea3c13b570d3bf335c63956f02362ad533536905dd7af95"
+    "url": "https://zbxkfdcxkpnbdcgstdtp.supabase.co/storage/v1/object/public/releases/v1.0.0/BloodTray-1.0.0-x64.zip",
+    "bytes": 14231138,
+    "sha256": "7ffeef907ec1cb513c910743e434c1d198739c8a64f1ef61e9a0320093e9b394"
   },
-  "page": "https://github.com/PranshuBasak/Traylit/releases/tag/v0.1.0-preview"
+  "page": "https://github.com/PranshuBasak/BloodTray/releases/tag/v1.0.0"
 }
