@@ -1,0 +1,103 @@
+namespace traylit.link
+
+// A file for somebody elsewhere. A relay on the internet waits until somebody opens the link, and hands the
+// file on to whoever is first. It keeps nothing, but it sees what goes through.
+
+/// The relay, as the user reads it, and its address.
+pub const RELAY: str = "ppng.io"
+pub const RELAY_ADDRESS: str = "https://ppng.io/"
+
+/// How a link stands.
+@derive(Copy, Eq)
+pub enum Stand {
+    /// The relay has not answered yet.
+    Connects,
+    /// The link can be opened.
+    Waits,
+    /// So many bytes have gone.
+    Sends(u64),
+    Done,
+    Failed(Fault),
+}
+
+@derive(Copy, Eq)
+pub enum Fault {
+    /// Nobody opened the link in half an hour.
+    Expired,
+    /// The file is not the one that was chosen any more.
+    Changed,
+    Network,
+}
+
+pub struct Upload {
+    priv helper: Helper,
+    pub link: str,
+    pub stand: Stand = .Connects,
+}
+
+/// Starts to offer the file at `path`, of `size` bytes, at `relay`, which only a test sets to another one.
+/// None if there is no secret for the link or Node.js does not start.
+pub fn start_upload(path: str, size: u64, tools: Tools, relay: str) -> Option<Upload> needs { LinkSys } {
+    let secret = secret(16)
+    if secret.is_empty() || size == 0 {
+        return .None
+    }
+    let script = std.path.join_in(std.path.host_flavor(), tools.scripts, "send.cjs")
+    let started = start_helper(tools.node, script, [tools.scripts.clone(), path.clone()], "", tools.env)
+    let .Some(helper) = move started else { return .None }
+    let link = "$relay$secret"
+    let _ = tell(helper, "{\"url\":${quoted(link)},\"file\":${quoted(path)},\"size\":$size}")
+    .Some(Upload { helper: move helper, link })
+}
+
+priv fn stand_after(before: Stand, line: str) -> Stand {
+    let c = std.json.Cursor.new(line)
+    if part(c, "sent").is_some() {
+        return .Sends(number(c, "sent"))
+    }
+    match short(c, "error") {
+        "" => {}
+        "expired" => return .Failed(.Expired),
+        "changed" => return .Failed(.Changed),
+        _ => return .Failed(.Network),
+    }
+    match short(c, "step") {
+        "waiting" => .Waits,
+        "sending" => .Sends(0),
+        "done" => .Done,
+        _ => before,
+    }
+}
+
+/// Whether nothing more comes of the link.
+pub fn Upload.over(u: Upload) -> bool {
+    u.stand is .Done | .Failed(_)
+}
+
+/// Looks how the link stands now. True if that has changed.
+pub fn Upload.turn(mut u: Upload) -> bool needs { LinkSys } {
+    if u.over() {
+        return false
+    }
+    let before = u.stand
+    for line in lines_of(mut u.helper) {
+        u.stand = stand_after(u.stand, line)
+        if u.over() {
+            break
+        }
+    }
+    if u.helper.gone && !u.over() {
+        u.stand = .Failed(.Network)
+    }
+    if u.over() {
+        LinkSys.helper_stop(u.helper.id)
+    }
+    u.stand != before
+}
+
+/// Takes the link back.
+pub fn Upload.stop(u: Upload) needs { LinkSys } {
+    if !u.over() {
+        LinkSys.helper_stop(u.helper.id)
+    }
+}

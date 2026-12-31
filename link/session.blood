@@ -1,0 +1,318 @@
+namespace traylit.link
+
+// One session with one phone: the server for it, and what goes on beside it for as long as it lasts.
+
+/// How often a picture of the display is taken, and how large and how good it is.
+priv const PICTURE_NS: u64 = 100_000_000
+priv const PICTURE_SIDE: u32 = 1440
+priv const PICTURE_QUALITY: u32 = 72
+priv const PICTURE_ROOM: u64 = 3_000_000
+/// How often the clipboard is looked at, and the longest text that is shared.
+priv const CLIP_NS: u64 = 330_000_000
+priv const MOST_CLIP: u64 = 65536
+/// Sound goes out in pieces of so many bytes: a fiftieth of a second.
+priv const SOUND_PIECE: u64 = 3840
+
+/// A file that the phone may fetch, by a number that no other file ever gets.
+@derive(Eq)
+pub struct Offer {
+    pub id: u64,
+    pub path: str,
+    pub name: str,
+    pub size: u64,
+}
+
+/// A display, in the dots of the desktop.
+@derive(Copy, Eq)
+pub struct Screen {
+    pub left: i32,
+    pub top: i32,
+    pub width: i32,
+    pub height: i32,
+    pub main: bool = false,
+}
+
+/// Where Traylit finds what a session needs.
+pub struct Tools {
+    /// The program Node.js, and the folder with the scripts and pages.
+    pub node: str,
+    pub scripts: str,
+    /// The environment of Traylit, each `NAME=value`.
+    pub env: Vec<str> = [],
+}
+
+/// What a session is to do.
+@derive(Eq)
+pub struct Setup {
+    /// The tool: phone, wifimic, wificam, touchpad, clipboard, second or speaker.
+    pub mode: str,
+    pub ip: str,
+    pub en: bool,
+    /// The secret of a link that stays the same, or `""` for a new one.
+    pub bookmark: str = "",
+    /// Where files that come wait for their name.
+    pub work: str = "",
+    pub files: Vec<Offer> = [],
+    pub note: str = "",
+    /// The display that the phone shows.
+    pub screen: Option<Screen> = .None,
+    /// The device that plays the phone's microphone, and how loud, in per cent.
+    pub output: str = "",
+    pub loud: u32 = 45,
+    /// The only program that is heard on the phone, for the tests, or 0 for all.
+    pub heard: u32 = 0,
+}
+
+/// A session that runs.
+pub struct Session {
+    priv helper: Helper,
+    pub setup: Setup,
+    priv code: str = "",
+    pub ready: bool = false,
+    priv sound: u64 = 0,
+    priv due: u64 = 0,
+    /// The mark of the last picture, and of the last copy.
+    priv seen: u64 = 0,
+    priv stamp: u32 = 0,
+    priv ended: bool = false,
+}
+
+/// The first line for the script.
+priv fn config_of(setup: Setup, cert: str, key: str) -> str {
+    let line = "{\"mode\":${quoted(setup.mode)},\"ip\":${quoted(setup.ip)},\"en\":${setup.en},\"cert\":${quoted(cert)},\"key\":${quoted(key)}"
+    if !setup.bookmark.is_empty() {
+        line.push(",\"bookmark\":${quoted(setup.bookmark)}")
+    }
+    if setup.mode == "phone" {
+        line.push(",\"folder\":${quoted(setup.work)},\"note\":${quoted(setup.note)},\"files\":${offers_line(setup.files)}")
+    }
+    line.push("}")
+    line
+}
+
+priv fn offers_line(files: Vec<Offer>) -> str {
+    let all: Vec<str> = ["{\"id\":${one.id},\"name\":${quoted(one.name)},\"size\":${one.size},\"path\":${quoted(one.path)}}" for one in files]
+    "[${std.text.join(all, ",")}]"
+}
+
+/// Starts the server for a phone. None if Node.js does not start.
+pub fn start_session(move setup: Setup, tools: Tools, cert: str, key: str) -> Option<Session> needs { LinkSys } {
+    let files = setup.mode == "phone"
+    // Only a session with files reads more than its own scripts, and only it writes, into one folder.
+    let reads: Vec<str> = if files { ["*"] } else { [tools.scripts.clone()] }
+    let writes = if files { setup.work.clone() } else { "" }
+    let started = start_helper(tools.node, std.path.join_in(std.path.host_flavor(), tools.scripts, "bridge.cjs"), reads, writes, tools.env)
+    let .Some(helper) = move started else { return .None }
+    let _ = tell(helper, config_of(setup, cert, key))
+    .Some(Session { helper: move helper, setup: move setup })
+}
+
+/// Lets in the phone that shows this code. False if it is not the one that asked.
+pub fn Session.allow(s: Session, code: str) -> bool needs { LinkSys } {
+    !s.ready && !code.is_empty() && s.code == code && tell(s.helper, "{\"allow\":${quoted(code)}}")
+}
+
+/// What the phone may fetch from now on.
+pub fn Session.offer(mut s: Session, move files: Vec<Offer>) needs { LinkSys } {
+    let _ = tell(s.helper, "{\"files\":${offers_line(files)}}")
+    s.setup.files = move files
+}
+
+/// The text that the phone's page shows.
+pub fn Session.show_note(s: Session, note: str) needs { LinkSys } {
+    let _ = tell(s.helper, "{\"note\":${quoted(note)}}")
+}
+
+/// Starts the time of a session with files anew.
+pub fn Session.extend(s: Session) needs { LinkSys } {
+    let _ = tell(s.helper, "{\"extend\":true}")
+}
+
+/// Tells the phone what its file with this number is called now, or that it could not be kept.
+pub fn Session.named(s: Session, id: u64, name: Option<str>) needs { LinkSys } {
+    let words = if name is .Some(name) { quoted(name) } else { "null" }
+    let _ = tell(s.helper, "{\"saved\":{\"id\":$id,\"name\":$words}}")
+}
+
+pub fn Session.set_loud(mut s: Session, loud: u32) {
+    s.setup.loud = loud
+}
+
+/// Ends the session. Nothing of it runs any more when this returns.
+pub fn Session.stop(mut s: Session) needs { LinkSys } {
+    s.ended = true
+    if s.sound != 0 {
+        LinkSys.sound_close(s.sound)
+        s.sound = 0
+    }
+    LinkSys.helper_stop(s.helper.id)
+}
+
+/// Moves the session on at the time `now`, in nanoseconds, and gives what is new. After `News.Ended`
+/// there is no more.
+pub fn Session.turn(mut s: Session, now: u64) -> Vec<News> needs { LinkSys } {
+    let news: Vec<News> = []
+    if s.ended {
+        return news
+    }
+    for line in lines_of(mut s.helper) {
+        match understood(line) {
+            .News(one) => {
+                note_news(mut s, one)
+                news.push(one.clone())
+            }
+            .Input => if s.ready && s.setup.mode == "touchpad" {
+                if part(std.json.Cursor.new(line), "input") is .Some(said) {
+                    press(said)
+                }
+            },
+            .Copy(text) => if s.ready && s.setup.mode == "clipboard" && !text.is_empty() && text.len() <= MOST_CLIP {
+                let _ = LinkSys.clip_write(std.bytes.of_str(text))
+                // What the phone sent need not go back to it.
+                s.stamp = LinkSys.clip_stamp()
+            },
+            .Samples(samples) => if s.sound != 0 && s.setup.mode == "wifimic" {
+                LinkSys.sound_write(s.sound, samples, s.setup.loud)
+            },
+            .Nothing => {}
+        }
+    }
+    if s.ready && !s.helper.gone && !s.ended {
+        if go_on(mut s, now) is .Some(end) {
+            news.push(.Ended(end))
+        }
+    }
+    let told = false
+    for one in news {
+        told = told || one is .Ended(_)
+    }
+    if s.helper.gone && !told {
+        news.push(.Ended(.Broken))
+        told = true
+    }
+    if told {
+        s.stop()
+    }
+    news
+}
+
+priv fn note_news(mut s: Session, one: News) needs { LinkSys } {
+    match one {
+        .Asks { code, .. } => s.code = code.clone(),
+        .Ready => {
+            s.ready = true
+            if s.setup.mode == "speaker" || s.setup.mode == "wifimic" {
+                let plays: u32 = if s.setup.mode == "wifimic" { 1 } else { 0 }
+                s.sound = LinkSys.sound_open(plays, std.bytes.of_str(s.setup.output), s.setup.heard)
+            }
+            // What was copied before the phone was let in stays on the PC.
+            if s.setup.mode == "clipboard" {
+                s.stamp = LinkSys.clip_stamp()
+            }
+        }
+        _ => {}
+    }
+}
+
+/// What a tool does by itself while the phone is there. Gives why it cannot go on.
+priv fn go_on(mut s: Session, now: u64) -> Option<End> needs { LinkSys } {
+    if s.sound != 0 && LinkSys.sound_state(s.sound) < 0 {
+        return .Some(.Sound)
+    }
+    match s.setup.mode.clone() {
+        "speaker" => {
+            let piece = Vec.filled<u8>(SOUND_PIECE, 0)
+            // What the phone does not fetch in time is let go in the script, so this never piles up.
+            for _ in 0..8 {
+                let count = LinkSys.sound_read(s.sound, mut piece)
+                if count == 0 {
+                    break
+                }
+                let _ = tell(s.helper, "{\"sound\":\"${std.enc.base64_str(piece.view_of()[..count], .Standard)}\"}")
+            }
+            .None
+        }
+        "second" => {
+            if now < s.due || LinkSys.helper_waiting(s.helper.id) > 0 {
+                return .None
+            }
+            s.due = now + PICTURE_NS
+            let .Some(screen) = s.setup.screen else { return .Some(.Picture) }
+            // A display that is gone or has changed would show something else.
+            if !screens().contains(screen) {
+                return .Some(.Picture)
+            }
+            let room = Vec.filled<u8>(PICTURE_ROOM, 0)
+            let length = LinkSys.picture(screen.left, screen.top, screen.width, screen.height, PICTURE_SIDE, PICTURE_QUALITY, mut s.seen, mut room)
+            if length < 0 {
+                return .Some(.Picture)
+            }
+            if length > 0 {
+                let _ = tell(s.helper, "{\"frame\":\"${std.enc.base64_str(room.view_of()[..length.to_u64()], .Standard)}\"}")
+            }
+            .None
+        }
+        "clipboard" => {
+            if now < s.due {
+                return .None
+            }
+            s.due = now + CLIP_NS
+            let stamp = LinkSys.clip_stamp()
+            if stamp != s.stamp {
+                share_clipboard(mut s, stamp)
+            }
+            .None
+        }
+        _ => .None,
+    }
+}
+
+/// Sends the phone what has been copied. What is no text, too long, or not to be passed on leaves the
+/// phone with an empty field, so that nobody takes the text before for it.
+priv fn share_clipboard(mut s: Session, stamp: u32) needs { LinkSys } {
+    let room = Vec.filled<u8>(MOST_CLIP, 0)
+    let length = LinkSys.clip_read(mut room)
+    if length == -3 {
+        // Another program has it open: the next turn tries again.
+        return
+    }
+    s.stamp = stamp
+    let text = if length > 0 && length.to_u64() <= MOST_CLIP { std.text.from_utf8_lossy(room.view_of()[..length.to_u64()]) } else { "" }
+    let _ = tell(s.helper, "{\"text\":${quoted(text)}}")
+}
+
+/// The displays in the shim's `lines`, the main one first.
+priv fn read_screens(lines: str) -> Vec<Screen> {
+    let main: Vec<Screen> = []
+    let rest: Vec<Screen> = []
+    for line in lines.lines() {
+        let n: Vec<i32> = []
+        for piece in line.split("\t") {
+            if (try std.num.parse_i64(piece)).ok() is .Some(value) && n.len() < 5 {
+                n.push(value.to_i32())
+            }
+        }
+        if n.len() == 5 && n[2] > 0 && n[3] > 0 {
+            let one = Screen { left: n[0], top: n[1], width: n[2], height: n[3], main: n[4] == 1 }
+            if one.main { main.push(one) } else { rest.push(one) }
+        }
+    }
+    main.append_move(rest)
+    main
+}
+
+pub fn screens() -> Vec<Screen> needs { LinkSys } {
+    read_screens(text_from(2048, { mut out => LinkSys.screens(mut out) }))
+}
+
+/// The devices that play sound, the default one first: the number and the name of each.
+pub fn outputs() -> Vec<(str, str)> needs { LinkSys } {
+    let all: Vec<(str, str)> = []
+    for line in text_from(8192, { mut out => LinkSys.outputs(mut out) }).lines() {
+        let parts = line.split("\t")
+        if parts.len() == 2 {
+            all.push((parts[0].clone(), parts[1].clone()))
+        }
+    }
+    all
+}
