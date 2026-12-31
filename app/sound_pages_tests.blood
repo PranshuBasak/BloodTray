@@ -129,7 +129,7 @@ test "the pages of the area sound can be used with the keyboard" {
             ("mixer", "Output: Speakers (High Definition Audio Device)|Only active apps|Output for music|Mute: music  ·  1284|Volume: music  ·  1284"),
             ("microphone", "Microphone: Microphone (High Definition Audio Device)|Levels|Listen|Mute|Windows input|Microphone boost|Boost in dB"),
             ("voice", "Microphone: Microphone (High Definition Audio Device)|Output: CABLE Input (VB-Audio Virtual Cable)|Deep|Semitones|Tone|Volume|Start|Refresh"),
-            ("narration", "Microphone: Microphone (High Definition Audio Device)|Gain|Noise removal|Low cut|Leveler|Auto-tune|Record"),
+            ("narration", "Microphone: Microphone (High Definition Audio Device)|Gain|Denoise|Low cut|Leveler|Auto-tune|Record"),
         ] {
             let rig = sound_rig(id, true, 980.0, 1100.0)?
             sound_pictured(mut rig.app.state)
