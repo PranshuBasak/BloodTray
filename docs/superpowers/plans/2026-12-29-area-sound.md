@@ -63,6 +63,7 @@ The pages were pictured and looked at in both layouts and both languages, and so
 - As in the reference, a steady tone through the voice changer trembles a little, as two reading heads take turns. On speech that is less plain.
 - A long sung or hummed note is taken for noise after a second or two and gets quieter.
 - The limiter counts with the original and the added sound at the same moment, but the added one is 71 ms late. Where both peaks meet by chance, Windows' own limiter has to help.
+- On a PC that is very busy a stream can have gaps. The loopback test saw some while other agents were building, with a thread of the test's own that has no priority; Traylit's own threads ask Windows for the one of sound ("Pro Audio"). It was not measured whether that is enough. The test now looks for the loudest 50 ms, so that such a gap does not fail it.
 - While dragging, a slider is a few hundred milliseconds ahead of what other mixers show.
 
 ## Outside the area

@@ -35,18 +35,27 @@ priv fn strength(sound: Vec<f32>, from: u64, to: u64) -> f32 {
     std.f64.sqrt(sum / (to - from).to_f64()).to_f32()
 }
 
-/// How strong the tone `hertz` is in the sound from `from` to `to`, as the height of its wave (Goertzel).
+/// How strong the tone `hertz` is in the sound from `from` to `to`, as the height of its wave. Both turning
+/// numbers are carried on by a multiplication, as a sine for each sample would take longer than a test may.
 priv fn part_at(sound: Vec<f32>, hertz: f64, from: u64, to: u64) -> f64 {
+    let count = (to - from).to_f64()
+    let (step, slow) = (std.f64.TAU * hertz / RATE.to_f64(), std.f64.TAU / count)
+    let (step_c, step_s, slow_c, slow_s) = (std.f64.cos(step), std.f64.sin(step), std.f64.cos(slow), std.f64.sin(slow))
+    let (c, d): (f64, f64) = (1.0, 0.0)
+    let (w, z): (f64, f64) = (1.0, 0.0)
     let (re, im): (f64, f64) = (0.0, 0.0)
     for i in from..to {
         // With a window, so that a strong tone does not spill over into the others.
-        let along = (i - from).to_f64() / (to - from).to_f64()
-        let x = sound[i].to_f64() * (1.0 - std.f64.cos(std.f64.TAU * along))
-        let turn = std.f64.TAU * std.f64.rem_euclid(i.to_f64() * hertz / RATE.to_f64(), 1.0)
-        re += x * std.f64.cos(turn)
-        im += x * std.f64.sin(turn)
+        let x = sound[i].to_f64() * (1.0 - w)
+        re += x * c
+        im += x * d
+        let (next_c, next_w) = (c * step_c - d * step_s, w * slow_c - z * slow_s)
+        d = d * step_c + c * step_s
+        z = z * slow_c + w * slow_s
+        c = next_c
+        w = next_w
     }
-    2.0 * std.f64.sqrt(re * re + im * im) / (to - from).to_f64()
+    2.0 * std.f64.sqrt(re * re + im * im) / count
 }
 
 /// Where the middle of the power around the strongest tone between 100 and 450 Hz is.
