@@ -149,7 +149,7 @@ test "what earlier copies left goes, and nothing else" {
         clear_old(root, [("a.dll", ""), ("b.sys", "")])
         let left: Vec<str> = [one.name.clone() for one in std.sys.Fs.list(root)?]
         left.sort()
-        assert left == ["Other-1", "BloodTray-Limiter-", "BloodTray-Limiter-13", "BloodTray-Limiter-x"]
+        assert left == ["BloodTray-Limiter-", "BloodTray-Limiter-13", "BloodTray-Limiter-x", "Other-1"]
         assert std.sys.Fs.read_text("$root\\BloodTray-Limiter-13\\notes.txt")? == "mine"
         assert std.sys.Fs.exists("$root\\BloodTray-Limiter-x\\a.dll")? && std.sys.Fs.exists("$root\\Other-1\\a.dll")?
     }
