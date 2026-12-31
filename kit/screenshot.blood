@@ -1,0 +1,147 @@
+namespace traylit.kit
+
+// Pictures of an area, a window or the whole screen, and the colour of a dot.
+
+priv struct Shots {
+    en: bool = true,
+    copy: bool = true,
+    save: bool = true,
+    delay: i64 = 0,
+    /// Whether Ctrl + Alt + S works everywhere.
+    key: bool = false,
+    path: str = "",
+    color: Option<(u8, u8, u8)> = .None,
+    said: str = "",
+    failed: bool = false,
+}
+
+priv const SHOT_KEY: u32 = 21
+
+priv fn hex_color(c: (u8, u8, u8)) -> str {
+    "#${std.enc.hex_str([c.0, c.1, c.2]).upper()}"
+}
+
+pub fn run_screenshot(places: Places) needs { Desk, std.sys.Clock, std.sys.Fs, traylit.win.ScreenSys } {
+    let notes = load_notes(places, "screenshot")
+    let s = Shots { copy: noted<bool>(notes, "copy") ?? true, save: noted<bool>(notes, "save") ?? true, delay: noted<i64>(notes, "delay") ?? 0, key: noted<bool>(notes, "key") ?? false }
+    if s.key && !places.still {
+        s.key = traylit.win.take_hotkey(SHOT_KEY, 3, 0x53)
+    }
+    loop {
+        match Desk.next(if s.key { 60_000_000 } else { 3600 * SECOND }) {
+            .Over => return,
+            .Quiet => {
+                if s.key && !places.still && traylit.win.pump().contains(SHOT_KEY) {
+                    take_shot(mut s, places, pick_area(s.en))
+                    Desk.send(.Tell(if s.said.is_empty() { tr(s.en, "Zrušeno", "Cancelled") } else { s.said.clone() }))
+                    show(shot_rows(s), false)
+                }
+            }
+            .Order(order) => {
+                match order.key.clone() {
+                    "open" => s.en = order.value == "en",
+                    "shut" => continue,
+                    "copy" => s.copy = order.value == "on",
+                    "save" => s.save = order.value == "on",
+                    "delay" => s.delay = whole(order.value, 0, 10),
+                    "key" => {
+                        if s.key {
+                            traylit.win.drop_hotkey(SHOT_KEY)
+                        }
+                        s.key = order.value == "on" && traylit.win.take_hotkey(SHOT_KEY, 3, 0x53)
+                        s.said = if s.key == (order.value == "on") { "" } else { tr(s.en, "Zkratku už používá jiný program.", "Another program uses this shortcut.") }
+                    }
+                    "reveal" => Desk.send(.Reveal(s.path.clone())),
+                    "pick" => {
+                        step_aside(s.delay)
+                        take_shot(mut s, places, pick_area(s.en))
+                        Desk.send(.Window(true))
+                    }
+                    "screen" => {
+                        step_aside(s.delay)
+                        let (x, y) = traylit.win.cursor()
+                        let area = monitor_with(x, y)
+                        take_shot(mut s, places, if traylit.win.grab(area) is .Some(pixels) { .Some(Picked { area, desktop: area, pixels: pixels.clone() }) } else { .None })
+                        s.failed = s.said.is_empty()
+                        Desk.send(.Window(true))
+                    }
+                    _ => {}
+                }
+                if order.key == "copy" || order.key == "save" || order.key == "delay" || order.key == "key" {
+                    let kept: Map<str, str> = Map.new()
+                    kept.insert("copy", std.json.encode(s.copy))
+                    kept.insert("save", std.json.encode(s.save))
+                    kept.insert("delay", std.json.encode(s.delay))
+                    kept.insert("key", std.json.encode(s.key))
+                    save_notes(places, "screenshot", kept)
+                }
+                show(shot_rows(s), false)
+            }
+        }
+    }
+}
+
+/// Does with what was chosen what the settings say.
+priv fn take_shot(mut s: Shots, places: Places, picked: Option<Picked>) needs { Desk, std.sys.Clock, std.sys.Fs, traylit.win.ScreenSys } {
+    s.said = ""
+    s.failed = false
+    s.color = .None
+    let .Some(one) = picked else { return }
+    if one.color is .Some(c) {
+        s.color = .Some(c)
+        s.path = ""
+        s.said = "${hex_color(c)} · ${tr(s.en, "zkopírováno", "copied")}"
+        Desk.send(.Copy(hex_color(c)))
+        return
+    }
+    let .Some(img) = cut_out(one.pixels, one.desktop, one.area) else {
+        s.failed = true
+        return
+    }
+    let .Some(png) = (try traylit.pictures.save(img, "png", 90)).ok() else {
+        s.failed = true
+        return
+    }
+    let copied = s.copy && traylit.win.copy_picture(png.view_of(), img.w, img.h, img.pixels.view_of())
+    s.path = ""
+    // Never lost: what could not be copied is saved.
+    if s.save || !copied {
+        let path = new_result(places, "Images", tr(s.en, "Snímek", "Screenshot"), "png")
+        if !path.is_empty() && (try std.sys.Fs.write_atomic(path, png.view_of())).is_ok() {
+            s.path = path
+        }
+    }
+    s.said = if s.path.is_empty() {
+        if copied { tr(s.en, "Snímek zkopírován", "Screenshot copied") } else { "" }
+    } else if s.copy && !copied {
+        tr(s.en, "Snímek je uložený, ale do schránky se nezkopíroval. Schránka je obsazená.", "Screenshot saved, but not copied. The clipboard is busy.")
+    } else {
+        tr(s.en, "Snímek uložen", "Screenshot saved")
+    }
+    s.failed = s.said.is_empty() || s.save && s.path.is_empty()
+}
+
+priv fn shot_rows(s: Shots) -> Vec<Row> {
+    let en = s.en
+    let rows: Vec<Row> = [
+        .Presses([main_press("pick", tr(en, "Vybrat oblast", "Select area"), true), press("screen", tr(en, "Celá obrazovka", "Whole screen"))]),
+        say(tr(en, "Táhni pro oblast, klikni na okno, Enter vezme celou obrazovku. C zkopíruje barvu pod kurzorem, Esc výběr zruší.", "Drag an area, click a window, or press Enter for the whole screen. C copies the colour under the cursor. Esc cancels."), .Muted),
+    ]
+    if s.failed {
+        rows.push(say(tr(en, "Snímek se nepovedl.", "The screenshot failed."), .Bad))
+    }
+    if !s.said.is_empty() {
+        rows.push(say(s.said, .Good))
+    }
+    if s.color is .Some(c) {
+        rows.push(.Facts([("HEX", hex_color(c), ""), ("RGB", "${c.0}, ${c.1}, ${c.2}", "")]))
+    }
+    if !s.path.is_empty() {
+        rows.push(.Item { title: "${std.path.file_name_view_in(std.path.host_flavor(), s.path) ?? ""}", detail: "", share: -1.0, presses: [press("reveal", tr(en, "Ukázat ve složce", "Show in folder"))] })
+    }
+    rows.push(.Switch { key: "copy", label: tr(en, "Zkopírovat do schránky", "Copy to clipboard"), on: s.copy })
+    rows.push(.Switch { key: "save", label: tr(en, "Uložit do knihovny", "Save to library"), on: s.save })
+    rows.push(number("delay", tr(en, "Odpočet (s)", "Delay (s)"), s.delay, 0, 10))
+    rows.push(.Switch { key: "key", label: tr(en, "Zkratka Ctrl + Alt + S", "Shortcut Ctrl + Alt + S"), on: s.key })
+    rows
+}

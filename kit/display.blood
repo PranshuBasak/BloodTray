@@ -1,0 +1,519 @@
+namespace traylit.kit
+
+// The colours of a monitor. The curves of red, green and blue go to the graphics card, vibrance to the
+// driver of NVIDIA, and more saturation, or curves that Windows refuses, into a filter over the screen.
+
+@derive(Copy, std.Json, Eq)
+priv struct Curve {
+    brightness: i64 = 50,
+    contrast: i64 = 50,
+    /// In hundredths: 100 is a gamma of 1.
+    gamma: i64 = 100,
+}
+
+/// The colour of one monitor. `vibrance` is as in the panel of NVIDIA: 50 is what the driver starts with.
+@derive(Copy, std.Json, Eq)
+priv struct Color {
+    red: Curve = Curve {},
+    green: Curve = Curve {},
+    blue: Curve = Curve {},
+    vibrance: i64 = 50,
+    shadows: i64 = 0,
+    midtones: i64 = 0,
+    blacks: i64 = 0,
+    clarity: i64 = 0,
+    highlights: i64 = 0,
+    warmth: i64 = 0,
+    saturation: i64 = 0,
+}
+
+priv fn curve_of(c: Color, channel: u64) -> Curve {
+    match channel {
+        0 => c.red,
+        1 => c.green,
+        _ => c.blue,
+    }
+}
+
+/// How bright a channel shows `input`, both from 0 to 1. The result can lie outside. A brighter input
+/// always gives a brighter result, also with every slider at its end.
+priv fn toned(c: Color, channel: u64, input: f64) -> f64 {
+    let curve = curve_of(c, channel)
+    let contrast = 1.0 + (curve.contrast - 50).to_f64() / 100.0
+    let brightness = (curve.brightness - 50).to_f64() / 200.0
+    let x = std.f64.pow(input, 100.0 / curve.gamma.to_f64())
+    let (lift, light) = (c.shadows.to_f64() * 0.009, c.highlights.to_f64() * 0.009)
+    x = x + x * (1.0 - x) * (lift * (1.0 - x) * (1.0 - x) + light * x * x)
+    x = x + c.blacks.to_f64() * 0.023 * x * std.f64.pow(1.0 - x, 10.0)
+    x = x + c.midtones.to_f64() * 0.005 * x * (1.0 - x)
+    x = x + c.clarity.to_f64() * 0.008 * x * (1.0 - x) * (2.0 * x - 1.0)
+    let warm = c.warmth.to_f64() / 500.0
+    // Warm takes from blue, cold from red.
+    let loss = match channel {
+        0 => 0.0 - warm,
+        1 => 0.0,
+        _ => warm,
+    }
+    ((x - 0.5) * contrast + 0.5 + brightness) * (1.0 - std.f64.max(loss, 0.0))
+}
+
+/// The curves as the graphics card takes them.
+priv fn ramp_of(c: Color) -> Vec<u16> {
+    [std.f64.round(std.f64.clamp(toned(c, i / 256, (i % 256).to_f64() / 255.0), 0.0, 1.0) * 65535.0).to_u16() for i in 0u64..768]
+}
+
+/// Whether the curves change nothing.
+priv fn is_straight(c: Color) -> bool {
+    c == (Color { vibrance: c.vibrance, saturation: c.saturation })
+}
+
+/// The filter that only makes colours stronger or weaker.
+priv fn saturation_filter(amount: i64) -> Vec<f64> {
+    let out = [if i % 6 == 0 { 1.0 } else { 0.0 } for i in 0u64..25]
+    let s = 1.0 + amount.to_f64() / 100.0
+    let parts: Vec<f64> = [0.2126, 0.7152, 0.0722]
+    for i in 0u64..3 {
+        for j in 0u64..3 {
+            out[i * 5 + j] = (1.0 - s) * parts[i] + (if i == j { s } else { 0.0 })
+        }
+    }
+    out
+}
+
+/// The filter that comes closest to the curves, for a monitor that does not take them.
+priv fn curve_filter(c: Color) -> Vec<f64> {
+    let out = saturation_filter(c.saturation)
+    for channel in 0u64..3 {
+        // The straight line through the curve with the least error.
+        let (sum, cross, spread) = (0.0f64, 0.0f64, 0.0f64)
+        for i in 0u64..256 {
+            let x = (i.to_f64() + 0.5) / 256.0
+            let y = toned(c, channel, x)
+            sum += y
+            cross += (x - 0.5) * y
+            spread += (x - 0.5) * (x - 0.5)
+        }
+        let slope = cross / spread
+        let base = sum / 256.0 - slope / 2.0
+        for j in 0u64..3 {
+            out[20 + j] = out[20 + j] + base * out[channel * 5 + j]
+            out[channel * 5 + j] = out[channel * 5 + j] * slope
+        }
+    }
+    out
+}
+
+priv fn toned_color(shadows: i64, highlights: i64, warmth: i64, vibrance: i64, saturation: i64, gamma: i64) -> Color {
+    let curve = Curve { gamma }
+    Color { red: curve, green: curve, blue: curve, shadows, highlights, warmth, vibrance, saturation }
+}
+
+/// The six colours to begin with.
+priv fn ready_color(id: str) -> Option<Color> {
+    match id {
+        "dark" => .Some(toned_color(62, -24, -8, 72, 8, 109)),
+        "vivid" => .Some(toned_color(12, -8, 0, 78, 16, 100)),
+        "evening" => .Some(toned_color(25, -35, 38, 58, 4, 103)),
+        "night" => {
+            let c = toned_color(35, -20, 0, 62, 4, 103)
+            c.blacks = 50
+            c.midtones = 18
+            .Some(c)
+        }
+        "haze" => {
+            let c = toned_color(10, -55, -6, 68, 7, 100)
+            c.clarity = 64
+            .Some(c)
+        }
+        "snow" => {
+            let c = toned_color(18, -42, 0, 56, 0, 100)
+            c.midtones = -12
+            c.clarity = -28
+            .Some(c)
+        }
+        _ => .None,
+    }
+}
+
+@derive(Copy, Eq)
+priv enum ColorFault {
+    Range,
+    Multiple,
+    Locked,
+    Driver,
+    Monitor,
+}
+
+priv struct Colors {
+    en: bool = true,
+    monitors: Vec<traylit.win.Monitor> = [],
+    monitor: str = "",
+    view: str = "picture",
+    channel: str = "all",
+    /// What is kept on each monitor, by the name that Windows gives it.
+    kept: Map<str, Color> = Map.new(),
+    /// The colours that the user has saved, by name.
+    saved: Map<str, Color> = Map.new(),
+    undo: Option<Color> = .None,
+    fault: Option<ColorFault> = .None,
+    said: str = "",
+    name: str = "",
+    chosen: str = "",
+    /// What waits for a second press.
+    sure: str = "",
+    turn: u64 = 0,
+    /// Whether the driver of this monitor has vibrance.
+    vivid: bool = false,
+    /// The monitor that the filter is for, and the filter.
+    filter: Vec<f64> = [],
+    filtered: str = "",
+}
+
+priv const COLOR_CHECK_NS: u64 = 3_000_000_000
+
+/// Puts the filter over the screen, unless it is there.
+priv fn put_filter(mut s: Colors, device: str, filter: Vec<f64>) -> bool needs { traylit.win.ScreenSys } {
+    if !traylit.win.color_effect([x.to_f32() for x in filter]) {
+        return false
+    }
+    s.filter = filter.clone()
+    s.filtered = device.clone()
+    true
+}
+
+priv fn drop_filter(mut s: Colors, device: str) needs { traylit.win.ScreenSys } {
+    if s.filtered == device && !device.is_empty() && traylit.win.color_effect([x.to_f32() for x in saturation_filter(0)]) {
+        s.filter = []
+        s.filtered = ""
+    }
+}
+
+priv fn put_color(mut s: Colors, device: str, c: Color) -> Option<ColorFault> needs { traylit.win.NvidiaSys, traylit.win.ScreenSys } {
+    let single = s.monitors.len() == 1
+    let taken = traylit.win.set_gamma_ramp(device, ramp_of(c))
+    let instead = !taken && !is_straight(c)
+    if instead && traylit.win.gamma_ramp(device).is_some() {
+        return .Some(.Range)
+    }
+    // The filter lies over every monitor, so it never stands in for just one of them.
+    if instead && !single {
+        return .Some(.Multiple)
+    }
+    if instead || single && c.saturation != 0 {
+        if !put_filter(mut s, device, if instead { curve_filter(c) } else { saturation_filter(c.saturation) }) {
+            return .Some(.Locked)
+        }
+    } else {
+        drop_filter(mut s, device)
+    }
+    if traylit.win.vibrance(device).is_some() && !traylit.win.set_vibrance(device, c.vibrance) {
+        return .Some(.Driver)
+    }
+    .None
+}
+
+/// Whether the monitor still shows this colour. A game, or the lock screen, resets the curves.
+priv fn still_shows(s: Colors, device: str, c: Color) -> bool needs { traylit.win.NvidiaSys, traylit.win.ScreenSys } {
+    if c.vibrance != 50 && traylit.win.vibrance(device) is .Some(now) && now != c.vibrance {
+        return false
+    }
+    let filtered = s.filtered == device
+    let wants = s.monitors.len() == 1 && c.saturation != 0
+    if traylit.win.gamma_ramp(device) is .Some(ramp) {
+        let mine = ramp_of(c)
+        for i in 0u64..768 {
+            let (a, b) = (ramp[i].to_i64(), mine[i].to_i64())
+            if a - b > 512 || b - a > 512 {
+                return false
+            }
+        }
+        return filtered == wants
+    }
+    filtered == (wants || !is_straight(c))
+}
+
+/// Brings back what something else has changed.
+priv fn keep_colors(mut s: Colors) needs { traylit.win.NvidiaSys, traylit.win.ScreenSys } {
+    if s.kept.len() == 0 && s.filtered.is_empty() {
+        return
+    }
+    s.monitors = traylit.win.monitors()
+    if !s.filtered.is_empty() && (s.monitors.len() != 1 || s.monitors[0].name != s.filtered) {
+        let device = s.filtered.clone()
+        drop_filter(mut s, device)
+    }
+    let kept = [(device.clone(), c) for (device, c) in s.kept.entries()]
+    for (device, c) in kept {
+        if s.monitors.find_index({ m => m.name == device }).is_some() && !still_shows(s, device, c) {
+            // It is tried again with the next look.
+            let _ = put_color(mut s, device, c)
+        }
+    }
+}
+
+priv fn color_now(s: Colors) -> Color needs { traylit.win.NvidiaSys, traylit.win.ScreenSys } {
+    s.kept.get(s.monitor) ?? Color { vibrance: traylit.win.vibrance(s.monitor) ?? 50 }
+}
+
+/// Changes the colour of the open monitor, and keeps it if Windows takes it.
+priv fn change_color(mut s: Colors, places: Places, c: Color) needs { std.sys.Fs, traylit.win.NvidiaSys, traylit.win.ScreenSys } {
+    let before = color_now(s)
+    let device = s.monitor.clone()
+    s.fault = put_color(mut s, device, c)
+    if s.fault.is_some() {
+        let _ = put_color(mut s, device, before)
+        s.said = ""
+        return
+    }
+    if before != c {
+        s.undo = .Some(before)
+    }
+    if c == (Color {}) {
+        let _ = s.kept.remove(device)
+    } else {
+        s.kept.insert(device, c)
+    }
+    save_colors(s, places)
+}
+
+priv fn save_colors(s: Colors, places: Places) needs { std.sys.Fs } {
+    let notes: Map<str, str> = Map.new()
+    notes.insert("kept", std.json.encode(s.kept))
+    notes.insert("saved", std.json.encode(s.saved))
+    save_notes(places, "display", notes)
+}
+
+priv fn slid_curve(curve: Curve, key: str, value: str) -> Curve {
+    let one = curve
+    match key {
+        "brightness" => one.brightness = whole(value, 0, 100),
+        "contrast" => one.contrast = whole(value, 0, 100),
+        _ => one.gamma = whole(value, 30, 280),
+    }
+    one
+}
+
+/// The colour with one slider moved.
+priv fn slid(c: Color, channel: str, key: str, value: str) -> Option<Color> {
+    let out = c
+    match key {
+        "vibrance" => out.vibrance = whole(value, 50, 100),
+        "saturation" => out.saturation = whole(value, -100, 60),
+        "shadows" => out.shadows = whole(value, -100, 100),
+        "blacks" => out.blacks = whole(value, 0, 100),
+        "midtones" => out.midtones = whole(value, -100, 100),
+        "clarity" => out.clarity = whole(value, -100, 100),
+        "highlights" => out.highlights = whole(value, -100, 100),
+        "warmth" => out.warmth = whole(value, -100, 100),
+        "brightness" | "contrast" | "gamma" => {
+            // For all channels only this one value changes, so that what differs between them stays.
+            if channel == "all" || channel == "red" {
+                out.red = slid_curve(c.red, key, value)
+            }
+            if channel == "all" || channel == "green" {
+                out.green = slid_curve(c.green, key, value)
+            }
+            if channel == "all" || channel == "blue" {
+                out.blue = slid_curve(c.blue, key, value)
+            }
+        }
+        _ => return .None,
+    }
+    .Some(out)
+}
+
+/// A saved or a ready colour as far as this computer can show it.
+priv fn fitting(s: Colors, c: Color) -> Color {
+    let out = c
+    if !s.vivid {
+        out.vibrance = 50
+    }
+    if s.monitors.len() != 1 {
+        out.saturation = 0
+    }
+    out
+}
+
+pub fn run_display(places: Places) needs { Desk, std.sys.Fs, traylit.win.NvidiaSys, traylit.win.ScreenSys, traylit.win.WinSys } {
+    let notes = load_notes(places, "display")
+    let s = Colors { kept: noted<Map<str, Color>>(notes, "kept") ?? Map.new(), saved: noted<Map<str, Color>>(notes, "saved") ?? Map.new() }
+    if !places.still {
+        keep_colors(mut s)
+    }
+    loop {
+        match Desk.next(COLOR_CHECK_NS) {
+            .Over => return,
+            .Quiet => if !places.still {
+                keep_colors(mut s)
+            },
+            .Order(order) => {
+                if order.key == "shut" {
+                    continue
+                }
+                hear_colors(mut s, places, order.key, order.value)
+                show(color_rows(s, color_now(s)), false)
+            }
+        }
+    }
+}
+
+priv fn hear_colors(mut s: Colors, places: Places, key: str, value: str) needs { std.sys.Fs, traylit.win.NvidiaSys, traylit.win.ScreenSys, traylit.win.WinSys } {
+    let sure = std.mem.replace(mut s.sure, "")
+    match key {
+        "open" => {
+            s.en = value == "en"
+            s.monitors = traylit.win.monitors()
+            if s.monitors.find_index({ m => m.name == s.monitor }).is_none() {
+                s.monitor = if s.monitors.is_empty() { "" } else { s.monitors[0].name.clone() }
+                s.undo = .None
+            }
+            s.vivid = traylit.win.vibrance(s.monitor).is_some()
+        }
+        "monitor" => {
+            s.monitor = value.clone()
+            s.vivid = traylit.win.vibrance(s.monitor).is_some()
+            s.undo = .None
+            s.fault = .None
+            s.said = ""
+        }
+        "view" => {
+            s.view = value.clone()
+            s.said = ""
+        }
+        "channel" => s.channel = value.clone(),
+        "ready" => if ready_color(value) is .Some(c) {
+            s.said = ""
+            let c = fitting(s, c)
+            change_color(mut s, places, c)
+        },
+        "name" => {
+            s.name = "${value.trim()}"
+            s.said = ""
+        }
+        "chosen" => s.chosen = value.clone(),
+        "save" => if !s.name.is_empty() && s.name.len() <= 200 {
+            if s.saved.get_view(s.name).is_some() && sure != "save" {
+                s.sure = "save"
+            } else {
+                s.saved.insert(s.name.clone(), color_now(s))
+                s.chosen = std.mem.replace(mut s.name, "")
+                s.turn += 1
+                s.said = tr(s.en, "Profil uložen.", "Profile saved.")
+                save_colors(s, places)
+            }
+        },
+        "use" => if s.saved.get_view(s.chosen) is .Some(c) {
+            s.said = ""
+            let c = fitting(s, c)
+            change_color(mut s, places, c)
+        },
+        "delete" => if sure != "delete" {
+            s.sure = "delete"
+        } else {
+            let _ = s.saved.remove(s.chosen)
+            s.chosen = ""
+            s.said = tr(s.en, "Profil smazán.", "Profile deleted.")
+            save_colors(s, places)
+        },
+        "undo" => if s.undo is .Some(c) {
+            change_color(mut s, places, c)
+        },
+        "reset" => change_color(mut s, places, Color {}),
+        // Windows asks for an administrator, and takes it up after the next start.
+        "range" => {
+            let reg = join(places.programs.system_dir, "reg.exe")
+            if traylit.win.shell_as_admin(reg, r#"add "HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\ICM" /v GdiIcmGammaRange /t REG_DWORD /d 256 /f"#) {
+                s.fault = .None
+                s.said = tr(s.en, "Plný rozsah začne platit po restartu Windows.", "The full range works after Windows restarts.")
+            }
+        }
+        _ => if !s.monitor.is_empty() && slid(color_now(s), s.channel, key, value) is .Some(c) {
+            s.said = ""
+            change_color(mut s, places, c)
+        },
+    }
+}
+
+priv fn color_rows(s: Colors, c: Color) -> Vec<Row> {
+    let en = s.en
+    if s.monitors.is_empty() {
+        return [say(tr(en, "Žádný monitor.", "No monitor found."), .Bad)]
+    }
+    let rows: Vec<Row> = []
+    let single = s.monitors.len() == 1
+    let names = [("${m.name}", "${std.text.replace(m.name, r"\\.\DISPLAY", "Monitor ")} · ${m.area.w}×${m.area.h}") for m in s.monitors]
+    if single {
+        rows.push(say(names[0].1, .Strong))
+    } else {
+        rows.push(.Choice { key: "monitor", label: "Monitor", options: names, value: s.monitor.clone() })
+    }
+    rows.push(.Choice { key: "view", label: "", options: [("picture", tr(en, "Obraz", "Picture")), ("rgb", "RGB"), ("profiles", tr(en, "Profily", "Profiles"))], value: s.view.clone() })
+    if s.view == "picture" {
+        if s.vivid {
+            rows.push(number("vibrance", tr(en, "Živost NVIDIA %", "NVIDIA vibrance %"), c.vibrance, 50, 100))
+        }
+        if single {
+            rows.push(number("saturation", tr(en, "Sytost", "Saturation"), c.saturation, -100, 60))
+        }
+        rows.push(number("shadows", tr(en, "Stíny", "Shadows"), c.shadows, -100, 100))
+        rows.push(number("blacks", tr(en, "Detaily ve tmě", "Black equalizer"), c.blacks, 0, 100))
+        rows.push(number("midtones", tr(en, "Střední tóny", "Midtones"), c.midtones, -100, 100))
+        rows.push(number("clarity", tr(en, "Kontrast tónů", "Tone contrast"), c.clarity, -100, 100))
+        rows.push(number("highlights", tr(en, "Světla", "Highlights"), c.highlights, -100, 100))
+        rows.push(number("warmth", tr(en, "Teplota", "Warmth"), c.warmth, -100, 100))
+    } else if s.view == "rgb" {
+        rows.push(.Choice { key: "channel", label: "", options: [("all", tr(en, "Vše", "All")), ("red", tr(en, "Červená", "Red")), ("green", tr(en, "Zelená", "Green")), ("blue", tr(en, "Modrá", "Blue"))], value: s.channel.clone() })
+        let curve = match s.channel {
+            "green" => c.green,
+            "blue" => c.blue,
+            _ => c.red,
+        }
+        rows.push(number("brightness", tr(en, "Jas", "Brightness"), curve.brightness, 0, 100))
+        rows.push(number("contrast", tr(en, "Kontrast", "Contrast"), curve.contrast, 0, 100))
+        rows.push(number("gamma", tr(en, "Gama (setiny)", "Gamma (hundredths)"), curve.gamma, 30, 280))
+    } else {
+        let ready: [(str, str); 6] = [("dark", tr(en, "Tmavé scény", "Dark scenes")), ("vivid", tr(en, "Živé barvy", "Vivid")), ("evening", tr(en, "Večer", "Evening")), ("night", tr(en, "Noční hra", "Night game")), ("haze", tr(en, "Mlha", "Haze")), ("snow", tr(en, "Sníh", "Snow"))]
+        for line in 0u64..2 {
+            let presses: Vec<Press> = []
+            for i in line * 3..line * 3 + 3 {
+                let on = ready_color(ready[i].0) is .Some(one) && fitting(s, one) == c
+                presses.push(Press { key: "ready", value: ready[i].0.clone(), label: ready[i].1.clone(), main: on })
+            }
+            rows.push(.Presses(presses))
+        }
+        let saved = [("$name", "$name") for name in s.saved.keys()]
+        if !saved.is_empty() {
+            rows.push(.Choice { key: "chosen", label: tr(en, "Uložené profily", "Saved profiles"), options: saved, value: s.chosen.clone() })
+            let there = s.saved.get_view(s.chosen).is_some()
+            rows.push(.Presses([main_press("use", tr(en, "Použít", "Apply"), there), Press { key: "delete", label: if s.sure == "delete" { tr(en, "Potvrdit", "Confirm") } else { tr(en, "Smazat", "Delete") }, ready: there }]))
+        }
+        rows.push(.Field { key: "name", label: tr(en, "Nový profil", "New profile"), value: "", turn: s.turn })
+        let label = if s.sure == "save" { tr(en, "Potvrdit", "Confirm") } else if s.saved.get_view(s.name).is_some() { tr(en, "Přepsat", "Overwrite") } else { tr(en, "Uložit", "Save") }
+        rows.push(.Presses([Press { key: "save", label, ready: !s.name.is_empty() }]))
+    }
+    rows.push(.Presses([Press { key: "undo", label: tr(en, "Vrátit změnu", "Undo change"), ready: s.undo.is_some() }, press("reset", tr(en, "Výchozí", "Restore defaults"))]))
+    if s.fault is .Some(fault) {
+        rows.push(say(match fault {
+            .Range => tr(en, "Windows odmítl křivku. Zkus menší změnu.", "Windows rejected the curve. Try a smaller adjustment."),
+            .Multiple => tr(en, "Windows blokuje křivku. Filtr nelze omezit na jeden monitor.", "Windows blocked the curve. The filter cannot target just one display."),
+            .Locked => tr(en, "Filtr není dostupný. Zkus vypnout HDR nebo Noční světlo.", "Filter unavailable. Try turning off HDR or Night light."),
+            .Driver => tr(en, "Ovladač odmítl změnu živosti.", "The driver rejected the vibrance adjustment."),
+            .Monitor => tr(en, "Monitor nejde nastavit.", "Cannot adjust this monitor."),
+        }, .Bad))
+        if fault == .Range {
+            rows.push(say(tr(en, "Plný rozsah mění systémový registr Windows a vyžaduje správce.", "Full range changes the Windows registry and requires administrator access."), .Muted))
+            rows.push(.Presses([press("range", tr(en, "Povolit plný rozsah", "Allow full range"))]))
+        }
+    }
+    if !s.said.is_empty() {
+        rows.push(say(s.said, .Good))
+    }
+    if !single {
+        rows.push(say(tr(en, "Přídavná sytost funguje jen s jedním připojeným monitorem.", "Extra saturation requires a single connected display."), .Muted))
+    } else if s.view == "rgb" {
+        rows.push(say(tr(en, "Vše mění jen upravenou hodnotu ve všech kanálech. Zobrazené hodnoty vycházejí z červené.", "All links only the adjustment you edit. Values shown are from the red channel."), .Muted))
+    } else if s.view == "picture" {
+        rows.push(say(tr(en, "Kladné stíny zesvětlí tmavá místa, záporná světla ztlumí jasné plochy. Traylit barvy obnoví, když je změní hra.", "Raise shadows for dark areas and lower highlights for bright ones. Traylit puts the colours back when a game resets them."), .Muted))
+    }
+    rows
+}

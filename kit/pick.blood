@@ -1,0 +1,141 @@
+namespace traylit.kit
+
+// Choosing a part of the screen: the desktop stands still under a dark glass, an area is dragged, a
+// click takes the window under it, Enter the whole screen and Esc nothing.
+
+priv struct Picked {
+    area: traylit.win.Area,
+    /// The picture of the desktop when the choice began, and where that is.
+    desktop: traylit.win.Area,
+    pixels: Vec<u8>,
+    /// The colour under the cursor was asked for, and not the area.
+    color: Option<(u8, u8, u8)> = .None,
+}
+
+/// The part of a picture of `from` that shows `area`. What lies outside is left away.
+priv fn cut_out(pixels: Vec<u8>, from: traylit.win.Area, area: traylit.win.Area) -> Option<image.Image> {
+    let left = std.num.max(area.x, from.x)
+    let top = std.num.max(area.y, from.y)
+    let w = std.num.min(area.x + area.w, from.x + from.w) - left
+    let h = std.num.min(area.y + area.h, from.y + from.h) - top
+    if w <= 0 || h <= 0 || pixels.len() != from.w.to_u64() * from.h.to_u64() * 4 {
+        return .None
+    }
+    let out: Vec<u8> = []
+    for y in 0..h {
+        let start = ((top - from.y + y).to_u64() * from.w.to_u64() + (left - from.x).to_u64()) * 4
+        for i in start..start + w.to_u64() * 4 {
+            out.push(pixels[i])
+        }
+    }
+    .Some(image.Image { w: w.to_u32(), h: h.to_u32(), pixels: out })
+}
+
+/// The area between two corners, with both in it.
+priv fn between(a: (i32, i32), b: (i32, i32)) -> traylit.win.Area {
+    let (x, y) = (std.num.min(a.0, b.0), std.num.min(a.1, b.1))
+    traylit.win.Area { x, y, w: std.num.max(a.0, b.0) - x + 1, h: std.num.max(a.1, b.1) - y + 1 }
+}
+
+priv const PICK_KEYS: [(u32, u32); 3] = [(11, 0x1B), (12, 0x0D), (13, 0x43)]
+
+/// Lets the user choose. None if they gave up, or if the screen cannot be read.
+priv fn pick_area(en: bool) -> Option<Picked> needs { std.sys.Clock, traylit.win.ScreenSys } {
+    let desktop = traylit.win.desktop()
+    let list = traylit.win.windows()
+    let .Some(pixels) = traylit.win.grab(desktop) else { return .None }
+    let dark = pixels.clone()
+    let i: u64 = 0
+    while i < dark.len() {
+        dark[i] = (dark[i].to_u32() * 5 / 8).to_u8()
+        dark[i + 1] = (dark[i + 1].to_u32() * 5 / 8).to_u8()
+        dark[i + 2] = (dark[i + 2].to_u32() * 5 / 8).to_u8()
+        i += 4
+    }
+    let board = traylit.win.open_overlay(.Board, "Traylit")
+    let frame = traylit.win.open_frame()
+    let note = traylit.win.open_overlay(.Glass, "Traylit")
+    let shown = if board is .Some(o) { o.show(desktop, dark.view_of()) } else { false }
+    let chosen: Option<traylit.win.Area> = .None
+    let color: Option<(u8, u8, u8)> = .None
+    if shown {
+        // So that the keys do nothing in the window that has the focus.
+        for (id, key) in PICK_KEYS {
+            let _ = traylit.win.take_hotkey(id, 0, key)
+        }
+        let words = ""
+        let at: Option<traylit.win.Area> = .None
+        let start: Option<(i32, i32)> = .None
+        // The press that began this is let go of first.
+        let ready = false
+        loop {
+            let keys = traylit.win.pump()
+            let point = traylit.win.cursor()
+            let down = traylit.win.is_down(1)
+            if keys.contains(11) || traylit.win.is_down(2) {
+                break
+            }
+            if keys.contains(12) {
+                chosen = .Some(monitor_with(point.0, point.1))
+                break
+            }
+            if keys.contains(13) {
+                let here = traylit.win.Area { x: point.0, y: point.1, w: 1, h: 1 }
+                if cut_out(pixels, desktop, here) is .Some(dot) {
+                    color = .Some((dot.pixels[0], dot.pixels[1], dot.pixels[2]))
+                    chosen = .Some(here)
+                }
+                break
+            }
+            let under = list.find_index({ one => one.area.holds(point.0, point.1) })
+            let window = if under is .Some(i) { list[i].area } else { monitor_with(point.0, point.1) }
+            let area = window
+            if start is .Some(corner) {
+                let drawn = between(corner, point)
+                let dragged = drawn.w > 5 || drawn.h > 5
+                if dragged {
+                    area = drawn
+                }
+                if !down {
+                    chosen = .Some(area)
+                    break
+                }
+            } else if down && ready {
+                start = .Some(point)
+            }
+            ready = ready || !down
+            if at != .Some(area) {
+                at = .Some(area)
+                if frame is .Some(o) {
+                    o.surround(area)
+                }
+                let now = "${area.w} × ${area.h}  ·  ${tr(en, "Enter celá obrazovka  ·  C barva  ·  Esc konec", "Enter whole screen  ·  C colour  ·  Esc cancel")}"
+                if now != words && note is .Some(o) {
+                    words = now
+                    put_notice(o, words, monitor_with(point.0, point.1))
+                }
+            }
+            std.sys.Clock.sleep(std.time.millis(12))
+        }
+        for (id, _) in PICK_KEYS {
+            traylit.win.drop_hotkey(id)
+        }
+    }
+    if move note is .Some(o) {
+        o.close()
+    }
+    if move frame is .Some(o) {
+        o.close()
+    }
+    if move board is .Some(o) {
+        o.close()
+    }
+    let .Some(area) = chosen else { return .None }
+    .Some(Picked { area, desktop, pixels, color })
+}
+
+/// Moves the app out of the picture for as long as something is chosen on the screen.
+priv fn step_aside(seconds: i64) needs { Desk, std.sys.Clock } {
+    Desk.send(.Window(false))
+    std.sys.Clock.sleep(std.time.millis(250 + seconds * 1000))
+}

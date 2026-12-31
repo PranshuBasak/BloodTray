@@ -1,0 +1,364 @@
+namespace traylit.kit
+
+// Clicks by itself: where the cursor is, or at up to 100 points in their order.
+
+@derive(std.Json, Eq)
+priv struct ClickPoint {
+    x: i64,
+    y: i64,
+    /// How long to wait after this click, in milliseconds.
+    delay: i64,
+    /// `left`, `right` or `middle`, or `""` for the button of the plan.
+    button: str = "",
+}
+
+@derive(std.Json, Eq)
+priv struct ClickPlan {
+    points: Vec<ClickPoint> = [],
+    button: str = "left",
+    interval: i64 = 100,
+    /// How many times all points are clicked. 0 goes on until it is stopped.
+    cycles: i64 = 0,
+    countdown: i64 = 3,
+    double: bool = false,
+    stop: str = "F6",
+}
+
+priv const F7: u32 = 0x76
+priv const ESCAPE: u32 = 0x1B
+priv const CLICK_POINTS: u64 = 100
+
+priv fn stop_keys() -> Vec<(str, u32)> {
+    [("F6", 0x75), ("F8", 0x77), ("F9", 0x78), ("F10", 0x79), ("F12", 0x7B), ("Q", 0x51), ("X", 0x58)]
+}
+
+priv fn stop_code(name: str) -> u32 {
+    for (key, code) in stop_keys() {
+        if key == name {
+            return code
+        }
+    }
+    0x75
+}
+
+/// A plan whose numbers are all within what is allowed.
+priv fn sound_plan(plan: ClickPlan) -> ClickPlan {
+    let out = plan.clone()
+    while out.points.len() > CLICK_POINTS {
+        let _ = out.points.try_pop()
+    }
+    for i in 0..out.points.len() {
+        out.points[i].delay = within(out.points[i].delay, 30, 60_000)
+        out.points[i].x = within(out.points[i].x, -100_000, 100_000)
+        out.points[i].y = within(out.points[i].y, -100_000, 100_000)
+    }
+    out.interval = within(out.interval, 30, 60_000)
+    out.cycles = within(out.cycles, 0, 10_000)
+    out.countdown = within(out.countdown, 1, 15)
+    out
+}
+
+/// The click `i` of the plan: its point, its button and the time after it.
+priv fn click_step(plan: ClickPlan, i: u64) -> (Option<(i32, i32)>, str, i64) {
+    if plan.points.is_empty() {
+        return (.None, plan.button.clone(), plan.interval)
+    }
+    let point = plan.points[i % plan.points.len()].clone()
+    (.Some((point.x.to_i32(), point.y.to_i32())), if point.button.is_empty() { plan.button.clone() } else { point.button.clone() }, point.delay)
+}
+
+/// How many clicks there are, or 0 for no end.
+priv fn click_total(plan: ClickPlan) -> u64 {
+    plan.cycles.to_u64() * std.num.max(plan.points.len(), 1)
+}
+
+priv fn button_of(name: str) -> traylit.win.MouseButton {
+    match name {
+        "right" => .Right,
+        "middle" => .Middle,
+        _ => .Left,
+    }
+}
+
+priv fn button_name(en: bool, name: str) -> str {
+    match name {
+        "right" => tr(en, "Pravé", "Right"),
+        "middle" => tr(en, "Prostřední", "Middle"),
+        _ => tr(en, "Levé", "Left"),
+    }
+}
+
+@derive(Copy, Eq)
+priv enum ClickState {
+    Idle,
+    Picking,
+    /// So many seconds are left.
+    Counting(i64),
+    /// So many clicks are done.
+    Running(u64),
+}
+
+priv struct Clicker {
+    en: bool = true,
+    plan: ClickPlan = ClickPlan {},
+    state: ClickState = .Idle,
+    /// The point whose settings are open, or as many as there are points.
+    open: u64 = 1000,
+    fault: Option<traylit.win.ClickError> = .None,
+    over: bool = false,
+    stopped: bool = false,
+}
+
+/// Waits so long, and answers whether to go on. The page can be opened anew meanwhile.
+priv fn click_pause(mut s: Clicker, ms: i64) -> bool needs { Desk, std.sys.Clock, traylit.win.ScreenSys } {
+    let until = std.sys.Clock.now() + ms.to_u64() * 1_000_000
+    loop {
+        if traylit.win.is_down(ESCAPE) || traylit.win.is_down(stop_code(s.plan.stop)) {
+            s.stopped = true
+        }
+        let now = std.sys.Clock.now()
+        if s.stopped || now >= until {
+            return !s.stopped
+        }
+        match Desk.next(std.num.min(until - now, 10_000_000)) {
+            .Over => {
+                s.over = true
+                s.stopped = true
+            }
+            .Quiet => {}
+            .Order(order) => match order.key.clone() {
+                "stop" => s.stopped = true,
+                "open" => {
+                    s.en = order.value == "en"
+                    show(clicker_rows(s), true)
+                }
+                _ => {}
+            },
+        }
+    }
+}
+
+/// Takes the points where F7 is pressed.
+priv fn pick_points(mut s: Clicker, places: Places) needs { Desk, std.sys.Clock, std.sys.Fs, traylit.win.ScreenSys } {
+    s.state = .Picking
+    let note = traylit.win.open_overlay(.Glass, "Traylit")
+    let before = traylit.win.is_down(F7)
+    let (shown, flash) = ("", 0i64)
+    loop {
+        let (x, y) = traylit.win.cursor()
+        let key = traylit.win.is_down(F7)
+        if key && !before {
+            s.plan.points.push(ClickPoint { x: x.to_i64(), y: y.to_i64(), delay: s.plan.interval })
+            flash = 30
+        }
+        before = key
+        flash = std.num.max(flash - 1, 0)
+        let label = if flash > 0 { tr(s.en, "Uloženo", "Saved") } else { tr(s.en, "F7 přidá bod", "F7 adds a point") }
+        let words = "$label  ·  ${s.plan.points.len()}/100  ·  $x, $y  ·  ${s.plan.stop} ${tr(s.en, "končí", "ends")}"
+        if words != shown {
+            shown = words.clone()
+            if note is .Some(o) {
+                put_notice(o, words, monitor_with(x, y))
+            }
+            show(clicker_rows(s), true)
+        }
+        if s.plan.points.len() >= CLICK_POINTS || !click_pause(mut s, 15) {
+            break
+        }
+    }
+    if move note is .Some(o) {
+        o.close()
+    }
+    save_clicker(s, places)
+}
+
+priv fn run_plan(mut s: Clicker) needs { Desk, std.sys.Clock, traylit.win.ScreenSys } {
+    let (first, _, _) = click_step(s.plan, 0)
+    let (x, y) = first ?? traylit.win.cursor()
+    let area = monitor_with(x, y)
+    // The app may be behind the window that is clicked, so the way out stays in sight.
+    let note = traylit.win.open_overlay(.Glass, "Traylit")
+    let ready = true
+    let left = s.plan.countdown
+    while ready && left > 0 {
+        s.state = .Counting(left)
+        if note is .Some(o) {
+            put_notice(o, tr(s.en, "Klikání začne za $left s  ·  zruší ho ${s.plan.stop} nebo Esc", "Clicking starts in $left s  ·  ${s.plan.stop} or Esc cancels"), area)
+        }
+        show(clicker_rows(s), true)
+        ready = click_pause(mut s, 1000)
+        left -= 1
+    }
+    if ready {
+        if note is .Some(o) {
+            put_notice(o, tr(s.en, "Autoklikr běží  ·  zastaví ho ${s.plan.stop} nebo Esc", "Auto clicker is on  ·  ${s.plan.stop} or Esc stops it"), area)
+        }
+        let total = click_total(s.plan)
+        let (done, told) = (0u64, 0u64)
+        while total == 0 || done < total {
+            let (at, button, delay) = click_step(s.plan, done)
+            s.fault = (try traylit.win.click(at, button_of(button))).err()
+            if s.fault.is_some() {
+                break
+            }
+            if s.plan.double {
+                if !click_pause(mut s, 65) {
+                    break
+                }
+                s.fault = (try traylit.win.click(at, button_of(button))).err()
+            }
+            done += 1
+            s.state = .Running(done)
+            let now = std.sys.Clock.now()
+            if now - told > 200_000_000 || done == total {
+                told = now
+                show(clicker_rows(s), true)
+            }
+            if s.fault.is_some() || done == total || !click_pause(mut s, delay) {
+                break
+            }
+        }
+    }
+    if move note is .Some(o) {
+        o.close()
+    }
+}
+
+priv fn save_clicker(s: Clicker, places: Places) needs { std.sys.Fs } {
+    let notes: Map<str, str> = Map.new()
+    notes.insert("plan", std.json.encode(s.plan))
+    save_notes(places, "clicker", notes)
+}
+
+pub fn run_clicker(places: Places) needs { Desk, std.sys.Clock, std.sys.Fs, traylit.win.ScreenSys } {
+    let s = Clicker { plan: sound_plan(noted<ClickPlan>(load_notes(places, "clicker"), "plan") ?? ClickPlan {}) }
+    loop {
+        match Desk.next(3600 * SECOND) {
+            .Over => return,
+            .Quiet => {}
+            .Order(order) => {
+                match order.key.clone() {
+                    "open" => s.en = order.value == "en",
+                    "shut" | "stop" => continue,
+                    "start" | "pick" => {
+                        s.fault = .None
+                        s.stopped = false
+                        if order.key == "pick" {
+                            pick_points(mut s, places)
+                        } else {
+                            run_plan(mut s)
+                        }
+                        s.state = .Idle
+                        if s.over {
+                            return
+                        }
+                    }
+                    _ => {
+                        change_plan(mut s, order.key, order.value)
+                        save_clicker(s, places)
+                    }
+                }
+                show(clicker_rows(s), false)
+            }
+        }
+    }
+}
+
+priv fn change_plan(mut s: Clicker, key: str, value: str) {
+    let at = (try std.num.parse_u64(value)).ok() ?? 1000
+    let count = s.plan.points.len()
+    match key {
+        "button" => s.plan.button = value.clone(),
+        "interval" => s.plan.interval = whole(value, 30, 60_000),
+        "cycles" => s.plan.cycles = whole(value, 0, 10_000),
+        "countdown" => s.plan.countdown = whole(value, 1, 15),
+        "double" => s.plan.double = value == "on",
+        "stopkey" => s.plan.stop = value.clone(),
+        "edit" => s.open = if s.open == at { 1000 } else { at },
+        "delay" => if s.open < count {
+            s.plan.points[s.open].delay = whole(value, 30, 60_000)
+        },
+        "own" => if s.open < count {
+            s.plan.points[s.open].button = value.clone()
+        },
+        "earlier" => if at > 0 && at < count {
+            let one = s.plan.points[at].clone()
+            s.plan.points[at] = s.plan.points[at - 1].clone()
+            s.plan.points[at - 1] = one
+            s.open = 1000
+        },
+        "remove" => if at < count {
+            let _ = s.plan.points.try_remove(at)
+            s.open = 1000
+        },
+        "clear" => {
+            s.plan.points = []
+            s.open = 1000
+        }
+        _ => {}
+    }
+}
+
+priv fn button_options(en: bool) -> Vec<(str, str)> {
+    [("$name", button_name(en, name)) for name in ["left", "right", "middle"]]
+}
+
+priv fn clicker_rows(s: Clicker) -> Vec<Row> {
+    let en = s.en
+    let rows: Vec<Row> = []
+    let end = tr(en, "Zastaví ho ${s.plan.stop} nebo Esc.", "${s.plan.stop} or Esc stops it.")
+    match s.state {
+        .Idle => {}
+        .Picking => {
+            rows.push(say(tr(en, "Najeď na místo a stiskni F7. Bodů: ${s.plan.points.len()}/100", "Point at a place and press F7. Points: ${s.plan.points.len()}/100"), .Good))
+            rows.push(.Presses([main_press("stop", tr(en, "Hotovo", "Done"), true)]))
+            return rows
+        }
+        .Counting(left) => {
+            rows.push(say(tr(en, "Klikání začne za $left s", "Clicking starts in $left s"), .Good))
+            rows.push(.Presses([main_press("stop", tr(en, "Zrušit", "Cancel"), true)]))
+            rows.push(say(end, .Muted))
+            return rows
+        }
+        .Running(done) => {
+            let total = click_total(s.plan)
+            rows.push(.Facts([(tr(en, "Kliknutí", "Clicks"), "$done", if total == 0 { "" } else { "/ $total" })]))
+            rows.push(.Presses([main_press("stop", tr(en, "Zastavit", "Stop"), true)]))
+            rows.push(say(end, .Muted))
+            return rows
+        }
+    }
+    rows.push(.Presses([main_press("start", tr(en, "Spustit", "Start"), true), Press { key: "pick", label: tr(en, "Přidat body", "Add points"), ready: s.plan.points.len() < CLICK_POINTS }]))
+    if s.fault is .Some(fault) {
+        rows.push(say(match fault {
+            .Outside => tr(en, "Bod je mimo obrazovku. Přidej ho znovu.", "A point is off the screen. Add it again."),
+            .Own => tr(en, "Traylit neklikne sám na sebe. Přesuň ho stranou.", "Traylit does not click on itself. Move it out of the way."),
+            .Blocked => tr(en, "Windows kliknutí nepustil. Aplikace spuštěné jako správce klikat nejde.", "Windows blocked the click. Apps that run as administrator cannot be clicked."),
+        }, .Bad))
+    }
+    rows.push(.Choice { key: "button", label: tr(en, "Tlačítko", "Button"), options: button_options(en), value: s.plan.button.clone() })
+    if s.plan.points.is_empty() {
+        rows.push(say(tr(en, "Kliká se tam, kde je kurzor.", "It clicks where the cursor is."), .Muted))
+    }
+    rows.push(number("interval", tr(en, "Interval (ms)", "Interval (ms)"), s.plan.interval, 30, 60_000))
+    rows.push(number("cycles", tr(en, "Opakování (0 bez konce)", "Repeats (0 is endless)"), s.plan.cycles, 0, 10_000))
+    rows.push(number("countdown", tr(en, "Odpočet (s)", "Countdown (s)"), s.plan.countdown, 1, 15))
+    rows.push(.Switch { key: "double", label: tr(en, "Dvojklik", "Double click"), on: s.plan.double })
+    rows.push(.Choice { key: "stopkey", label: tr(en, "Klávesa pro zastavení", "Key that stops it"), options: [(key.clone(), key.clone()) for (key, _) in stop_keys()], value: s.plan.stop.clone() })
+    for i in 0..s.plan.points.len() {
+        let point = s.plan.points[i].clone()
+        let presses: Vec<Press> = [Press { key: "edit", value: "$i", label: tr(en, "Upravit", "Edit"), main: s.open == i }, Press { key: "earlier", value: "$i", label: tr(en, "Dřív", "Earlier"), ready: i > 0 }, Press { key: "remove", value: "$i", label: tr(en, "Smazat", "Delete") }]
+        let button = button_name(en, if point.button.is_empty() { s.plan.button.clone() } else { point.button.clone() })
+        rows.push(.Item { title: "${i + 1}.  ${point.x}, ${point.y}", detail: "$button · ${point.delay} ms", share: -1.0, presses })
+        if s.open == i {
+            rows.push(number("delay", tr(en, "Pauza po kliknutí (ms)", "Wait after the click (ms)"), point.delay, 30, 60_000))
+            let options: Vec<(str, str)> = [("", tr(en, "Jako plán", "As the plan"))]
+            options.append_move(button_options(en))
+            rows.push(.Choice { key: "own", label: tr(en, "Tlačítko bodu", "Button of this point"), options, value: point.button.clone() })
+        }
+    }
+    if s.plan.points.len() > 1 {
+        rows.push(.Presses([press("clear", tr(en, "Smazat všechny body", "Delete all points"))]))
+    }
+    rows
+}

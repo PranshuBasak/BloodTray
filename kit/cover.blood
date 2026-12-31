@@ -1,0 +1,74 @@
+namespace traylit.kit
+
+// A window over the whole desktop that only programs that record the screen see, as black.
+
+priv const F6: u32 = 0x75
+
+pub fn run_antiscreenshare(_places: Places) needs { Desk, std.sys.Clock, traylit.win.ScreenSys } {
+    let en = true
+    let failed = false
+    loop {
+        match Desk.next(3600 * SECOND) {
+            .Over => return,
+            .Quiet => {}
+            .Order(order) => {
+                match order.key.clone() {
+                    "open" => en = order.value == "en",
+                    "shut" => continue,
+                    "start" => {
+                        let opened = traylit.win.open_cover()
+                        failed = opened.is_none()
+                        if move opened is .Some(cover) {
+                            let over = stay_covered(mut en)
+                            cover.close()
+                            if over {
+                                return
+                            }
+                        }
+                    }
+                    _ => {}
+                }
+                show(cover_rows(en, false, failed), false)
+            }
+        }
+    }
+}
+
+/// Waits until the user has had enough. True if the app ends.
+priv fn stay_covered(mut en: bool) -> bool needs { Desk, traylit.win.ScreenSys } {
+    let taken = traylit.win.take_hotkey(1, 0, F6)
+    let held = traylit.win.is_down(F6)
+    let over = loop {
+        show(cover_rows(en, true, false), true)
+        match Desk.next(50_000_000) {
+            .Over => break true,
+            .Quiet => {}
+            .Order(order) => match order.key.clone() {
+                "open" => en = order.value == "en",
+                "stop" => break false,
+                _ => {}
+            },
+        }
+        // Another program may have the key, but it can still be seen.
+        let down = traylit.win.is_down(F6)
+        if !traylit.win.pump().is_empty() || !taken && down && !held {
+            break false
+        }
+        held = down
+    }
+    if taken {
+        traylit.win.drop_hotkey(1)
+    }
+    over
+}
+
+priv fn cover_rows(en: bool, on: bool, failed: bool) -> Vec<Row> {
+    let rows: Vec<Row> = [say(if on { tr(en, "Krytí je zapnuté", "The cover is on") } else { tr(en, "Krytí je vypnuté", "The cover is off") }, if on { .Good } else { .Strong })]
+    rows.push(.Presses([if on { main_press("stop", tr(en, "Vypnout (F6)", "Turn off (F6)"), true) } else { main_press("start", tr(en, "Zapnout", "Turn on"), true) }]))
+    if failed {
+        rows.push(say(tr(en, "Windows krytí odmítl.", "Windows refused the cover."), .Bad))
+    }
+    rows.push(say(tr(en, "Celá obrazovka je při sdílení, nahrávání i na snímcích černá. Ty ji vidíš normálně a klikáš skrz.", "The whole screen is black when shared, recorded or captured. You see it as usual and click through."), .Muted))
+    rows.push(say(tr(en, "Platí to i pro nástroje Traylitu, které obrazovku čtou.", "This also goes for the tools of Traylit that read the screen."), .Muted))
+    rows
+}

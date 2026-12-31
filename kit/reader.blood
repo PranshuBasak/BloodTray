@@ -1,0 +1,416 @@
+namespace traylit.kit
+
+// Reading text off the screen, and translating it. Windows reads pictures through its own recognition,
+// which this app reaches by way of a PDF with the picture on its only page.
+
+/// A PDF of one page with this picture on it. A small one gets some room around it, because the page is
+/// always drawn as large as a sheet of paper, and letters as high as a house are not recognised.
+priv fn picture_page(img: image.Image) -> Vec<u8> {
+    let (w, h) = (std.num.max(img.w + 40, 900), std.num.max(img.h + 40, 500))
+    let ground = ""
+    for i in 0u64..3 {
+        ground.push_f64(img.pixels[i].to_f64() / 255.0, 3)
+        ground.push(" ")
+    }
+    let draw = "${ground}rg 0 0 $w $h re f q ${img.w} 0 0 ${img.h} 20 20 cm /P Do Q"
+    let heads: Vec<str> = [
+        "<</Type/Catalog/Pages 2 0 R>>",
+        "<</Type/Pages/Count 1/Kids[3 0 R]>>",
+        "<</Type/Page/Parent 2 0 R/MediaBox[0 0 $w $h]/Resources<</XObject<</P 5 0 R>>>>/Contents 4 0 R>>",
+        "<</Length ${draw.len()}>>stream\n$draw\nendstream",
+        "<</Type/XObject/Subtype/Image/Width ${img.w}/Height ${img.h}/ColorSpace/DeviceRGB/BitsPerComponent 8/Length ${img.pixels.len() / 4 * 3}>>stream\n",
+    ]
+    let out = std.bytes.of_str("%PDF-1.4\n")
+    let table = ""
+    for i in 0..heads.len() {
+        table.push_u64_pad_start(out.len(), 10, std.text.Char('0'))
+        table.push(" 00000 n \n")
+        out.append_move(std.bytes.of_str("${i + 1} 0 obj\n${heads[i]}"))
+        if i == 4 {
+            let at: u64 = 0
+            while at < img.pixels.len() {
+                out.push(img.pixels[at])
+                out.push(img.pixels[at + 1])
+                out.push(img.pixels[at + 2])
+                at += 4
+            }
+            out.append_move(std.bytes.of_str("\nendstream"))
+        }
+        out.append_move(std.bytes.of_str("\nendobj\n"))
+    }
+    let start = out.len()
+    out.append_move(std.bytes.of_str("xref\n0 6\n0000000000 65535 f \n${table}trailer<</Size 6/Root 1 0 R>>\nstartxref\n$start\n%%EOF\n"))
+    out
+}
+
+@derive(Copy, Eq)
+priv enum ReadFault {
+    /// Windows has no language to read with.
+    Language,
+    Failed,
+}
+
+/// The text in a picture, line by line.
+priv fn read_picture(img: image.Image, places: Places) -> str needs { std.sys.Fs, traylit.vision.VisionSys } fails { ReadFault } {
+    let (_, random) = std.sys.Fs.temp_seed("read")
+    let path = join(places.programs.temp, "traylit-read-$random.pdf")
+    if (try std.sys.Fs.write(path, picture_page(img))).is_err() {
+        fail .Failed
+    }
+    let opened = try traylit.vision.open_pdf(path)
+    let text: Result<str, ReadFault> = .Err(.Failed)
+    if move opened is .Ok(pdf) {
+        text = match try pdf.text(0) {
+            .Ok(words) => .Ok("${words.trim()}"),
+            .Err(.NoLanguage) => .Err(.Language),
+            .Err(_) => .Err(.Failed),
+        }
+        pdf.close()
+    }
+    // It is in the folder for temporary files, so one that stays does no harm.
+    let _ = try std.sys.Fs.remove(path)
+    text?
+}
+
+priv fn read_fault_words(en: bool, fault: ReadFault) -> str {
+    match fault {
+        .Language => tr(en, "Windows nemá jazyk pro čtení textu. Přidej ho v Nastavení, Čas a jazyk.", "Windows has no language to read text with. Add one in Settings, Time & language."),
+        .Failed => tr(en, "Text se nepodařilo přečíst.", "The text could not be read."),
+    }
+}
+
+/// Copies text off the screen.
+pub fn run_ocr(places: Places) needs { Desk, std.sys.Clock, std.sys.Fs, traylit.vision.VisionSys, traylit.win.ScreenSys } {
+    let (en, delay, copy) = (true, 0i64, true)
+    let (text, turn, said) = ("", 0u64, "")
+    let bad = false
+    loop {
+        match Desk.next(3600 * SECOND) {
+            .Over => return,
+            .Quiet => {}
+            .Order(order) => {
+                match order.key.clone() {
+                    "open" => en = order.value == "en",
+                    "shut" => continue,
+                    "delay" => delay = whole(order.value, 0, 10),
+                    "auto" => copy = order.value == "on",
+                    // What was corrected by hand.
+                    "text" => {
+                        text = order.value.clone()
+                        continue
+                    }
+                    "copy" => {
+                        Desk.send(.Copy(text.clone()))
+                        continue
+                    }
+                    "pick" => {
+                        said = ""
+                        bad = false
+                        step_aside(delay)
+                        if pick_area(en) is .Some(one) && cut_out(one.pixels, one.desktop, one.area) is .Some(img) {
+                            match try read_picture(img, places) {
+                                .Ok(words) => {
+                                    text = words.clone()
+                                    turn += 1
+                                    if text.is_empty() {
+                                        said = tr(en, "Tady žádný text není.", "There is no text here.")
+                                    } else if copy {
+                                        Desk.send(.Copy(text.clone()))
+                                    }
+                                }
+                                .Err(fault) => {
+                                    bad = true
+                                    said = read_fault_words(en, fault)
+                                }
+                            }
+                        }
+                        Desk.send(.Window(true))
+                    }
+                    _ => {}
+                }
+                let rows: Vec<Row> = [.Presses([main_press("pick", tr(en, "Vybrat text na obrazovce", "Select text on the screen"), true), Press { key: "copy", label: tr(en, "Kopírovat", "Copy"), ready: !text.is_empty() }])]
+                if !said.is_empty() {
+                    rows.push(say(said, if bad { .Bad } else { .Muted }))
+                }
+                for line in std.text.lines(text) {
+                    rows.push(say(line, .Plain))
+                }
+                rows.push(.Switch { key: "auto", label: tr(en, "Rovnou zkopírovat", "Copy right away"), on: copy })
+                rows.push(number("delay", tr(en, "Odpočet (s)", "Delay (s)"), delay, 0, 10))
+                rows.push(say(tr(en, "Čte Windows přímo v tomto počítači, v jazycích, které máš ve Windows přidané.", "Windows reads it on this computer, in the languages that you have added to Windows."), .Muted))
+                show(rows, false)
+            }
+        }
+    }
+}
+
+// Translation.
+
+priv fn languages(en: bool) -> Vec<(str, str)> {
+    let list: [(str, str, str); 25] = [("auto", "Rozpoznat", "Detect"), ("cs", "Čeština", "Czech"), ("en", "Angličtina", "English"), ("sk", "Slovenština", "Slovak"), ("de", "Němčina", "German"), ("pl", "Polština", "Polish"), ("uk", "Ukrajinština", "Ukrainian"), ("ru", "Ruština", "Russian"), ("fr", "Francouzština", "French"), ("es", "Španělština", "Spanish"), ("it", "Italština", "Italian"), ("pt", "Portugalština", "Portuguese"), ("tr", "Turečtina", "Turkish"), ("hu", "Maďarština", "Hungarian"), ("ro", "Rumunština", "Romanian"), ("nl", "Nizozemština", "Dutch"), ("sv", "Švédština", "Swedish"), ("da", "Dánština", "Danish"), ("fi", "Finština", "Finnish"), ("no", "Norština", "Norwegian"), ("ja", "Japonština", "Japanese"), ("ko", "Korejština", "Korean"), ("zh-CN", "Čínština", "Chinese"), ("ar", "Arabština", "Arabic"), ("vi", "Vietnamština", "Vietnamese")]
+    let out: Vec<(str, str)> = []
+    for i in 0u64..25 {
+        out.push((list[i].0.clone(), tr(en, list[i].1, list[i].2)))
+    }
+    out
+}
+
+priv const LONGEST: u64 = 1200
+
+/// The last characters of a text, at most as many as can be translated at once.
+priv fn last_part(text: str) -> str {
+    let chars: Vec<std.text.Char> = [c for c in std.text.chars(text)]
+    if chars.len() <= LONGEST {
+        return text.clone()
+    }
+    let out = ""
+    for i in chars.len() - LONGEST..chars.len() {
+        out.push_char(chars[i])
+    }
+    out
+}
+
+/// The translation in an answer of Google, with the language that it found.
+priv fn translation_in(answer: str) -> Option<(str, str)> {
+    let found = try {
+        let all = std.json.Cursor.new(std.bytes.of_str(answer))
+        let parts = all.index(0)?
+        let out = ""
+        while parts.next_elem()? is .Some(part) {
+            let first = part.index(0)?
+            if first.kind()? is .Str {
+                out.push(first.as_str()?)
+            }
+        }
+        let lang = all.index(2)?
+        (out, if lang.kind()? is .Str { lang.as_str()? } else { "" })
+    }
+    if move found is .Ok(pair) && !pair.0.is_empty() { .Some(pair) } else { .None }
+}
+
+/// Translates through Google, or says nothing if that failed.
+priv fn translated(text: str, from: str, to: str, places: Places) -> Option<(str, str)> needs { std.sys.Process } {
+    let part = last_part(text)
+    if part.trim().is_empty() || from == to {
+        return .Some((part, from.clone()))
+    }
+    let url = "https://translate.googleapis.com/translate_a/single?client=gtx&sl=$from&tl=$to&dt=t&q=${header_name(part)}"
+    translation_in(said([curl_for(places, ["-g", "--fail", "-m", "9", url])]))
+}
+
+priv struct Words {
+    en: bool = true,
+    from: str = "auto",
+    to: str = "cs",
+    /// Google may be asked: the user has agreed.
+    agreed: bool = false,
+    text: str = "",
+    turn: u64 = 0,
+    found: str = "",
+    out: str = "",
+    said: str = "",
+    live: bool = false,
+    titles: bool = true,
+    delay: i64 = 0,
+}
+
+priv fn save_words(s: Words, places: Places) needs { std.sys.Fs } {
+    let notes: Map<str, str> = Map.new()
+    notes.insert("from", s.from.clone())
+    notes.insert("to", s.to.clone())
+    notes.insert("agreed", std.json.encode(s.agreed))
+    notes.insert("titles", std.json.encode(s.titles))
+    save_notes(places, "translate", notes)
+}
+
+priv fn translate_now(mut s: Words, places: Places) needs { std.sys.Process } {
+    s.said = ""
+    if translated(s.text, s.from, s.to, places) is .Some(got) {
+        s.out = got.0.clone()
+        s.found = got.1.clone()
+    } else {
+        s.said = tr(s.en, "Překlad selhal. Zkus to později.", "Translation failed. Try again later.")
+    }
+}
+
+/// Reads and translates what is in an area again and again, until it is stopped. True if the app ends.
+priv fn translate_live(mut s: Words, places: Places, area: traylit.win.Area) -> bool needs { Desk, std.sys.Clock, std.sys.Fs, std.sys.Process, traylit.vision.VisionSys, traylit.win.ScreenSys } {
+    let (note, frame) = (traylit.win.open_overlay(.Glass, "Traylit"), traylit.win.open_frame())
+    // They are not part of what is read, nor of what is recorded.
+    if note is .Some(o) {
+        o.keep_out()
+    }
+    if frame is .Some(o) {
+        o.keep_out()
+        o.surround(area)
+    }
+    let before: Vec<u8> = []
+    let failures: u64 = 0
+    s.live = true
+    show(word_rows(s), true)
+    let over = loop {
+        match Desk.next(700_000_000) {
+            .Over => break true,
+            .Quiet => {}
+            .Order(order) => match order.key.clone() {
+                "stop" => break false,
+                "open" => {
+                    s.en = order.value == "en"
+                    show(word_rows(s), true)
+                }
+                "titles" => {
+                    s.titles = order.value == "on"
+                    if !s.titles && note is .Some(o) {
+                        o.hide()
+                    }
+                }
+                _ => {}
+            },
+        }
+        let _ = traylit.win.pump()
+        let .Some(pixels) = traylit.win.grab(area) else { continue }
+        if pixels == before {
+            continue
+        }
+        before = pixels.clone()
+        let read = try read_picture(image.Image { w: area.w.to_u32(), h: area.h.to_u32(), pixels }, places)
+        if read is .Ok(words) && !words.is_empty() && words != s.text {
+            s.text = words.clone()
+            s.turn += 1
+            translate_now(mut s, places)
+            failures = if s.said.is_empty() { 0 } else { failures + 1 }
+            if s.said.is_empty() && s.titles && note is .Some(o) && notice_picture(s.out, std.num.max(area.w, 420)) is .Some(plate) {
+                let (w, h, dots) = move plate
+                // Under the area, or over it if there is no room.
+                let all = monitor_with(area.x, area.y)
+                let y = if area.y + area.h + 8 + h <= all.y + all.h { area.y + area.h + 8 } else { std.num.max(area.y - 8 - h, all.y) }
+                let _ = o.show(traylit.win.Area { x: area.x, y, w, h }, dots.view_of())
+            }
+            show(word_rows(s), true)
+        } else if read is .Err(fault) {
+            s.said = read_fault_words(s.en, fault)
+            failures += 1
+        }
+        if failures > 4 {
+            break false
+        }
+    }
+    s.live = false
+    if move note is .Some(o) {
+        o.close()
+    }
+    if move frame is .Some(o) {
+        o.close()
+    }
+    over
+}
+
+pub fn run_translate(places: Places) needs { Desk, std.sys.Clock, std.sys.Fs, std.sys.Process, traylit.vision.VisionSys, traylit.win.ScreenSys } {
+    let notes = load_notes(places, "translate")
+    let s = Words { from: notes.get("from") ?? "auto", to: notes.get("to") ?? "cs", agreed: noted<bool>(notes, "agreed") ?? false, titles: noted<bool>(notes, "titles") ?? true }
+    loop {
+        match Desk.next(3600 * SECOND) {
+            .Over => return,
+            .Quiet => {}
+            .Order(order) => {
+                match order.key.clone() {
+                    "open" => s.en = order.value == "en",
+                    "shut" | "stop" => continue,
+                    "text" => {
+                        let had = s.text.is_empty()
+                        s.text = order.value.clone()
+                        if had == s.text.is_empty() {
+                            continue
+                        }
+                    }
+                    "from" => s.from = order.value.clone(),
+                    "to" => s.to = order.value.clone(),
+                    "agreed" => s.agreed = order.value == "on",
+                    "titles" => s.titles = order.value == "on",
+                    "delay" => s.delay = whole(order.value, 0, 10),
+                    "swap" => {
+                        let from = if s.from != "auto" { s.from.clone() } else if !s.found.is_empty() && s.found != s.to { s.found.clone() } else if s.to == "en" { "cs" } else { "en" }
+                        s.from = std.mem.replace(mut s.to, from)
+                        if !s.out.is_empty() {
+                            s.text = std.mem.replace(mut s.out, "")
+                            s.turn += 1
+                        }
+                    }
+                    "copy" => {
+                        Desk.send(.Copy(s.out.clone()))
+                        continue
+                    }
+                    "start" | "enter" => if s.agreed {
+                        translate_now(mut s, places)
+                    },
+                    "pick" | "live" => if s.agreed {
+                        step_aside(s.delay)
+                        let picked = pick_area(s.en)
+                        if order.key == "pick" {
+                            if picked is .Some(one) && cut_out(one.pixels, one.desktop, one.area) is .Some(img) {
+                                match try read_picture(img, places) {
+                                    .Ok(words) => {
+                                        s.text = words.clone()
+                                        s.turn += 1
+                                        s.out = ""
+                                        translate_now(mut s, places)
+                                    }
+                                    .Err(fault) => s.said = read_fault_words(s.en, fault),
+                                }
+                            }
+                            Desk.send(.Window(true))
+                        } else if picked is .Some(one) && one.color.is_none() {
+                            if translate_live(mut s, places, one.area) {
+                                return
+                            }
+                            Desk.send(.Window(true))
+                        } else {
+                            Desk.send(.Window(true))
+                        }
+                    },
+                    _ => {}
+                }
+                if order.key == "from" || order.key == "to" || order.key == "agreed" || order.key == "titles" || order.key == "swap" {
+                    save_words(s, places)
+                }
+                show(word_rows(s), false)
+            }
+        }
+    }
+}
+
+priv fn word_rows(s: Words) -> Vec<Row> {
+    let en = s.en
+    let rows: Vec<Row> = []
+    if s.live {
+        rows.push(say(tr(en, "Živý překlad běží", "Live translation is on"), .Good))
+        rows.push(.Presses([main_press("stop", tr(en, "Zastavit", "Stop"), true)]))
+        rows.push(.Switch { key: "titles", label: tr(en, "Zobrazovat titulky u oblasti", "Show subtitles next to the area"), on: s.titles })
+    } else {
+        rows.push(.Switch { key: "agreed", label: tr(en, "Povolit překlad textu přes Google", "Allow Google to translate text"), on: s.agreed })
+        rows.push(.Choice { key: "from", label: tr(en, "Z jazyka", "From"), options: languages(en), value: s.from.clone() })
+        rows.push(.Choice { key: "to", label: tr(en, "Do jazyka", "To"), options: [one.clone() for one in languages(en) if one.0 != "auto"], value: s.to.clone() })
+        rows.push(.Field { key: "text", label: tr(en, "Text", "Text"), value: s.text.clone(), turn: s.turn })
+        rows.push(.Presses([main_press("start", tr(en, "Přeložit", "Translate"), s.agreed && !s.text.is_empty()), press("swap", tr(en, "Prohodit jazyky", "Swap languages"))]))
+        rows.push(.Presses([Press { key: "pick", label: tr(en, "Text z obrazovky", "Text on the screen"), ready: s.agreed }, Press { key: "live", label: tr(en, "Živě z oblasti", "Live from an area"), ready: s.agreed }]))
+    }
+    if !s.said.is_empty() {
+        rows.push(say(s.said, .Bad))
+    }
+    if !s.out.is_empty() {
+        for line in std.text.lines(s.out) {
+            rows.push(say(line, .Strong))
+        }
+        rows.push(.Presses([press("copy", tr(en, "Kopírovat překlad", "Copy translation"))]))
+        if s.from == "auto" && !s.found.is_empty() {
+            let at = languages(en).find_index({ one => one.0 == s.found })
+            rows.push(say("${tr(en, "Rozpoznáno", "Detected")}: ${if at is .Some(i) { languages(en)[i].1.clone() } else { s.found.clone() }}", .Muted))
+        }
+    }
+    if !s.live {
+        rows.push(.Switch { key: "titles", label: tr(en, "Zobrazovat titulky u oblasti", "Show subtitles next to the area"), on: s.titles })
+        rows.push(number("delay", tr(en, "Odpočet (s)", "Delay (s)"), s.delay, 0, 10))
+    }
+    rows.push(say(tr(en, "Snímek zůstane na PC. Google dostane jen text; při živém překladu pokaždé, když se změní.", "Pictures stay on your PC. Google only gets the text; live translation sends it whenever it changes."), .Muted))
+    rows
+}

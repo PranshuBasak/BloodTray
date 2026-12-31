@@ -76,7 +76,7 @@ pub struct Panel {
 
 /// The tools that are here.
 pub fn kit_tools() -> Vec<str> {
-    ["netcheck", "duplicate", "restore", "filelink", "disk", "uninstall", "sorter"]
+    ["netcheck", "duplicate", "restore", "filelink", "disk", "uninstall", "sorter", "display", "clicker", "antiscreenshare", "screenshot", "ocr", "translate"]
 }
 
 /// What was done on the page. The app itself sends `open`, with the language `en` or `cs`, when the page
@@ -118,6 +118,8 @@ pub service Desk {
     /// Whether the order `stop` or the end of the app has come. Other orders wait for `next`.
     fn stopped() -> bool;
     fn send(news: News);
+    /// The folder where results go by the settings of now, or `""`.
+    fn results() -> str;
 }
 
 /// What a line has kept for later.
@@ -125,10 +127,11 @@ pub struct Kept {
     waiting: Vec<Order>,
     shown: Option<Panel>,
     over: bool,
+    results: str,
 }
 
 pub fn new_kept() -> std.sync.Shared<std.sync.Mutex<Kept>> {
-    std.sync.Shared.new_mutex<Kept>(Kept { waiting: [], shown: .None, over: false })
+    std.sync.Shared.new_mutex<Kept>(Kept { waiting: [], shown: .None, over: false, results: "" })
 }
 
 /// The real line of the tool `id`.
@@ -140,9 +143,17 @@ pub layer LiveDesk(id: str, orders: std.sync.Channel<Order>, news: std.sync.Chan
         }
         let came = orders.recv_timeout(ns)
         if came is .Ok(order) {
+            if order.key == "results" {
+                std.sync.Shared.with_mutex(kept, { mut k => k.results = order.value.clone() })
+                return .Quiet
+            }
             return .Order(order.clone())
         }
         if came is .Err(.Closed) { .Over } else { .Quiet }
+    }
+
+    fn results() -> str {
+        std.sync.Shared.with_mutex(kept, { mut k => k.results.clone() })
     }
 
     fn stopped() -> bool {
@@ -153,7 +164,11 @@ pub layer LiveDesk(id: str, orders: std.sync.Channel<Order>, news: std.sync.Chan
                     k.over = true
                 }
                 let .Ok(order) = came else { break }
-                k.waiting.push(order.clone())
+                if order.key == "results" {
+                    k.results = order.value.clone()
+                } else {
+                    k.waiting.push(order.clone())
+                }
             }
             let at = k.waiting.find_index { order => order.key == "stop" }
             if at is .Some(i) {
@@ -206,6 +221,10 @@ pub layer ScriptDesk(script: std.sync.Shared<std.sync.Mutex<Script>>): Desk {
         })
     }
 
+    fn results() -> str {
+        ""
+    }
+
     fn send(news: News) {
         std.sync.Shared.with_mutex(script, { mut s => s.news.push(news.clone()) })
     }
@@ -223,6 +242,8 @@ pub struct Places {
     pub beside: str = "",
     /// The folders of Windows by the names of their variables, such as `APPDATA`.
     pub folders: Map<str, str> = Map.new(),
+    /// The app only takes a picture of itself, so nothing may be changed by itself.
+    pub still: bool = false,
 }
 
 /// The variables that `Places.folders` holds.
@@ -245,6 +266,46 @@ priv fn press(key: str, label: str) -> Press {
 
 priv fn main_press(key: str, label: str, ready: bool) -> Press {
     Press { key: key.clone(), label: label.clone(), main: true, ready }
+}
+
+/// The whole number that a slider sent, kept between the two.
+priv fn whole(value: str, least: i64, most: i64) -> i64 {
+    std.num.max(least, std.num.min(most, (try std.num.parse_i64(value)).ok() ?? least))
+}
+
+/// `x`, kept between the two.
+priv fn within(x: i64, least: i64, most: i64) -> i64 {
+    std.num.max(least, std.num.min(most, x))
+}
+
+/// A number with its slider.
+priv fn number(key: str, label: str, value: i64, least: i64, most: i64) -> Row {
+    .Number { key: key.clone(), label: label.clone(), value: value.to_f64(), least: least.to_f64(), most: most.to_f64() }
+}
+
+/// A new file for a result, such as `Screenshot 2026-05-04 12.30.15.png`. `""` if there is no folder.
+priv fn new_result(places: Places, folder: str, name: str, ext: str) -> str needs { Desk, std.sys.Clock, std.sys.Fs } {
+    let base = Desk.results()
+    if base.is_empty() {
+        base = places.results.clone()
+    }
+    if base.is_empty() || (try std.sys.Fs.make_dir_all(join(base, folder))).is_err() {
+        return ""
+    }
+    let when = if (try std.time.local(std.sys.Clock.wall())).ok() is .Some(date) { std.time.format_civil(date, " %Y-%m-%d %H.%M.%S") } else { "" }
+    for i in 1..1000 {
+        let path = join(join(base, folder), "$name$when${if i > 1 { " ($i)" } else { "" }}.$ext")
+        if !((try std.sys.Fs.exists(path)).ok() ?? true) {
+            return path
+        }
+    }
+    ""
+}
+
+/// What a tool wrote into its notes under `name`.
+priv fn noted<T: std.Json>(notes: Map<str, str>, name: str) -> Option<T> {
+    let .Some(text) = notes.get_view(name) else { return .None }
+    (try std.json.decode<T>(text)).ok()
 }
 
 /// The Czech or the English wording.

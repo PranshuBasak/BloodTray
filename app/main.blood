@@ -46,7 +46,8 @@ priv struct Program {
 }
 
 pub fn main() -> u8 {
-    provide { ui.WindowHost, traylit.host.HostSys, traylit.vision.VisionSys, traylit.win.WinSys, std.sys.Host, std.tasks.PoolTasks } {
+    // The driver of NVIDIA is called through addresses that it gives itself, which only `Unsafe` allows.
+    provide { std.Unsafe } { provide { ui.WindowHost, traylit.host.HostSys, traylit.vision.VisionSys, traylit.win.NvidiaSys, traylit.win.ScreenSys, traylit.win.WinSys, std.sys.Host, std.tasks.PoolTasks } {
         let args = std.os.args()
         if traylit.engine.is_work(args) {
             // A child of this app that works on one file, and has no window.
@@ -54,12 +55,12 @@ pub fn main() -> u8 {
         } else {
             launch(render_only(args), args)
         }
-    }
+    } }
 }
 
 /// Starts the app and runs it to its end. `render` is a run that only saves a picture: it is not
 /// an instance of the app, so it takes no tray icon and writes no settings.
-priv fn launch(render: bool, args: Vec<str>) -> u8 needs { ui.WindowHost, traylit.host.HostSys, traylit.vision.VisionSys, traylit.win.WinSys, std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Process, std.sys.Random, std.sys.Stdio, std.tasks.Tasks } {
+priv fn launch(render: bool, args: Vec<str>) -> u8 needs { ui.WindowHost, traylit.host.HostSys, traylit.vision.VisionSys, traylit.win.NvidiaSys, traylit.win.ScreenSys, traylit.win.WinSys, std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Process, std.sys.Random, std.sys.Stdio, std.tasks.Tasks } {
     // Before anything that touches the settings.
     if !render && !traylit.host.first_instance() {
         return 0
@@ -147,6 +148,7 @@ priv fn launch(render: bool, args: Vec<str>) -> u8 needs { ui.WindowHost, trayli
         home: std.sys.Env.var("USERPROFILE") ?? "",
         beside: beside.clone(),
         folders,
+        still: render,
     }
     let now = std.sys.Clock.wall().ns
     let status = scope {

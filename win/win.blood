@@ -114,6 +114,11 @@ pub fn shell(target: str, args: str) -> bool needs { WinSys } {
     WinSys.shell_execute(0, wide("open").view_of(), wide(target).view_of(), wide(args).view_of(), 0, 1) > 32
 }
 
+/// Runs a program as an administrator, after Windows has asked the user. False if they said no.
+pub fn shell_as_admin(program: str, args: str) -> bool needs { WinSys } {
+    WinSys.shell_execute(0, wide("runas").view_of(), wide(program).view_of(), wide(args).view_of(), 0, 0) > 32
+}
+
 /// An installed program, as the registry lists it.
 @derive(Eq)
 pub struct Installed {

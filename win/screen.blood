@@ -16,7 +16,8 @@ pub shareable extern service ScreenSys {
     fn delete_object(object: u64) -> i32 = "DeleteObject"
     fn blit(to: u64, x: i32, y: i32, w: i32, h: i32, from: u64, from_x: i32, from_y: i32, how: u32) -> i32 = "BitBlt"
     fn get_bits(dc: u64, bitmap: u64, start: u32, lines: u32, @ptr mut bits: [u8], @ptr mut info: [u32], usage: u32) -> i32 = "GetDIBits"
-    fn set_bits(dc: u64, bitmap: u64, start: u32, lines: u32, @ptr bits: [u8], @ptr info: [u32], usage: u32) -> i32 = "SetDIBits"
+    /// To an address of Windows, and `bytes` have to be at least `n` long.
+    fn copy_memory(to: u64, @ptr bytes: [u8], n: u64) -> u64 = "memmove"
     fn solid_brush(color: u32) -> u64 = "CreateSolidBrush"
     fn create_font(height: i32, width: i32, escapement: i32, orientation: i32, weight: i32, italic: u32, underline: u32, strike: u32, charset: u32, precision: u32, clip: u32, quality: u32, family: u32, @ptr face: [u16]) -> u64 = "CreateFontW"
     fn background_mode(dc: u64, mode: i32) -> i32 = "SetBkMode"
@@ -53,6 +54,26 @@ pub shareable extern service ScreenSys {
     fn set_window_long(window: u64, index: i32, value: i64) -> i64 = "SetWindowLongPtrW"
     fn layered(window: u64, key: u32, alpha: u8, flags: u32) -> i32 = "SetLayeredWindowAttributes"
     fn update_layered(window: u64, screen: u64, @ptr place: [i32], @ptr size: [i32], dc: u64, @ptr source: [i32], key: u32, @ptr blend: [u8], flags: u32) -> i32 = "UpdateLayeredWindow"
+    fn load_cursor(module: u64, id: u64) -> u64 = "LoadCursorW"
+    fn window_region(window: u64, shape: u64, redraw: i32) -> i32 = "SetWindowRgn"
+    fn box_region(left: i32, top: i32, right: i32, bottom: i32) -> u64 = "CreateRectRgn"
+    fn mix_regions(to: u64, a: u64, b: u64, how: i32) -> i32 = "CombineRgn"
+    fn first_window(parent: u64) -> u64 = "GetTopWindow"
+    fn next_window(window: u64, how: u32) -> u64 = "GetWindow"
+    fn is_visible(window: u64) -> i32 = "IsWindowVisible"
+    fn is_iconic(window: u64) -> i32 = "IsIconic"
+    fn is_window(window: u64) -> i32 = "IsWindow"
+    fn window_text(window: u64, @ptr mut text: [u16], room: i32) -> i32 = "GetWindowTextW"
+    fn frame_part(window: u64, what: u32, @ptr mut out: [i32], bytes: u32) -> i32 = "DwmGetWindowAttribute"
+    fn open_clipboard(window: u64) -> i32 = "OpenClipboard"
+    fn empty_clipboard() -> i32 = "EmptyClipboard"
+    fn close_clipboard() -> i32 = "CloseClipboard"
+    fn give_clipboard(kind: u32, memory: u64) -> u64 = "SetClipboardData"
+    fn clipboard_kind(@ptr name: [u16]) -> u32 = "RegisterClipboardFormatW"
+    fn take_memory(how: u32, bytes: u64) -> u64 = "GlobalAlloc"
+    fn lock_memory(memory: u64) -> u64 = "GlobalLock"
+    fn unlock_memory(memory: u64) -> i32 = "GlobalUnlock"
+    fn free_memory(memory: u64) -> u64 = "GlobalFree"
     fn peek(@ptr mut message: [u64], window: u64, first: u32, last: u32, remove: u32) -> i32 = "PeekMessageW"
     fn dispatch(@ptr message: [u64]) -> i64 = "DispatchMessageW"
     fn hotkey(window: u64, id: i32, mods: u32, key: u32) -> i32 = "RegisterHotKey"
@@ -330,23 +351,25 @@ pub enum OverlayKind {
 /// A colour that nothing is likely to have, which the cover is painted with and seen through.
 priv const COVER_KEY: u32 = 0x0003_0201
 
-/// Registers the kind of window that these are, once: it does what Windows does with any.
-priv fn overlay_class() -> Vec<u16> needs { ScreenSys } {
-    let name = wide("TraylitOverlay")
+/// The green of the app, as Windows writes colours.
+priv const FRAME_COLOR: u32 = 0x0092_D654
+
+/// Registers a kind of window, once: it does what Windows does with any, and is painted with one colour.
+priv fn overlay_class(name: str, color: u32) -> Vec<u16> needs { ScreenSys } {
     let kept = Vec.filled<u16>(32, 0)
-    let address = ScreenSys.copy_text(mut kept, name.view_of())
+    let address = ScreenSys.copy_text(mut kept, wide(name).view_of())
     let usual = ScreenSys.procedure(ScreenSys.load_library(wide("user32.dll").view_of()), std.bytes.of_str("DefWindowProcW\0").view_of())
     // WNDCLASSW: style, procedure, spare bytes, module, icon, cursor, brush, menu and name. A second
     // time it is refused, which does no harm.
-    let _ = ScreenSys.register_class([0u64, usual, 0, ScreenSys.module(0), 0, 0, ScreenSys.solid_brush(COVER_KEY), 0, address])
-    // The name has to be there until then.
-    if kept.len() == 0 { [] } else { name }
+    let _ = ScreenSys.register_class([0u64, usual, 0, ScreenSys.module(0), 0, ScreenSys.load_cursor(0, 32515), ScreenSys.solid_brush(color), 0, address])
+    // The copy of the name has to be there until then.
+    if kept.is_empty() { [] } else { wide(name) }
 }
 
 pub fn open_overlay(kind: OverlayKind, title: str) -> Option<Overlay> needs { ScreenSys } {
     // On top, not in the taskbar, never active, layered; and transparent for clicks.
     let extra: u32 = 0x8 | 0x80 | 0x0800_0000 | 0x8_0000 | (if kind == .Glass { 0x20 } else { 0 })
-    let window = ScreenSys.create_window(extra, overlay_class().view_of(), wide(title).view_of(), 0x8000_0000, 0, 0, 1, 1, 0, 0, ScreenSys.module(0), 0)
+    let window = ScreenSys.create_window(extra, overlay_class("TraylitOverlay", COVER_KEY).view_of(), wide(title).view_of(), 0x8000_0000, 0, 0, 1, 1, 0, 0, ScreenSys.module(0), 0)
     if window == 0 { .None } else { .Some(Overlay { window }) }
 }
 
@@ -373,8 +396,9 @@ pub fn Overlay.show(o: Overlay, area: Area, pixels: [u8]) -> bool needs { Screen
     let header = bitmap_header(area.w, area.h)
     let bitmap = ScreenSys.dib_section(screen, header.view_of(), 0, mut bits, 0, 0)
     let dc = ScreenSys.compatible_dc(screen)
-    let good = bitmap != 0 && ScreenSys.set_bits(dc, bitmap, 0, area.h.to_u32(), bytes.view_of(), header.view_of(), 0) == area.h
+    let good = bitmap != 0 && bits != 0
     if good {
+        let _ = ScreenSys.copy_memory(bits, bytes.view_of(), bytes.len())
         let old = ScreenSys.select(dc, bitmap)
         good = ScreenSys.update_layered(o.window, screen, [area.x, area.y], [area.w, area.h], dc, [0i32, 0], 0, [0u8, 0, 255, 1], 2) != 0
         let _ = ScreenSys.select(dc, old)
@@ -409,7 +433,7 @@ pub fn Overlay.close(move o: Overlay) needs { ScreenSys } {
 pub fn open_cover() -> Option<Overlay> needs { ScreenSys } {
     let all = desktop()
     // It is shown before it is layered: Windows does not hide a window that is layered already.
-    let window = ScreenSys.create_window(0x8 | 0x80 | 0x0800_0000, overlay_class().view_of(), wide("Traylit").view_of(), 0x9000_0000, all.x, all.y, all.w, all.h, 0, 0, ScreenSys.module(0), 0)
+    let window = ScreenSys.create_window(0x8 | 0x80 | 0x0800_0000, overlay_class("TraylitOverlay", COVER_KEY).view_of(), wide("Traylit").view_of(), 0x9000_0000, all.x, all.y, all.w, all.h, 0, 0, ScreenSys.module(0), 0)
     if window == 0 {
         return .None
     }
@@ -422,6 +446,113 @@ pub fn open_cover() -> Option<Overlay> needs { ScreenSys } {
     let _ = ScreenSys.show_window(window, 8)
     let _ = ScreenSys.place_window(window, -1, 0, 0, 0, 0, 0x13)
     .Some(Overlay { window })
+}
+
+/// A thin frame in the colour of the app, which clicks go through. Move it with `Overlay.surround`.
+pub fn open_frame() -> Option<Overlay> needs { ScreenSys } {
+    let window = ScreenSys.create_window(0x8 | 0x80 | 0x0800_0000 | 0x8_0020, overlay_class("TraylitFrame", FRAME_COLOR).view_of(), wide("Traylit").view_of(), 0x8000_0000, 0, 0, 1, 1, 0, 0, ScreenSys.module(0), 0)
+    if window == 0 {
+        return .None
+    }
+    let _ = ScreenSys.layered(window, 0, 255, 2)
+    .Some(Overlay { window })
+}
+
+/// Lays the frame around this area, outside of it.
+pub fn Overlay.surround(o: Overlay, area: Area) needs { ScreenSys } {
+    let (w, h) = (area.w + 4, area.h + 4)
+    let whole = ScreenSys.box_region(0, 0, w, h)
+    let hole = ScreenSys.box_region(2, 2, w - 2, h - 2)
+    let _ = ScreenSys.mix_regions(whole, whole, hole, 4)
+    let _ = ScreenSys.delete_object(hole)
+    let _ = ScreenSys.place_window(o.window, -1, area.x - 2, area.y - 2, w, h, 0x10)
+    // Windows owns the region from here on.
+    let _ = ScreenSys.window_region(o.window, whole, 1)
+    let _ = ScreenSys.show_window(o.window, 8)
+}
+
+@derive(Eq)
+pub struct Window {
+    pub handle: u64,
+    pub title: str,
+    /// What is seen of it, without its shadow.
+    pub area: Area,
+}
+
+/// The windows that are open on the desktop, the one on top first.
+pub fn windows() -> Vec<Window> needs { ScreenSys } {
+    let list: Vec<Window> = []
+    let window = ScreenSys.first_window(0)
+    // Windows can close while this goes from one to the next, so it does not go on for ever.
+    for _ in 0u64..5000 {
+        if window == 0 {
+            break
+        }
+        if ScreenSys.is_visible(window) != 0 && ScreenSys.is_iconic(window) == 0 && ScreenSys.window_long(window, -20) & 0x80 == 0 {
+            let cloaked: Vec<i32> = [0]
+            let edges: Vec<i32> = [0, 0, 0, 0]
+            let _ = ScreenSys.frame_part(window, 14, mut cloaked, 4)
+            let title = Vec.filled<u16>(512, 0)
+            let _ = ScreenSys.window_text(window, mut title, 512)
+            if cloaked[0] == 0 && title[0] != 0 && ScreenSys.frame_part(window, 9, mut edges, 16) == 0 && edges[2] > edges[0] && edges[3] > edges[1] {
+                list.push(Window { handle: window, title: narrow(title.view_of()), area: Area { x: edges[0], y: edges[1], w: edges[2] - edges[0], h: edges[3] - edges[1] } })
+            }
+        }
+        window = ScreenSys.next_window(window, 2)
+    }
+    list
+}
+
+pub fn is_window(handle: u64) -> bool needs { ScreenSys } {
+    ScreenSys.is_window(handle) != 0
+}
+
+/// Hands bytes to the clipboard, which is open.
+priv fn give(kind: u32, bytes: [u8]) -> bool needs { ScreenSys } {
+    let memory = ScreenSys.take_memory(2, bytes.len())
+    if memory == 0 {
+        return false
+    }
+    let at = ScreenSys.lock_memory(memory)
+    if at != 0 {
+        let _ = ScreenSys.copy_memory(at, bytes, bytes.len())
+        let _ = ScreenSys.unlock_memory(memory)
+        if ScreenSys.give_clipboard(kind, memory) != 0 {
+            return true
+        }
+    }
+    let _ = ScreenSys.free_memory(memory)
+    false
+}
+
+/// Puts a picture on the clipboard: as a PNG, and as the bitmap that every program takes.
+pub fn copy_picture(png: [u8], w: u32, h: u32, pixels: [u8]) -> bool needs { ScreenSys } {
+    if pixels.len() != w.to_u64() * h.to_u64() * 4 || ScreenSys.open_clipboard(0) == 0 {
+        return false
+    }
+    let _ = ScreenSys.empty_clipboard()
+    let bitmap = Vec.filled<u8>(40 + pixels.len(), 0)
+    // The header of a bitmap whose lines go from the bottom.
+    let header = [40u32, w, h, 1 | 32 << 16, 0, 0, 0, 0, 0, 0]
+    for i in 0u64..40 {
+        bitmap[i] = (header[i / 4] >> (i % 4 * 8).to_u32() & 255).to_u8()
+    }
+    let line = w.to_u64() * 4
+    for y in 0..h.to_u64() {
+        let (from, to) = (y * line, 40 + (h.to_u64() - 1 - y) * line)
+        let i: u64 = 0
+        while i < line {
+            bitmap[to + i] = pixels[from + i + 2]
+            bitmap[to + i + 1] = pixels[from + i + 1]
+            bitmap[to + i + 2] = pixels[from + i]
+            bitmap[to + i + 3] = 255
+            i += 4
+        }
+    }
+    let given = give(8, bitmap.view_of())
+    let better = give(ScreenSys.clipboard_kind(wide("PNG").view_of()), png)
+    let _ = ScreenSys.close_clipboard()
+    given || better
 }
 
 /// Handles what Windows has sent to the windows of this thread. The hotkeys of it that were pressed.

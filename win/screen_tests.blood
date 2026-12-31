@@ -99,3 +99,25 @@ test "the curves of a monitor can be read, or Windows says no" {
         assert vibrance(r"\\.\NOTHING").is_none()
     } }
 }
+
+test "windows are listed, framed, and a picture is copied" {
+    provide { ScreenSys, std.sys.Host } {
+        for one in windows() {
+            assert is_window(one.handle) && !one.title.is_empty() && one.area.w > 0
+        }
+        assert !is_window(1)
+        let opened = open_frame()
+        assert opened.is_some()
+        if move opened is .Some(o) {
+            o.surround(Area { x: 100, y: 100, w: 80, h: 60 })
+            for _ in 0..20 {
+                let _ = pump()
+                std.sys.Clock.sleep(std.time.millis(20))
+            }
+            let shot = grab(Area { x: 98, y: 98, w: 1, h: 1 }) ?? [0, 0, 0, 0]
+            o.close()
+            assert shot == [84, 214, 146, 255]
+        }
+        assert copy_picture([1, 2, 3], 1, 2, [9u8, 8, 7, 255, 1, 2, 3, 255]) && !copy_picture([], 2, 2, [])
+    }
+}

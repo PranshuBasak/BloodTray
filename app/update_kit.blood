@@ -42,6 +42,7 @@ priv fn follow_kit(mut s: State) -> Vec<Ask> {
         asks.push(.Kit(before[2..].clone(), traylit.kit.Order { key: "shut" }))
     }
     if now.len() > 2 {
+        asks.push(.Kit(now[2..].clone(), traylit.kit.Order { key: "results", value: results_folder(s) }))
         asks.push(.Kit(now[2..].clone(), traylit.kit.Order { key: "open", value: now[..2].clone() }))
     }
     asks

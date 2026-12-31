@@ -89,3 +89,95 @@ test "the rules of the sorter are kept" {
         std.sys.Fs.remove_tree(folder)?
     }
 }
+
+/// Runs a tool as the app does. Each order goes out after so many milliseconds; what came by then is
+/// what it told.
+priv fn live(id: str, places: Places, steps: Vec<(i64, str, str)>) -> Vec<News> needs { std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Process, std.sys.Random, std.tasks.Tasks, traylit.vision.VisionSys, traylit.win.NvidiaSys, traylit.win.ScreenSys, traylit.win.WinSys } {
+    let orders = std.sync.Channel.new<Order>(0)
+    let news = std.sync.Channel.new<(str, News)>(0)
+    let list: Vec<News> = []
+    scope {
+        let tool = fork { run_tool(id, places, orders, news) }
+        for (ms, key, value) in steps {
+            std.sys.Clock.sleep(std.time.millis(ms))
+            let _ = orders.try_send(Order { key: key.clone(), value: value.clone() })
+        }
+        std.sync.Channel.close(orders)
+        tool.join_ok()
+    }
+    while news.try_recv() is .Ok(one) {
+        list.push(one.1.clone())
+    }
+    std.sync.Channel.release(move orders)
+    std.sync.Channel.release(move news)
+    list
+}
+
+priv fn rows_in(news: Vec<News>) -> Vec<Row> {
+    let rows: Vec<Row> = []
+    for one in news {
+        if one is .Show(panel) {
+            rows.append_move(panel.rows.clone())
+        }
+    }
+    rows
+}
+
+test "the cover goes on and off" {
+    provide { std.Unsafe } { provide { std.sys.Host, std.tasks.PoolTasks, traylit.vision.VisionSys, traylit.win.WinSys, traylit.win.ScreenSys, traylit.win.NvidiaSys } {
+        let news = live("antiscreenshare", Places {}, [(0, "open", "en"), (100, "start", ""), (500, "stop", ""), (300, "open", "en")])
+        assert news.len() >= 3 && says(rows_in(news), "The cover is on") && !says(rows_in(news), "refused")
+        assert news[news.len() - 1] is .Show(last) && !last.busy
+        // F6 ends it as well.
+        let keyed = live("antiscreenshare", Places {}, [(0, "open", "en"), (0, "start", "")])
+        assert says(rows_in(keyed), "The cover is off")
+    } }
+}
+
+test "the whole screen is saved as a picture" {
+    provide { std.Unsafe } { provide { std.sys.Host, std.tasks.PoolTasks, traylit.vision.VisionSys, traylit.win.WinSys, traylit.win.ScreenSys, traylit.win.NvidiaSys } {
+        let folder = test_folder()?
+        let news = live("screenshot", Places { results: folder.clone() }, [(0, "open", "en"), (0, "screen", ""), (6000, "open", "en")])
+        assert news.contains(News.Window(false)) && news.contains(News.Window(true))
+        assert says(rows_in(news), "Screenshot saved")
+        let files = std.sys.Fs.list(join(folder, "Images"))?
+        assert files.len() == 1
+        std.sys.Fs.remove_tree(folder)?
+    } }
+}
+
+test "the clicker counts down, clicks and stops" {
+    provide { std.Unsafe } { provide { std.sys.Host, std.tasks.PoolTasks, traylit.vision.VisionSys, traylit.win.WinSys, traylit.win.ScreenSys, traylit.win.NvidiaSys } {
+        let news = live("clicker", Places {}, [(0, "open", "en"), (0, "button", "middle"), (0, "countdown", "1"), (0, "start", ""), (2500, "stop", ""), (200, "open", "en")])
+        assert says(rows_in(news), "Clicking starts in 1 s")
+        assert news[news.len() - 1] is .Show(last) && !last.busy
+    } }
+}
+
+test "the page of the colours shows the monitors" {
+    provide { std.Unsafe } { provide { std.sys.Host, std.tasks.PoolTasks, traylit.vision.VisionSys, traylit.win.WinSys, traylit.win.ScreenSys, traylit.win.NvidiaSys } {
+        let news = live("display", Places {}, [(0, "open", "en"), (0, "shadows", "20"), (0, "reset", ""), (0, "view", "profiles")])
+        assert says(rows_in(news), "Monitor 1")
+    } }
+}
+
+test "text on a picture is read" {
+    provide { std.sys.Host, traylit.vision.VisionSys, traylit.win.ScreenSys } {
+        let (w, h, plate) = notice_picture("Invoice 2047", 900) ?? (0, 0, [])
+        assert w > 0
+        let temp = std.sys.temp_dir()
+        let text = read_picture(image.Image { w: w.to_u32(), h: h.to_u32(), pixels: plate }, Places { programs: traylit.engine.Programs { temp } })?
+        assert text.contains("2047")
+    }
+}
+
+test "a text is translated" {
+    provide { std.sys.Host } {
+        if std.sys.Env.var("TRAYLIT_ONLINE").is_none() {
+            return
+        }
+        let places = Places { programs: traylit.engine.Programs { system_dir: join(std.sys.Env.var("SystemRoot") ?? r"C:\Windows", "System32") } }
+        let got = translated("good morning", "auto", "cs", places) ?? ("", "")
+        assert got.0.lower().contains("dobr") && got.1 == "en"
+    }
+}

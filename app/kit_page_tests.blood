@@ -35,7 +35,8 @@ test "a tool in a task of its own shows its rows, and hears what is done with th
         for (width, height) in [(980.0f32, 660.0f32), (476.0, 420.0)] {
             let rig = open_rig(state_in(true, true)?, width, height)
             open_page(mut rig, "netcheck")
-            assert kits_told(taken(mut rig)) == ["netcheck open en"]
+            let told = kits_told(taken(mut rig))
+            assert told.len() == 2 && told[0].starts_with("netcheck results ") && told[1] == "netcheck open en"
             assert shows(rig, "Loading…") && !shows(rig, "Coming in a later version")
             deliver(mut rig, .KitNews("netcheck", .Show(traylit.kit.Panel { rows: every_row() })))
             expect_clean(rig)
@@ -57,7 +58,7 @@ test "a tool in a task of its own shows its rows, and hears what is done with th
             assert kits_told(taken(mut rig)) == [r"netcheck where D:\new"]
             // Another language, and another page.
             deliver(mut rig, .ToggleLanguage)
-            assert kits_told(taken(mut rig)) == ["netcheck open cs"]
+            assert kits_told(taken(mut rig)).contains("netcheck open cs")
             deliver(mut rig, .Back)
             assert kits_told(taken(mut rig)) == ["netcheck shut "]
             deliver(mut rig, .Kit("go", ""))
