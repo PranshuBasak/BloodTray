@@ -1,6 +1,6 @@
 {
-  "note": "Setup and unpacked folder. BloodTray: 1.0.0, as 1.1.0 is not packed yet. QUANT: QUANT-Setup.msi and the unpacked zip of 1.27.0, with ffmpeg, Node.js and yt-dlp in it.",
+  "note": "Setup and unpacked folder. BloodTray: 1.1.0. QUANT: QUANT-Setup.msi and the unpacked zip of 1.27.0, with ffmpeg, Node.js and yt-dlp in it.",
   "version": "1.1.0",
-  "bloodtray": { "folderMb": 29, "downloadMb": 11.6 },
+  "bloodtray": { "folderMb": 29, "downloadMb": 11.5 },
   "quant": { "folderMb": 380, "downloadMb": 147.7 }
 }

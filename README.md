@@ -103,7 +103,7 @@ Of 48 measured jobs BloodTray is faster at **44**, 4 are even. A few of them:
 | Memory while hidden in the tray | **2 MB** | 88 MB |
 | Memory with the window open | 144 MB | **116 MB** |
 | The program | **7.9 MB** | 16.9 MB |
-| The download | **11.6 MB** | 147.7 MB |
+| The download | **11.5 MB** | 147.7 MB |
 
 Hidden, BloodTray hands its memory back to Windows until you open it again. QUANT needs less while its window is open, and its download already has ffmpeg, Node.js and yt-dlp in it. Measured on 2027-01-01 with BloodTray 1.1.0, on a 12th Gen Intel Core i7-1255U.
 

@@ -26,7 +26,7 @@ BloodTray runs on Windows 10 and 11, on x64 processors with AVX2. That is nearly
    the one on the website:
 
    ```powershell
-   Get-FileHash .\BloodTray-1.0.0-setup.exe
+   Get-FileHash .\BloodTray-1.1.0-setup.exe
    ```
 
 There is also a zip. Unpack it anywhere and start `BloodTray.exe`. Keep the folders `assets` and `models` beside it.

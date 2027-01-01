@@ -22,7 +22,6 @@ You can also [drag the two over each other](https://bloodtray.pranshubasak.site/
   little it takes from other programs while it waits, not how little it would need to work.
 - **The download can't be compared directly.** QUANT's has ffmpeg, Node.js and yt-dlp in it. With BloodTray you install
   ffmpeg yourself, and it fetches the other two when a tool needs them.
-- The sizes of folder and download are those of BloodTray 1.0.0, as {{version}} isn't packed yet.
 
 ## The tools
 
@@ -82,4 +81,4 @@ ffmpeg is the same program in both. The internet is as fast as it is. A minute o
   pictures.
 - **Not measured:** downloads, recording, live sound and the phone tools. Their speed is that of the network, the graphics chip or
   real time.
-- **BloodTray {{version}} isn't released yet.** The released 1.0.0 doesn't have these improvements.
+- **The numbers are those of BloodTray {{version}}.** The one before it, 1.0.0, doesn't have these improvements.

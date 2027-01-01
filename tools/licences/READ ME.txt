@@ -1,4 +1,4 @@
-BloodTray 1.0.0, for Windows 10 and 11 (64-bit)
+BloodTray {version}, for Windows 10 and 11 (64-bit)
 
 Start BloodTray.exe. It opens its window and puts an icon beside the clock.
 Keep the folders "assets", "models" and "tools" beside it.

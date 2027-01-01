@@ -25,14 +25,13 @@ You can also [drag the two over each other](https://bloodtray.pranshubasak.site/
 | Processor, hidden | **0.04 % of a core** | 0.16 % of a core |
 | The program | **7.9 MB** | 16.9 MB |
 | Its folder | **29 MB** | 380 MB |
-| The download | **11.6 MB** | 147.7 MB |
+| The download | **11.5 MB** | 147.7 MB |
 
 - **Memory with the window open is QUANT's win.** Blood's window library is young and generous.
 - **Hidden, BloodTray gives its memory back to Windows.** Opening the window brings it back. So the small number says how
   little it takes from other programs while it waits, not how little it would need to work.
 - **The download can't be compared directly.** QUANT's has ffmpeg, Node.js and yt-dlp in it. With BloodTray you install
   ffmpeg yourself, and it fetches the other two when a tool needs them.
-- The sizes of folder and download are those of BloodTray 1.0.0, as 1.1.0 isn't packed yet.
 
 ## The tools
 
@@ -141,4 +140,4 @@ ffmpeg is the same program in both. The internet is as fast as it is. A minute o
   pictures.
 - **Not measured:** downloads, recording, live sound and the phone tools. Their speed is that of the network, the graphics chip or
   real time.
-- **BloodTray 1.1.0 isn't released yet.** The released 1.0.0 doesn't have these improvements.
+- **The numbers are those of BloodTray 1.1.0.** The one before it, 1.0.0, doesn't have these improvements.

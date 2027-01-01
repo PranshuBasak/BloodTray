@@ -38,7 +38,8 @@ Copy-Item (Join-Path $runtime 'LICENSE') (Join-Path $folder 'licences\ONNX-Runti
 Copy-Item (Join-Path $runtime 'ThirdPartyNotices.txt') (Join-Path $folder 'licences\ONNX-Runtime-third-party.txt')
 
 $allowed = '^(BloodTray\.exe|LICENSE\.txt|READ ME\.txt|assets\\[\w.-]+|models\\u2netp\.onnx|tools\\onnxruntime\.dll|licences\\[\w.-]+)$'
-Copy-Item (Join-Path $root 'tools\licences\READ ME.txt') $folder
+$readMe = [IO.File]::ReadAllText((Join-Path $root 'tools\licences\READ ME.txt'))
+[IO.File]::WriteAllText((Join-Path $folder 'READ ME.txt'), $readMe.Replace('{version}', $Version))
 Remove-Item (Join-Path $folder 'licences\READ ME.txt')
 $files = Get-ChildItem $folder -Recurse -File | ForEach-Object { $_.FullName.Substring($folder.Length + 1) }
 $strange = $files | Where-Object { $_ -notmatch $allowed }
