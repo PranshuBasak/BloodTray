@@ -6,7 +6,7 @@ import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { basename, join } from "node:path";
+import { basename, join, relative } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 /** @typedef {{ version: string, name: string, url: string, bytes: number, sha256: string, notes: string }} Offer */
@@ -45,10 +45,15 @@ export const releaseOf = (setup, zip) => {
   return { version: setup.version, ...file(setup), zip: file(zip), page: `https://github.com/PranshuBasak/BloodTray/releases/tag/v${setup.version}` };
 };
 
+const site = fileURLToPath(new URL("..", import.meta.url));
+
+/** For the command line of Supabase, which takes the `C:` of a whole path for a protocol. @param {string} path */
+const local = (path) => relative(site, path).replaceAll("\\", "/");
+
 /** @param {string[]} args */
 function supabase(...args) {
   const cli = new URL("../node_modules/supabase/dist/supabase.js", import.meta.url);
-  return execFileSync(process.execPath, [cli.pathname.replace(/^\/(\w:)/, "$1"), ...args, "--remote", "--experimental", "--yes"], { stdio: "inherit", cwd: new URL("..", import.meta.url) });
+  return execFileSync(process.execPath, [cli.pathname.replace(/^\/(\w:)/, "$1"), ...args, "--remote", "--experimental", "--yes"], { stdio: "inherit", cwd: site });
 }
 
 /** @param {string} path @param {string} version @param {string} notes @returns {{ offer: Offer, path: string, at: string }} */
@@ -58,6 +63,12 @@ function describe(path, version, notes) {
   const name = basename(path);
   const at = storagePath({ version, name });
   return { path, at, offer: { version, name, url: `${PROJECT}/storage/v1/object/public/${at}`, bytes: content.length, sha256: createHash("sha256").update(content).digest("hex"), notes } };
+}
+
+/** The SHA-256 of what is at an address, or "" if there is nothing. @param {string} url */
+async function sumOf(url) {
+  const answer = await fetch(url);
+  return answer.ok ? createHash("sha256").update(Buffer.from(await answer.arrayBuffer())).digest("hex") : "";
 }
 
 async function main() {
@@ -72,15 +83,18 @@ async function main() {
   const temp = mkdtempSync(join(tmpdir(), "bloodtray-publish-"));
   try {
     for (const { offer, path, at } of [setup, zip]) {
-      supabase("storage", "cp", path, `ss:///${at}`, "--content-type", at.endsWith(".zip") ? "application/zip" : "application/octet-stream", "--cache-control", forever);
+      // A second run goes on where the first one stopped.
+      if ((await sumOf(offer.url)) === offer.sha256) continue;
+      supabase("storage", "cp", local(path), `ss:///${at}`, "--content-type", at.endsWith(".zip") ? "application/zip" : "application/octet-stream", "--cache-control", forever);
       // Nobody is sent to the file before it is known to be whole.
-      const there = Buffer.from(await (await fetch(offer.url)).arrayBuffer());
-      if (createHash("sha256").update(there).digest("hex") !== offer.sha256) throw new Error(`${offer.name} did not arrive as it was sent. Nothing points at it yet.`);
+      if ((await sumOf(offer.url)) !== offer.sha256) throw new Error(`${offer.name} did not arrive as it was sent. Nothing points at it yet.`);
     }
     writeFileSync(join(temp, "release.sql"), sql);
     supabase("db", "query", "--file", join(temp, "release.sql"));
     writeFileSync(join(temp, "latest.json"), JSON.stringify(feedOf(setup.offer, new Date().toISOString()), null, 2));
-    supabase("storage", "cp", join(temp, "latest.json"), "ss:///releases/latest.json", "--content-type", "application/json", "--cache-control", aMinute);
+    // Supabase doesn't write over a file.
+    if (await sumOf(`${PROJECT}/storage/v1/object/public/releases/latest.json`)) supabase("storage", "rm", "ss:///releases/latest.json");
+    supabase("storage", "cp", local(join(temp, "latest.json")), "ss:///releases/latest.json", "--content-type", "application/json", "--cache-control", aMinute);
   } finally {
     rmSync(temp, { recursive: true, force: true });
   }
