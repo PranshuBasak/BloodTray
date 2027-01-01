@@ -48,11 +48,41 @@ pub fn search_id() -> ui.Id {
     ui.key("shell").child("frame").child("main").child("header").child("search")
 }
 
+/// How many icons are beside each other on the sheet, and below each other.
+priv const SHEET_ACROSS: u32 = 14
+
+/// The key of the sheet in `State.icons`.
+priv const SHEET: str = "sheet"
+
+/// The mark of an icon that is on the sheet. The rest of its number is its place there.
+priv const ON_SHEET: u32 = 0x4000_0000
+
+/// Draws `image`, one of `icons`. Those on the sheet share one picture on the graphics chip, where each picture
+/// of its own would take 64 KB several times over: the sheet is drawn so large that the icon just fills its
+/// place, and what is beside it is cut off.
+priv fn put_icon(mut v: ui.View<Msg>, icons: Map<str, ui.ImageId>, key: str, size: f32, image: ui.ImageId) {
+    if image.raw & ON_SHEET == 0 {
+        v.image(key, ui.Size { w: size, h: size }, image)
+        return
+    }
+    let cell = image.raw & (ON_SHEET - 1)
+    let last = (SHEET_ACROSS - 1).to_f32()
+    let place = v.style(ui.Style {
+        scale: SHEET_ACROSS.to_f32(),
+        anchor_x: (cell % SHEET_ACROSS).to_f32() / last,
+        anchor_y: (cell / SHEET_ACROSS).to_f32() / last,
+    })
+    let cut = v.style(ui.Style { clip_children: true })
+    v.stack(key, ui.Box { w: .Fixed(size), h: .Fixed(size), style: cut }) { mut v =>
+        v.image_styled("sheet", ui.Size { w: size, h: size }, icons.lookup(SHEET) ?? ui.ImageId.none(), place)
+    }
+}
+
 /// The icon `name`, or an empty place of its size while there is no bitmap for it.
 priv fn draw_icon(mut v: ui.View<Msg>, icons: Map<str, ui.ImageId>, name: str, size: f32) {
     v.stack("icon", ui.Box { w: .Fixed(size), h: .Fixed(size) }) { mut v =>
         if icons.lookup(name) is .Some(image) {
-            v.image("image", ui.Size { w: size, h: size }, image)
+            put_icon(mut v, icons, "image", size, image)
         }
     }
 }
@@ -152,7 +182,7 @@ priv fn header_button(s: State, mut v: ui.View<Msg>, b: HeaderButton, compact: b
         v.row("face", ui.Box { h: .Fill, align: .Center, justify: .Center, gap: 6.0 }) { mut v =>
             v.decorative()
             if s.icons.lookup(b.icon) is .Some(image) {
-                v.image("icon", ui.Size { w: b.size, h: b.size }, image)
+                put_icon(mut v, s.icons, "icon", b.size, image)
             } else if b.words.is_empty() {
                 v.text("glyph", b.glyph, symbol)
             }

@@ -1,0 +1,95 @@
+export const meta = { title: "Recording and clipping", description: "Sixty pictures a second without a stutter: the graphics chip, two clocks, and the last minute kept in memory.", module: 11, hours: 3, order: 11 };
+
+<Step title="How much is that?">
+A screen of 1920 by 1080 dots, four bytes each, 60 times a second: **500 MB every second**. No disk of a normal PC takes that for long, and copying it around would keep a processor busy.
+
+Two things make it possible. The pictures never leave the graphics chip, and there they are squeezed to about a hundredth.
+
+<Check
+  type="input"
+  q="How many bytes has one picture of 1920 × 1080 with four bytes a dot? (In millions, rounded.)"
+  answer={["8", "8.3", "8 million", "8.3 million"]}
+  placeholder="million bytes"
+  explain="1920 × 1080 × 4 = 8.3 million."
+/>
+</Step>
+
+<Step title="From the screen to the file">
+```text
+Windows puts a picture together     on the graphics chip
+the chip copies it for us           on the graphics chip
+its video encoder packs it          on the graphics chip
+a few kilobytes come out            in our memory
+they are written into an MP4        on the disk
+```
+
+Windows' *Desktop Duplication* gives us each new picture of a monitor, and *Graphics Capture* that of a single window. The encoder is a separate part of the chip, made for just this. The game on the same chip hardly notices.
+
+Which encoder there is depends on the PC. BloodTray tries NVIDIA's first, then the one of the graphics card, then Windows' own, then ffmpeg ([encoders.cpp](gh:record/native/encoders.cpp), taken over from QUANT with its notice).
+</Step>
+
+<Step title="Two clocks">
+The picture has its clock, and the sound card has another. "48,000 samples a second" may really be 48,014. After an hour, sound and lips would be a second apart.
+
+So neither is trusted. Windows writes on every picture and on every block of sound *when* it was made, both by the same clock. BloodTray puts them into the file by these times. If the sound drifts, now and then a single sample is left out or doubled, which nobody can hear ([timeline.h](gh:record/native/timeline.h)).
+
+Measured over ten minutes: the sound came 30 ms after the picture on average, and it stayed that way.
+
+<Check
+  q="Why not simply write the samples one after the other?"
+  options={["They would be too large", "The sound card's clock isn't exact, and the error adds up", "MP4 forbids it"]}
+  answer={1}
+  explain="A tiny error each second becomes audible after some minutes."
+/>
+</Step>
+
+<Step title="The last minute, always">
+**Clipping** saves what happened *before* you pressed the key. That needs memory, not magic: everything is encoded all the time, and the packed pictures wait in a ring.
+
+<ClipRing />
+
+An encoded picture usually only says what has changed since the one before. Such a chain has to begin with a **key frame**, a complete picture. So the ring lets go of whole groups only, and a clip may begin a moment earlier than you asked, never later ([ring.blood](gh:record/ring.blood)).
+
+Saving needs no encoding: the packed pictures are written into a file. A minute is saved in a moment.
+
+<Check
+  q="Why can't a clip start at any picture?"
+  options={["Players forbid it", "Most pictures only hold the change since the one before", "The key has to be pressed first"]}
+  answer={1}
+  explain="Without the key frame there would be nothing to change."
+/>
+</Step>
+
+<Step title="A machine with a plan for bad days">
+Recording is simple as long as nothing happens. But monitors go to sleep, headphones are unplugged, disks fill up, drivers crash.
+
+[session_turn.blood](gh:record/session_turn.blood) is one function that is called for every picture. Each time it looks at what is wanted and what there is, and does the next step. If the picture source is gone it closes the file properly, waits a little, tries again, and goes on in a second file.
+
+All of that is Blood, and the real Windows is behind the service `Studio`. The tests play each of these bad days in thousandths of a second.
+
+<Check
+  q="The headphones are unplugged while recording. What happens?"
+  options={["The recording ends", "The picture goes on, with silence and one message, and the new device is taken", "The app restarts"]}
+  answer={1}
+  explain="And it is tried again every two seconds."
+/>
+</Step>
+
+<Step title="What has not been tried">
+Being honest is part of engineering. This area was built and tested with a window and a tone of the test's own. When it was finished, no real monitor and no real microphone had been recorded with it, and there was no NVIDIA card to try.
+
+The report says so, in a section of its own: [2026-12-29-area-record.md](gh:docs/superpowers/plans/2026-12-29-area-record.md). Each area has such a list. It is worth more than a sentence like "fully tested", because it tells you where to look first.
+
+<Task id="untried" title="Read one">
+Open the report of any area and find "Not tried". Which of the points could you try on your PC in five minutes?
+</Task>
+</Step>
+
+<Step title="Quiz">
+<Quiz questions={[
+  { q: "Where are the pictures encoded, if the PC allows it?", options: ["On the processor", "On the graphics chip", "In the cloud"], answer: 1, explain: "They don't even have to leave it." },
+  { q: "What keeps picture and sound together?", options: ["Equal numbers of both", "The time that Windows writes on each", "Starting them at once"], answer: 1, explain: "Both times come from the same clock." },
+  { q: "What lies in the ring?", options: ["Raw pictures", "Encoded pictures", "Files"], answer: 1, explain: "Raw ones would fill 30 GB in a minute." },
+  { q: "Is clipping on when you install BloodTray?", options: ["Yes", "No, you switch it on"], answer: 1, explain: "A program should not record your screen before you ask it to." }
+]} />
+</Step>

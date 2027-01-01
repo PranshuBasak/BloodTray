@@ -1,0 +1,44 @@
+{
+  "bloodtray": {
+    "openMs": 142,
+    "openAll": [
+      159,
+      143,
+      142,
+      142,
+      141,
+      142,
+      142
+    ],
+    "workingSetMb": 144,
+    "privateMb": 191,
+    "threads": 34,
+    "handles": 359,
+    "idleOpenPercent": 0.16,
+    "programMb": 7.9,
+    "hiddenWorkingSetMb": 2,
+    "hiddenPrivateMb": 191,
+    "idleHiddenPercent": 0.04
+  },
+  "quant": {
+    "openMs": 151,
+    "openAll": [
+      158,
+      157,
+      142,
+      151,
+      141,
+      137,
+      174
+    ],
+    "workingSetMb": 116,
+    "privateMb": 70,
+    "threads": 14,
+    "handles": 393,
+    "idleOpenPercent": 0.12,
+    "programMb": 16.9,
+    "hiddenWorkingSetMb": 88,
+    "hiddenPrivateMb": 43,
+    "idleHiddenPercent": 0.16
+  }
+}

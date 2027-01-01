@@ -40,7 +40,7 @@ pub struct Batch {
 
 /// Does `job` with its file and with each one in `more`. A file that fails does not keep the others
 /// from their results. A cancel ends it all. `told` hears how many per cent of a download are done.
-pub fn process_all(job: Job, output: str, programs: Programs, cancel: std.sync.Shared<std.sync.Atomic<u64>>, told: u64 -> ()) -> Batch needs { std.sys.Fs, std.sys.Process, bloodtray.vision.VisionSys } {
+pub fn process_all(job: Job, output: str, programs: Programs, cancel: std.sync.Shared<std.sync.Atomic<u64>>, told: u64 -> ()) -> Batch needs { std.sys.Fs, std.sys.Process, bloodtray.vision.VisionSys, std.tasks.Tasks } {
     let batch = Batch { made: [], failed: [] }
     let sources: Vec<str> = [job.source.clone()]
     sources.append_move(job.more.clone())
@@ -64,12 +64,12 @@ pub fn process_all(job: Job, output: str, programs: Programs, cancel: std.sync.S
 /// Does `job` with its one file and publishes the results under the folder `output`, in the
 /// subfolders for their kinds, and returns where they went. Setting `cancel` stops the job; once
 /// the results are published they stand.
-pub fn process(job: Job, output: str, programs: Programs, cancel: std.sync.Shared<std.sync.Atomic<u64>>) -> Vec<str> needs { std.sys.Fs, std.sys.Process, bloodtray.vision.VisionSys } fails { Error } {
+pub fn process(job: Job, output: str, programs: Programs, cancel: std.sync.Shared<std.sync.Atomic<u64>>) -> Vec<str> needs { std.sys.Fs, std.sys.Process, bloodtray.vision.VisionSys, std.tasks.Tasks } fails { Error } {
     process_told(job, output, programs, cancel, { _ => () })?
 }
 
 /// `process`, which also tells `told` how many per cent of a download are done.
-priv fn process_told(job: Job, output: str, programs: Programs, cancel: std.sync.Shared<std.sync.Atomic<u64>>, told: u64 -> ()) -> Vec<str> needs { std.sys.Fs, std.sys.Process, bloodtray.vision.VisionSys } fails { Error } {
+priv fn process_told(job: Job, output: str, programs: Programs, cancel: std.sync.Shared<std.sync.Atomic<u64>>, told: u64 -> ()) -> Vec<str> needs { std.sys.Fs, std.sys.Process, bloodtray.vision.VisionSys, std.tasks.Tasks } fails { Error } {
     try {
         process_in_work_folder(job, output, programs, cancel, told)?
     } catch {
@@ -80,7 +80,7 @@ priv fn process_told(job: Job, output: str, programs: Programs, cancel: std.sync
 
 /// ffmpeg writes into a folder of the job's own inside `output`, so that nothing unfinished has a
 /// result's name. The folder goes when this returns, however it returns.
-priv fn process_in_work_folder(job: Job, output: str, programs: Programs, cancel: std.sync.Shared<std.sync.Atomic<u64>>, told: u64 -> ()) -> Vec<str> needs { std.sys.Fs, std.sys.Process, bloodtray.vision.VisionSys } fails { std.sys.IoError, Error } {
+priv fn process_in_work_folder(job: Job, output: str, programs: Programs, cancel: std.sync.Shared<std.sync.Atomic<u64>>, told: u64 -> ()) -> Vec<str> needs { std.sys.Fs, std.sys.Process, bloodtray.vision.VisionSys, std.tasks.Tasks } fails { std.sys.IoError, Error } {
     check_cancel(cancel)?
     if job.kind == "export" {
         // The one that puts the files themselves into the folder, as they are.
@@ -125,7 +125,7 @@ priv fn process_in_work_folder(job: Job, output: str, programs: Programs, cancel
 }
 
 /// Makes the results of `job` in the folder `work`, and returns where they are.
-priv fn make_results(job: Job, work: str, programs: Programs, cancel: std.sync.Shared<std.sync.Atomic<u64>>, told: u64 -> ()) -> Vec<str> needs { std.sys.Fs, std.sys.Process, bloodtray.vision.VisionSys } fails { std.sys.IoError, Error } {
+priv fn make_results(job: Job, work: str, programs: Programs, cancel: std.sync.Shared<std.sync.Atomic<u64>>, told: u64 -> ()) -> Vec<str> needs { std.sys.Fs, std.sys.Process, bloodtray.vision.VisionSys, std.tasks.Tasks } fails { std.sys.IoError, Error } {
     if job.kind == "qr" {
         return [make_code(job, work)?]
     }

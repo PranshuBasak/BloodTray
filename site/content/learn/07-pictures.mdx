@@ -1,0 +1,164 @@
+export const meta = { title: "The picture tools", description: "From the file to pixels and back: decoding, a blur that is cheap, and a PNG that all processors write together.", module: 7, hours: 4, order: 7 };
+
+<Step title="Read, change, save">
+All picture tools do the same three things:
+
+```text
+file  ->  read  ->  pixels  ->  apply  ->  pixels  ->  save  ->  file
+```
+
+- [read.blood](gh:pictures/read.blood) decodes PNG, JPEG, WebP, BMP and GIF, and turns the photo the way the camera was held.
+- [filters.blood](gh:pictures/filters.blood) has `apply`, one `match` with a branch for each tool.
+- [save.blood](gh:pictures/save.blood) writes PNG, JPEG or WebP.
+
+In between, a picture is as simple as can be: a width, a height, and four bytes for each pixel, red, green, blue and how opaque it is.
+
+<Check
+  type="input"
+  q="How many bytes does a picture of 100 by 50 pixels have in memory?"
+  answer={["20000", "20,000", "20 000"]}
+  placeholder="bytes"
+  explain="100 × 50 × 4."
+/>
+</Step>
+
+<Step title="Where did the time go?">
+Before making something faster, measure. This is a photo of 12 megapixels, turned by 90 degrees in version 1.0:
+
+| Step | Time |
+|---|---|
+| Read the file | 1 ms |
+| Decode the JPEG | 35 ms |
+| Turn it | 54 ms |
+| **Write the PNG** | **251 ms** |
+
+Turning is what the tool is for, and it is a small part. Three quarters went into packing the result. A faster rotation would have been wasted work.
+
+<Check
+  q="If turning took no time at all, how much faster would the tool be?"
+  options={["About a sixth", "Half", "Ten times"]}
+  answer={0}
+  explain="54 of about 340 ms. Look for the largest part first."
+/>
+</Step>
+
+<Step title="How a PNG is packed">
+1. **Filter.** For each row, write down differences instead of colours. In a blue sky the difference to the pixel on the left is nearly always 0.
+2. **Find repeats.** "The same 60 bytes as 3 bytes ago" is shorter than the bytes.
+3. **Give frequent values short codes** (Huffman). A 0 may take one bit, a rare value twelve.
+
+Steps 2 and 3 are called deflate, the same as in ZIP files. They go from start to end, each byte after the other. That is what makes them hard to share among processors.
+</Step>
+
+<Step title="Strips">
+The way out: cut the picture into strips of rows and let each thread pack one.
+
+<Strips />
+
+Three details make one proper PNG of the pieces ([png.blood](gh:pictures/png.blood)):
+
+- A strip has to end on a whole byte. An empty block at its end pads it, which costs five bytes.
+- A PNG may have its data in many chunks. Each strip becomes one, with its own checksum.
+- A second checksum covers *all* rows. It can be computed from those of the strips with a little arithmetic, without reading the rows again.
+
+Any program can open the result. The tests let a decoder that isn't ours read every kind of picture back and compare each pixel.
+
+<Check
+  q="Why can't a strip refer to repeats in the strip before?"
+  options={["PNG forbids it", "That one may not be packed yet, as they run at the same time", "It would be too long"]}
+  answer={1}
+  explain="So a few repeats are missed at the edges. With large strips that hardly matters."
+/>
+</Step>
+
+<Step title="A fair price">
+The new writer is about four times as fast. The file of the test photo grew from 16.5 to 18.9 MB. That is not free, and you should know why.
+
+The old writer looked harder for repeats. In the grain of a photo there are hardly any, so the new one looks at fewer places the longer it finds nothing. QUANT makes the same choice: its file has 18.7 MB.
+
+For plain pictures nothing is lost. An area of one colour, 4000 by 3000 pixels, takes under 60 KB.
+
+<Callout kind="decision" title="Speed or size">
+[Why speed won here](/learn/decisions#png-fast-rather-than-small).
+</Callout>
+</Step>
+
+<Step title="A blur, and why it is cheap">
+A Gauss blur makes every pixel a mixture of its neighbours, the near ones counting more. With a reach of 15 pixels that is a square of 31 by 31, 961 neighbours for each of 12 million pixels.
+
+But this mixture can be split: first blur every row sideways, then blur the result downwards. It gives exactly the same picture, with 31 + 31 = 62 neighbours instead of 961.
+
+<TwoPasses />
+
+[blur.blood](gh:pictures/blur.blood) goes on from there:
+
+- The colours lie apart, all reds side by side, so that eight of them fill a register.
+- Left and right neighbour have the same weight, so they are added first and multiplied once.
+- Each thread takes a band of rows and needs only a small ring of rows in memory, not a second picture.
+
+Together: from 1,190 to about 190 ms.
+
+<Check
+  type="input"
+  q="With a reach of 2 pixels, how many neighbours does the split blur look at for each pixel, the pixel itself counted each time?"
+  answer={["10"]}
+  placeholder="a number"
+  explain="5 in the row and 5 in the column, instead of 25."
+/>
+</Step>
+
+<Step title="See-through pixels">
+What colour has a pixel that can't be seen? It has one: many programs leave white or black there. If a blur mixes it in, a dark edge appears around every cut-out.
+
+So the blur works on *colour times opacity* and divides at the end. What can't be seen then counts for nothing. A picture without anything see-through skips that, as it is the usual case.
+
+The first lines of a tool are easy. This kind of thing is where the time goes, and it is why there is a test called "blur takes no colour from what cannot be seen".
+</Step>
+
+<Step title="Turning, and the cache">
+Turning by 90 degrees only copies pixels. Why did it take 54 ms?
+
+The processor keeps the memory it used last in a small, fast **cache**, in pieces of 64 bytes: 16 pixels of a row. If you read a photo row by row, 15 of 16 pixels are already there. If you read it column by column, every single one is 16 KB further on, and the processor waits each time.
+
+A quarter turn reads rows and writes columns, so one of the two is always bad. The answer is to work in small squares. Within a square, rows and columns both fit into the cache ([read.blood](gh:pictures/read.blood), `turn_rows`). With threads it now takes 16 ms.
+
+<Predict
+  q="How large should the squares be?"
+  options={["As small as possible", "As large as possible", "In between"]}
+  answer={2}
+  explain="Tiny squares leave a piece of memory after one pixel and come back for the next. Huge ones need more pieces than the cache holds."
+>
+
+<CacheWalk />
+
+</Predict>
+
+<Check
+  q="Why is going down a column slower than going along a row?"
+  options={["Columns are longer", "Each step lands in memory that isn't in the cache", "The pixels are larger"]}
+  answer={1}
+  explain="Memory comes in pieces of 64 bytes, and those lie along the row."
+/>
+</Step>
+
+<Step title="Remove background">
+This tool has a small neural network, U-2-Net, in a file of 4.5 MB beside the program.
+
+1. The photo is made small: 320 by 320.
+2. The network answers with a number for each of these places: does it belong to the subject?
+3. That map is made as large as the photo, and becomes its opacity.
+
+The network runs on your PC, with the ONNX Runtime that Windows has. No photo is sent anywhere. Blood prepares the numbers and reads the answer, C++ only calls the runtime ([cutout.blood](gh:engine/cutout.blood)).
+
+The edge is soft because the map is small. That is also its weakness: single hairs are finer than one of its 320 places.
+</Step>
+
+<Step title="Quiz">
+<Quiz questions={[
+  { q: "Which part of turning a photo took the longest in version 1.0?", options: ["Decoding", "Turning", "Writing the PNG"], answer: 2, explain: "Three quarters of the time." },
+  { q: "What makes a blur in two passes possible?", options: ["Two threads", "The mixture can be split into rows and columns", "A smaller picture"], answer: 1, explain: "The result is exactly the same." },
+  { q: "What do the PNG tests prove?", options: ["That our decoder reads our files", "That another decoder gets every pixel back", "That files are small"], answer: 1, explain: "Two wrong halves that fit together would prove nothing." },
+  { q: "Order the steps of writing a PNG.", type: "order", items: ["Filter the rows", "Find repeats", "Give frequent values short codes", "Put the strips into chunks"], explain: "The first three happen in every strip at the same time." },
+  { q: "Which of these help the cache?", type: "multi", options: ["Working in small squares", "Reading along the rows", "Using more colours"], answer: [0, 1], explain: "Both use the whole piece of memory that was loaded anyway." }
+]} />
+</Step>

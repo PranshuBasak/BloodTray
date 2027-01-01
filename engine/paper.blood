@@ -20,7 +20,7 @@ pub fn paper_actions(sources: Vec<str>) -> Vec<str> {
 }
 
 /// Does what the option of `job` says with its file, and returns the results in the folder `work`.
-priv fn make_paper(job: Job, work: str, programs: Programs, cancel: std.sync.Shared<std.sync.Atomic<u64>>) -> Vec<str> needs { std.sys.Fs, std.sys.Process, bloodtray.vision.VisionSys } fails { std.sys.IoError, Error } {
+priv fn make_paper(job: Job, work: str, programs: Programs, cancel: std.sync.Shared<std.sync.Atomic<u64>>) -> Vec<str> needs { std.sys.Fs, std.sys.Process, bloodtray.vision.VisionSys, std.tasks.Tasks } fails { std.sys.IoError, Error } {
     let extension = extension_of(job.source)
     let stem = result_stem(job.source)
     if !actions_for(extension).contains(job.option) {

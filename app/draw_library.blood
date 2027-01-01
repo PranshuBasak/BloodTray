@@ -122,7 +122,7 @@ priv fn icon_button(s: State, mut v: ui.View<Msg>, icon: str, name: str, side: f
         v.row("face", ui.Box { h: .Fill, align: .Center, justify: .Center }) { mut v =>
             v.decorative()
             if s.icons.lookup(icon) is .Some(image) {
-                v.image("icon", ui.Size { w: 17.0, h: 17.0 }, image)
+                put_icon(mut v, s.icons, "icon", 17.0, image)
             }
         }
     }

@@ -250,7 +250,7 @@ priv fn copy_bytes(from: str, to: str, cancel: std.sync.Shared<std.sync.Atomic<u
 }
 
 /// A picture of the file `entry`, at most 480 × 270. None if it shows nothing, as most sounds do.
-pub fn small_picture(entry: Entry, folder: str, programs: Programs, cancel: std.sync.Shared<std.sync.Atomic<u64>>) -> Option<image.Image> needs { std.sys.Fs, std.sys.Process } {
+pub fn small_picture(entry: Entry, folder: str, programs: Programs, cancel: std.sync.Shared<std.sync.Atomic<u64>>) -> Option<image.Image> needs { std.sys.Fs, std.sys.Process, std.tasks.Tasks } {
     if entry.kind == .Document {
         return .None
     }
@@ -303,7 +303,7 @@ priv fn thumb_name(entry: Entry) -> str {
 }
 
 /// The picture at `path`, no larger than a small one is, if it can be read.
-priv fn read_small(path: str) -> Option<image.Image> needs { std.sys.Fs } {
+priv fn read_small(path: str) -> Option<image.Image> needs { std.sys.Fs, std.tasks.Tasks } {
     let .Some(bytes) = (try std.sys.Fs.read(path)).ok() else { return .None }
     let .Some(img) = (try bloodtray.pictures.read(bytes.view_of(), bloodtray.pictures.MAX_PIXELS)).ok() else { return .None }
     let part = std.f64.min(THUMB_W.to_f64() / img.w.to_f64(), THUMB_H.to_f64() / img.h.to_f64())

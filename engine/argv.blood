@@ -1,8 +1,9 @@
 namespace bloodtray.engine
 
-/// How many threads x264 gets. QUANT gives it 4; 8 are about a sixth faster on 12 processors, and
-/// still leave some of them to the rest of the PC.
-priv const THREADS: str = "8"
+/// How many threads ffmpeg's encoders get: 0 is as many as suit the PC. On 12 processors that is a fifth
+/// faster than 8 threads, and a third faster than the 4 that QUANT gives them. Windows still puts the
+/// window in front first.
+priv const THREADS: str = "0"
 
 /// One run of one tool: the tool's id, the file it reads, or the text for a QR code, and its chosen
 /// option.
@@ -62,7 +63,12 @@ pub fn output_name(kind: str, option: str, stem: str, en: bool) -> str fails { E
 /// Only fixed text, checked options and the two paths go into them.
 pub fn ffmpeg_args(job: Job, out: str) -> Vec<str> fails { Error } {
     let args: Vec<str> = ["-hide_banner", "-nostdin", "-v", "error", "-n", "-protocol_whitelist", "file,pipe"]
-    // These two say how to read the input, so they come before it.
+    // These say how to read the input, so they come before it.
+    if job.kind == "gif" {
+        // Else all of the video would be read, only to be left out.
+        check_listed(job.option, ["3", "5", "10"])?
+        args.append_move(["-t", job.option.clone()])
+    }
     if job.kind == "frame" {
         args.append_move(["-ss", frame_time(job.option)?])
     }

@@ -26,7 +26,7 @@ priv fn expect_mega(format: str, line: str, values: [str; 3]) fails { Error } {
     let qualities: [str; 3] = ["small", "normal", "high"]
     for i in 0..3 {
         let args = mega_args("in.x", "$format:${qualities[i]}", "out.y")?
-        let expected = words("-hide_banner -nostdin -v error -n -protocol_whitelist file,pipe -threads 8 -i in.x -map_metadata -1 -map_chapters -1 -threads 8")
+        let expected = words("-hide_banner -nostdin -v error -n -protocol_whitelist file,pipe -threads 0 -i in.x -map_metadata -1 -map_chapters -1 -threads 0")
         for word in words(line) {
             expected.push(std.text.replace(word, "%", values[i]))
         }
@@ -76,7 +76,7 @@ test "the arguments for each format are the original's" {
         ]
         for (format, tail) in tails {
             let args = mega_args("in.x", "$format:${quality[i]}", "out.y")?
-            assert std.text.join(args, " ").ends_with("-threads 8 $video $tail out.y")
+            assert std.text.join(args, " ").ends_with("-threads 0 $video $tail out.y")
         }
         let fps: str = ["10", "15", "20"][i].clone()
         let width: str = ["480", "720", "960"][i].clone()
@@ -94,7 +94,7 @@ test "a format or a quality that is not there is refused" {
 
 /// Turns `source` into each of `formats` for real, and checks that ffprobe finds a stream of the
 /// kind `stream` in each, and sound too where `sound`.
-priv fn expect_made(source: str, out: str, formats: str, stream: str, sound: bool) needs { std.sys.Fs, std.sys.Process, bloodtray.vision.VisionSys } fails { Error, std.sys.IoError, std.sys.Nonzero } {
+priv fn expect_made(source: str, out: str, formats: str, stream: str, sound: bool) needs { std.sys.Fs, std.sys.Process, bloodtray.vision.VisionSys, std.tasks.Tasks } fails { Error, std.sys.IoError, std.sys.Nonzero } {
     for format in words(formats) {
         let made = run_job(job_for("mega", "$format:normal", source, true), out)?
         assert made.len() == 1 && made[0].ends_with("- BloodTray.$format")
@@ -109,7 +109,7 @@ priv fn expect_made(source: str, out: str, formats: str, stream: str, sound: boo
 }
 
 test "a video becomes every video format" {
-    provide { std.sys.Host, bloodtray.vision.VisionSys } {
+    provide { std.sys.Host, bloodtray.vision.VisionSys, std.tasks.PoolTasks } {
         let temp = std.r#test.TempDir.with_prefix("bloodtray-mega-video")?
         defer std.r#test.TempDir.close_quiet(move temp)
         let root = std.r#test.TempDir.path(temp)
@@ -121,7 +121,7 @@ test "a video becomes every video format" {
 }
 
 test "a video becomes every sound format" {
-    provide { std.sys.Host, bloodtray.vision.VisionSys } {
+    provide { std.sys.Host, bloodtray.vision.VisionSys, std.tasks.PoolTasks } {
         let temp = std.r#test.TempDir.with_prefix("bloodtray-mega-sound")?
         defer std.r#test.TempDir.close_quiet(move temp)
         let root = std.r#test.TempDir.path(temp)
@@ -133,7 +133,7 @@ test "a video becomes every sound format" {
 }
 
 test "a picture becomes every picture format, on white where there is no transparency" {
-    provide { std.sys.Host, bloodtray.vision.VisionSys } {
+    provide { std.sys.Host, bloodtray.vision.VisionSys, std.tasks.PoolTasks } {
         let temp = std.r#test.TempDir.with_prefix("bloodtray-mega-picture")?
         defer std.r#test.TempDir.close_quiet(move temp)
         let root = std.r#test.TempDir.path(temp)
@@ -155,7 +155,7 @@ test "a picture becomes every picture format, on white where there is no transpa
 }
 
 test "subtitles become each other" {
-    provide { std.sys.Host, bloodtray.vision.VisionSys } {
+    provide { std.sys.Host, bloodtray.vision.VisionSys, std.tasks.PoolTasks } {
         let temp = std.r#test.TempDir.with_prefix("bloodtray-mega-text")?
         defer std.r#test.TempDir.close_quiet(move temp)
         let root = std.r#test.TempDir.path(temp)
@@ -167,7 +167,7 @@ test "subtitles become each other" {
 }
 
 /// A JPEG, 64 × 48, that a camera held on its side has marked to be turned to the right.
-priv fn sideways() -> Vec<u8> fails { bloodtray.pictures.Error } {
+priv fn sideways() -> Vec<u8> needs { std.tasks.Tasks } fails { bloodtray.pictures.Error } {
     let plain = bloodtray.pictures.save(plain(64, 48, [200, 90, 30, 255]), "jpg", 90)?
     let out: Vec<u8> = [0xFF, 0xD8, 0xFF, 0xE1, 0, 34]
     out.push_bytes(std.bytes.of_str("Exif"))
@@ -178,7 +178,7 @@ priv fn sideways() -> Vec<u8> fails { bloodtray.pictures.Error } {
 }
 
 test "a photo taken sideways is upright in every format and in a PDF" {
-    provide { std.sys.Host, bloodtray.vision.VisionSys } {
+    provide { std.sys.Host, bloodtray.vision.VisionSys, std.tasks.PoolTasks } {
         let temp = std.r#test.TempDir.with_prefix("bloodtray-sideways")?
         defer std.r#test.TempDir.close_quiet(move temp)
         let root = std.r#test.TempDir.path(temp)

@@ -1,12 +1,12 @@
 {
-  "version": "1.0.0",
-  "url": "https://zbxkfdcxkpnbdcgstdtp.supabase.co/storage/v1/object/public/releases/v1.0.0/BloodTray-1.0.0-setup.exe",
-  "bytes": 11581044,
-  "sha256": "2752b04ac3bb695433cfed0fa0c842eb142a15ed22b6565d71e71b299e85a20e",
+  "version": "1.1.0",
+  "url": "https://zbxkfdcxkpnbdcgstdtp.supabase.co/storage/v1/object/public/releases/v1.1.0/BloodTray-1.1.0-setup.exe",
+  "bytes": 11543165,
+  "sha256": "faaad1a3dbb2bf99a0d1757c98187ba42745af2e0a9a3dd8e05882b070d288d5",
   "zip": {
-    "url": "https://zbxkfdcxkpnbdcgstdtp.supabase.co/storage/v1/object/public/releases/v1.0.0/BloodTray-1.0.0-x64.zip",
-    "bytes": 14231138,
-    "sha256": "7ffeef907ec1cb513c910743e434c1d198739c8a64f1ef61e9a0320093e9b394"
+    "url": "https://zbxkfdcxkpnbdcgstdtp.supabase.co/storage/v1/object/public/releases/v1.1.0/BloodTray-1.1.0-x64.zip",
+    "bytes": 14160851,
+    "sha256": "5c3099dc0b6adc316c3d5840abfa6936070720595ee32271aa9d076abafebf32"
   },
-  "page": "https://github.com/PranshuBasak/BloodTray/releases/tag/v1.0.0"
+  "page": "https://github.com/PranshuBasak/BloodTray/releases/tag/v1.1.0"
 }

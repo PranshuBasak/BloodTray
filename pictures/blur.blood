@@ -1,0 +1,150 @@
+namespace bloodtray.pictures
+
+// The Gauss filter behind Blur and Sharpen. A picture is cut into bands, one for each thread. In a band the
+// colours lie apart, each in a row of its own, so that eight numbers of one colour are worked on at once.
+
+/// The weights of a pixel and of those 1, 2, .. away from it, which add up to one on both sides.
+priv fn bell(sigma: f64) -> Vec<f32> {
+    let reach = std.f64.ceil(3.0 * sigma).to_u64()
+    let weights: Vec<f64> = [std.f64.exp(-(i * i).to_f64() / (2.0 * sigma * sigma)) for i in 0..reach + 1]
+    let sum = -weights[0]
+    for w in weights {
+        sum += 2.0 * w
+    }
+    [(w / sum).to_f32() for w in weights]
+}
+
+/// `img` through a Gauss filter. It works on colour times alpha, so that what cannot be seen gives no
+/// colour to what can.
+priv fn blurred(img: image.Image, sigma: f64) -> image.Image needs { std.tasks.Tasks } {
+    let weights = bell(sigma)
+    let (w, h) = (img.w.to_u64(), img.h.to_u64())
+    let clear = !opaque(img.pixels.view_of())
+    let pixels = Vec.filled<u8>(w * h * 4, 0)
+    // A band has to blur the rows around it too, so it should be a good deal higher than they are.
+    let rows = std.num.max(h / (std.tasks.Tasks.width() * 2) + 1, weights.len() * 4)
+    std.tasks.par_for_chunks_mut(mut pixels.slice_mut(0, w * h * 4), rows * w * 4, { band, mut out =>
+        blur_band(img, weights, band * rows, clear, mut out)
+    })
+    image.Image { w: img.w, h: img.h, pixels }
+}
+
+/// The rows of the blurred `img` from `first` on, as many as `out` has room for.
+priv fn blur_band(img: image.Image, weights: Vec<f32>, first: u64, clear: bool, mut out: [u8]) {
+    let (w, h) = (img.w.to_u64(), img.h.to_u64())
+    let reach = weights.len() - 1
+    let rows = 2 * reach + 1
+    // Whole eights, so that no row has a rest to be done in another way.
+    let wide = (w + 7) / 8 * 8
+    let planes: u64 = if clear { 4 } else { 3 }
+    let line = Vec.filled<f32>(wide + 2 * reach + 8, 0.0)
+    // The rows blurred sideways that the current one needs: row r is in the place r % rows.
+    let ring = Vec.filled<f32>(rows * planes * wide, 0.0)
+    let sum = Vec.filled<f32>(planes * wide, 0.0)
+    let places = Vec.filled<u64>(rows, 0)
+    let ready = if first > reach { first - reach } else { 0 }
+    for i in 0..out.len() / (w * 4) {
+        let y = first + i
+        while ready < h && ready <= y + reach {
+            let to = (ready % rows) * planes * wide
+            let row = img.pixels.view_of()[ready * w * 4..(ready + 1) * w * 4]
+            for plane in 0..planes {
+                spread(row, plane, clear, reach, mut line)
+                blur_sideways(line, weights, mut ring.slice_mut(to + plane * wide, to + (plane + 1) * wide))
+            }
+            ready += 1
+        }
+        for k in 0..rows {
+            let at = std.num.clamp(y + k, reach, reach + h - 1) - reach
+            places[k] = (at % rows) * planes * wide
+        }
+        blur_down(ring, places, weights, mut sum)
+        put_row(sum, wide, clear, mut out[i * w * 4..(i + 1) * w * 4])
+    }
+}
+
+/// One channel of the pixels `row` in `line`, times alpha if they are not all opaque. The first and the
+/// last go on for `reach` more on their sides, and the last also over the rest.
+priv fn spread(row: [u8], plane: u64, clear: bool, reach: u64, mut line: Vec<f32>) {
+    let w = row.len() / 4
+    let shift = std.simd.u32x8.splat((plane * 8).to_u32())
+    let low = std.simd.u32x8.splat(255)
+    let x: u64 = 0
+    while x + 8 <= w {
+        let all = std.simd.u32x8.load(row, x * 4)
+        let value = std.simd.u32x8.to_f32((all >> shift) & low)
+        if clear && plane < 3 {
+            value = value * std.simd.u32x8.to_f32(all >> std.simd.u32x8.splat(24))
+        }
+        value.store_slice(mut line, reach + x)
+        x += 8
+    }
+    while x < w {
+        let value = row[x * 4 + plane].to_f32()
+        line[reach + x] = if clear && plane < 3 { value * row[x * 4 + 3].to_f32() } else { value }
+        x += 1
+    }
+    let (first, last) = (line[reach], line[reach + w - 1])
+    for i in 0..reach {
+        line[i] = first
+    }
+    for i in reach + w..line.len() {
+        line[i] = last
+    }
+}
+
+/// Each number of `line` with those beside it, by their `weights`.
+priv fn blur_sideways(line: [f32], weights: [f32], mut out: [f32]) {
+    let reach = weights.len() - 1
+    let x: u64 = 0
+    while x < out.len() {
+        let middle = reach + x
+        let sum = std.simd.f32x8.load_slice(line, middle) * std.simd.f32x8.splat(weights[0])
+        for i in 1..=reach {
+            let both = std.simd.f32x8.load_slice(line, middle - i) + std.simd.f32x8.load_slice(line, middle + i)
+            sum = std.simd.f32x8.fma(both, std.simd.f32x8.splat(weights[i]), sum)
+        }
+        sum.store_slice(mut out, x)
+        x += 8
+    }
+}
+
+/// The same downwards, over the rows of `ring` that start at `places`, the middle one in the middle.
+priv fn blur_down(ring: [f32], places: [u64], weights: [f32], mut out: [f32]) {
+    let reach = weights.len() - 1
+    let x: u64 = 0
+    while x < out.len() {
+        let sum = std.simd.f32x8.load_slice(ring, places[reach] + x) * std.simd.f32x8.splat(weights[0])
+        for i in 1..=reach {
+            let both = std.simd.f32x8.load_slice(ring, places[reach - i] + x) + std.simd.f32x8.load_slice(ring, places[reach + i] + x)
+            sum = std.simd.f32x8.fma(both, std.simd.f32x8.splat(weights[i]), sum)
+        }
+        sum.store_slice(mut out, x)
+        x += 8
+    }
+}
+
+/// The channels in `sum`, each `wide` long, as a row of pixels.
+priv fn put_row(sum: [f32], wide: u64, clear: bool, mut out: [u8]) {
+    let half = std.simd.f32x8.splat(0.5)
+    let x: u64 = 0
+    while x < out.len() / 4 {
+        let alpha = if clear { std.simd.f32x8.load_slice(sum, 3 * wide + x) } else { std.simd.f32x8.splat(255.0) }
+        // Without anything to see, nothing over nearly nothing is black.
+        let part = if clear { std.simd.f32x8.splat(1.0) / std.simd.f32x8.max(alpha, std.simd.f32x8.splat(0.000001)) } else { std.simd.f32x8.splat(1.0) }
+        let r = std.simd.f32x8.to_u32(std.simd.f32x8.clamp(std.simd.f32x8.load_slice(sum, x) * part + half, 0.0, 255.0))
+        let g = std.simd.f32x8.to_u32(std.simd.f32x8.clamp(std.simd.f32x8.load_slice(sum, wide + x) * part + half, 0.0, 255.0))
+        let b = std.simd.f32x8.to_u32(std.simd.f32x8.clamp(std.simd.f32x8.load_slice(sum, 2 * wide + x) * part + half, 0.0, 255.0))
+        let a = std.simd.f32x8.to_u32(std.simd.f32x8.clamp(alpha + half, 0.0, 255.0))
+        let all = r | (g << std.simd.u32x8.splat(8)) | (b << std.simd.u32x8.splat(16)) | (a << std.simd.u32x8.splat(24))
+        if x * 4 + 32 <= out.len() {
+            std.simd.u32x8.store(all, mut out, x * 4)
+        } else {
+            let rest = all.to_array()
+            for i in 0..out.len() / 4 - x {
+                std.bytes.store_u32_le_slice(mut out, (x + i) * 4, rest[i])
+            }
+        }
+        x += 8
+    }
+}

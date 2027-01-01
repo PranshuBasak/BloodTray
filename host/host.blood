@@ -30,6 +30,7 @@ pub extern service HostSys {
     fn resize(width: u32, height: u32) = "bloodtray_host_resize"
     fn alert(text: [u8]) = "bloodtray_host_alert"
     fn leaving() = "bloodtray_host_leaving"
+    fn rest() = "bloodtray_host_rest"
     fn limit(width: u32, height: u32, maximizable: u32) = "bloodtray_host_limit"
     fn language() -> u32 = "bloodtray_host_language"
     fn notify(title: [u8], text: [u8]) -> u32 = "bloodtray_host_notify"
@@ -242,6 +243,12 @@ pub fn window_shape() -> Shape needs { HostSys } {
 /// restored first. The new size reaches the UI library as any other resize does.
 pub fn resize_window(width: f32, height: f32) needs { HostSys } {
     HostSys.resize(whole_points(width), whole_points(height))
+}
+
+/// Gives back the memory that is not in use at the moment, as when the window has been out of sight for a
+/// while. What is needed again comes back by itself, in a few milliseconds.
+pub fn rest() needs { HostSys } {
+    HostSys.rest()
 }
 
 /// Says that this copy is about to exit. A second start from now on does not ask it to show itself

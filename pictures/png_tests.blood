@@ -1,0 +1,163 @@
+namespace bloodtray.pictures
+
+/// Numbers that look random and are the same each time.
+@overflow(wrap)
+priv fn next_number(mut seed: u32) -> u32 {
+    seed = seed * 1664525 + 1013904223
+    seed >> 16
+}
+
+/// A picture in which each pixel is made from its place and a random number.
+priv fn painted(w: u32, h: u32, color: (u64, u64, u32) -> [u8; 4]) -> image.Image {
+    let seed: u32 = 7
+    let pixels = Vec.with_capacity<u8>(w.to_u64() * h.to_u64() * 4)
+    for y in 0..h.to_u64() {
+        for x in 0..w.to_u64() {
+            pixels.push_bytes(color(x, y, next_number(mut seed)))
+        }
+    }
+    image.Image { w, h, pixels }
+}
+
+priv fn grain(x: u64, y: u64, r: u32) -> [u8; 4] {
+    [((x / 9 + r.to_u64() % 13) & 255).to_u8(), ((y / 7 + r.to_u64() % 5) & 255).to_u8(), (r & 31).to_u8(), 255]
+}
+
+/// Whether a reader that is not ours finds the same picture in the PNG of `img`.
+priv fn comes_back(img: image.Image) -> bool needs { std.tasks.Tasks } fails { image.Error } {
+    let back = image.decode(png_file(img), image.Caps { max_pixels: MAX_PIXELS, max_chunks: 1_000_000 })?
+    back.w == img.w && back.h == img.h && back.pixels == img.pixels
+}
+
+test "a PNG in many strips comes back as it was, whatever is in it" {
+    provide { std.tasks.PoolTasks } {
+        // Grain, which hardly packs, in many strips; with something to see through; and of one colour.
+        assert comes_back(painted(1300, 900, { x, y, r => grain(x, y, r) }))?
+        assert comes_back(painted(700, 800, { x, y, r => [r.to_u8(), (x & 255).to_u8(), (y & 255).to_u8(), (r >> 8).to_u8()] }))?
+        assert comes_back(plain(2000, 1200, [210, 10, 34, 255]))?
+        // Lettering: the same shapes again and again, further and further apart.
+        assert comes_back(painted(1600, 700, { x, y, _ => if (x / 3 + y / 5) % 7 < 2 { [0, 0, 0, 255] } else { [255, 255, 255, 255] } }))?
+        assert comes_back(painted(997, 611, { x, y, r => if (x * x + y * y) % 97 == 0 { [r.to_u8(), 1, 2, 255] } else { [40, 40, 40, 255] } }))?
+    }
+}
+
+test "a PNG of any small size comes back as it was" {
+    provide { std.tasks.PoolTasks } {
+        for w in 1u32..14 {
+            for h in 1u32..6 {
+                assert comes_back(painted(w, h, { x, y, r => grain(x * 40, y * 40, r) }))?
+                assert comes_back(painted(w, h, { _, _, r => [r.to_u8(), 0, 9, (r >> 8).to_u8()] }))?
+            }
+        }
+        assert comes_back(plain(1, 70_000, [1, 2, 3, 255]))? && comes_back(plain(70_000, 1, [1, 2, 3, 4]))?
+    }
+}
+
+test "one colour takes next to no room, and grain no more than it has to" {
+    provide { std.tasks.PoolTasks } {
+        assert png_file(plain(4000, 3000, [210, 10, 34, 255])).len() < 60_000
+        let grainy = painted(1300, 900, { x, y, r => grain(x, y, r) })
+        assert png_file(grainy).len() < image.png_encode(grainy)?.len() * 108 / 100
+    }
+}
+
+test "codes are never longer than they may be, and use up all the room there is" {
+    // Each as often as the two before it together: without a limit, the longest code would have 29 bits.
+    let counts: Vec<u32> = [1, 1]
+    for i in 2u64..30 {
+        counts.push(counts[i - 1] + counts[i - 2])
+    }
+    for most in [15u32, 7] {
+        let taken: u64 = 0
+        for length in code_lengths(counts, most) {
+            assert length > 0 && length.to_u32() <= most
+            taken += 1u64 << (most - length.to_u32()).to_u64()
+        }
+        assert taken == 1u64 << most.to_u64()
+    }
+    assert code_lengths([0, 0, 0], 15) == [1, 0, 0] && code_lengths([0, 5, 0], 15) == [0, 1, 0]
+}
+
+test "every length and distance has the symbol that deflate gives it" {
+    // The first length of each symbol, from the specification.
+    let firsts: [u32; 29] = [3, 4, 5, 6, 7, 8, 9, 10, 11, 13, 15, 17, 19, 23, 27, 31, 35, 43, 51, 59, 67, 83, 99, 115, 131, 163, 195, 227, 258]
+    for i in 0u64..29 {
+        let (symbol, _, rest) = length_symbol(firsts[i])
+        assert symbol == 257 + i.to_u32() && rest == 0
+        if i > 0 && i < 28 {
+            assert length_symbol(firsts[i] - 1).0 == symbol - 1
+        }
+    }
+    let far: [u32; 30] = [1, 2, 3, 4, 5, 7, 9, 13, 17, 25, 33, 49, 65, 97, 129, 193, 257, 385, 513, 769, 1025, 1537, 2049, 3073, 4097, 6145, 8193, 12289, 16385, 24577]
+    for i in 0u64..30 {
+        let (symbol, _, rest) = distance_symbol(far[i] - 1)
+        assert symbol == i.to_u32() && rest == 0
+    }
+}
+
+test "a checksum put together is that of the whole" {
+    let bytes = Vec.filled<u8>(100_000, 201)
+    for cut in [0u64, 1, 65_521, 70_000, 100_000] {
+        let (a, b) = (std.compress.deflate.adler32(bytes.view_of()[..cut]), std.compress.deflate.adler32(bytes.view_of()[cut..]))
+        assert joined_adler(a, b, 100_000 - cut) == std.compress.deflate.adler32(bytes)
+    }
+}
+
+/// The blur as its description says it, one pixel after the other.
+priv fn blurred_slowly(img: image.Image, sigma: f64) -> image.Image {
+    let weights = bell(sigma)
+    let reach = weights.len().to_i64() - 1
+    let (w, h) = (img.w.to_i64(), img.h.to_i64())
+    let out = plain(img.w, img.h, [0, 0, 0, 0])
+    for y in 0..h {
+        for x in 0..w {
+            let sum: [f64; 4] = [0.0; 4]
+            for j in 0 - reach..reach + 1 {
+                for i in 0 - reach..reach + 1 {
+                    let at = pixel(img, std.num.clamp(x + i, 0, w - 1).to_u64(), std.num.clamp(y + j, 0, h - 1).to_u64())
+                    let far = weights[(if i < 0 { -i } else { i }).to_u64()].to_f64() * weights[(if j < 0 { -j } else { j }).to_u64()].to_f64()
+                    let alpha = far * at[3].to_f64()
+                    sum[3] += alpha
+                    for c in 0u64..3 {
+                        sum[c] += alpha * at[c].to_f64()
+                    }
+                }
+            }
+            let color: [u8; 4] = [0; 4]
+            for c in 0u64..3 {
+                color[c] = if sum[3] > 0.0 { channel(sum[c] / sum[3] + 0.5) } else { 0 }
+            }
+            color[3] = channel(sum[3] + 0.5)
+            put(mut out, x.to_u64(), y.to_u64(), color)
+        }
+    }
+    out
+}
+
+test "the fast blur is the slow one, over all bands and with something to see through" {
+    provide { std.tasks.PoolTasks } {
+        let see: [bool; 2] = [true, false]
+        for clear in see {
+            let img = painted(45, 131, { x, y, r => [r.to_u8(), (x * 5).to_u8(), (y & 127).to_u8(), if clear { (128 + (r >> 9)).to_u8() } else { 255 }] })
+            let (fast, slow) = (blurred(img, 2.0), blurred_slowly(img, 2.0))
+            for i in 0..fast.pixels.len() {
+                let off = fast.pixels[i].to_i64() - slow.pixels[i].to_i64()
+                assert off <= 1 && off >= -1
+            }
+        }
+    }
+}
+
+test "the colour filters do the same to eight pixels at once as to one" {
+    provide { std.tasks.PoolTasks } {
+        let img = painted(1003, 90, { _, y, r => [r.to_u8(), (r >> 8).to_u8(), (r + y.to_u32()).to_u8(), (r >> 3).to_u8()] })
+        for option in ["gray", "warm", "negative"] {
+            let whole = apply("effects", option, img.clone())?
+            for i in 0u64..400 {
+                let (x, y) = (i * 53 % 1003, i * 31 % 90)
+                let one = apply("effects", option, plain(1, 1, pixel(img, x, y)))?
+                assert near(pixel(whole, x, y), pixel(one, 0, 0), if option == "warm" { 1 } else { 0 })
+            }
+        }
+    }
+}

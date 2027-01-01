@@ -129,6 +129,19 @@ priv fn painted(alpha: Vec<u8>, color: bloodtray.core.Rgb) -> Vec<u8> {
     rgba
 }
 
+/// The `icons`, each `side` pixels square, side by side on one picture of `SHEET_ACROSS` by `SHEET_ACROSS`.
+pub fn icon_sheet(icons: Vec<IconBitmap>, side: u32) -> Vec<u8> {
+    let (across, row) = (SHEET_ACROSS.to_u64(), side.to_u64() * 4)
+    let out = Vec.filled<u8>(across * across * side.to_u64() * row, 0)
+    for i in 0..icons.len() {
+        for y in 0..side.to_u64() {
+            let to = (i / across * side.to_u64() + y) * across * row + i % across * row
+            let _ = std.slice.copy_bytes(mut out.slice_mut(to, to + row), icons[i].rgba.view_of()[y * row..(y + 1) * row])
+        }
+    }
+    out
+}
+
 /// The icons of `wishes`, `side` pixels square, from `json`, the text of `assets/icons.json`. One
 /// that cannot be drawn is left out.
 pub fn load_icons(json: str, side: u32, wishes: Vec<IconWish>) -> Vec<IconBitmap> {

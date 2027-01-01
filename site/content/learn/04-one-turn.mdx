@@ -1,0 +1,177 @@
+export const meta = { title: "One turn of the app", description: "State, message, update, draw: the loop that everything hangs on, and how the workers talk to it.", module: 4, hours: 3, order: 4 };
+
+<Step title="Four words">
+Every page, button and banner of BloodTray is built from four things:
+
+| | What it is | Where |
+|---|---|---|
+| **State** | Everything the window knows, in one value | [app/state.blood](gh:app/state.blood) |
+| **Msg** | Something that happened: a click, a key, an answer | [app/msg.blood](gh:app/msg.blood) |
+| **update** | Takes a message and changes the state | [app/update.blood](gh:app/update.blood) |
+| **draw** | Shows the state | [app/draw_shell.blood](gh:app/draw_shell.blood) and the other `draw_` files |
+
+It always goes round in the same direction: something happens, the state changes, the window shows the state.
+
+There is no code that says "now make this button gray". `draw` asks whether a job runs, and if one does, it draws a gray button. So the window can't show something that isn't true any more.
+
+<Check
+  q="A button is gray although no job runs. Where is the mistake?"
+  options={["Somebody forgot to turn it back", "In the state, or in how `draw` reads it", "In the mouse"]}
+  answer={1}
+  explain="There are only these two places, as nobody sets the colour of a button directly."
+/>
+</Step>
+
+<Step title="A message for everything">
+`Msg` is an `enum` with a case for everything that can happen. A few of them:
+
+```blood
+pub enum Msg {
+    Open(u64),
+    Search(str),
+    Star(u64),
+    Start,
+    Cancel,
+    JobPercent(u64),
+    JobDone(Vec<str>),
+    JobFailed(bloodtray.engine.Error),
+    CloseWindow,
+    // …
+}
+```
+
+Look at the mixture. `Start` is a click. `JobDone` is an answer from another thread. `CloseWindow` comes from Windows. They all come through the same door, one after the other. `update` never has to deal with two things at once.
+
+This list is also the best table of contents of the app. Read [msg.blood](gh:app/msg.blood) first when you want to know what it can do.
+</Step>
+
+<Step title="update can't do anything">
+That sounds odd, so read its first line:
+
+```blood
+pub fn update(mut s: State, move msg: Msg) -> Vec<Ask>
+```
+
+No `needs`. After module 3 you know what that means: it can't start a job, write a file or read the time. It changes the state and gives back a list of **wishes**:
+
+```blood
+pub enum Ask {
+    StartJob(bloodtray.engine.Job),
+    CancelJob,
+    Copy(str),
+    Notify(str, str),
+    SavePrefs,
+    // …
+}
+```
+
+Carrying them out is the job of [run_asks.blood](gh:app/run_asks.blood) and [main.blood](gh:app/main.blood).
+
+Why the detour? Because a test can now play a whole visit: open a tool, drop a file, press start, let the job fail, look at the banner. No window, no ffmpeg, a few thousandths of a second. The app has more than 400 such tests.
+
+<Check
+  q="What does `update` return when you press Start?"
+  options={["The finished file", "The wish to start a job", "Nothing"]}
+  answer={1}
+  explain="`Ask.StartJob(job)`. Somebody else starts it."
+/>
+</Step>
+
+<Step title="The walk again, more closely">
+You have seen this in module 0. Now look at the names in the boxes: messages on the way in, wishes on the way out.
+
+<Flow name="turn" />
+</Step>
+
+<Step title="The workers">
+A blur takes a tenth of a second, a long video takes minutes. If the window did that itself, it would be frozen. So [main.blood](gh:app/main.blood) starts helpers, one for each kind of work:
+
+```blood
+scope {
+    let worker = fork { work(orders, ended, cancel, programs) }
+    let loader = fork { load(loads, loaded, places_of_loader, quit) }
+    let online = fork { online_work(online_orders, online_news, programs, quit) }
+    // … files, desk, record, sound, link …
+}
+```
+
+`fork` starts something that runs beside the rest. `scope` ends only when all of them have ended. So a thread can't be forgotten: when the window closes, the app waits until everybody has put away their things.
+
+Each helper has two **channels**: one for orders, one for news. A channel is a queue between threads. What goes in belongs to the queue, and what comes out belongs to whoever took it. Nobody shares anything.
+
+<Check
+  q="How does the window learn that a job is done?"
+  options={["It asks the thread's variables", "The worker puts news into a channel, and the loop takes it out", "Windows tells it"]}
+  answer={1}
+  explain="`ended.try_send(…)` on one side, `ended.try_recv()` on the other."
+/>
+</Step>
+
+<Step title="How to stop a job">
+Cancel has to work at once, also while ffmpeg is busy. A message in a queue would come too late. So there is one shared number, 0 or 1:
+
+```blood
+priv fn ask_to_stop(cancel: std.sync.Shared<std.sync.Atomic<u64>>) {
+    cancel.with { a => a.store(1, .Release) }
+}
+```
+
+The worker looks at it every 50 ms while it waits. An **atomic** is a number that several threads may touch safely.
+
+A small trap hides here. When is the flag set back to 0? If the worker did it at the start of a job, a very quick click on Cancel could be wiped out. So it is cleared *before* the order is sent ([worker.blood](gh:app/worker.blood)). The comment there explains it, and a test plays that click.
+</Step>
+
+<Step title="Sleeping well">
+What does the loop do when nothing happens? It sleeps. But not everything can wake it, so now and then it looks around.
+
+| When | How often it looks |
+|---|---|
+| A job runs, or something moves on the page | 20 times a second |
+| Nothing has happened for two seconds | 4 times a second |
+| The window is hidden beside the clock | 2 times a second |
+
+<Predict
+  q="A program looks for clicks every 50 ms. Somebody makes it look only every 500 ms, to save power. What happens to a click?"
+  options={["It is lost", "It waits, up to half a second", "Nothing changes"]}
+  answer={1}
+  explain="Looking often costs power, looking seldom makes it slow. There is a way out of this, and it is the second button below."
+>
+
+<Wake />
+
+</Predict>
+
+In BloodTray keys, clicks, the tray icon and dropped files wake it at once, whatever the table says. When it goes into hiding it also gives the memory it doesn't use back to Windows.
+
+Before this was added, the loop always looked 20 times a second and used about 0.9 % of a processor core for nothing. Now it is less than 0.2 %, about as much as one run differs from the next. The code is `poll_for` in [main.blood](gh:app/main.blood).
+
+<Check
+  q="The window is hidden and you press the global shortcut. How long until the app notices?"
+  options={["Up to half a second", "It is woken at once", "Until the window is opened"]}
+  answer={1}
+  explain="The thread that hears the shortcut sends an empty message to the sleeping one."
+/>
+</Step>
+
+<Step title="Two languages, two layouts">
+The app speaks English and Czech, and its window can be narrow or wide. Both are part of the state, so no page has to be told when they change.
+
+```blood
+tr(en, "Vybrat soubor", "Choose a file")
+```
+
+Every text stands beside its translation. Forget one, and the call has too few arguments. The banners are kept as *what happened*, not as a sentence, so that a message that is already on screen changes its language too ([notices.blood](gh:app/notices.blood)).
+
+<Task id="find-a-text" title="Find it">
+Open a tool, choose any sentence on its page and search for it in the `app` folder. Follow it from the text to the message its button sends, and from there into `update`.
+</Task>
+</Step>
+
+<Step title="Quiz">
+<Quiz questions={[
+  { q: "Which function may start ffmpeg?", options: ["`draw`", "`update`", "Neither"], answer: 2, explain: "`update` only wishes for it. The worker starts it." },
+  { q: "What is in the `State`?", type: "multi", options: ["The open tool", "The running job", "The language", "The pixels of the window"], answer: [0, 1, 2], explain: "The pixels are made from the state, again and again." },
+  { q: "Put a cancelled job in order.", type: "order", items: ["Click on Cancel", "`update` returns `Ask.CancelJob`", "The shared number becomes 1", "The worker ends ffmpeg", "`Msg.JobFailed(.Cancelled)` comes in"], explain: "The number is seen within 50 ms." },
+  { q: "Why does `scope` wait for all threads?", options: ["It is faster", "So that none is cut off while it writes a file", "Windows wants it"], answer: 1, explain: "Whoever was started is also waited for." }
+]} />
+</Step>

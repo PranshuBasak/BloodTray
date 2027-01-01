@@ -120,6 +120,10 @@ uint32_t g_held = 0;
 int g_most_width = 0;  // Of the inside of the main window, in logical points; 0 for no limit.
 int g_most_height = 0;
 
+// The thread that takes the events. It sleeps between two looks for them, longer the less there is to do, so it
+// is woken for each.
+std::atomic<DWORD> g_taker{0};
+
 // Copies `text` out if it fits, and returns its length either way.
 size_t copy_out(const std::string& text, uint8_t* out, size_t cap) {
     if (!text.empty() && text.size() <= cap) memcpy(out, text.data(), text.size());
@@ -131,6 +135,7 @@ void push_event(const char* kind, uint32_t id = 0, const std::string& x = "0",
     std::string line = std::string(kind) + '\t' + std::to_string(id) + '\t' + x + '\t' + y + '\t' + text;
     std::lock_guard<std::mutex> lock(g_mutex);
     g_events.push_back(Queued{std::move(line), answer});
+    if (DWORD taker = g_taker) PostThreadMessageW(taker, WM_NULL, 0, 0);
     if (g_events.size() <= kQueueCap) return;
     for (auto at = g_events.begin(); at != g_events.end(); ++at) {
         if (!at->answer) {
@@ -638,6 +643,7 @@ extern "C" uint32_t bloodtray_host_adopt(const uint8_t* title, size_t title_len)
 
 // The length of the oldest event's line, 0 if there is none. The line is taken only if it fits.
 extern "C" uint64_t bloodtray_host_next(uint8_t* out, size_t cap) {
+    g_taker = GetCurrentThreadId();
     try {
         std::lock_guard<std::mutex> lock(g_mutex);
         if (g_events.empty()) return 0;
@@ -768,6 +774,11 @@ extern "C" void bloodtray_host_resize(uint32_t width, uint32_t height) {
     if (x < work.left) x = work.left;
     if (y < work.top) y = work.top;
     SetWindowPos(g_main, nullptr, x, y, w, h, SWP_NOZORDER | SWP_NOACTIVATE);
+}
+
+// Gives Windows back the memory that is not in use at the moment. What is needed again comes back by itself.
+extern "C" void bloodtray_host_rest() {
+    SetProcessWorkingSetSize(GetCurrentProcess(), static_cast<SIZE_T>(-1), static_cast<SIZE_T>(-1));
 }
 
 // Takes the title off the hidden window. Posted, as the host thread may be busy holding back the

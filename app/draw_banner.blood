@@ -78,7 +78,7 @@ priv fn draw_notice(s: State, mut v: ui.View<Msg>, compact: bool, room: f32) {
         // A success has its tick and a failure a "!", as in the original.
         v.col("mark", ui.Box { w: .Fixed(16.0), align: .Center }) { mut v =>
             if tone == .Good && s.icons.lookup("check") is .Some(image) {
-                v.image("icon", ui.Size { w: 16.0, h: 16.0 }, image)
+                put_icon(mut v, s.icons, "icon", 16.0, image)
             } else {
                 let sign = match tone {
                     .Good => "✓",
@@ -97,7 +97,7 @@ priv fn draw_notice(s: State, mut v: ui.View<Msg>, compact: bool, room: f32) {
             v.row("face", ui.Box { h: .Fill, align: .Center, justify: .Center }) { mut v =>
                 v.decorative()
                 if s.icons.lookup("close") is .Some(image) {
-                    v.image("icon", ui.Size { w: close, h: close }, image)
+                    put_icon(mut v, s.icons, "icon", close, image)
                 } else {
                     v.text("glyph", "×", glyph)
                 }

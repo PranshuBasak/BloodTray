@@ -1,0 +1,94 @@
+/// Times BloodTray's own tools, each at the call that its page makes when the button is pressed.
+/// `bench/quant/side_by_side.rs` does the same for QUANT, with the same arguments and answers.
+///
+/// `bench.exe <group> <kind> <option> <source> <folder> <times> <BloodTray.exe>` prints one line per
+/// run: the time in ns, then what came of it.
+namespace bloodtray.bench
+
+/// FNV-1a, enough to see whether both programs give the same text.
+priv fn mark(text: str) -> str {
+    let h: u64 = 0xcbf29ce484222325
+    for i in 0..text.len() {
+        h = (h ^ text.byte(i).to_u64()).wrapping_mul(0x100000001b3)
+    }
+    let digits: str = ""
+    for i in 0u64..16 {
+        digits.push_scalar(std.enc.hex_digit_lower((h >> (60 - i * 4)) & 15).to_u32())
+    }
+    "${text.len()} $digits"
+}
+
+priv fn say(line: str) needs { std.sys.Stdio } fails { std.sys.IoError } {
+    std.sys.Stdio.write_out("$line\n")?
+}
+
+pub fn main() -> u8 {
+    provide { bloodtray.vision.VisionSys, bloodtray.files.FilesSys, std.sys.Host, std.tasks.PoolTasks } {
+        try {
+            run(std.os.args())?
+            0
+        } catch {
+            _ => 1,
+        }
+    }
+}
+
+priv fn run(args: Vec<str>) needs { bloodtray.vision.VisionSys, bloodtray.files.FilesSys, std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Random, std.sys.Stdio, std.tasks.Tasks } fails { std.sys.IoError, std.Malformed, std.Overflow } {
+    let (group, kind, option, source) = (args[0].clone(), args[1].clone(), args[2].clone(), args[3].clone())
+    let times = std.num.parse_u64(args[5])?
+    let programs = bloodtray.engine.Programs { worker: args[6].clone(), temp: std.sys.temp_dir() }
+    let text = if group == "text" { std.sys.Fs.read_text(source)? } else { "" }
+    let off: std.sync.Shared<std.sync.Atomic<u64>> = std.sync.Shared.new_atomic<u64>(0)
+    defer std.sync.Shared.release_atomic(move off)
+    for _ in 0..times {
+        let since = std.sys.Clock.now()
+        let came: str = match group {
+            "text" => {
+                let made = bloodtray.core.transform_live(kind, text, option, 10.0, true)
+                let ns = std.sys.Clock.now() - since
+                say("$ns ${mark(made ?? "")}")?
+                continue
+            }
+            "job" => {
+                let job = bloodtray.engine.Job { kind: kind.clone(), source: source.clone(), option: option.clone(), en: true }
+                let done = try bloodtray.engine.process(job, args[4], programs, off)
+                match done {
+                    .Ok(made) => std.text.join(made, "|"),
+                    .Err(e) => "ERROR ${bloodtray.engine.message(e, true)}",
+                }
+            }
+            "scan" => {
+                let done = try bloodtray.files.scan(source, { => false }, { _ => () })
+                match done {
+                    .Ok(tree) => "${tree.count()} items ${tree.size(0)} bytes",
+                    .Err(_) => "ERROR",
+                }
+            }
+            "twins" => {
+                let done = try bloodtray.files.find_twins(source, kind == "near", programs, off, { _ => () })
+                match done {
+                    .Ok(found) => "${found.checked} files ${found.groups.len()} groups",
+                    .Err(_) => "ERROR",
+                }
+            }
+            "stages" => stages(kind, option, source),
+            _ => "ERROR group",
+        }
+        say("${std.sys.Clock.now() - since} $came")?
+    }
+}
+
+/// Where the time of a picture tool goes: reading the file, decoding, the change itself, and saving.
+priv fn stages(kind: str, option: str, source: str) -> str needs { std.sys.Clock, std.sys.Fs, std.tasks.Tasks } {
+    let a = std.sys.Clock.now()
+    let .Some(bytes) = (try std.sys.Fs.read(source)).ok() else { return "ERROR read" }
+    let b = std.sys.Clock.now()
+    let .Some(img) = (try bloodtray.pictures.read(bytes.view_of(), bloodtray.pictures.MAX_PIXELS)).ok() else { return "ERROR decode" }
+    let c = std.sys.Clock.now()
+    let .Some(made) = (try bloodtray.pictures.apply(kind, option, move img)).ok() else { return "ERROR apply" }
+    let d = std.sys.Clock.now()
+    let format = if kind == "jpeg" { "jpg" } else if kind == "convert" { option } else { "png" }
+    let .Some(saved) = (try bloodtray.pictures.save(made, format, 75)).ok() else { return "ERROR save" }
+    let e = std.sys.Clock.now()
+    "read ${(b - a) / 1000} decode ${(c - b) / 1000} apply ${(d - c) / 1000} save ${(e - d) / 1000} us, ${saved.len()} bytes"
+}

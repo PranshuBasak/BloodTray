@@ -13,7 +13,7 @@ priv fn slope(w: u32, h: u32, back: bool) -> image.Image {
     image.Image { w, h, pixels }
 }
 
-priv fn put_picture(path: str, img: image.Image) needs { std.sys.Fs } fails { std.sys.IoError, bloodtray.pictures.Error } {
+priv fn put_picture(path: str, img: image.Image) needs { std.sys.Fs, std.tasks.Tasks } fails { std.sys.IoError, bloodtray.pictures.Error } {
     std.sys.Fs.write(path, bloodtray.pictures.save(img, "png", 90)?)?
 }
 
@@ -24,7 +24,7 @@ priv fn names_of(twins: Twins) -> Vec<str> {
 }
 
 test "exact copies are found by what is in them, wherever they lie" {
-    provide { std.sys.Host, FilesSys } {
+    provide { std.sys.Host, FilesSys, std.tasks.PoolTasks } {
         let temp = std.r#test.TempDir.with_prefix("bloodtray-copies")?
         defer std.r#test.TempDir.close_quiet(move temp)
         let root = std.r#test.TempDir.path(temp)
@@ -58,7 +58,7 @@ test "exact copies are found by what is in them, wherever they lie" {
 }
 
 test "pictures and videos that look alike are found if that is asked for" {
-    provide { std.sys.Host, FilesSys } {
+    provide { std.sys.Host, FilesSys, std.tasks.PoolTasks } {
         let temp = std.r#test.TempDir.with_prefix("bloodtray-alike")?
         defer std.r#test.TempDir.close_quiet(move temp)
         let root = std.r#test.TempDir.path(temp)

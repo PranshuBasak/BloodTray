@@ -71,7 +71,7 @@ test "the crop gets twelve steps for each half second" {
 }
 
 test "a video is made to fit under its limit" {
-    provide { std.sys.Host, bloodtray.vision.VisionSys } {
+    provide { std.sys.Host, bloodtray.vision.VisionSys, std.tasks.PoolTasks } {
         let temp = std.r#test.TempDir.with_prefix("bloodtray-fit")?
         defer std.r#test.TempDir.close_quiet(move temp)
         let root = std.r#test.TempDir.path(temp)
@@ -88,7 +88,7 @@ test "a video is made to fit under its limit" {
 }
 
 test "what cannot fit is said at once, and so is a file without a length" {
-    provide { std.sys.Host, bloodtray.vision.VisionSys } {
+    provide { std.sys.Host, bloodtray.vision.VisionSys, std.tasks.PoolTasks } {
         let temp = std.r#test.TempDir.with_prefix("bloodtray-no-fit")?
         defer std.r#test.TempDir.close_quiet(move temp)
         let root = std.r#test.TempDir.path(temp)
@@ -110,7 +110,7 @@ test "what cannot fit is said at once, and so is a file without a length" {
 }
 
 test "a wide video becomes a high one and keeps its sound" {
-    provide { std.sys.Host, bloodtray.vision.VisionSys } {
+    provide { std.sys.Host, bloodtray.vision.VisionSys, std.tasks.PoolTasks } {
         let temp = std.r#test.TempDir.with_prefix("bloodtray-reframe")?
         defer std.r#test.TempDir.close_quiet(move temp)
         let root = std.r#test.TempDir.path(temp)
@@ -144,7 +144,7 @@ test "a wide video becomes a high one and keeps its sound" {
 }
 
 test "a frame is looked at, and one past the end is not there" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         let temp = std.r#test.TempDir.with_prefix("bloodtray-frame")?
         defer std.r#test.TempDir.close_quiet(move temp)
         let root = std.r#test.TempDir.path(temp)

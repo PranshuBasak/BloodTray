@@ -106,7 +106,7 @@ priv fn desk_eyes_on(screen: image.Image) -> DeskEyes {
 }
 
 test "a screenshot is saved under a name of its own and copied, and nothing is left beside it" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         let temp = std.r#test.TempDir.with_prefix("bloodtray-shot")?
         defer std.r#test.TempDir.close_quiet(move temp)
         let root = std.r#test.TempDir.path(temp)

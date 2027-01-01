@@ -1,0 +1,928 @@
+{
+ "about": {
+  "date": "2027-01-01",
+  "processor": "12th Gen Intel(R) Core(TM) i7-1255U",
+  "threads": 12,
+  "memoryGb": 16,
+  "windows": "10.0.26300",
+  "rounds": 5,
+  "quant": "1.27.0",
+  "note": "Median of all runs. times = QUANT's time / BloodTray's time.",
+  "bloodtray": "1.1.0",
+  "blood": "0.0.29"
+ },
+ "results": [
+  {
+   "group": "text",
+   "tool": "count",
+   "option": "",
+   "file": "text.txt",
+   "bloodtray": {
+    "ms": 0.3206,
+    "least": 0.2334,
+    "most": 0.462,
+    "came": "49 e7adda12297a46be"
+   },
+   "quant": {
+    "ms": 12.88,
+    "least": 11.7,
+    "most": 13.97,
+    "came": "49 e7adda12297a46be"
+   },
+   "times": 40.17
+  },
+  {
+   "group": "text",
+   "tool": "case",
+   "option": "ABC",
+   "file": "text.txt",
+   "bloodtray": {
+    "ms": 8.204,
+    "least": 7.742,
+    "most": 8.661,
+    "came": "3732524 22f55a11e8a38f8e"
+   },
+   "quant": {
+    "ms": 15.4,
+    "least": 14.19,
+    "most": 17.26,
+    "came": "3732524 22f55a11e8a38f8e"
+   },
+   "times": 1.877
+  },
+  {
+   "group": "text",
+   "tool": "case",
+   "option": "abc",
+   "file": "text.txt",
+   "bloodtray": {
+    "ms": 8.416,
+    "least": 7.548,
+    "most": 10.64,
+    "came": "3732524 00cd1b4e20fd9254"
+   },
+   "quant": {
+    "ms": 17.41,
+    "least": 16.17,
+    "most": 19.81,
+    "came": "3732524 00cd1b4e20fd9254"
+   },
+   "times": 2.069
+  },
+  {
+   "group": "text",
+   "tool": "case",
+   "option": "Abc",
+   "file": "text.txt",
+   "bloodtray": {
+    "ms": 24.72,
+    "least": 22.77,
+    "most": 27.14,
+    "came": "3732524 b60ada215c52d489"
+   },
+   "quant": {
+    "ms": 172.4,
+    "least": 165.3,
+    "most": 184.2,
+    "came": "3732524 b60ada215c52d489"
+   },
+   "times": 6.974
+  },
+  {
+   "group": "text",
+   "tool": "lines",
+   "option": "Sort",
+   "file": "text.txt",
+   "bloodtray": {
+    "ms": 13.78,
+    "least": 12.49,
+    "most": 15.29,
+    "came": "3732524 c819aaeae9e45ee4"
+   },
+   "quant": {
+    "ms": 15.04,
+    "least": 14.15,
+    "most": 17.35,
+    "came": "3732524 c819aaeae9e45ee4"
+   },
+   "times": 1.091
+  },
+  {
+   "group": "text",
+   "tool": "lines",
+   "option": "Unique",
+   "file": "text.txt",
+   "bloodtray": {
+    "ms": 6.125,
+    "least": 5.564,
+    "most": 7.404,
+    "came": "3732524 f7e066814cb6e074"
+   },
+   "quant": {
+    "ms": 11.43,
+    "least": 10.05,
+    "most": 13.69,
+    "came": "3732524 f7e066814cb6e074"
+   },
+   "times": 1.866
+  },
+  {
+   "group": "text",
+   "tool": "json",
+   "option": "Format",
+   "file": "rows.json",
+   "bloodtray": {
+    "ms": 11.44,
+    "least": 10.5,
+    "most": 12.76,
+    "came": "5668694 185843aeb3ff9bb2"
+   },
+   "quant": {
+    "ms": 13.5,
+    "least": 12.21,
+    "most": 15.65,
+    "came": "5668694 185843aeb3ff9bb2"
+   },
+   "times": 1.18
+  },
+  {
+   "group": "text",
+   "tool": "json",
+   "option": "Minify",
+   "file": "rows.json",
+   "bloodtray": {
+    "ms": 8.542,
+    "least": 7.47,
+    "most": 9.655,
+    "came": "4018693 6f9f1eb9ae9f81e8"
+   },
+   "quant": {
+    "ms": 11.94,
+    "least": 10.95,
+    "most": 13.7,
+    "came": "4018693 6f9f1eb9ae9f81e8"
+   },
+   "times": 1.398
+  },
+  {
+   "group": "text",
+   "tool": "b64",
+   "option": "Encode",
+   "file": "text.txt",
+   "bloodtray": {
+    "ms": 1.007,
+    "least": 0.9228,
+    "most": 1.407,
+    "came": "4976700 df1a9c7d6bee3a0b"
+   },
+   "quant": {
+    "ms": 4.288,
+    "least": 3.919,
+    "most": 4.98,
+    "came": "4976700 df1a9c7d6bee3a0b"
+   },
+   "times": 4.258
+  },
+  {
+   "group": "text",
+   "tool": "urlencode",
+   "option": "Encode",
+   "file": "text.txt",
+   "bloodtray": {
+    "ms": 11.94,
+    "least": 11.05,
+    "most": 13.96,
+    "came": "6445302 8c5d49c0ee1b9642"
+   },
+   "quant": {
+    "ms": 18.7,
+    "least": 17.47,
+    "most": 20.27,
+    "came": "6445302 8c5d49c0ee1b9642"
+   },
+   "times": 1.566
+  },
+  {
+   "group": "job",
+   "tool": "convert",
+   "option": "jpg",
+   "file": "photo.png",
+   "bloodtray": {
+    "ms": 173,
+    "least": 166,
+    "most": 181.2,
+    "came": "4037281 bytes"
+   },
+   "quant": {
+    "ms": 7548,
+    "least": 7436,
+    "most": 7679,
+    "came": "4037251 bytes"
+   },
+   "times": 43.63
+  },
+  {
+   "group": "job",
+   "tool": "convert",
+   "option": "png",
+   "file": "photo.jpg",
+   "bloodtray": {
+    "ms": 150,
+    "least": 145.4,
+    "most": 2414,
+    "came": "18907981 bytes"
+   },
+   "quant": {
+    "ms": 243.5,
+    "least": 167.7,
+    "most": 286.4,
+    "came": "18634763 bytes"
+   },
+   "times": 1.623
+  },
+  {
+   "group": "job",
+   "tool": "convert",
+   "option": "webp",
+   "file": "photo.jpg",
+   "bloodtray": {
+    "ms": 144.9,
+    "least": 136.1,
+    "most": 1540,
+    "came": "13742534 bytes"
+   },
+   "quant": {
+    "ms": 162.3,
+    "least": 154.9,
+    "most": 186.2,
+    "came": "14656976 bytes"
+   },
+   "times": 1.12
+  },
+  {
+   "group": "job",
+   "tool": "resize",
+   "option": "1280",
+   "file": "photo.jpg",
+   "bloodtray": {
+    "ms": 112.7,
+    "least": 107.7,
+    "most": 125.9,
+    "came": "2423057 bytes"
+   },
+   "quant": {
+    "ms": 290.4,
+    "least": 280.7,
+    "most": 326.1,
+    "came": "2650802 bytes"
+   },
+   "times": 2.577
+  },
+  {
+   "group": "job",
+   "tool": "jpeg",
+   "option": "75",
+   "file": "photo.jpg",
+   "bloodtray": {
+    "ms": 132.5,
+    "least": 126.5,
+    "most": 141.8,
+    "came": "1747810 bytes"
+   },
+   "quant": {
+    "ms": 3389,
+    "least": 3358,
+    "most": 3504,
+    "came": "1752182 bytes"
+   },
+   "times": 25.58
+  },
+  {
+   "group": "job",
+   "tool": "crop",
+   "option": "square",
+   "file": "photo.jpg",
+   "bloodtray": {
+    "ms": 141.8,
+    "least": 136.6,
+    "most": 158.1,
+    "came": "14344045 bytes"
+   },
+   "quant": {
+    "ms": 152.5,
+    "least": 149.4,
+    "most": 156.1,
+    "came": "14327324 bytes"
+   },
+   "times": 1.075
+  },
+  {
+   "group": "job",
+   "tool": "rotate",
+   "option": "right",
+   "file": "photo.jpg",
+   "bloodtray": {
+    "ms": 170.1,
+    "least": 159.9,
+    "most": 199.6,
+    "came": "18922723 bytes"
+   },
+   "quant": {
+    "ms": 231.1,
+    "least": 219.1,
+    "most": 342,
+    "came": "18673893 bytes"
+   },
+   "times": 1.359
+  },
+  {
+   "group": "job",
+   "tool": "effects",
+   "option": "gray",
+   "file": "photo.jpg",
+   "bloodtray": {
+    "ms": 108.7,
+    "least": 105.9,
+    "most": 115.9,
+    "came": "9746550 bytes"
+   },
+   "quant": {
+    "ms": 128.6,
+    "least": 125.5,
+    "most": 151.8,
+    "came": "6173113 bytes"
+   },
+   "times": 1.183
+  },
+  {
+   "group": "job",
+   "tool": "effects",
+   "option": "warm",
+   "file": "photo.jpg",
+   "bloodtray": {
+    "ms": 164.5,
+    "least": 158.9,
+    "most": 164.6,
+    "came": "19236527 bytes"
+   },
+   "quant": {
+    "ms": 370.2,
+    "least": 365.4,
+    "most": 374.4,
+    "came": "18550776 bytes"
+   },
+   "times": 2.25
+  },
+  {
+   "group": "job",
+   "tool": "effects",
+   "option": "negative",
+   "file": "photo.jpg",
+   "bloodtray": {
+    "ms": 155.7,
+    "least": 147.4,
+    "most": 163.3,
+    "came": "18909075 bytes"
+   },
+   "quant": {
+    "ms": 179.7,
+    "least": 177.8,
+    "most": 189,
+    "came": "18633302 bytes"
+   },
+   "times": 1.154
+  },
+  {
+   "group": "job",
+   "tool": "blur",
+   "option": "5",
+   "file": "photo.jpg",
+   "bloodtray": {
+    "ms": 198.1,
+    "least": 194,
+    "most": 204.8,
+    "came": "8365430 bytes"
+   },
+   "quant": {
+    "ms": 646.8,
+    "least": 623.1,
+    "most": 650.5,
+    "came": "8385548 bytes"
+   },
+   "times": 3.265
+  },
+  {
+   "group": "job",
+   "tool": "sharpen",
+   "option": "2",
+   "file": "photo.jpg",
+   "bloodtray": {
+    "ms": 204.5,
+    "least": 200.4,
+    "most": 209.1,
+    "came": "21812125 bytes"
+   },
+   "quant": {
+    "ms": 575.8,
+    "least": 575,
+    "most": 585.7,
+    "came": "21750362 bytes"
+   },
+   "times": 2.816
+  },
+  {
+   "group": "job",
+   "tool": "pixel",
+   "option": "12",
+   "file": "photo.jpg",
+   "bloodtray": {
+    "ms": 93.03,
+    "least": 91.94,
+    "most": 99.65,
+    "came": "324763 bytes"
+   },
+   "quant": {
+    "ms": 320.2,
+    "least": 317.8,
+    "most": 350.2,
+    "came": "471290 bytes"
+   },
+   "times": 3.442
+  },
+  {
+   "group": "job",
+   "tool": "avatar",
+   "option": "512",
+   "file": "photo.jpg",
+   "bloodtray": {
+    "ms": 94.09,
+    "least": 92.04,
+    "most": 94.99,
+    "came": "592869 bytes"
+   },
+   "quant": {
+    "ms": 198.1,
+    "least": 192.1,
+    "most": 214.5,
+    "came": "614713 bytes"
+   },
+   "times": 2.105
+  },
+  {
+   "group": "job",
+   "tool": "border",
+   "option": "16",
+   "file": "photo.jpg",
+   "bloodtray": {
+    "ms": 160.8,
+    "least": 156.8,
+    "most": 177.3,
+    "came": "18946527 bytes"
+   },
+   "quant": {
+    "ms": 259.3,
+    "least": 250.4,
+    "most": 1111,
+    "came": "21605009 bytes"
+   },
+   "times": 1.613
+  },
+  {
+   "group": "job",
+   "tool": "qr",
+   "option": "",
+   "file": "https://bloodtray.pranshubasak.site",
+   "bloodtray": {
+    "ms": 5.407,
+    "least": 4.938,
+    "most": 109.3,
+    "came": "6405 bytes"
+   },
+   "quant": {
+    "ms": 5.938,
+    "least": 5.444,
+    "most": 6.671,
+    "came": "7645 bytes"
+   },
+   "times": 1.098
+  },
+  {
+   "group": "job",
+   "tool": "speed",
+   "option": "fast",
+   "file": "clip.mp4",
+   "bloodtray": {
+    "ms": 1143,
+    "least": 1132,
+    "most": 1196,
+    "came": "1681760 bytes"
+   },
+   "quant": {
+    "ms": 1818,
+    "least": 1815,
+    "most": 1978,
+    "came": "1676958 bytes"
+   },
+   "times": 1.591
+  },
+  {
+   "group": "job",
+   "tool": "fps",
+   "option": "30",
+   "file": "clip.mp4",
+   "bloodtray": {
+    "ms": 1766,
+    "least": 1748,
+    "most": 1906,
+    "came": "1811429 bytes"
+   },
+   "quant": {
+    "ms": 3032,
+    "least": 3022,
+    "most": 3174,
+    "came": "1812000 bytes"
+   },
+   "times": 1.717
+  },
+  {
+   "group": "job",
+   "tool": "vsize",
+   "option": "720",
+   "file": "clip.mp4",
+   "bloodtray": {
+    "ms": 1223,
+    "least": 1179,
+    "most": 1326,
+    "came": "2150014 bytes"
+   },
+   "quant": {
+    "ms": 1668,
+    "least": 1665,
+    "most": 1677,
+    "came": "2151240 bytes"
+   },
+   "times": 1.364
+  },
+  {
+   "group": "job",
+   "tool": "turn",
+   "option": "right",
+   "file": "clip.mp4",
+   "bloodtray": {
+    "ms": 1552,
+    "least": 1508,
+    "most": 1663,
+    "came": "1742203 bytes"
+   },
+   "quant": {
+    "ms": 2874,
+    "least": 2719,
+    "most": 2884,
+    "came": "1742533 bytes"
+   },
+   "times": 1.852
+  },
+  {
+   "group": "job",
+   "tool": "vcrop",
+   "option": "square",
+   "file": "clip.mp4",
+   "bloodtray": {
+    "ms": 1166,
+    "least": 1059,
+    "most": 1741,
+    "came": "1292313 bytes"
+   },
+   "quant": {
+    "ms": 1830,
+    "least": 1815,
+    "most": 2122,
+    "came": "1286755 bytes"
+   },
+   "times": 1.569
+  },
+  {
+   "group": "job",
+   "tool": "repeat",
+   "option": "2",
+   "file": "clip.mp4",
+   "bloodtray": {
+    "ms": 3141,
+    "least": 2977,
+    "most": 3185,
+    "came": "3523875 bytes"
+   },
+   "quant": {
+    "ms": 5580,
+    "least": 5430,
+    "most": 6033,
+    "came": "3523375 bytes"
+   },
+   "times": 1.777
+  },
+  {
+   "group": "job",
+   "tool": "mp4",
+   "option": "",
+   "file": "clip.mp4",
+   "bloodtray": {
+    "ms": 1603,
+    "least": 1599,
+    "most": 1705,
+    "came": "1713951 bytes"
+   },
+   "quant": {
+    "ms": 2722,
+    "least": 2719,
+    "most": 2875,
+    "came": "1714496 bytes"
+   },
+   "times": 1.698
+  },
+  {
+   "group": "job",
+   "tool": "mute",
+   "option": "",
+   "file": "clip.mp4",
+   "bloodtray": {
+    "ms": 1636,
+    "least": 1533,
+    "most": 1703,
+    "came": "1578370 bytes"
+   },
+   "quant": {
+    "ms": 1675,
+    "least": 1672,
+    "most": 1828,
+    "came": "1578370 bytes"
+   },
+   "times": 1.024
+  },
+  {
+   "group": "job",
+   "tool": "compress",
+   "option": "28",
+   "file": "clip.mp4",
+   "bloodtray": {
+    "ms": 1643,
+    "least": 1573,
+    "most": 1686,
+    "came": "919243 bytes"
+   },
+   "quant": {
+    "ms": 2123,
+    "least": 2119,
+    "most": 2276,
+    "came": "917830 bytes"
+   },
+   "times": 1.292
+  },
+  {
+   "group": "job",
+   "tool": "gif",
+   "option": "3",
+   "file": "clip.mp4",
+   "bloodtray": {
+    "ms": 1360,
+    "least": 1341,
+    "most": 1372,
+    "came": "6462594 bytes"
+   },
+   "quant": {
+    "ms": 1364,
+    "least": 1364,
+    "most": 1367,
+    "came": "6462594 bytes"
+   },
+   "times": 1.003
+  },
+  {
+   "group": "job",
+   "tool": "frame",
+   "option": "2",
+   "file": "clip.mp4",
+   "bloodtray": {
+    "ms": 339.3,
+    "least": 327.4,
+    "most": 343.5,
+    "came": "2515454 bytes"
+   },
+   "quant": {
+    "ms": 464.9,
+    "least": 461.3,
+    "most": 466.3,
+    "came": "2515454 bytes"
+   },
+   "times": 1.37
+  },
+  {
+   "group": "job",
+   "tool": "normalize",
+   "option": "16",
+   "file": "speech.wav",
+   "bloodtray": {
+    "ms": 1954,
+    "least": 1922,
+    "most": 2084,
+    "came": "582476 bytes"
+   },
+   "quant": {
+    "ms": 1967,
+    "least": 1966,
+    "most": 2117,
+    "came": "582476 bytes"
+   },
+   "times": 1.007
+  },
+  {
+   "group": "job",
+   "tool": "denoise",
+   "option": "12",
+   "file": "speech.wav",
+   "bloodtray": {
+    "ms": 506.4,
+    "least": 496.7,
+    "most": 511.1,
+    "came": "240068 bytes"
+   },
+   "quant": {
+    "ms": 613.1,
+    "least": 611.1,
+    "most": 614,
+    "came": "240068 bytes"
+   },
+   "times": 1.211
+  },
+  {
+   "group": "job",
+   "tool": "mono",
+   "option": "mix",
+   "file": "speech.wav",
+   "bloodtray": {
+    "ms": 242.2,
+    "least": 230.1,
+    "most": 295.1,
+    "came": "255812 bytes"
+   },
+   "quant": {
+    "ms": 315,
+    "least": 311.9,
+    "most": 316.9,
+    "came": "255812 bytes"
+   },
+   "times": 1.301
+  },
+  {
+   "group": "job",
+   "tool": "tempo",
+   "option": "fast",
+   "file": "speech.wav",
+   "bloodtray": {
+    "ms": 289.7,
+    "least": 279.8,
+    "most": 304.2,
+    "came": "273476 bytes"
+   },
+   "quant": {
+    "ms": 313.8,
+    "least": 311.3,
+    "most": 316.3,
+    "came": "273476 bytes"
+   },
+   "times": 1.083
+  },
+  {
+   "group": "job",
+   "tool": "bass",
+   "option": "6",
+   "file": "speech.wav",
+   "bloodtray": {
+    "ms": 384.8,
+    "least": 371.7,
+    "most": 387.3,
+    "came": "427412 bytes"
+   },
+   "quant": {
+    "ms": 464.4,
+    "least": 462.1,
+    "most": 466.3,
+    "came": "427412 bytes"
+   },
+   "times": 1.207
+  },
+  {
+   "group": "job",
+   "tool": "fade",
+   "option": "2",
+   "file": "speech.wav",
+   "bloodtray": {
+    "ms": 350.6,
+    "least": 343.8,
+    "most": 363.8,
+    "came": "356204 bytes"
+   },
+   "quant": {
+    "ms": 464.4,
+    "least": 463.7,
+    "most": 464.8,
+    "came": "356204 bytes"
+   },
+   "times": 1.325
+  },
+  {
+   "group": "job",
+   "tool": "silence",
+   "option": "40",
+   "file": "speech.wav",
+   "bloodtray": {
+    "ms": 343.5,
+    "least": 341.7,
+    "most": 349.5,
+    "came": "357092 bytes"
+   },
+   "quant": {
+    "ms": 462.2,
+    "least": 460.9,
+    "most": 467.7,
+    "came": "357092 bytes"
+   },
+   "times": 1.346
+  },
+  {
+   "group": "job",
+   "tool": "volume",
+   "option": "150",
+   "file": "speech.wav",
+   "bloodtray": {
+    "ms": 376.8,
+    "least": 371.7,
+    "most": 382,
+    "came": "468068 bytes"
+   },
+   "quant": {
+    "ms": 464.1,
+    "least": 460.6,
+    "most": 464.3,
+    "came": "468068 bytes"
+   },
+   "times": 1.232
+  },
+  {
+   "group": "job",
+   "tool": "extract",
+   "option": "mp3",
+   "file": "clip.mp4",
+   "bloodtray": {
+    "ms": 162.9,
+    "least": 156.7,
+    "most": 169,
+    "came": "63075 bytes"
+   },
+   "quant": {
+    "ms": 162.1,
+    "least": 159.9,
+    "most": 313.4,
+    "came": "63075 bytes"
+   },
+   "times": 0.9951
+  },
+  {
+   "group": "twins",
+   "tool": "exact",
+   "option": "",
+   "file": "twins",
+   "bloodtray": {
+    "ms": 126,
+    "least": 118.9,
+    "most": 133.2,
+    "came": "2000 files 500 groups"
+   },
+   "quant": {
+    "ms": 229.6,
+    "least": 217.1,
+    "most": 252,
+    "came": "2000 files 500 groups"
+   },
+   "times": 1.822
+  },
+  {
+   "group": "scan",
+   "tool": "",
+   "option": "",
+   "file": "site/node_modules",
+   "bloodtray": {
+    "ms": 64.31,
+    "least": 62.11,
+    "most": 68.36,
+    "came": "46834 items 931688821 bytes"
+   },
+   "quant": {
+    "ms": 87.38,
+    "least": 72.07,
+    "most": 92.75,
+    "came": "46834 items 931688821 bytes"
+   },
+   "times": 1.359
+  }
+ ]
+}

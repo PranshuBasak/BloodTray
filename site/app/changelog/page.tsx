@@ -1,3 +1,5 @@
+import Link from "next/link";
+
 import { Doc } from "@/components/pages/doc";
 import { pageMetadata } from "@/lib/page-metadata";
 import { site } from "@/lib/site";
@@ -16,6 +18,37 @@ export default function Changelog() {
         </p>
       }
       sections={[
+        {
+          id: "v1-1-0",
+          title: "1.1.0",
+          body: (
+            <>
+              <p>
+                January 2027. The same {working.length} tools, and many of them faster. <Link className="underline decoration-primary-ink underline-offset-4" href="/compare">How fast, beside QUANT</Link>.
+              </p>
+              <h3>Faster</h3>
+              <ul>
+                <li>Pictures: blur, sharpen, turning and the colour filters use every core of the processor, and so does saving a PNG.</li>
+                <li>Text: counting words and changing case work on 32 characters at a time.</li>
+                <li>Files: the disk map lists folders with eight threads, and the search for duplicates reads six files at once.</li>
+                <li>Video: a GIF reads only the part of the video that it needs.</li>
+              </ul>
+              <h3>Lighter</h3>
+              <ul>
+                <li>Hidden beside the clock, it gives its memory back to Windows and does next to nothing until you need it.</li>
+              </ul>
+              <h3>Under the hood</h3>
+              <ul>
+                <li>Made with Blood 0.0.29.</li>
+              </ul>
+              <h3>Good to know</h3>
+              <ul>
+                <li>With its window open, BloodTray still needs more memory than QUANT.</li>
+                <li>To update, run the new setup over the old version. Your settings and results stay.</li>
+              </ul>
+            </>
+          ),
+        },
         {
           id: "v1-0-0",
           title: "1.0.0",

@@ -125,7 +125,7 @@ priv fn draw_platforms(s: State, mut v: ui.View<Msg>, groups: Vec<Group>, compac
                 v.col("face", ui.Box { h: .Fill, align: .Center, justify: .Center, gap: 3.0 }) { mut v =>
                     v.decorative()
                     if s.icons.lookup(platform_icon(groups[i].key)) is .Some(image) {
-                        v.image("icon", ui.Size { w: size, h: size }, image)
+                        put_icon(mut v, s.icons, "icon", size, image)
                     }
                     v.text("words", groups[i].name, words)
                 }

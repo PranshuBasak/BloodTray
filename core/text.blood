@@ -27,20 +27,47 @@ pub fn transform(id: str, input: str, mode: str, n: f64, en: bool) -> Option<str
 }
 
 priv fn count(s: str, en: bool) -> str {
-    let characters: u64 = 0
-    let words: u64 = 0
-    let breaks: u64 = 0
-    let in_word = false
-    for c in s.chars() {
-        characters += 1
-        if c == '\n' {
-            breaks += 1
+    let bytes: [u8] = s
+    let (characters, words, breaks) = (0u64, 0u64, 0u64)
+    // 1 if a word can start here: before the text, and after white space.
+    let open: u32 = 1
+    let at: u64 = 0
+    while at < bytes.len() {
+        if at + 32 <= bytes.len() {
+            let block = std.simd.u8x32.load(bytes, at)
+            // White space beyond ASCII starts with one of these four.
+            let rare = (block == 0xC2u8) | (block == 0xE1u8) | (block == 0xE2u8) | (block == 0xE3u8)
+            if rare.bitmask() == 0 {
+                let spaces = ((block == 32u8) | std.simd.u8x32.in_range(block, 9, 13)).bitmask()
+                // Every byte of a character but its first is 10xxxxxx.
+                let more = std.simd.u8x32.in_range(block, 128, 191).bitmask()
+                characters += 32 - more.popcount().to_u64()
+                words += (((spaces << 1) | open) & (spaces ^ 0xFFFF_FFFF)).popcount().to_u64()
+                breaks += (block == 10u8).bitmask().popcount().to_u64()
+                open = spaces >> 31
+                at += 32
+                continue
+            }
         }
-        let space = std.text.is_whitespace(c)
-        if !space && !in_word {
-            words += 1
+        // One by one up to where a character ends, a block further on. The rest of one that began in the block
+        // before has been counted with it.
+        let to = std.num.min(at + 32, bytes.len())
+        while at < to && bytes[at] & 192 == 128 {
+            at += 1
         }
-        in_word = !space
+        while at < to {
+            let c = std.text.decode_char(s, at)
+            let space = std.text.is_whitespace(c.c)
+            characters += 1
+            if c.c == '\n' {
+                breaks += 1
+            }
+            if !space && open == 1 {
+                words += 1
+            }
+            open = if space { 1 } else { 0 }
+            at += c.len
+        }
     }
     let lines = if s.is_empty() { 0 } else { breaks + 1 }
     let line_word = if !s.is_empty() && breaks == 0 { "line" } else { "lines" }
@@ -55,46 +82,150 @@ priv fn change_case(s: str, mode: str) -> str {
     }
 }
 
-/// `s` without leading and trailing white space, Unicode's included.
-priv fn trim_spaces(s: str) -> str {
-    let from = s.len()
-    let to: u64 = 0
-    for (at, c) in s.char_indices() {
-        if !std.text.is_whitespace(c) {
-            if to == 0 {
-                from = at
-            }
-            to = at + std.text.decode_char(s, at).len
+/// Where the text in `s[from..to]` starts and ends without the white space around it, Unicode's included.
+/// Both are `to` if there is nothing else.
+priv fn trimmed(s: str, from: u64, to: u64) -> (u64, u64) {
+    let bytes: [u8] = s
+    let start = from
+    while start < to {
+        let b = bytes[start]
+        let c = if b < 128 { 1 } else { std.text.decode_char(s, start).len }
+        if !is_space_at(s, start) {
+            break
         }
+        start += c
     }
-    if from < to { s[from..to].clone() } else { "" }
+    let end = to
+    while end > start {
+        // Back to where the last character starts.
+        let last = end - 1
+        while last > start && bytes[last] & 192 == 128 {
+            last -= 1
+        }
+        if !is_space_at(s, last) {
+            break
+        }
+        end = last
+    }
+    if start < end { (start, end) } else { (to, to) }
 }
 
-/// The non-blank lines of `s`, trimmed.
-priv fn trimmed_lines(s: str) -> Vec<str> {
-    let out: Vec<str> = []
-    for line in s.split("\n") {
-        let text = trim_spaces(line)
-        if !text.is_empty() {
-            out.push(text)
+@inline
+priv fn is_space_at(s: str, at: u64) -> bool {
+    let b = s.byte(at)
+    if b > 32 && b < 127 {
+        return false
+    }
+    std.text.is_whitespace(std.text.decode_char(s, at).c)
+}
+
+/// `s` without leading and trailing white space, Unicode's included.
+priv fn trim_spaces(s: str) -> str {
+    let (from, to) = trimmed(s, 0, s.len())
+    s[from..to].clone()
+}
+
+/// Where the non-blank lines of `s` are, without the white space around them.
+priv fn line_places(s: str) -> Vec<(u64, u64)> {
+    let out: Vec<(u64, u64)> = []
+    let from: u64 = 0
+    while from <= s.len() {
+        let to = (try s.find_from("\n", from)).ok() ?? s.len()
+        let place = trimmed(s, from, to)
+        if place.0 < place.1 {
+            out.push(place)
         }
+        from = to + 1
     }
     out
 }
 
-/// The non-blank lines of `s`, trimmed: without repeats, sorted, or as they are.
+/// The non-blank lines of `s`, trimmed.
+priv fn trimmed_lines(s: str) -> Vec<str> {
+    [s[from..to].clone() for (from, to) in line_places(s)]
+}
+
+/// The non-blank lines of `s`, trimmed: without repeats, sorted, or as they are. The lines stay where they
+/// are, and only their places are kept, sorted and compared.
 priv fn arrange_lines(s: str, mode: str) -> str {
-    let kept: Vec<str> = []
-    let seen: Set<str> = []
-    for text in trimmed_lines(s) {
-        if mode != "Unique" || seen.insert(text.clone()) {
-            kept.push(text.clone())
+    let places = line_places(s)
+    let bytes: [u8] = s
+    if mode == "Sort" {
+        // The first bytes as two numbers, the first byte highest, settle most comparisons.
+        let keyed: Vec<Keyed> = [Keyed { first: head_of(bytes, from, to), second: head_of(bytes, std.num.min(from + 8, to), to), from, to } for (from, to) in places]
+        // Lines that are equal are the same to look at, so they may change places.
+        keyed.sort_unstable_by { a, b =>
+            if a.first != b.first {
+                a.first.cmp(b.first)
+            } else if a.second != b.second {
+                a.second.cmp(b.second)
+            } else {
+                std.slice.cmp(bytes[a.from..a.to], bytes[b.from..b.to])
+            }
+        }
+        places = [(one.from, one.to) for one in keyed]
+    } else if mode == "Unique" {
+        places = first_of_each(bytes, places)
+    }
+    let out = std.bytes.Bytes.with_capacity(s.len())
+    for i in 0..places.len() {
+        if i > 0 {
+            out.push_byte('\n')
+        }
+        out.push_bytes(bytes[places[i].0..places[i].1])
+    }
+    text_of(move out)
+}
+
+/// A line with its first bytes.
+@derive(Copy)
+priv struct Keyed {
+    first: u64,
+    second: u64,
+    from: u64,
+    to: u64,
+}
+
+/// The first eight bytes of `bytes[from..to]` as a number that sorts as they do.
+priv fn head_of(bytes: [u8], from: u64, to: u64) -> u64 {
+    if from + 8 <= to {
+        return std.bytes.load_u64_le(bytes, from).swap_bytes()
+    }
+    let head: u64 = 0
+    for i in 0u64..8 {
+        head = (head << 8) | (if from + i < to { bytes[from + i].to_u64() } else { 0 })
+    }
+    head
+}
+
+/// Those of `places` whose bytes no earlier one has.
+priv fn first_of_each(bytes: [u8], places: Vec<(u64, u64)>) -> Vec<(u64, u64)> {
+    // Twice as many seats as lines, each with the number of a line plus one. Who finds a seat taken by
+    // another line goes to the next.
+    let seats: u64 = 16
+    while seats < places.len() * 2 {
+        seats *= 2
+    }
+    let taken = Vec.filled<u64>(seats, 0)
+    let out: Vec<(u64, u64)> = []
+    for place in places {
+        let line = bytes[place.0..place.1]
+        let seat = std.hash.wyhash(line, 0) & (seats - 1)
+        let new = true
+        while taken[seat] != 0 {
+            let other = out[taken[seat] - 1]
+            if std.slice.eq(bytes[other.0..other.1], line) {
+                new = false
+                break
+            }
+            seat = (seat + 1) & (seats - 1)
+        }
+        if new {
+            out.push(place)
+            taken[seat] = out.len()
         }
     }
-    if mode == "Sort" {
-        kept.sort()
-    }
-    std.text.join(kept, "\n")
+    out
 }
 
 /// The text in `s`, which may be wrapped over lines. `.None` unless it is canonical Base64 of
@@ -115,18 +246,19 @@ priv fn base64_decode(s: str) -> Option<str> {
 }
 
 priv fn url_encode(s: str) -> str {
-    let out = std.text.with_capacity(s.len())
-    for i in 0..s.len() {
-        let b = s.byte(i)
+    let bytes: [u8] = s
+    let out = std.bytes.Bytes.with_capacity(bytes.len() + bytes.len() / 4 + 32)
+    for i in 0..bytes.len() {
+        let b = bytes[i]
         if unescaped_in_url(b) {
-            out.push_scalar(b.to_u32())
+            out.push_byte(b)
         } else {
-            let escaped: [u8; 1] = [b]
-            out.push("%")
-            std.enc.push_hex_in(mut out, escaped, 1, .Upper)
+            out.push_byte('%')
+            out.push_byte(std.enc.hex_digit_upper((b >> 4).to_u64()))
+            out.push_byte(std.enc.hex_digit_upper((b & 15).to_u64()))
         }
     }
-    out
+    text_of(move out)
 }
 
 /// Whether QUANT writes the byte `b` into a URL as it is.

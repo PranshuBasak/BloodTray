@@ -1,0 +1,155 @@
+export const meta = { title: "Where the speed comes from", description: "What Blood gives you for free, what you have to do yourself, and what neither can change.", module: 15, hours: 4, order: 15 };
+
+<Step title="The honest beginning">
+Version 1.0 of BloodTray was written in Blood, and it was **not** faster than QUANT. At most picture and text tools it was slower. Turning a photo took 420 ms against 230, changing the case of a long text five to eight times as long.
+
+A language doesn't make a program fast. It decides how fast the program *can* become, and how hard it is to get there. This module is about both: what Blood brings along, and the work that was needed on top.
+
+<Check
+  q="What did the first measurements show?"
+  options={["Blood was faster everywhere", "BloodTray 1.0 was slower at most tools", "Both were the same"]}
+  answer={1}
+  explain="Without measuring, nobody would have known."
+/>
+</Step>
+
+<Step title="What Blood brings along">
+| What | Why it helps |
+|---|---|
+| Machine code | The compiler ends in LLVM, like Rust and Clang. Nothing is interpreted. |
+| No garbage collector | No pauses, no second copy of the data |
+| Owners | The compiler knows that nobody else writes, and keeps values in registers |
+| Flat data | A list of pairs is one block of memory |
+| Whole-program types | Generic functions are made anew for each type, without a detour |
+| A newer processor | Programs are built for x86-64-v3 by default: every PC since about 2013 with AVX2 |
+
+The last line is easy to overlook. Rust and C++ build for processors of 2003 unless told otherwise, so that the program runs everywhere. Blood uses the wide registers from the start. QUANT keeps to the older ones. The price: BloodTray doesn't start on a very old PC.
+
+<Check
+  q="What does building for x86-64-v3 give?"
+  options={["More threads", "Wider registers, such as 32 bytes at once", "Less memory"]}
+  answer={1}
+  explain="And fewer PCs that can run it. It is a trade."
+/>
+</Step>
+
+<Step title="What Blood costs">
+Not everything is for free, and a fair course says so.
+
+- **Checks.** Every sum is checked for overflow and every place in a list for its end, also in the finished program. In hot loops that hurts. There you can say `@overflow(wrap)`, and hand over slices whose length the compiler can see.
+- **Young libraries.** Rust's have had ten years to get fast. Blood's PNG writer was thorough and slow, so the app has its own now.
+- **Memory.** Blood's window library is generous. With the window open BloodTray uses more memory than QUANT. You find the numbers in [module 16](/learn/16-side-by-side).
+
+A language that hides its costs is no friend. These you can measure.
+</Step>
+
+<Step title="Rule 1: measure first">
+Where does the time go? You nearly always guess wrong. In module 7 you saw a photo tool that spent three quarters of its time on *saving*.
+
+`bench` in the repository runs both programs at the same jobs, with the same files, in turns ([bench/README.md](gh:bench/README.md)). Three things keep it honest:
+
+- **Turns.** Who goes first changes, so that neither always finds a warm disk.
+- **The middle.** Five rounds, and the median counts. One hiccup of Windows doesn't decide.
+- **Same result.** For texts the results are compared, byte by byte.
+
+The first run of the duplicates tool said: BloodTray is 28 times slower! It wasn't. Windows Defender had looked through 2,000 new files when the first program opened them, and BloodTray was first. Now both get a round that doesn't count.
+
+<Check
+  q="A measurement gives a surprising result. What now?"
+  options={["Publish it", "Look for something that disturbs the measurement", "Repeat until it fits"]}
+  answer={1}
+  explain="Surprises are often mistakes of the measurement. And sometimes they are the best finds."
+/>
+</Step>
+
+<Step title="Rule 2: do less">
+The fastest work is the work that isn't done.
+
+- Finding copies: don't read files whose size nobody else has.
+- A GIF of three seconds: don't read the other ten minutes.
+- Sorting lines: don't move them.
+- A QR code: build each row once and repeat it, instead of a million tiny lists.
+- An idle window: don't look 20 times a second for news that won't come.
+
+None of these needs a fast language. They would help in any.
+</Step>
+
+<Step title="Rule 3: many at once">
+A processor core can do the same thing to 8 or 32 numbers with one instruction. You know the idea from [module 6](/learn/06-text).
+
+<Lanes />
+
+In BloodTray it is in counting, case, PNG filters, blur, sharpen, and the colour filters. In Blood the wide registers are normal types with normal operators. This line sharpens 32 values:
+
+```blood
+let more = std.simd.u8x32.sat_sub(value, smooth)
+```
+
+`sat_sub` subtracts and stops at 0. No loop, no `if`.
+</Step>
+
+<Step title="Rule 4: all processors">
+A PC of today has 8 to 16 of them, and most programs use one.
+
+<Strips />
+
+`par_for_chunks_mut` cuts a picture into pieces and gives each to whoever is free. The compiler makes sure that no two threads get the same piece. That is what makes it cheap to try: there is no hunt for a bug that appears once a week.
+
+Why not twelve times as fast with twelve? Some of the PC's processors are small and slow ones, all share the way to the memory, and reading and writing the file stays the work of one.
+
+<Predict
+  q="80 % of a job can be shared out. How much faster can it get with a thousand threads?"
+  options={["About 800 times", "About 80 times", "Not even 5 times"]}
+  answer={2}
+  explain="A fifth of the work remains with one thread, and a fifth of the time with it."
+>
+
+<Amdahl />
+
+</Predict>
+
+<Check
+  q="A job has 100 ms that can be shared and 50 ms that can't. How fast can it get with endlessly many threads?"
+  options={["0 ms", "50 ms", "75 ms"]}
+  answer={1}
+  explain="What can't be shared remains. This is called Amdahl's law."
+/>
+</Step>
+
+<Step title="What nobody can speed up">
+- **ffmpeg.** Both programs call the same one. There the difference is how many threads it gets, and how quickly its end is noticed.
+- **The internet.** A download takes as long as it takes.
+- **Real time.** Recording a minute lasts a minute.
+
+For these tools, "written in Blood" or "in Rust" hardly matters. Anybody who promises you otherwise is selling something.
+</Step>
+
+<Step title="Before and after">
+The same PC, the same photo of 12 megapixels, the same text of 3.7 MB. In milliseconds:
+
+| Tool | BloodTray 1.0 | Now | What was done |
+|---|---|---|---|
+| Blur | 1,190 | 195 | Colours apart, eight at once, all processors |
+| Sharpen | 356 | 182 | The same blur, 32 values at once |
+| Rotate | 341 | 120 | Small squares, PNG in strips |
+| Gray | 312 | 77 | The PNG alone |
+| Word count | 12.4 | 0.3 | Bit masks |
+| Upper case | 91 | 8.7 | Bit masks and a direct table |
+| Sort lines | 61 | 16 | Places instead of texts |
+| QR code | 19 | 5.2 | No list for each pixel |
+
+The picture tools are measured inside one process here, without starting the child.
+
+<Task id="profile" title="Your turn">
+Build the test program with `bench\build.cmd` and run `out\bench\bench.exe stages blur 5 <a photo> x 5 x`. Which part is the slowest now?
+</Task>
+</Step>
+
+<Step title="Quiz">
+<Quiz questions={[
+  { q: "Why does Blood reach high speed without special flags?", type: "multi", options: ["It ends in LLVM machine code", "It builds for processors with AVX2", "It has no garbage collector", "It skips the checks"], answer: [0, 1, 2], explain: "The checks stay on, unless a function says otherwise." },
+  { q: "Order the questions to ask about a slow tool.", type: "order", items: ["Where does the time go?", "Can this work be left out?", "Can one instruction do many at once?", "Can the processors share it?"], explain: "From the cheapest answer to the hardest one." },
+  { q: "A program is 30 % reading and 70 % computing. You make computing endlessly fast. How many per cent of the time are left?", type: "input", answer: ["30", "30 %", "30%"], placeholder: "per cent", explain: "What you don't touch stays." },
+  { q: "Which tools gain the least from a fast language?", options: ["Picture tools", "Text tools", "Video tools that call ffmpeg"], answer: 2, explain: "The work is done by ffmpeg in both." }
+]} />
+</Step>

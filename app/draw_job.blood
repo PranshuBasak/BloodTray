@@ -107,7 +107,7 @@ priv fn draw_file(s: State, mut v: ui.View<Msg>, compact: bool, width: f32) {
             v.row("face", ui.Box { h: .Fill, align: .Center, justify: .Center }) { mut v =>
                 v.decorative()
                 if s.icons.lookup("hide") is .Some(image) {
-                    v.image("icon", ui.Size { w: 15.0, h: 15.0 }, image)
+                    put_icon(mut v, s.icons, "icon", 15.0, image)
                 } else {
                     let sign = text_style(mut v, regular(17.0), ink())
                     v.text("glyph", "×", sign)

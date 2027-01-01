@@ -18,7 +18,7 @@ pub const MAX_PIXELS: u64 = 67_108_864
 
 /// The picture in `bytes`, turned the way the camera says it was held. PNG, JPEG, WebP, BMP and the
 /// first frame of a GIF can be read.
-pub fn read(bytes: [u8], max_pixels: u64) -> image.Image fails { Error } {
+pub fn read(bytes: [u8], max_pixels: u64) -> image.Image needs { std.tasks.Tasks } fails { Error } {
     // A large PNG comes in many small chunks.
     let caps = image.Caps { max_pixels, max_chunks: 1_000_000 }
     let img = try {
@@ -34,7 +34,7 @@ pub fn read(bytes: [u8], max_pixels: u64) -> image.Image fails { Error } {
 }
 
 /// `img`, stored in one of the eight ways EXIF knows, the right way up.
-priv fn turned(move img: image.Image, orientation: u32) -> image.Image {
+priv fn turned(move img: image.Image, orientation: u32) -> image.Image needs { std.tasks.Tasks } {
     let w = img.w.to_i64()
     let h = img.h.to_i64()
     // Where the first pixel is, and how far the next one and the next row are.
@@ -50,16 +50,33 @@ priv fn turned(move img: image.Image, orientation: u32) -> image.Image {
     }
     let (across, down) = if orientation >= 5 { (img.h, img.w) } else { (img.w, img.h) }
     let from = img.pixels.view_of()
-    let pixels = Vec.with_capacity<u8>(from.len())
-    for y in 0..down.to_i64() {
-        let at = first + y * row
-        for _ in 0..across {
-            let i = at.to_u64() * 4
-            pixels.push_bytes(from[i..i + 4])
-            at += step
-        }
-    }
+    let pixels = Vec.filled<u8>(from.len(), 0)
+    let wide = across.to_u64()
+    std.tasks.par_for_chunks_mut(mut pixels.slice_mut(0, from.len()), wide * 4 * TURN_ROWS, { piece, mut part =>
+        turn_rows(from, first + (piece * TURN_ROWS).to_i64() * row, step, row, wide, mut part)
+    })
     image.Image { w: across, h: down, pixels }
+}
+
+/// How many rows of a turned picture are made at once.
+priv const TURN_ROWS: u64 = 64
+
+/// Fills `part` with rows of `wide` pixels: the first is at `first` in `from`, the next one `step` on and the
+/// next row `row` on. It goes in squares, as one of the two leaps over whole rows of the memory.
+priv fn turn_rows(from: [u8], first: i64, step: i64, row: i64, wide: u64, mut part: [u8]) {
+    let rows = part.len() / (wide * 4)
+    let left: u64 = 0
+    while left < wide {
+        let right = std.num.min(left + 16, wide)
+        for y in 0..rows {
+            let at = first + y.to_i64() * row + left.to_i64() * step
+            for x in left..right {
+                std.bytes.store_u32_le_slice(mut part, (y * wide + x) * 4, std.bytes.load_u32_le(from, at.to_u64() * 4))
+                at += step
+            }
+        }
+        left = right
+    }
 }
 
 /// How the picture in `bytes` is stored, 1 to 8 as in EXIF. 1, upright, if it does not say or what

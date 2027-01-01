@@ -10,8 +10,15 @@ priv const TITLE: str = "BloodTray"
 priv const HOTKEY_MODS: u32 = 3
 priv const VK_F11: u32 = 0x7A
 
-/// How often the loop looks for what has happened outside the window.
+/// How often the loop looks for what has happened outside the window: while something goes on, when nothing
+/// has for a while, and when the window is out of sight too. The keys, the tray and everything else that comes
+/// from Windows wakes it at once.
 priv const POLL_MS: u64 = 50
+priv const CALM_POLL_MS: u64 = 250
+priv const HIDDEN_POLL_MS: u64 = 500
+
+/// So long after the last thing that happened it is calm.
+priv const CALM_AFTER_NS: u64 = 2_000_000_000
 
 /// The pace of the timer while something on screen counts.
 priv const TICK_MS: i64 = 32
@@ -51,7 +58,7 @@ priv fn close_lines(lines: Lines) {
 }
 
 /// What the areas have to tell the pages, from their workers and from Windows.
-priv fn area_news(mut s: State, lines: Lines) -> Vec<Msg> needs { bloodtray.online.OnlineSys, bloodtray.files.FilesSys, bloodtray.desk.DeskSys, bloodtray.record.RecordSys, bloodtray.sound.SoundSys } {
+priv fn area_news(mut s: State, lines: Lines) -> Vec<Msg> needs { bloodtray.online.OnlineSys, bloodtray.files.FilesSys, bloodtray.desk.DeskSys, bloodtray.record.RecordSys } {
     let news: Vec<Msg> = []
     news.append_move(online_turn(mut s))
     loop {
@@ -111,6 +118,23 @@ priv struct Program {
     priv given: str = "",
     /// The window's handle in the UI library, 0 until it is open.
     priv window: u64 = 0,
+    /// When something last happened, and how often the loop looks now.
+    priv stirred_ns: u64 = 0,
+    priv poll_ms: u64 = 50,
+}
+
+/// How long the loop may sleep now.
+priv fn poll_for(p: Program, now: u64) -> u64 {
+    let s = p.state
+    // Pages of the areas show what goes on elsewhere, such as levels and speeds.
+    let watched = in_sight(s) && s.page == .Tool && area_of(open_id(s)).is_some()
+    if s.running.is_some() || watched || wants_timer(s) || now < p.stirred_ns + CALM_AFTER_NS {
+        POLL_MS
+    } else if in_sight(s) {
+        CALM_POLL_MS
+    } else {
+        HIDDEN_POLL_MS
+    }
 }
 
 pub fn main() -> u8 {
@@ -438,6 +462,17 @@ priv fn show(mut p: Program, render: bool, data: str, bitmaps: Vec<IconBitmap>, 
                 news.push(failure.clone())
             }
         }
+        if !news.is_empty() {
+            p.stirred_ns = std.sys.Clock.now()
+        }
+        let poll = poll_for(p, std.sys.Clock.now())
+        if poll != p.poll_ms {
+            p.poll_ms = poll
+            runner.set_idle_wait_ms(poll)
+            if poll == HIDDEN_POLL_MS {
+                bloodtray.host.rest()
+            }
+        }
         for msg in news {
             let _ = runner.send(mut p, ui.app.MAIN, msg.clone(), { mut p, move msg, mut commands =>
                 hear(mut p, move msg, mut commands, orders, loads, lines, cancel)
@@ -542,6 +577,7 @@ priv fn declare(p: Program, mut sh: ui.app.Shell<ui.app.Main, Msg>) {
 /// Handles one message, and what it leaves for the window's commands.
 priv fn hear(mut p: Program, move msg: Msg, mut commands: ui.Cmds<Msg>, orders: std.sync.Channel<JobOrder>, loads: std.sync.Channel<LoadOrder>, lines: Lines, cancel: std.sync.Shared<std.sync.Atomic<u64>>) needs { ui.WindowHost, bloodtray.host.HostSys, std.sys.Clock, std.sys.Fs, std.sys.Random } {
     let window = p.window
+    p.stirred_ns = std.sys.Clock.now()
     p.state.held = bloodtray.host.held_keys()
     serve(mut p.driver, mut p.state, move msg, { act => outside(act, window, orders, loads, lines, cancel) })
     let _ = show_look(mut p)
@@ -605,9 +641,11 @@ priv fn answered(ok: bool) -> Answer {
 /// Uploads the icons and the brand mark to the window, for `draw` to find.
 priv fn dress(mut p: Program, mut runner: ui.app.Runner<ui.app.Main, Msg>, bitmaps: Vec<IconBitmap>, mark: Vec<u8>, scale: f32) needs { ui.WindowHost } {
     let _ = runner.with_window(ui.app.MAIN, { mut sh =>
-        for bitmap in bitmaps {
-            let side = bitmap.side.to_u64()
-            p.state.icons.insert(bitmap.key.clone(), sh.upload_image(bitmap.rgba.view_of(), side, side))
+        let sheet = icon_sheet(bitmaps, ICON_SIDE)
+        let side = (SHEET_ACROSS * ICON_SIDE).to_u64()
+        p.state.icons.insert(SHEET.clone(), sh.upload_image(sheet.view_of(), side, side))
+        for i in 0..bitmaps.len() {
+            p.state.icons.insert(bitmaps[i].key.clone(), ui.ImageId { raw: ON_SHEET | i.to_u32() })
         }
         if load_mark(mark.view_of(), mark_side(scale)) is .Some(brand) {
             let side = brand.side.to_u64()

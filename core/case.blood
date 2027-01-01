@@ -1,16 +1,97 @@
 namespace bloodtray.core
 
+/// The letters `a` to `z` and `A` to `Z` of 32 bytes in the other case, if they are in `from`..`from` + 25.
+@inline
+priv fn flipped(block: simd<u8, 32>, from: u8) -> simd<u8, 32> {
+    let letters = std.simd.u8x32.in_range(block, from, from + 25)
+    std.simd.u8x32.select(letters, block ^ std.simd.u8x32.splat(32), block)
+}
+
+/// Appends the plain ASCII that `bytes` has from `at` on, 32 bytes at a time, with the letters from `from`
+/// on in the other case. Returns where it ends: most text is like that, and needs no table.
+priv fn push_flipped(mut out: std.bytes.Bytes, bytes: [u8], at: u64, from: u8) -> u64 {
+    let i = at
+    let room: [u8; 32] = [0; 32]
+    while i + 32 <= bytes.len() {
+        let block = std.simd.u8x32.load(bytes, i)
+        if (block >= 128u8).bitmask() != 0 {
+            break
+        }
+        std.simd.u8x32.store(flipped(block, from), mut room, 0)
+        out.push_bytes(room)
+        i += 32
+    }
+    i
+}
+
+/// The text in `out`, of which every piece was text.
+priv fn text_of(move out: std.bytes.Bytes) -> str {
+    (try std.text.from_utf8(std.bytes.Bytes.into_vec(move out))).ok() ?? ""
+}
+
 /// `s` in upper case, with full mappings such as `ß` to `SS`.
 pub fn upper(s: str) -> str {
-    let out = std.text.with_capacity(s.len())
-    for c in s.chars() {
-        push_upper(mut out, c)
+    let bytes: [u8] = s
+    let near = near_table()
+    let out = std.bytes.Bytes.with_capacity(s.len() + 32)
+    let at: u64 = 0
+    while at < bytes.len() {
+        at = push_flipped(mut out, bytes, at, 97)
+        // The rest of the text, or up to where it is plain again.
+        let to = std.num.min(at + 32, bytes.len())
+        while at < to {
+            let b = bytes[at]
+            if b < 128 {
+                out.push_byte(if b >= 97 && b <= 122 { b - 32 } else { b })
+                at += 1
+            } else {
+                let c = std.text.decode_char(s, at)
+                if index_in(near, c.c) is .Some(i) {
+                    out.push_str(CASE_UPPER[i])
+                } else {
+                    out.push_bytes(bytes[at..at + c.len])
+                }
+                at += c.len
+            }
+        }
     }
-    out
+    text_of(move out)
 }
 
 /// `s` in lower case. A Greek capital sigma that ends a word takes its final form.
 pub fn lower(s: str) -> str {
+    // The form of a sigma depends on what is around it, so a text with one is done with care.
+    if s.contains("Σ") { lower_greek(s) } else { lower_plain(s) }
+}
+
+priv fn lower_plain(s: str) -> str {
+    let bytes: [u8] = s
+    let near = near_table()
+    let out = std.bytes.Bytes.with_capacity(s.len() + 32)
+    let at: u64 = 0
+    while at < bytes.len() {
+        at = push_flipped(mut out, bytes, at, 65)
+        let to = std.num.min(at + 32, bytes.len())
+        while at < to {
+            let b = bytes[at]
+            if b < 128 {
+                out.push_byte(if b >= 65 && b <= 90 { b + 32 } else { b })
+                at += 1
+            } else {
+                let c = std.text.decode_char(s, at)
+                if index_in(near, c.c) is .Some(i) {
+                    out.push_str(CASE_LOWER[i])
+                } else {
+                    out.push_bytes(bytes[at..at + c.len])
+                }
+                at += c.len
+            }
+        }
+    }
+    text_of(move out)
+}
+
+priv fn lower_greek(s: str) -> str {
     let out = std.text.with_capacity(s.len())
     // Whether the nearest character before this one that counts for a word has a case.
     let after_cased = false
@@ -32,28 +113,59 @@ pub fn lower(s: str) -> str {
 /// `s` in lower case with the first letter of every word in upper case.
 priv fn title_case(s: str) -> str {
     let small = lower(s)
-    let out = std.text.with_capacity(small.len())
+    let bytes: [u8] = small
+    let near = near_table()
+    let out = std.bytes.Bytes.with_capacity(bytes.len() + 32)
     let start = true
-    for c in small.chars() {
-        if start {
-            push_upper(mut out, c)
+    let at: u64 = 0
+    while at < bytes.len() {
+        let b = bytes[at]
+        if b < 128 {
+            let letter = b >= 97 && b <= 122
+            out.push_byte(if start && letter { b - 32 } else { b })
+            // An apostrophe inside a word does not start a new one.
+            if b != '\'' {
+                start = !(letter || std.text.is_ascii_alnum(b))
+            }
+            at += 1
+            continue
+        }
+        let c = std.text.decode_char(small, at)
+        let index: Option<u64> = if start { index_in(near, c.c) } else { .None }
+        if index is .Some(i) {
+            out.push_str(CASE_UPPER[i])
         } else {
-            out.push_char(c)
+            out.push_bytes(bytes[at..at + c.len])
         }
-        // An apostrophe inside a word does not start a new one.
-        if c != '\'' && c != 0x2019 {
-            start = !std.text.is_alphanumeric(c)
+        if c.c != 0x2019 {
+            start = !std.text.is_alphanumeric(c.c)
         }
+        at += c.len
+    }
+    text_of(move out)
+}
+
+/// The case table for most letters of Europe, which are below this code: for each its place there plus one,
+/// or 0. Looking there is much faster than searching the table.
+priv const NEAR: u64 = 0x600
+
+priv fn near_table() -> Vec<u16> {
+    let out = Vec.filled<u16>(NEAR, 0)
+    let i: u64 = 0
+    while i < CASE_CODES.len() && CASE_CODES[i].to_u64() < NEAR {
+        out[CASE_CODES[i].to_u64()] = (i + 1).to_u16()
+        i += 1
     }
     out
 }
 
-priv fn push_upper(mut out: str, c: std.text.Char) {
-    if case_index(c) is .Some(i) {
-        out.push(CASE_UPPER[i])
-    } else {
-        out.push_char(c)
+@inline
+priv fn index_in(near: [u16], code: u32) -> Option<u64> {
+    if code.to_u64() >= NEAR {
+        return case_index(code)
     }
+    let place = near[code.to_u64()]
+    if place == 0 { .None } else { .Some(place.to_u64() - 1) }
 }
 
 /// Where `code` is in the case table, or `.None` for a character without case.

@@ -205,7 +205,7 @@ pub fn video_length(source: str, folder: str, programs: Programs, cancel: std.sy
 }
 
 /// The frame of the video `source` at `seconds`, at most 640 × 360. None if there is none there.
-pub fn small_frame(source: str, seconds: str, folder: str, programs: Programs, cancel: std.sync.Shared<std.sync.Atomic<u64>>) -> Option<image.Image> needs { std.sys.Fs, std.sys.Process } {
+pub fn small_frame(source: str, seconds: str, folder: str, programs: Programs, cancel: std.sync.Shared<std.sync.Atomic<u64>>) -> Option<image.Image> needs { std.sys.Fs, std.sys.Process, std.tasks.Tasks } {
     let .Some(at) = (try frame_time(seconds)).ok() else { return .None }
     let shot = join(folder, "frame.png")
     // One of before must not stand for a frame that is not there.

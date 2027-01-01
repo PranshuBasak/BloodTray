@@ -1,0 +1,113 @@
+export const meta = { title: "Video and sound files", description: "How 30 tools share one engine: ffmpeg, a work folder, a cancel that works, and results that never replace anything.", module: 8, hours: 2, order: 8 };
+
+<Step title="Not everything has to be written anew">
+Encoding video is a science of its own. [ffmpeg](https://ffmpeg.org) has had more than twenty years to get good at it. So BloodTray doesn't write a video encoder. It writes the **right sentence** for ffmpeg, looks after it while it works, and takes care of the result.
+
+About thirty tools are mostly such a sentence. Mute video, for example:
+
+```text
+ffmpeg -i in.mp4 -map 0:V:0 -an -c:v libx264 -preset veryfast -crf 18 … out.mp4
+```
+
+[engine/argv.blood](gh:engine/argv.blood) builds them. It is one of the shortest files with the most features.
+
+<Check
+  q="What is BloodTray's own work in Mute video?"
+  options={["Encoding H.264", "The arguments, the supervision and the safe result", "Nothing"]}
+  answer={1}
+  explain="And that is the part that goes wrong in most small converter programs."
+/>
+</Step>
+
+<Step title="Building the sentence safely">
+```blood
+"gif" => {
+    check_listed(option, ["3", "5", "10"])?
+    // …
+}
+```
+
+What comes from the page is never pasted into the arguments. An option is compared with a list, and a number is read as a number and written anew. Only two things from outside get in: the path of the source and that of the result, each as one argument of its own.
+
+There is one more trap: a video file can contain a playlist that points somewhere else, even to the internet. `-protocol_whitelist file,pipe` forbids ffmpeg to follow it.
+
+<Check
+  q="Someone names a file `-y out.mp4`. Why is that no problem?"
+  options={["ffmpeg ignores such names", "BloodTray gives ffmpeg the whole path, which starts with a drive", "Windows forbids it"]}
+  answer={1}
+  explain="`C:\\Videos\\-y out.mp4` can't be mistaken for an option."
+/>
+</Step>
+
+<Step title="The life of a job">
+<Flow name="job" />
+
+The order is what matters. A result gets its name at the very end. If the power fails in the middle, you have a hidden folder with a half file in it, and no `holiday - smaller.mp4` that plays for ten seconds and stops.
+</Step>
+
+<Step title="Names that nobody has">
+Is the name `sea - blur.png` free? Looking first and writing afterwards has a hole: something else may take the name in between.
+
+So BloodTray doesn't look. It tells Windows to make a **hard link**, a second name for the finished file, and Windows refuses if the name is taken. Then it tries `sea - blur (2).png`. Asking and taking are one step, so there is no gap.
+
+Drives without hard links, such as many USB sticks, get a copy that refuses to replace, for the same reason ([publish.blood](gh:engine/publish.blood)).
+
+<Check
+  q="Why not check whether the file exists and then write it?"
+  options={["It is slow", "Between the two steps somebody else can take the name", "Windows can't check"]}
+  answer={1}
+  explain="This kind of gap is behind many lost files and quite a few security holes."
+/>
+</Step>
+
+<Step title="What makes these tools quick">
+Most of the time belongs to ffmpeg. But the sentence decides how it works:
+
+- **Threads.** The encoder gets as many as suit the PC. QUANT gives most of these tools four.
+- **Don't read what isn't needed.** For a GIF of the first three seconds, `-t 3` stands *before* the source. ffmpeg then stops reading there. BloodTray had it after the source at first, and the whole video was read to be thrown away. QUANT 1.27 had it right, and that is where the idea was taken from.
+- **Jump.** For a single frame, `-ss` before the source goes straight to the right place.
+- **Notice the end.** BloodTray is woken when ffmpeg ends. QUANT looks every 150 ms, so on average it finds out 75 ms late. With short sounds that is a good part of the difference.
+
+<Check
+  q="Where does `-t 3` have to stand so that only three seconds are read?"
+  options={["Before `-i`", "After `-i`", "It doesn't matter"]}
+  answer={0}
+  explain="Before the source it limits reading, after it only the result."
+/>
+</Step>
+
+<Step title="A video under a limit">
+**Fit** makes a video smaller than, say, 10 MB. How?
+
+Size is bits per second times seconds. The length is known, the limit is given, so the bits per second follow. The sound gets 15 % of them, at most 160,000.
+
+ffmpeg then goes through the video **twice**. The first time it only notes where much is moving. The second time it spends the bits there. If the result is still too large, it tries again with 5 % less, three times at most, and then says honestly that it can't be done ([video.blood](gh:engine/video.blood)).
+
+<Check
+  type="input"
+  q="A video lasts 80 seconds and may have 10 MB (80 million bits). How many bits a second are there for picture and sound together?"
+  answer={["1000000", "1,000,000", "1 000 000", "1 million", "one million"]}
+  placeholder="bits a second"
+  explain="80 million bits in 80 seconds. BloodTray stays a little below that."
+/>
+</Step>
+
+<Step title="Voice Split">
+This one is different: two small neural networks, from Deezer's project Spleeter, separate voice and music.
+
+1. ffmpeg turns the file into plain samples.
+2. Blood cuts them into overlapping pieces and computes for each which tones it has (a Fourier transform). That gives a picture: time to the right, pitch upwards.
+3. The networks say for each point of this picture how much is voice.
+4. The sound is shared out by that and turned back into samples.
+
+The models have 49 MB. They are fetched once, after you agreed, and their checksum is compared before each use. The song stays on your PC ([split.blood](gh:engine/split.blood)).
+</Step>
+
+<Step title="Quiz">
+<Quiz questions={[
+  { q: "When does a result get its real name?", options: ["At the start", "When half is done", "When it is complete"], answer: 2, explain: "Until then it lies in the work folder." },
+  { q: "How often is the cancel flag looked at?", type: "input", answer: ["every 50 ms", "50 ms", "50"], placeholder: "ms", explain: "Every 50 ms, which feels immediate." },
+  { q: "Which come from outside and get into ffmpeg's arguments?", type: "multi", options: ["The path of the source", "The path of the result", "Any text from the page"], answer: [0, 1], explain: "Options are compared with a list." },
+  { q: "What is the first pass of Fit for?", options: ["A preview", "Finding out where the bits are needed", "Checking the file"], answer: 1, explain: "Quiet scenes can do with fewer." }
+]} />
+</Step>

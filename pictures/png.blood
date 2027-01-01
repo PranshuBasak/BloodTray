@@ -1,0 +1,450 @@
+namespace bloodtray.pictures
+
+// Writing a PNG on all processors. The picture is cut into strips of rows, and each strip is filtered and
+// packed on its own. Together they are still one ordinary PNG: a strip ends on a whole byte, as zlib's
+// "sync flush" does, and lies in an IDAT chunk of its own. Only the checksum of all rows has to be put
+// together at the end, which takes no second look at them.
+
+/// A strip has at least this many bytes: what is packed cannot refer to an earlier strip, and a thread
+/// should have something to do.
+priv const STRIP_BYTES: u64 = 524_288
+
+/// So many literals and matches share one set of codes.
+priv const MOST_TOKENS: u64 = 32_768
+
+/// How far back a match can be, and how long.
+priv const REACH: u64 = 32_768
+priv const LONGEST: u64 = 258
+
+/// Where each four bytes were seen last.
+priv const SEEN: u64 = 16_384
+
+/// The bit that tells a match from a literal.
+priv const MATCH: u32 = 0x8000_0000
+
+priv const LITERALS: u64 = 286
+priv const DISTANCES: u64 = 30
+priv const END: u64 = 256
+
+/// The order in which the lengths of the codes for lengths are written.
+priv const ORDER: [u64; 19] = [16, 17, 18, 0, 8, 7, 9, 6, 10, 5, 11, 4, 12, 3, 13, 2, 14, 1, 15]
+
+priv const ADLER: u64 = 65_521
+
+/// Some rows of the picture, packed.
+priv struct Strip {
+    packed: Vec<u8>,
+    /// The checksum of its rows before they were packed, and how many bytes they were.
+    adler: u32,
+    size: u64,
+}
+
+/// `img` as a PNG file, without an alpha channel if nothing can be seen through.
+priv fn png_file(img: image.Image) -> Vec<u8> needs { std.tasks.Tasks } {
+    let h = img.h.to_u64()
+    let rgb = opaque(img.pixels.view_of())
+    let stride = 1 + img.w.to_u64() * (if rgb { 3 } else { 4 })
+    let count = std.num.clamp(stride * h / STRIP_BYTES, 1, std.num.min(h, 256))
+    let rows = (h + count - 1) / count
+    let starts: Vec<u64> = []
+    let y: u64 = 0
+    while y < h {
+        starts.push(y)
+        y += rows
+    }
+    let strips = std.tasks.par_map_dynamic(starts, 1, { from =>
+        let to = std.num.min(from + rows, h)
+        let raw = filtered(img, from, to, stride, rgb)
+        Strip { adler: std.compress.deflate.adler32(raw), size: raw.len(), packed: packed_rows(raw, to == h) }
+    })
+    let all: u64 = 100
+    for strip in strips {
+        all += strip.packed.len() + 12
+    }
+    let out = Vec.with_capacity<u8>(all)
+    out.push_bytes(b"\x89PNG\r\n\x1a\n")
+    let head: [u8; 13] = [0; 13]
+    std.bytes.store_u32_le_slice(mut head, 0, img.w.swap_bytes())
+    std.bytes.store_u32_le_slice(mut head, 4, img.h.swap_bytes())
+    head[8] = 8
+    head[9] = if rgb { 2 } else { 6 }
+    add_chunk(mut out, b"IHDR", head)
+    add_chunk(mut out, b"IDAT", b"\x78\x01")
+    let adler: u32 = 1
+    for strip in strips {
+        add_chunk(mut out, b"IDAT", strip.packed)
+        adler = joined_adler(adler, strip.adler, strip.size)
+    }
+    let tail: [u8; 4] = [0; 4]
+    std.bytes.store_u32_le_slice(mut tail, 0, adler.swap_bytes())
+    add_chunk(mut out, b"IDAT", tail)
+    add_chunk(mut out, b"IEND", [])
+    out
+}
+
+priv fn add_chunk(mut out: Vec<u8>, name: [u8; 4], data: [u8]) {
+    let number: [u8; 4] = [0; 4]
+    std.bytes.store_u32_le_slice(mut number, 0, data.len().to_u32().swap_bytes())
+    out.push_bytes(number)
+    out.push_bytes(name)
+    out.push_bytes(data)
+    let sum = std.hash.crc32_from(std.hash.crc32(name), data)
+    std.bytes.store_u32_le_slice(mut number, 0, sum.swap_bytes())
+    out.push_bytes(number)
+}
+
+/// The checksum of two pieces, one after the other, from the checksum of each. `size` is that of the second.
+priv fn joined_adler(first: u32, second: u32, size: u64) -> u32 {
+    let (a, b) = ((first & 0xFFFF).to_u64(), (first >> 16).to_u64())
+    let (c, d) = ((second & 0xFFFF).to_u64(), (second >> 16).to_u64())
+    let low = (a + c + ADLER - 1) % ADLER
+    let high = (b + d + (size % ADLER) * (a + ADLER - 1)) % ADLER
+    ((high << 16) | low).to_u32()
+}
+
+/// Whether nothing can be seen through `pixels`.
+priv fn opaque(pixels: [u8]) -> bool {
+    let at: u64 = 0
+    while at + 4096 <= pixels.len() {
+        let all = std.simd.u32x8.splat(0xFFFF_FFFF)
+        for i in 0u64..128 {
+            all = all & std.simd.u32x8.load(pixels, at + i * 32)
+        }
+        for one in all.to_array() {
+            if one >> 24 != 255 {
+                return false
+            }
+        }
+        at += 4096
+    }
+    while at < pixels.len() {
+        if pixels[at + 3] != 255 {
+            return false
+        }
+        at += 4
+    }
+    true
+}
+
+/// The rows `from..to`, each as the difference from its neighbours that is likely to pack best, with the
+/// number of that difference before it.
+priv fn filtered(img: image.Image, from: u64, to: u64, stride: u64, rgb: bool) -> Vec<u8> {
+    let raw = Vec.filled<u8>((to - from) * stride, 0)
+    let pixels = img.pixels.view_of()
+    let row = img.w.to_u64() * 4
+    let hint: u8 = 3
+    for y in from..to {
+        let above = if y == 0 { pixels[0..0] } else { pixels[(y - 1) * row..y * row] }
+        let at = (y - from) * stride
+        hint = image.png.filter_row_hint(pixels[y * row..(y + 1) * row], above, rgb, hint, mut raw.slice_mut(at, at + stride))
+    }
+    raw
+}
+
+/// `raw` packed with deflate. If it is the `last` strip, that ends the stream, else the stream goes on at
+/// the next whole byte.
+priv fn packed_rows(raw: [u8], last: bool) -> Vec<u8> {
+    let w = image.entropy.Writer.new(raw.len() / 2 + 1024)
+    let seen = Vec.filled<u32>(SEEN, 0)
+    let tokens = Vec.with_capacity<u32>(MOST_TOKENS + LONGEST)
+    let at: u64 = 0
+    loop {
+        tokens.clear()
+        at = find_tokens(raw, at, mut seen, mut tokens)
+        let done = at == raw.len()
+        put_block(mut w, tokens, last && done)
+        if done {
+            break
+        }
+    }
+    if last {
+        return image.entropy.Writer.finish(move w)
+    }
+    // An empty block that is stored as it is.
+    w.put(0, 3)
+    let (out, rest, bits) = image.entropy.Writer.flush_parts(move w)
+    if bits > 0 {
+        out.push((rest & 255).to_u8())
+    }
+    out.push_bytes(b"\x00\x00\xff\xff")
+    out
+}
+
+@inline
+@overflow(wrap)
+priv fn place_of(four: u32) -> u64 {
+    ((four * 0x9E37_79B1) >> 18).to_u64()
+}
+
+/// Puts what stands for `raw` from `at` on into `tokens` until there are enough, and returns how far that is.
+@overflow(wrap)
+priv fn find_tokens(raw: [u8], from: u64, mut seen: Vec<u32>, mut tokens: Vec<u32>) -> u64 {
+    let at = from
+    let most = raw.len()
+    let table = seen.view_of_mut()
+    // Where nothing has repeated for a while, as in the grain of a photo, only some places are looked at.
+    let missed: u64 = 0
+    // How far back the match was that ends here, 0 if none does. The same again takes the fewest bits.
+    let again: u64 = 0
+    while tokens.len() < MOST_TOKENS {
+        if at + 8 > most {
+            while at < most {
+                tokens.push(raw[at].to_u32())
+                at += 1
+            }
+            return at
+        }
+        let four = std.bytes.load_u32_le(raw, at)
+        let place = place_of(four)
+        // Places are kept plus one, so that 0 is none.
+        let before = table[place].to_u64()
+        table[place] = (at + 1).to_u32()
+        if at > 0 && four == four.rotate_left(8) && raw[at - 1].to_u32() == four & 255 {
+            // One byte over and over, as in every even area.
+            before = at
+        } else if again != 0 && std.bytes.load_u32_le(raw, at - again) == four {
+            before = at + 1 - again
+        }
+        if before != 0 && at + 1 - before <= REACH && std.bytes.load_u32_le(raw, before - 1) == four {
+            let length = alike(raw, before - 1, at)
+            tokens.push(MATCH | (length << 15).to_u32() | (at - before).to_u32())
+            again = at + 1 - before
+            at += length
+            missed = 0
+            continue
+        }
+        missed += 1
+        again = 0
+        let step = std.num.min(1 + (missed >> 5), 16)
+        let to = std.num.min(at + step, most)
+        while at < to {
+            tokens.push(raw[at].to_u32())
+            at += 1
+        }
+    }
+    at
+}
+
+/// How many bytes from `a` on are the same as those from `b` on, which is later: 4 at least.
+@overflow(wrap)
+priv fn alike(raw: [u8], a: u64, b: u64) -> u64 {
+    let most = std.num.min(raw.len() - b, LONGEST)
+    let n: u64 = 4
+    while n + 8 <= most {
+        let differ = std.bytes.load_u64_le(raw, a + n) ^ std.bytes.load_u64_le(raw, b + n)
+        if differ != 0 {
+            return n + (differ.trailing_zeros() >> 3)
+        }
+        n += 8
+    }
+    while n < most && raw[a + n] == raw[b + n] {
+        n += 1
+    }
+    n
+}
+
+/// The symbol for a match of `length` bytes, how many bits follow it, and what they are.
+@inline
+@overflow(wrap)
+priv fn length_symbol(length: u32) -> (u32, u32, u32) {
+    if length <= 10 {
+        return (length + 254, 0, 0)
+    }
+    if length == 258 {
+        return (285, 0, 0)
+    }
+    let l = length - 3
+    let bits = 29 - l.leading_zeros()
+    (261 + bits * 4 + ((l >> bits) & 3), bits, l & ((1u32 << bits) - 1))
+}
+
+/// The same for a distance less one.
+@inline
+@overflow(wrap)
+priv fn distance_symbol(d: u32) -> (u32, u32, u32) {
+    if d < 4 {
+        return (d, 0, 0)
+    }
+    let log = 31 - d.leading_zeros()
+    let bits = log - 1
+    (log * 2 + ((d >> bits) & 1), bits, d & ((1u32 << bits) - 1))
+}
+
+/// Writes one block with codes made for `tokens`.
+@overflow(wrap)
+priv fn put_block(mut w: image.entropy.Writer, tokens: [u32], last: bool) {
+    let literals: [u32; 286] = [0; 286]
+    let distances: [u32; 30] = [0; 30]
+    for t in tokens {
+        if t & MATCH == 0 {
+            literals[t.to_u64()] += 1
+        } else {
+            literals[length_symbol((t >> 15) & 511).0.to_u64()] += 1
+            distances[distance_symbol(t & 32767).0.to_u64()] += 1
+        }
+    }
+    literals[END] = 1
+    let long = code_lengths(literals, 15)
+    let far = code_lengths(distances, 15)
+    let (lit, dist) = (codes(long), codes(far))
+    w.put(if last { 5 } else { 4 }, 3)
+    put_lengths(mut w, long, far)
+    let i: u64 = 0
+    while i < tokens.len() {
+        if i + 4 <= tokens.len() && (tokens[i] | tokens[i + 1] | tokens[i + 2] | tokens[i + 3]) & MATCH == 0 {
+            w.quad(lit[tokens[i].to_u64()], lit[tokens[i + 1].to_u64()], lit[tokens[i + 2].to_u64()], lit[tokens[i + 3].to_u64()])
+            i += 4
+            continue
+        }
+        let t = tokens[i]
+        i += 1
+        if t & MATCH == 0 {
+            w.code(lit[t.to_u64()])
+            continue
+        }
+        let (symbol, bits, rest) = length_symbol((t >> 15) & 511)
+        w.code(lit[symbol.to_u64()])
+        w.put(rest, bits)
+        let (symbol, bits, rest) = distance_symbol(t & 32767)
+        w.code(dist[symbol.to_u64()])
+        w.put(rest, bits)
+    }
+    w.code(lit[END])
+}
+
+/// Writes how long the codes are, itself in a code. Runs of zeros are written short.
+priv fn put_lengths(mut w: image.entropy.Writer, long: Vec<u8>, far: Vec<u8>) {
+    let many = used(long, 257)
+    let few = used(far, 1)
+    let all: Vec<u8> = []
+    all.push_bytes(long.view_of()[..many])
+    all.push_bytes(far.view_of()[..few])
+    // Each a symbol, and for a run how much longer it is than the shortest one.
+    let marks: Vec<(u64, u32)> = []
+    let i: u64 = 0
+    while i < all.len() {
+        let run: u64 = 0
+        while i + run < all.len() && all[i + run] == 0 && run < 138 {
+            run += 1
+        }
+        if run >= 11 {
+            marks.push((18, (run - 11).to_u32()))
+            i += run
+        } else if run >= 3 {
+            marks.push((17, (run - 3).to_u32()))
+            i += run
+        } else {
+            marks.push((all[i].to_u64(), 0))
+            i += 1
+        }
+    }
+    let counts: [u32; 19] = [0; 19]
+    for (symbol, _) in marks {
+        counts[symbol] += 1
+    }
+    let lengths = code_lengths(counts, 7)
+    let words = codes(lengths)
+    w.put((many - 257).to_u32(), 5)
+    w.put((few - 1).to_u32(), 5)
+    w.put(15, 4)
+    for symbol in ORDER {
+        w.put(lengths[symbol].to_u32(), 3)
+    }
+    for (symbol, more) in marks {
+        w.code(words[symbol])
+        if symbol == 18 {
+            w.put(more, 7)
+        } else if symbol == 17 {
+            w.put(more, 3)
+        }
+    }
+}
+
+/// How many of `lengths` are to be written: up to the last that is not 0, and `least` at least.
+priv fn used(lengths: Vec<u8>, least: u64) -> u64 {
+    let n = lengths.len()
+    while n > least && lengths[n - 1] == 0 {
+        n -= 1
+    }
+    n
+}
+
+/// How long the code of each symbol is, by how often it comes, and at most `most` bits (Huffman). 0 is no
+/// code. There is always at least one, as some programs refuse a set without any.
+priv fn code_lengths(counts: [u32], most: u32) -> Vec<u8> {
+    let n = counts.len()
+    let lengths = Vec.filled<u8>(n, 0)
+    let weights: Vec<u64> = [c.to_u64() for c in counts]
+    let live: Vec<u64> = [i for i in 0..n if counts[i] != 0]
+    if live.len() < 2 {
+        lengths[if live.is_empty() { 0 } else { live[0] }] = 1
+        return lengths
+    }
+    loop {
+        live.sort_by { a, b => weights[a].cmp(weights[b]) }
+        // The leaves in order, and after them the nodes that join two each, which come in order too.
+        let sums: Vec<u64> = [weights[i] for i in live]
+        let above = Vec.filled<u64>(live.len() * 2 - 1, 0)
+        let (leaf, node) = (0u64, live.len())
+        while sums.len() < live.len() * 2 - 1 {
+            let sum: u64 = 0
+            for _ in 0..2 {
+                let take = if leaf < live.len() && (node >= sums.len() || sums[leaf] <= sums[node]) {
+                    leaf += 1
+                    leaf - 1
+                } else {
+                    node += 1
+                    node - 1
+                }
+                sum += sums[take]
+                above[take] = sums.len()
+            }
+            sums.push(sum)
+        }
+        let depths = Vec.filled<u32>(sums.len(), 0)
+        let deepest: u32 = 0
+        for back in 1..sums.len() {
+            let i = sums.len() - 1 - back
+            depths[i] = depths[above[i]] + 1
+            deepest = std.num.max(deepest, depths[i])
+        }
+        if deepest <= most {
+            for i in 0..live.len() {
+                lengths[live[i]] = depths[i].to_u8()
+            }
+            return lengths
+        }
+        // Rarer symbols count more, until the longest code is short enough.
+        for i in live {
+            weights[i] = (weights[i] + 1) / 2
+        }
+    }
+}
+
+/// The codes with these `lengths`, each with its length in the lowest four bits, and its own bits the way
+/// round that deflate wants them.
+priv fn codes(lengths: Vec<u8>) -> Vec<u32> {
+    let next: [u32; 17] = [0; 17]
+    for length in lengths {
+        if length != 0 {
+            next[length.to_u64() + 1] += 1
+        }
+    }
+    // From how many there are of each length to the first code of each.
+    let code: u32 = 0
+    for bits in 1u64..17 {
+        code = (code + next[bits]) << 1
+        next[bits] = code
+    }
+    let out = Vec.with_capacity<u32>(lengths.len())
+    for length in lengths {
+        if length == 0 {
+            out.push(0)
+        } else {
+            let bits = length.to_u32()
+            out.push(((next[length.to_u64()].reverse_bits() >> (32 - bits)) << 4) | bits)
+            next[length.to_u64()] += 1
+        }
+    }
+    out
+}

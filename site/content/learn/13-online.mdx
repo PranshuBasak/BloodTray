@@ -1,0 +1,97 @@
+export const meta = { title: "The online tools", description: "Addresses taken apart, helpers that are checked, a fair speed test and a limiter that holds packets back.", module: 13, hours: 2, order: 13 };
+
+<Step title="Nothing happens by itself">
+BloodTray has no account, no statistics and no look for updates in the background. It goes online for the tools that need it, while you use them. The [privacy page](/privacy) lists each case.
+
+Three kinds of tools do: the downloaders, the speed test, and some of the phone tools. The limiter doesn't go online itself. It slows down what others fetch.
+
+<Callout kind="warn" title="What is yours to save">
+Save only videos that you may save: your own, those under a free licence, or with permission. The pages of the tools say so too.
+</Callout>
+</Step>
+
+<Step title="An address from a stranger">
+You paste an address. It could be anything, so BloodTray never passes it on as it is ([address.blood](gh:engine/address.blood)).
+
+1. It is taken apart: scheme, host, path, what follows the question mark.
+2. The host has to be one of the platform, exactly. `youtube.com.evil.example` is not YouTube.
+3. The part that names the video is checked letter by letter: a YouTube id has 11 letters, digits, `-` or `_`.
+4. A **new** address is written with it.
+
+<AddressCheck />
+
+So of what you typed only the checked id goes on. This is a good general rule: don't search for what is bad in a text. Take out what is good and build your own.
+
+<Check
+  q="Why is a new address built instead of the old one being cleaned?"
+  options={["It is shorter", "You can't forget to remove something if you only take what you know", "Platforms want it"]}
+  answer={1}
+  explain="A list of bad things is never complete. A list of good ones is short."
+/>
+</Step>
+
+<Step title="Helpers from the internet">
+Finding the video behind an address is the work of [yt-dlp](https://github.com/yt-dlp/yt-dlp), a program that is changed every week as platforms change. For YouTube it needs Node.js as well.
+
+They don't come with BloodTray. The page asks first and says what is fetched, from where and how large it is. Then:
+
+- It is always the same version, from the makers' own release.
+- After the download its SHA-256 is compared with the one written in BloodTray's code.
+- It is compared again **each time before it is used**.
+
+If anybody changed a single byte, on the way or on your disk, it is not started ([helpers.blood](gh:engine/helpers.blood)).
+
+The price of a fixed version: when a platform changes, a download can stop working until the next BloodTray.
+
+<Check
+  q="Why is the checksum compared before every use, not only after the download?"
+  options={["Downloads are slow", "Another program could have changed the file since", "Windows forgets it"]}
+  answer={1}
+  explain="The file lies in a folder that your other programs can write to."
+/>
+</Step>
+
+<Step title="Measuring a connection">
+How fast is your internet? The obvious way, fetch a file and divide, gives too little.
+
+A connection starts slowly and feels its way up. So the first second is left out. A single connection often can't fill a fast line. So four run at once. And a server far away is slow for reasons that aren't yours. So several are asked first, and the closest are taken.
+
+Each direction takes about seven seconds, with at most 150 MB down and 50 MB up, as some people pay for each gigabyte ([netcheck.blood](gh:online/netcheck.blood)).
+
+<Check
+  q="Why is the first second left out?"
+  options={["The clock is not exact", "A connection needs time to get to full speed", "To save data"]}
+  answer={1}
+  explain="It would pull the average down and say nothing about your line."
+/>
+</Step>
+
+<Step title="Holding packets back">
+The **limiter** holds a program to, say, 5 Mb/s. Windows has no switch for that.
+
+With the driver WinDivert a program can take packets out of the stream, look at them and put them back. BloodTray keeps an account: every moment adds a little credit, each packet costs its size. Is there credit, the packet goes on. If not, it waits a moment.
+
+<PacketPacer />
+
+Credit that isn't used is kept for 15 ms only. Otherwise a quiet minute would allow a flood afterwards.
+
+The sender notices that answers come later and slows down by itself. That is built into the way the internet works, so nothing is lost.
+
+A driver needs administrator rights. BloodTray itself doesn't have them. It starts a second copy that has them and can do only this, and which ends when BloodTray ends.
+
+<Check
+  q="Which part has administrator rights?"
+  options={["All of BloodTray", "A second copy that only limits", "None"]}
+  answer={1}
+  explain="The less a program with rights can do, the less can go wrong."
+/>
+</Step>
+
+<Step title="Quiz">
+<Quiz questions={[
+  { q: "What of your pasted address reaches yt-dlp?", options: ["All of it", "Only the checked id, in an address that BloodTray wrote", "Its first part"], answer: 1, explain: "Take what is good, and build the rest yourself." },
+  { q: "How does BloodTray know that yt-dlp is the right file?", options: ["By its name", "By its SHA-256, before each use", "By its size"], answer: 1, explain: "The number stands in the code." },
+  { q: "How many connections does the speed test use for a download?", type: "input", answer: ["4", "four"], placeholder: "a number", explain: "One alone often can't fill a fast line." },
+  { q: "What makes the sender slower when the limiter works?", options: ["A message from BloodTray", "Answers that come later", "Lost packets"], answer: 1, explain: "It adapts by itself." }
+]} />
+</Step>

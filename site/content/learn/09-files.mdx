@@ -1,0 +1,128 @@
+export const meta = { title: "The file tools", description: "Millions of names in memory, copies found without reading everything, and a guard that says no.", module: 9, hours: 3, order: 9 };
+
+<Step title="Five tools that can do harm">
+Disk map, Duplicates, Auto Sorter, Uninstaller and Restore work on *your* files. A mistake in the blur tool gives an ugly picture. A mistake here deletes your holiday.
+
+So this area was built the other way round: first the guard, with its tests, and then the buttons.
+</Step>
+
+<Step title="The guard">
+[files/guard.blood](gh:files/guard.blood) begins with this sentence: *Whatever is not known for sure is refused.*
+
+It says no to the folders of Windows, Program Files, other users, your main folders themselves, the root of a drive, and BloodTray. It says no to paths that can be read in two ways, such as `C:\Users\..\Windows` or a name with a dot at its end.
+
+And it is asked **twice**: when something is shown, and again in the moment it is moved. In between you may have had lunch, and another program may have put something else there. Therefore a file is remembered by its number on the disk and its time of creation, not by its name.
+
+Things go to the Recycle Bin only. If Windows says that it would have to delete for good, because the bin is too small, the answer is no.
+
+<Check
+  q="You agreed to recycle `C:\Temp\old`. Meanwhile a program deleted it and made a new folder with that name. What happens?"
+  options={["The new folder goes to the bin", "Nothing, it isn't the same folder any more", "BloodTray asks the program"]}
+  answer={1}
+  explain="Its number on the disk is another one."
+/>
+</Step>
+
+<Step title="Walking through a drive">
+A drive can have a million files. Listing one folder means asking Windows and waiting, and most of the time is waiting. So eight threads ask at the same time.
+
+The threads are in C++ and only list. What to do with each list is decided in Blood, on a single thread:
+
+1. Give the first folder to the listers.
+2. Take a finished list. Put its entries into the tree.
+3. Give the folders in it to the listers. Go on until none is left.
+
+One detail made this a third faster. Windows' usual call for listing sets up a new buffer of 64 KB for every folder. The threads now use the direct call and keep one buffer each.
+
+Links are never followed. A link can point back to where you came from, and then the walk would never end. Files that exist only in the cloud are counted, but never opened, as that would download them ([scan.blood](gh:files/scan.blood)).
+
+<Check
+  q="Why more threads than the PC needs for computing?"
+  options={["Computing is hard here", "They mostly wait for the disk, and waiting can be done in parallel", "Windows demands it"]}
+  answer={1}
+  explain="While one waits, another can ask."
+/>
+</Step>
+
+<Step title="A million names without a million texts">
+Each text in a program needs memory of its own, with some room for administration. A million of them are slow to make and lie scattered.
+
+The tree uses two long lists instead ([tree.blood](gh:files/tree.blood)):
+
+- **names**: all names in a single text, one after the other: `sea.jpgsky.jpgnotes.txt…`
+- **nodes**: for each entry its size, its folder, and where its name begins
+
+Where does a name end? Where the next one begins. A path isn't stored at all. It is put together when it is needed, by going from folder to folder up to the root.
+
+An entry has a number, and what is in a folder always has higher numbers than the folder. So adding up all sizes is one walk from the last entry to the first. Every folder is complete when its turn comes.
+
+<Check
+  q="Why are the sizes added from the last entry to the first?"
+  options={["It looks better", "What is inside a folder then comes before the folder itself", "The largest are at the end"]}
+  answer={1}
+  explain="One pass is enough, without jumping around."
+/>
+</Step>
+
+<Step title="From numbers to a map">
+The map is a rectangle, cut up so that each file gets an area as large as its share.
+
+The entries are sorted by size and split into two halves of about equal weight. The longer side is cut in that proportion, and each half goes on in the same way. The pieces stay close to squares, which are easier to compare than thin strips ([tiles.blood](gh:files/tiles.blood)).
+
+<DiskTiles />
+
+Tiles too small to see are put together. Otherwise a folder with 100,000 icons would draw 100,000 rectangles, each smaller than a dot.
+</Step>
+
+<Step title="Finding copies">
+Are two files the same? Comparing each with each other one is hopeless: 10,000 files make 50 million pairs. Reading all of them is slow too. So the question is asked in three steps, the cheap ones first. Switch them on one by one:
+
+<CopyFunnel />
+
+1. **Size.** Files of different size are different. This costs nothing, and most are out.
+2. **The first 64 KB**, as a checksum. Most of the rest are out.
+3. **The whole file**, as a checksum.
+
+A checksum (SHA-256) is a number of 256 bits made from all bytes. If two files have the same one, they are the same: that two different ones meet by chance won't happen in the lifetime of the universe.
+
+Six files are read at a time. In version 1.0 it was one after the other, and QUANT was faster. With six it takes about half of QUANT's time ([twins.blood](gh:files/twins.blood)).
+
+<Check
+  type="order"
+  q="Put the checks in the order that saves the most work."
+  items={["Compare the sizes", "Checksum of the first 64 KB", "Checksum of the whole file"]}
+  explain="Always the cheapest question first."
+/>
+</Step>
+
+<Step title="Alike, not equal">
+Two photos of the same scene never have the same bytes. For these the tool makes a tiny picture, 9 by 8 dots in gray, and notes for each dot whether it is lighter than its neighbour. That gives 64 yes-or-no answers.
+
+If at most 8 of 64 differ, and the grays are close, the pictures are shown as similar. Size, format and quality hardly change the answers. For videos three frames are compared.
+
+BloodTray only shows them. Which one is the better photo is for you to say.
+</Step>
+
+<Step title="Tidying up, with a way back">
+The **Auto Sorter** moves files into folders by rules. What if the PC crashes after half of them?
+
+Before the first move, the list of all moves is written to the disk. Then they are done one by one. So there is always a note of what was planned. After a restart, "Take back" reads it and moves back whatever has arrived ([sort.blood](gh:files/sort.blood)).
+
+Databases do the same and call it a journal. It is a good habit for anything that changes many things: **first write down what you are going to do.**
+
+<Check
+  q="Why is the list written before the first move and not after the last?"
+  options={["It is faster", "After a crash it would be missing just when it is needed", "To show it on the page"]}
+  answer={1}
+  explain="A note that is only written if all goes well helps only if all went well."
+/>
+</Step>
+
+<Step title="Quiz">
+<Quiz questions={[
+  { q: "How does the guard recognise a file again?", options: ["By its name", "By its number on the disk and its creation time", "By its size"], answer: 1, explain: "Names can change hands." },
+  { q: "Where is the path of a file in the disk map stored?", options: ["Beside its name", "Nowhere, it is put together when needed", "In a database"], answer: 1, explain: "Each entry knows its folder, and that is enough." },
+  { q: "Two files have the same size and the same first 64 KB. Are they copies?", options: ["Yes", "Not sure yet, the whole has to be compared", "No"], answer: 1, explain: "The third step decides." },
+  { q: "What does the duplicates tool delete?", options: ["The older copy", "The larger one", "Nothing"], answer: 2, explain: "It shows what it found. You decide." }
+]} />
+</Step>

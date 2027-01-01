@@ -35,43 +35,55 @@ void put(std::string& out, T value) {
     out.append(reinterpret_cast<const char*>(&value), sizeof value);
 }
 
-// One folder: its number, 1 if it could be read to its end, how many entries, then for each its
-// attributes, its size, the length of its name and the name.
-std::string list_of(const Wanted& w) {
+// One folder: its number, 1 if it could be read to its end, how many entries, how long their names are
+// together, then for each its attributes, its size and the length of its name, and then all the names.
+// `room` is the thread's own and is used again for each folder.
+std::string list_of(const Wanted& w, std::vector<uint64_t>& room) {
     std::string out;
+    std::string names;
     put<uint64_t>(out, w.id);
     put<uint32_t>(out, 1);
     put<uint32_t>(out, 0);
+    put<uint32_t>(out, 0);
     uint32_t count = 0;
-    uint32_t whole = 1;
-    std::wstring pattern = any_length(w.path);
-    if (pattern.back() != L'\\') pattern += L'\\';
-    pattern += L'*';
-    WIN32_FIND_DATAW found;
-    HANDLE h = FindFirstFileExW(pattern.c_str(), FindExInfoBasic, &found, FindExSearchNameMatch, nullptr, FIND_FIRST_EX_LARGE_FETCH);
-    if (h == INVALID_HANDLE_VALUE) {
+    uint32_t whole = 0;
+    HANDLE h = CreateFileW(any_length(w.path).c_str(), FILE_LIST_DIRECTORY, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr,
+                           OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, nullptr);
+    if (h != INVALID_HANDLE_VALUE) {
+        while (GetFileInformationByHandleEx(h, FileFullDirectoryInfo, room.data(), static_cast<DWORD>(room.size() * sizeof room[0]))) {
+            const auto* bytes = reinterpret_cast<const uint8_t*>(room.data());
+            for (;;) {
+                const auto& found = *reinterpret_cast<const FILE_FULL_DIR_INFO*>(bytes);
+                const wchar_t* name = found.FileName;
+                const size_t letters = found.FileNameLength / sizeof(wchar_t);
+                if (!(letters == 1 && name[0] == L'.') && !(letters == 2 && name[0] == L'.' && name[1] == L'.')) {
+                    std::string text = narrow(name, letters);
+                    // Of a link, the size of its extra attributes is its tag.
+                    put<uint32_t>(out, told_attributes(found.FileAttributes, found.EaSize));
+                    put<uint64_t>(out, static_cast<uint64_t>(found.EndOfFile.QuadPart));
+                    put<uint32_t>(out, static_cast<uint32_t>(text.size()));
+                    names += text;
+                    ++count;
+                }
+                if (found.NextEntryOffset == 0) break;
+                bytes += found.NextEntryOffset;
+            }
+        }
         // The root of an empty drive has not even "." in it.
-        whole = GetLastError() == ERROR_FILE_NOT_FOUND;
-    } else {
-        do {
-            const wchar_t* name = found.cFileName;
-            if (name[0] == L'.' && (name[1] == 0 || (name[1] == L'.' && name[2] == 0))) continue;
-            std::string text = narrow(name, wcslen(name));
-            put<uint32_t>(out, told_attributes(found.dwFileAttributes, found.dwReserved0));
-            put<uint64_t>(out, (static_cast<uint64_t>(found.nFileSizeHigh) << 32) | found.nFileSizeLow);
-            put<uint32_t>(out, static_cast<uint32_t>(text.size()));
-            out += text;
-            ++count;
-        } while (FindNextFileW(h, &found));
-        whole = GetLastError() == ERROR_NO_MORE_FILES;
-        FindClose(h);
+        const DWORD end = GetLastError();
+        whole = end == ERROR_NO_MORE_FILES || (count == 0 && end == ERROR_FILE_NOT_FOUND);
+        CloseHandle(h);
     }
     memcpy(out.data() + 8, &whole, 4);
     memcpy(out.data() + 12, &count, 4);
+    const uint32_t letters = static_cast<uint32_t>(names.size());
+    memcpy(out.data() + 16, &letters, 4);
+    out += names;
     return out;
 }
 
 void serve(std::shared_ptr<Lister> l) {
+    std::vector<uint64_t> room(8192);
     std::unique_lock<std::mutex> hold(l->lock);
     for (;;) {
         l->asked.wait(hold, [&] { return l->closed || !l->wanted.empty(); });
@@ -82,10 +94,11 @@ void serve(std::shared_ptr<Lister> l) {
         hold.unlock();
         std::string list;
         try {
-            list = list_of(w);
+            list = list_of(w, room);
         } catch (...) {
             list.clear();
             put<uint64_t>(list, w.id);
+            put<uint32_t>(list, 0);
             put<uint32_t>(list, 0);
             put<uint32_t>(list, 0);
         }

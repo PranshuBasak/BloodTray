@@ -1,0 +1,51 @@
+export const meta = { title: "Final exam", description: "Twenty questions across the whole course, and a project to prove it.", module: 18, hours: 2, order: 18 };
+
+<Step title="Build something">
+Reading is one thing. Choose one of these and build it. Each touches several layers.
+
+<Task id="project-hash" title="A hash tool">
+A text goes in, its SHA-256 comes out. You need: a line in the catalogue, a branch in `transform`, a test with a published example, and the page. QUANT 1.27 has this tool, BloodTray doesn't.
+</Task>
+
+<Task id="project-filter" title="A new photo filter">
+Sepia, with eight pixels at once. Write the slow version first, as a test. Then measure both.
+</Task>
+
+<Task id="project-speed" title="Beat a number">
+Take any row of the [comparison](/compare) and make it faster. Measure before and after, in turns. Say what got worse, if anything did.
+</Task>
+</Step>
+
+<Step title="The exam">
+Twenty questions. Aim for 16.
+
+<Quiz questions={[
+  { q: "`fn load(path: str) -> str needs { std.sys.Fs }`. What is missing if reading a file can go wrong?", options: ["`priv`", "`fails { std.sys.IoError }`", "`mut`"], answer: 1, explain: "Failures are part of the first line." },
+  { q: "Which call lets `sort_names` change your list?", options: ["`sort_names(names)`", "`sort_names(mut names)`", "`sort_names(move names)`"], answer: 1, explain: "`mut` at the call and in the function." },
+  { q: "What is `(first(xs) ?? 0) + 1` if `first` gives `.None`?", type: "input", answer: ["1", "one"], placeholder: "a number", explain: "0 stands in for nothing." },
+  { q: "Why can't `update` start ffmpeg?", options: ["It has no `needs`", "It is too slow", "ffmpeg forbids it"], answer: 0, explain: "It returns a wish, and somebody else carries it out." },
+  { q: "Order the way of a finished job back to the window.", type: "order", items: ["The worker puts news into a channel", "The loop takes it out", "`update` gets `Msg.JobDone`", "`draw` shows the new state"], explain: "Always the same round." },
+  { q: "What may C++ code in BloodTray decide?", options: ["Which file is deleted", "Nothing: it calls Windows and reports", "The language of the page"], answer: 1, explain: "Decisions are in Blood, where they can be tested." },
+  { q: "Why are photos opened in a child process?", options: ["For speed", "A broken file then ends the child and not the app", "Windows wants it"], answer: 1, explain: "It costs about 20 ms." },
+  { q: "`spaces` is a mask with a 1 for each space. Which places does `(spaces << 1) & ~spaces` mark?", options: ["Ends of words", "Beginnings of words", "Empty lines"], answer: 1, explain: "A letter whose neighbour before it is a space." },
+  { q: "A strip of a PNG ends on a whole byte. Why?", options: ["So that the next strip can be put after it", "It is smaller", "Browsers need it"], answer: 0, explain: "The strips are packed apart and put together at the end." },
+  { q: "A blur reaches 10 pixels in each direction. How many neighbours does the split version look at per pixel?", type: "input", answer: ["42"], placeholder: "a number", explain: "21 sideways and 21 downwards." },
+  { q: "What makes a result name safe from being replaced?", options: ["A look whether it exists", "Taking the name and checking it in one step", "A date in the name"], answer: 1, explain: "A hard link fails if the name is taken." },
+  { q: "What tells you first that two files are different?", options: ["Their size", "Their checksum", "Their name"], answer: 0, explain: "It costs nothing to compare." },
+  { q: "Where do you find the idea 'first the way back, then the way in'?", type: "multi", options: ["The watch of the display colours", "The list of the sorter", "The work folder of a job", "The word count"], answer: [0, 1, 2], explain: "All three can clean up after a crash." },
+  { q: "A clip of 60 seconds is saved within a moment. Why?", options: ["It was encoded all along", "The disk is fast", "It is shortened"], answer: 0, explain: "The packed pictures only have to be written." },
+  { q: "What must a thread for live sound avoid?", options: ["Multiplying", "Anything that may take long once in a while", "Reading numbers"], answer: 1, explain: "The slowest block decides." },
+  { q: "You check a pasted address. Which way is safer?", options: ["Remove what is bad", "Take what is good and build a new one"], answer: 1, explain: "A list of bad things is never complete." },
+  { q: "Two locks of the phone tools: the secret and the six digits. Who is stopped by the digits?", options: ["Somebody who photographed the code", "Somebody far away", "Nobody"], answer: 0, explain: "Their digits aren't the ones on your phone." },
+  { q: "80 ms of a job can be shared by 8 processors, 20 ms can't. How long does it take at best, in ms?", type: "input", answer: ["30", "30 ms"], placeholder: "ms", explain: "80 / 8 + 20." },
+  { q: "BloodTray is 45 times as fast at writing a JPEG. What does that prove?", options: ["Blood beats Rust", "QUANT writes the file in tiny pieces", "JPEG is slow"], answer: 1, explain: "Look at the reason before you look at the number." },
+  { q: "Which statement about speed is true?", options: ["A fast language makes any program fast", "Measuring shows where work is worth it", "More threads always help"], answer: 1, explain: "And then the cheapest remedy first: do less." }
+]} />
+</Step>
+
+<Step title="Where to go from here">
+- The language: the [Blood repository](https://github.com/anomalyco/blood) with its guides. `blood guide` works without the internet.
+- This app: [the source](https://github.com/PranshuBasak/BloodTray), and its [documentation](gh:docs).
+- The original: [QUANT](https://github.com/noqter/QUANT) in Rust. Compare how the two solve the same thing.
+- Questions and mistakes in this course: [open an issue](https://github.com/PranshuBasak/BloodTray/issues).
+</Step>

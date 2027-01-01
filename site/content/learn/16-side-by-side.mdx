@@ -1,0 +1,52 @@
+export const meta = { title: "Beside QUANT", description: "Drag the clock and see who is done first, also where it isn't BloodTray.", module: 16, hours: 1, order: 16 };
+
+<Step title="A fair rival">
+QUANT is the app that BloodTray was rewritten from. It is good, it is alive, and it gets new versions every few days. All numbers here are against version 1.27.0, the newest when they were made.
+
+Both run on the same PC with the same files and the same ffmpeg. QUANT is built with its own settings for release. The timing starts and ends around the same call in both: the one that the page makes when you press the button.
+
+Drag the clock:
+
+<Race />
+</Step>
+
+<Step title="Texts and pictures">
+<SpeedTable tools={["count", "case", "lines", "json", "b64", "urlencode", "convert", "resize", "jpeg", "crop", "rotate", "effects", "blur", "sharpen", "pixel", "avatar", "border", "qr"]} />
+
+One line stands out: QUANT needs many seconds to write a JPEG of 12 megapixels. That isn't Rust. The encoder hands over the file in tiny pieces, and each goes to Windows on its own. A buffer in between would mend it. It is the kind of thing that anybody can overlook, and that a measurement finds.
+
+<Check
+  q="Does the JPEG result show that Blood is forty times faster than Rust?"
+  options={["Yes", "No, it shows that one program forgot a buffer"]}
+  answer={1}
+  explain="Compare the other lines for a fairer picture."
+/>
+</Step>
+
+<Step title="Video, sound and files">
+<SpeedTable tools={["speed", "fps", "vsize", "turn", "vcrop", "repeat", "mp4", "mute", "compress", "gif", "frame", "normalize", "denoise", "mono", "tempo", "bass", "fade", "silence", "volume", "extract", "duplicate", "disk"]} />
+
+Here ffmpeg does most of the work, so the two are close. What differs is the number of threads, and that QUANT looks every 150 ms whether ffmpeg is done.
+</Step>
+
+<Step title="The programs themselves">
+<AppTable />
+
+QUANT is ahead with the window open: it needs less memory. BloodTray is ahead while it is hidden, which is where a tray app spends most of its day, and it is the smaller program. One thing about that small number: BloodTray hands its memory back when it hides, and Windows brings it again when you open the window. The two start equally fast, and neither has anything to do while it waits. QUANT's download brings ffmpeg, Node.js and yt-dlp along. BloodTray's doesn't, so for videos you have to install ffmpeg yourself.
+
+<Check
+  q="You keep the window open all day on a PC with little memory. Which of the two uses less?"
+  options={["BloodTray", "QUANT"]}
+  answer={1}
+  explain="With the window open it is QUANT."
+/>
+</Step>
+
+<Step title="What numbers don't say">
+- QUANT runs on Linux and macOS too. BloodTray is for Windows.
+- QUANT has some tools more by now, such as an assistant and a video cutter.
+- QUANT has been used by many people for longer. BloodTray is new, and each area has a list of what was not tried yet.
+- One PC is one PC. On yours the numbers will be others. [bench/README.md](gh:bench/README.md) tells how to measure yourself.
+
+For the tools one by one, with the pages of both apps to drag over each other, there is the [comparison](/compare).
+</Step>

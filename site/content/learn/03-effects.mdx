@@ -1,0 +1,150 @@
+export const meta = { title: "Asking for the outside world", description: "needs and provide: why a function can't read your files in secret, and how a whole app is tested without touching a PC.", module: 3, hours: 3, order: 3 };
+
+<Step title="A function that tells the truth">
+Look at two first lines from the app:
+
+```blood
+pub fn upper(s: str) -> str
+pub fn save_prefs(dir: str, p: Prefs) needs { std.sys.Fs } fails { std.sys.IoError }
+```
+
+The first one can only compute. It can't open a file, read the clock or go online, whatever its author might want. The second one says that it `needs` the file system, and that it can fail.
+
+This is checked. If `upper` tried to write a file, it wouldn't compile. So you know what a function *can* do without reading it. For a program that works on people's files, that is a strong promise.
+
+<Check
+  q="Can `upper` send your text to the internet?"
+  options={["Yes, if the author is careless", "No, it would need `std.sys.Net` in its first line", "Only in a debug build"]}
+  answer={1}
+  explain="Without `needs` there is no way out of the function but its result."
+/>
+</Step>
+
+<Step title="Services">
+What stands after `needs` is a **service**: a list of things that can be asked for. You can make your own:
+
+```blood checked
+namespace dice
+
+pub service Dice {
+    fn roll() -> u64;
+}
+
+/// Always the same number, for tests.
+pub layer Dice.Loaded(value: u64): Dice {
+    fn roll() -> u64 { value }
+}
+
+pub fn double_roll() -> u64 needs { Dice } {
+    Dice.roll() + Dice.roll()
+}
+
+test "two sixes" {
+    provide { Dice.Loaded(6) } {
+        assert double_roll() == 12
+    }
+}
+```
+
+- The `service` says **what** can be asked.
+- A `layer` says **how** it is answered.
+- `provide` chooses one, for everything inside its braces.
+
+`double_roll` never finds out which layer it got.
+</Step>
+
+<Step title="The same code in two worlds">
+<Flow name="effects" />
+
+In the finished app, [main](gh:app/main.blood) provides the real services, once, at the very top. Everything below only says what it needs.
+
+<Check
+  q="Who decides whether a function talks to the real Windows or to a made-up one?"
+  options={["The function", "Whoever provides the service", "A setting"]}
+  answer={1}
+  explain="That is what makes testing possible without changing the code that is tested."
+/>
+</Step>
+
+<Step title="Why this matters for a tool like this">
+Some of BloodTray's tools are dangerous to test: one moves files to the Recycle Bin, one changes the colours of the screen, one records the microphone.
+
+So the areas put Windows behind services of their own:
+
+| Service | Real | In tests |
+|---|---|---|
+| `Studio` ([record](gh:record/record.blood)) | Screen capture, encoder, files | A made-up screen that can disappear |
+| `Hand` ([desk](gh:desk/click.blood)) | Mouse and keyboard | Notes what would have been clicked |
+| `LinkSys` ([link](gh:link/link.blood)) | The server for the phone | A made-up phone |
+| `Launcher` ([files](gh:files/programs.blood)) | Starts uninstallers | Only writes down what would be started |
+
+The tests of the recorder let a graphics card vanish in the middle of a recording and check that the file so far is saved. Nobody had to pull a card out of a PC.
+
+<Check
+  type="multi"
+  q="What can a test with a made-up service do that a test on the real PC can't, or shouldn't?"
+  options={["Let the disk fill up", "Click somewhere without clicking", "Let ten minutes pass in a moment", "Compute 2 + 2"]}
+  answer={[0, 1, 2]}
+  explain="Rare and dangerous cases become ordinary ones."
+/>
+</Step>
+
+<Step title="A limit for the whole package">
+Each package says in its `package.blood` what it may do at most:
+
+```blood
+Package {
+    name: "bloodtray.core"
+    caps: []
+    test_caps: [.Clock, .Fs, .Random]
+}
+```
+
+`caps: []` means: nothing. If somebody adds a line to `core` that goes online, the package doesn't compile. Its tests may read files and the clock.
+
+This also works for packages of others. You can see from their manifest whether a library for colours wants the network.
+
+<Callout kind="tip" title="Look for yourself">
+Compare [core/package.blood](gh:core/package.blood) with [app/package.blood](gh:app/package.blood). The app lists files, processes, random numbers and the clock. It doesn't list the network: only the areas that need it reach it, through their own C++ side.
+</Callout>
+</Step>
+
+<Step title="Threads are a service too">
+Running things at the same time is also something from outside. A function that wants helpers says so:
+
+```blood checked
+namespace threads
+
+fn heavy(n: u64) -> u64 { n * n }
+
+fn all_at_once(numbers: Vec<u64>) -> Vec<u64> needs { std.tasks.Tasks } {
+    std.tasks.par_map(numbers, { n => heavy(n) })
+}
+
+test "four squares" {
+    provide { std.tasks.PoolTasks } {
+        assert all_at_once([1, 2, 3, 4]) == [1, 4, 9, 16]
+    }
+}
+```
+
+`par_map` shares the work among the processors and puts the results in the right order.
+
+What about two threads that write to the same place? The braces may only **read** what is around them. Anything else is refused by the compiler. The usual bug of parallel programs, the data race, can't be written down.
+
+<Check
+  q="A closure given to `par_map` adds to a variable outside of it. What happens?"
+  options={["The sum is sometimes wrong", "It doesn't compile", "It is slow but right"]}
+  answer={1}
+  explain="Workers can only read what they capture. For a shared counter there are atomics and locks, and you have to choose one."
+/>
+</Step>
+
+<Step title="Quiz">
+<Quiz questions={[
+  { q: "What does `needs { std.sys.Fs }` tell you?", options: ["The function is slow", "The function may work with files", "The function must be called by an administrator"], answer: 1, explain: "And it tells you what is not there: this function can't go online, for example." },
+  { q: "What is a layer?", options: ["An answer to a service", "A part of the window", "A kind of thread"], answer: 0, explain: "The real one, a made-up one, or one that wraps another." },
+  { q: "Where does the real app provide the real services?", type: "input", answer: ["main", "in main", "main.blood", "app/main.blood"], placeholder: "a function", explain: "Once, at the top, in `main`." },
+  { q: "`core` has `caps: []`. A contributor adds a call that opens a web page. Who notices first?", options: ["The users", "The compiler", "The tests"], answer: 1, explain: "The package may not need anything, so the call is refused." }
+]} />
+</Step>

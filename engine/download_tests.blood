@@ -210,14 +210,14 @@ test "a cancelled download ends within a second and leaves nothing running" {
 }
 
 /// Why the job for a YouTube video cannot be done.
-priv fn why_refused(typed: str, option: str, out: str, programs: Programs) -> Option<Error> needs { std.sys.Fs, std.sys.Process, bloodtray.vision.VisionSys } {
+priv fn why_refused(typed: str, option: str, out: str, programs: Programs) -> Option<Error> needs { std.sys.Fs, std.sys.Process, bloodtray.vision.VisionSys, std.tasks.Tasks } {
     let cancel = stop_flag()
     defer std.sync.Shared.release_atomic(move cancel)
     (try process(Job { kind: "ytvideo", source: typed.clone(), option: option.clone() }, out, programs, cancel)).err()
 }
 
 test "a job for a download is refused before anything starts" {
-    provide { std.sys.Host, bloodtray.vision.VisionSys } {
+    provide { std.sys.Host, bloodtray.vision.VisionSys, std.tasks.PoolTasks } {
         let temp = std.r#test.TempDir.with_prefix("bloodtray-refused-download")?
         defer std.r#test.TempDir.close_quiet(move temp)
         let root = std.r#test.TempDir.path(temp)

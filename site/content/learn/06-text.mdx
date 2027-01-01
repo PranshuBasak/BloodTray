@@ -1,0 +1,157 @@
+export const meta = { title: "The text tools", description: "Counting, sorting and changing case: from the obvious way to 32 letters with one instruction.", module: 6, hours: 2, order: 6 };
+
+<Step title="The simplest tools">
+Word count, Letter case, Clean lines, JSON, Base64, URL encoding: a text goes in, a text comes out. All of them hang on one function in [core/text.blood](gh:core/text.blood):
+
+```blood
+pub fn transform(id: str, input: str, mode: str, n: f64, en: bool) -> Option<str>
+```
+
+`.None` means that the input makes no sense, for example broken JSON. The page then says so.
+
+It runs again each time the text changes. The wish for a result carries a number and so does the answer, so that an answer to an older text is thrown away.
+
+They are good to learn from: small, no files, no Windows, and yet with something to gain.
+</Step>
+
+<Step title="Counting words the obvious way">
+```blood checked
+namespace counting
+
+fn words(s: str) -> u64 {
+    let count: u64 = 0
+    let inside = false
+    for c in s.chars() {
+        let space = std.text.is_whitespace(c)
+        if !space && !inside {
+            count += 1
+        }
+        inside = !space
+    }
+    count
+}
+
+test "three words" {
+    assert words("  Blood in  trays ") == 3
+}
+```
+
+A word begins where a letter follows a space. That is right, short, and for a normal text quick enough. The app did it this way at first.
+
+For the 3.7 MB of the speed test it took 12 ms. Each letter costs a decision, and there are 3.7 million of them.
+
+<Check
+  type="input"
+  q="How many words does this function find in `a  b`? (There are two spaces.)"
+  answer={["2", "two"]}
+  placeholder="a number"
+  explain="The second space changes nothing, as `inside` is already false."
+/>
+</Step>
+
+<Step title="Many letters with one instruction">
+A processor has wide registers: places for 32 bytes at once. One instruction can compare all 32 with a space. This is called **SIMD**: single instruction, multiple data.
+
+<Lanes />
+
+Blood has these registers as ordinary types: `simd<u8, 32>` is 32 small numbers side by side.
+
+```blood
+let block = std.simd.u8x32.load(bytes, at)
+let spaces = (block == 32u8).bitmask()
+```
+
+`bitmask` turns the 32 answers into 32 bits, one for each letter.
+
+<Check
+  q="What does `bitmask()` give for a block without any space?"
+  options={["0", "32", "All ones"]}
+  answer={0}
+  explain="No answer was yes, so no bit is set."
+/>
+</Step>
+
+<Step title="Words are bits">
+Now the nice part. Let a 1 stand for a space:
+
+```text
+text     B l o o d   i n   t r a y
+spaces   0 0 0 0 0 1 0 0 1 0 0 0 0
+shifted  1 0 0 0 0 0 1 0 0 1 0 0 0     moved by one place, a 1 at the start
+starts   1 0 0 0 0 0 1 0 0 1 0 0 0     shifted and not a space
+```
+
+A word starts where the place before it was a space and this one isn't. One shift, one "and", and `popcount`, which counts the ones: three instructions for 32 letters.
+
+```blood
+words += (((spaces << 1) | open) & (spaces ^ 0xFFFF_FFFF)).popcount().to_u64()
+```
+
+`open` carries over whether the last block ended with a space. The same text now takes 0.3 ms instead of 12. That is about forty times as fast, on one processor.
+</Step>
+
+<Step title="The world is not ASCII">
+There is a catch. `ž` takes two bytes, `漢` three, `🙂` four. And Unicode has some twenty kinds of white space, not just the space bar.
+
+So the block is only used if it is safe. All white space beyond ASCII begins with one of four bytes. If none of them is in the block, the quick way is right. If there is one, these 32 bytes are read letter by letter.
+
+For counting letters there is another trick: every byte of a letter but its first looks like `10xxxxxx`. Count the bytes that don't, and you have the letters.
+
+A quick way that is only *mostly* right is a bug. So a test compares both ways with texts of every length from 1 to 99, with awkward letters at every place of a block ([text_tests.blood](gh:core/text_tests.blood)).
+
+<Check
+  q="Why does the test use texts of every length around 32?"
+  options={["Short texts are more common", "Mistakes hide where a block begins and ends", "To take longer"]}
+  answer={1}
+  explain="A letter of three bytes that lies across two blocks is the classic one."
+/>
+</Step>
+
+<Step title="Changing case by flipping a bit">
+In ASCII, `a` is 97 and `A` is 65. They differ by 32, and that is exactly one bit. So upper case for 32 letters is: find those from a to z, flip that bit.
+
+For the rest there is a table made from the Unicode data: `ß` becomes `SS`, `ŉ` becomes two letters, and a Greek `Σ` at the end of a word becomes `ς` and elsewhere `σ`. That is why [case.blood](gh:core/case.blood) has a slow and careful way too.
+
+Looking into that table takes twelve steps of halving. As nearly all letters of European languages have low numbers, there is a second, direct table for them. It made Czech text two and a half times as fast again.
+</Step>
+
+<Step title="Sorting without moving">
+Clean lines can sort 60,000 lines. Moving texts around is slow, so the lines stay where they are. Sorted are small records:
+
+```blood
+priv struct Keyed {
+    first: u64,
+    second: u64,
+    from: u64,
+    to: u64,
+}
+```
+
+`from` and `to` say where the line is. `first` and `second` are its first 16 letters, read as two big numbers. Comparing numbers takes one instruction, and mostly they differ. Only if both are equal are the lines themselves compared.
+
+The time went from 61 to 16 ms, without a second thread. Knowing how the machine works often beats adding more of it.
+</Step>
+
+<Step title="JSON without a tree">
+Most programs read JSON into a tree of objects and print the tree. That loses things: `1.10` becomes `1.1`, long numbers get rounded.
+
+BloodTray checks the text first and then walks over it once, copying each piece as it is and only changing the spaces between. Your numbers stay as you typed them ([json_format.blood](gh:core/json_format.blood)).
+
+A small file with a million brackets inside each other could grow to gigabytes when it is indented. So there is a limit, and beyond it the tool says no instead of eating your memory.
+
+<Check
+  q="What happens to `1.10` in the JSON formatter?"
+  options={["It becomes 1.1", "It stays 1.10", "It becomes a text"]}
+  answer={1}
+  explain="The number is copied and never computed."
+/>
+</Step>
+
+<Step title="Quiz">
+<Quiz questions={[
+  { q: "What does SIMD mean in practice?", options: ["Several threads", "One instruction for many values", "A faster clock"], answer: 1, explain: "It is all on one processor core." },
+  { q: "How many plain letters fit into one of the blocks here?", type: "input", answer: ["32"], placeholder: "a number", explain: "32 bytes, 256 bits." },
+  { q: "Which speed-ups came without more threads?", type: "multi", options: ["Counting with bit masks", "Flipping one bit for the case", "Comparing the first 16 letters as numbers"], answer: [0, 1, 2], explain: "All of them. The text tools run on one core." },
+  { q: "A quick way isn't valid for all input. What do you do?", options: ["Use it anyway", "Check cheaply, and fall back to the careful way", "Drop it"], answer: 1, explain: "And test that both give the same." }
+]} />
+</Step>

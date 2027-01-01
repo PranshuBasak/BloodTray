@@ -25,6 +25,7 @@
   --color-primary-foreground: var(--primary-foreground);
   --color-primary: var(--primary);
   --color-primary-ink: var(--primary-ink);
+  --color-good: var(--good);
   --color-popover-foreground: var(--popover-foreground);
   --color-popover: var(--popover);
   --color-card-foreground: var(--card-foreground);
@@ -55,6 +56,8 @@
   --accent: #212126;
   --accent-foreground: #f7f7fa;
   --destructive: #ffb254;
+  /* A right answer. The app has the same green for what went well. */
+  --good: #60e5a0;
   --border: #28282e;
   --input: #19191d;
   --ring: #f5263a;
@@ -227,6 +230,101 @@
   .doc th {
     color: var(--foreground);
     font-weight: 600;
+  }
+  /* The course: a line above a title, the text of a step, and its code. */
+  .learn-eyebrow {
+    font-size: 0.875rem;
+    font-weight: 600;
+    color: var(--primary-ink);
+  }
+  .learn-prose {
+    font-size: 1.0625rem;
+    line-height: 1.7;
+    color: color-mix(in srgb, var(--foreground) 82%, var(--background));
+  }
+  .learn-step > * + * {
+    margin-top: 1.15em;
+  }
+  .learn-step > h2 {
+    font-size: clamp(1.5rem, 3vw, 2rem);
+    line-height: 1.15;
+    letter-spacing: -0.02em;
+    color: var(--foreground);
+    /* The words that rise as they come into view are those of the front page. */
+    animation: none;
+  }
+  .learn-prose[data-mode="page"] .learn-step + .learn-step {
+    margin-top: 3.5rem;
+    padding-top: 2.5rem;
+    border-top: 1px solid var(--border);
+  }
+  .learn-prose :is(strong, th) {
+    color: var(--foreground);
+    font-weight: 600;
+  }
+  .learn-prose a:not(.not-prose a) {
+    color: var(--foreground);
+    text-decoration: underline;
+    text-decoration-color: var(--primary-ink);
+    text-underline-offset: 4px;
+  }
+  .learn-prose a:not(.not-prose a):hover {
+    color: var(--primary-ink);
+  }
+  .learn-prose :is(ul, ol):not(.not-prose, .not-prose *) {
+    padding-left: 1.4em;
+  }
+  .learn-prose ul:not(.not-prose, .not-prose *) {
+    list-style: disc;
+  }
+  .learn-prose ol:not(.not-prose, .not-prose *) {
+    list-style: decimal;
+  }
+  .learn-prose li:not(.not-prose *) + li {
+    margin-top: 0.4em;
+  }
+  .learn-prose li::marker {
+    color: var(--primary-ink);
+  }
+  .learn-prose :not(pre) > code {
+    border-radius: 5px;
+    background: var(--secondary);
+    padding: 0.12em 0.36em;
+    font-family: var(--font-martian), monospace;
+    font-size: 0.8em;
+    color: var(--foreground);
+    overflow-wrap: anywhere;
+  }
+  .learn-prose figure[data-rehype-pretty-code-figure] pre {
+    overflow-x: auto;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    background: var(--card);
+    padding: 1em 0;
+    font-family: var(--font-martian), monospace;
+    font-size: 0.78rem;
+    line-height: 1.75;
+  }
+  .learn-prose figure[data-rehype-pretty-code-figure] code {
+    display: grid;
+  }
+  .learn-prose [data-line] {
+    padding: 0 1.2em;
+  }
+  .learn-prose table {
+    display: block;
+    overflow-x: auto;
+    font-size: 0.96rem;
+    line-height: 1.5;
+  }
+  .learn-prose :is(th, td) {
+    border-bottom: 1px solid var(--border);
+    padding: 0.6em 1.4em 0.6em 0;
+    text-align: left;
+    vertical-align: top;
+  }
+  :is(.learn-task-body, .learn-callout-body) > * + * {
+    margin-top: 0.7em;
   }
   .footer-glow {
     background: radial-gradient(70vmax 34vmax at 50% 108%, #d20a2266, transparent 70%);
@@ -470,5 +568,15 @@
   .question::details-content,
   .question .chevron {
     transition: none;
+  }
+}
+
+/* Without JavaScript nobody turns the steps, so all of them show. In the layer of the rule that hides them. */
+@layer base {
+  @media (scripting: none) {
+    .learn-step[hidden] {
+      display: block !important;
+      margin-top: 4rem;
+    }
   }
 }

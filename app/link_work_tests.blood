@@ -41,7 +41,7 @@ priv fn link_news(news: std.sync.Channel<LinkMsg>) -> Vec<str> {
 test "files of a phone are kept under safe names, and nothing stays when the session ends" {
     let side = new_link_pretend()
     defer std.sync.Shared.release_mutex(move side)
-    provide { std.sys.Host, LinkPretending(side.share()) } {
+    provide { std.sys.Host, LinkPretending(side.share()), std.tasks.PoolTasks } {
         let temp = std.r#test.TempDir.with_prefix("bloodtray-linkwork")?
         defer std.r#test.TempDir.close_quiet(move temp)
         let root = std.path.normalize(std.r#test.TempDir.path(temp)).replace("/", "\\")
@@ -103,7 +103,7 @@ test "what a crash leaves of a session with files is cleared away a day later" {
 test "only real pictures of a sane size are shown, and the last of several" {
     let side = new_link_pretend()
     defer std.sync.Shared.release_mutex(move side)
-    provide { std.sys.Host, LinkPretending(side.share()) } {
+    provide { std.sys.Host, LinkPretending(side.share()), std.tasks.PoolTasks } {
         let programs = link_programs("C:\\nowhere")
         programs.downloads_dir = ""
         let news = std.sync.Channel.new<LinkMsg>(0)

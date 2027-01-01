@@ -52,13 +52,20 @@ pub fn qr_picture(text: str) -> image.Image fails { QrTooLong } {
     let scale = if 1024 / across > 4 { 1024 / across } else { 4 }
     let side = across * scale
     let pixels = Vec.with_capacity<u8>(side * side * 4)
-    for y in 0..side {
-        let row = y / scale
-        for x in 0..side {
-            let column = x / scale
-            let inside = row >= 4 && row < across - 4 && column >= 4 && column < across - 4
-            let level: u8 = if inside && modules[row - 4][column - 4] { 0 } else { 255 }
-            pixels.append_move([level, level, level, 255])
+    for row in 0..across {
+        let line = Vec.filled<u8>(side * 4, 255)
+        for column in 4..across - 4 {
+            if row >= 4 && row < across - 4 && modules[row - 4][column - 4] {
+                for x in column * scale..(column + 1) * scale {
+                    for c in x * 4..x * 4 + 3 {
+                        line[c] = 0
+                    }
+                }
+            }
+        }
+        // All rows of dots of a row of the code are alike.
+        for _ in 0..scale {
+            pixels.push_bytes(line)
         }
     }
     image.Image { w: side.to_u32(), h: side.to_u32(), pixels }

@@ -12,12 +12,15 @@ export function ImageCompare({
   before,
   after,
   tags = ["Before", "After"],
+  low = false,
   label,
   className = "",
 }: {
   before: ReactNode;
   after: ReactNode;
   tags?: [string, string];
+  /** The names stand at the lower edge, where they cover nothing of a window. */
+  low?: boolean;
   label: string;
   className?: string;
 }) {
@@ -152,10 +155,10 @@ export function ImageCompare({
       <div className="pointer-events-none absolute inset-0" style={{ clipPath: cut }}>
         {before}
       </div>
-      <span className="absolute top-4 left-4 rounded-lg bg-background/80 px-3 py-1.5 text-sm" hidden={p < 0.22}>
+      <span className={`absolute left-4 rounded-lg bg-background/80 px-3 py-1.5 text-sm ${low ? "bottom-4" : "top-4"}`} hidden={p < 0.22}>
         {tags[0]}
       </span>
-      <span className="absolute top-4 right-4 rounded-lg bg-background/80 px-3 py-1.5 text-sm" hidden={p > 0.78}>
+      <span className={`absolute right-4 rounded-lg bg-background/80 px-3 py-1.5 text-sm ${low ? "bottom-4" : "top-4"}`} hidden={p > 0.78}>
         {tags[1]}
       </span>
       {size && (

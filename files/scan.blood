@@ -3,8 +3,8 @@ namespace bloodtray.files
 // Walking through folders: a few threads of the C++ side list them, and what to do with what is in them is
 // decided here. A link or a junction is never followed, and nothing that is only online is fetched.
 
-/// How many folders are listed at once. More are not faster, and make a hard disk slower.
-priv const LISTERS: u32 = 6
+/// How many folders are listed at once.
+priv const LISTERS: u32 = 8
 
 /// How long one wait for the next list lasts before `stop` is asked again.
 priv const TAKE_MS: u32 = 50
@@ -12,7 +12,8 @@ priv const TAKE_MS: u32 = 50
 /// The least time between two reports.
 priv const TELL_NS: u64 = 100_000_000
 
-/// The shortest entry of a list: attributes, size and the length of the name.
+/// The head of a list, and each of its entries: attributes, size and the length of the name.
+priv const LIST_HEAD: u64 = 20
 priv const ENTRY: u64 = 16
 
 @derive(Copy, Eq)
@@ -33,33 +34,43 @@ pub struct Progress {
 }
 
 /// One entry of a folder's list.
+@derive(Copy)
 priv struct Seen {
     priv attributes: u64,
     priv size: u64,
-    /// `""` if the name is not proper text, so that no path can lead to it.
-    priv name: str,
+    /// Where its name is in `Listed.names`. Nowhere if it is not proper text, so that no path can lead to it.
+    priv from: u64,
+    priv to: u64,
 }
 
-/// The list of one folder.
+/// The list of one folder. The names are one text: one of its own for each would take most of the time.
 priv struct Listed {
     priv id: u64,
     /// Whether it could be read to its end.
     priv whole: bool,
     priv entries: Vec<Seen>,
+    priv names: str,
+}
+
+priv fn name_in(l: Listed, one: Seen) -> view str {
+    l.names[one.from..one.to]
 }
 
 /// The next list in `bytes`, which starts at `at`, and where the one after it starts.
 priv fn read_list(bytes: [u8], at: u64) -> (Listed, u64) {
     let count = std.bytes.load_u32_le(bytes, at + 12).to_u64()
-    let listed = Listed { id: std.bytes.load_u64_le(bytes, at), whole: std.bytes.load_u32_le(bytes, at + 8) != 0, entries: Vec.with_capacity(count) }
-    let next = at + 16
-    for _ in 0..count {
-        let length = std.bytes.load_u32_le(bytes, next + 12).to_u64()
-        let name = std.text.from_utf8_lossy(bytes[next + ENTRY..next + ENTRY + length])
-        listed.entries.push(Seen { attributes: std.bytes.load_u32_le(bytes, next).to_u64(), size: std.bytes.load_u64_le(bytes, next + 4), name })
-        next += ENTRY + length
+    let letters = std.bytes.load_u32_le(bytes, at + 16).to_u64()
+    let start = at + LIST_HEAD + count * ENTRY
+    let names = std.text.from_utf8_lossy(bytes[start..start + letters])
+    let entries = Vec.with_capacity<Seen>(count)
+    let from: u64 = 0
+    for i in 0..count {
+        let entry = at + LIST_HEAD + i * ENTRY
+        let to = from + std.bytes.load_u32_le(bytes, entry + 12).to_u64()
+        entries.push(Seen { attributes: std.bytes.load_u32_le(bytes, entry).to_u64(), size: std.bytes.load_u64_le(bytes, entry + 4), from, to })
+        from = to
     }
-    (move listed, next)
+    (Listed { id: std.bytes.load_u64_le(bytes, at), whole: std.bytes.load_u32_le(bytes, at + 8) != 0, entries, names }, start + letters)
 }
 
 /// Whether `path` is a folder that can be walked through.
@@ -159,8 +170,8 @@ pub fn weigh(root: str, most: u64, stop: () -> bool) -> Weight needs { FilesSys 
                     found.online = true
                 } else if one.attributes & (LINK | DIRECTORY) == 0 {
                     found.bytes = std.u64.saturating_add(found.bytes, one.size)
-                } else if one.attributes & LINK == 0 && !one.name.is_empty() {
-                    let path = within(home, one.name)
+                } else if one.attributes & LINK == 0 && one.from < one.to {
+                    let path = within(home, name_in(listed, one).to_owned())
                     next.push((folders.len(), path.clone()))
                     folders.push(path)
                 }
@@ -185,14 +196,14 @@ priv fn take_in(mut t: Tree, path: str, listed: Listed, mut bytes: u64) -> Vec<u
     for one in listed.entries {
         if one.attributes & LINK != 0 {
             t.links += 1
-        } else if one.name.is_empty() {
+        } else if one.from == one.to {
             deny(mut t, path)
         } else {
             let dir = one.attributes & DIRECTORY != 0
             // What is only online takes no space here, and listing such a folder would fetch it.
             let away = one.attributes & (OFFLINE | FETCHED) != 0
             let size = if away { 0 } else { one.size }
-            let id = add(mut t, listed.id, one.name, size, dir)
+            let id = add(mut t, listed.id, name_in(listed, one), size, dir)
             if away {
                 t.online += 1
             } else if dir {

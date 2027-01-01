@@ -19,7 +19,7 @@ priv fn outcomes(ended: std.sync.Channel<JobNews>) -> Vec<Outcome> {
 }
 
 test "each order gets one outcome, and a cancel meant for an earlier job is forgotten" {
-    provide { std.sys.Host, bloodtray.vision.VisionSys } {
+    provide { std.sys.Host, bloodtray.vision.VisionSys, std.tasks.PoolTasks } {
         let orders = std.sync.Channel.new<JobOrder>(0)
         let ended = std.sync.Channel.new<JobNews>(0)
         let cancel: std.sync.Shared<std.sync.Atomic<u64>> = std.sync.Shared.new_atomic<u64>(1)

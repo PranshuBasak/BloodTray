@@ -70,3 +70,22 @@ test "the map comes closer to the pointer, and never leaves its window" {
     assert close.closer(0.01, 0.0, 0.0) == s && s.dragged(5.0, 5.0) == s && s.closer(1000.0, 50.0, 40.0).zoom == 128.0
     assert near(spot.seen(close, s).x, 75.0)
 }
+
+// site/lib/learn/viz/tiles.ts cuts the map of the course. Its test has the same numbers.
+test "the map is cut as the course draws it" {
+    let wanted: Vec<Spot> = [
+        Spot { x: 0.0, y: 0.0, w: 160.51, h: 240.0 }, Spot { x: 160.51, y: 0.0, w: 101.656, h: 240.0 },
+        Spot { x: 262.166, y: 0.0, w: 157.834, h: 105.763 }, Spot { x: 262.166, y: 105.763, w: 157.834, h: 56.949 },
+        Spot { x: 262.166, y: 162.712, w: 74.764, h: 77.288 }, Spot { x: 336.929, y: 162.712, w: 58.15, h: 77.288 },
+        Spot { x: 395.079, y: 162.712, w: 24.921, h: 77.288 },
+    ]
+    let whole = Spot { x: 0.0, y: 0.0, w: 420.0, h: 240.0 }
+    let given: u64 = 0
+    share_out([0.0, 60.0, 98.0, 124.0, 138.0, 147.0, 154.0, 157.0], whole, whole, { i, at =>
+        let w = wanted[i]
+        assert std.f32.abs(at.x - w.x) < 0.01 && std.f32.abs(at.y - w.y) < 0.01
+        assert std.f32.abs(at.w - w.w) < 0.01 && std.f32.abs(at.h - w.h) < 0.01
+        given += 1
+    })
+    assert given == 7
+}

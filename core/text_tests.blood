@@ -269,3 +269,88 @@ test "what encoding writes, decoding reads back" (seed: u64) {
         }
     }
 }
+
+/// Texts of every length around that of a block, with what a block has to take care of at every place.
+priv fn awkward_texts() -> Vec<str> {
+    let out: Vec<str> = ["", " ", "\n", "ß", "Σ", "ΑΣ ΑΣ. Σ", "\u{3000}\u{a0}x\u{2003}", "ŉ ǰ ΐ ﬁ İ ı"]
+    let pieces: Vec<str> = ["a", "Z", " ", "\n", "\t", "ž", "Ř", "\u{a0}", "\u{2003}", "\u{3000}", "ß", "’", "'", "0", "\u{85}", "漢", "🙂", "é"]
+    for length in 1u64..100 {
+        let text: str = ""
+        for i in 0..length {
+            // Mostly letters, with something else every few places, and never in the same order.
+            text.push(if (i * 7 + length) % 5 < 3 { "bQ" } else { pieces[(i * i + length * 3) % pieces.len()] })
+        }
+        out.push(text)
+    }
+    out
+}
+
+test "counting in blocks gives what counting one by one does" {
+    for text in awkward_texts() {
+        let (characters, words, breaks, inside) = (0u64, 0u64, 0u64, false)
+        for c in text.chars() {
+            let space = std.text.is_whitespace(c)
+            characters += 1
+            breaks += if c == '\n' { 1 } else { 0 }
+            words += if !space && !inside { 1 } else { 0 }
+            inside = !space
+        }
+        let lines = if text.is_empty() { 0 } else { breaks + 1 }
+        let word = if !text.is_empty() && breaks == 0 { "line" } else { "lines" }
+        assert count(text, true) == "$characters characters · $words words · $lines $word"
+    }
+}
+
+test "changing the case in blocks gives what doing it one by one does" {
+    for text in awkward_texts() {
+        let (big, small) = ("", "")
+        for c in text.chars() {
+            if case_index(c) is .Some(i) {
+                big.push(CASE_UPPER[i])
+                small.push(CASE_LOWER[i])
+            } else {
+                big.push_char(c)
+                small.push_char(c)
+            }
+        }
+        assert upper(text) == big
+        if !text.contains("Σ") {
+            assert lower(text) == small && lower_greek(text) == small
+        }
+    }
+}
+
+test "lines are found, sorted and thinned out where they are, as copies of them would be" {
+    let text: str = ""
+    for i in 0u64..700 {
+        text.push(["  ", "\t", "", "\u{a0}"][i % 4])
+        text.push(["same start of the line ", "same sta", "same start", "x", "", "ž"][i * i % 6])
+        text.push_u64(i * 37 % 90)
+        text.push([" \r\n", "\n", "\n\n", "\u{2003}\n"][i % 4])
+    }
+    let lines: Vec<str> = []
+    for line in text.split("\n") {
+        let one = line.trim()
+        // `trim` leaves white space beyond ASCII.
+        while one.starts_with("\u{a0}") {
+            one = one[2..].trim()
+        }
+        while one.ends_with("\u{2003}") {
+            one = one[..one.len() - 3].trim()
+        }
+        if !one.is_empty() {
+            lines.push(one.clone())
+        }
+    }
+    assert arrange_lines(text, "Clean") == std.text.join(lines, "\n")
+    let seen: Set<str> = []
+    let once: Vec<str> = []
+    for line in lines {
+        if seen.insert(line.clone()) {
+            once.push(line.clone())
+        }
+    }
+    assert arrange_lines(text, "Unique") == std.text.join(once, "\n") && once.len() < lines.len()
+    lines.sort()
+    assert arrange_lines(text, "Sort") == std.text.join(lines, "\n")
+}

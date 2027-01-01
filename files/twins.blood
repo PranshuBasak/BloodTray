@@ -156,7 +156,7 @@ priv fn seeable(path: str) -> Seeable {
 }
 
 /// What the picture or the video at `path` looks like. None if it cannot be read. `folder` is for frames.
-priv fn print_of(path: str, folder: str, programs: bloodtray.engine.Programs, halt: std.sync.Shared<std.sync.Atomic<u64>>) -> Option<Print> needs { std.sys.Fs, std.sys.Process } {
+priv fn print_of(path: str, folder: str, programs: bloodtray.engine.Programs, halt: std.sync.Shared<std.sync.Atomic<u64>>) -> Option<Print> needs { std.sys.Fs, std.sys.Process, std.tasks.Tasks } {
     let shots: Vec<image.Image> = []
     let seconds: f64 = 0.0
     if seeable(path) == .Picture {
@@ -196,14 +196,14 @@ priv fn all_files(root: str, stop: () -> bool, tell: (TwinProgress) -> ()) -> (V
                 skipped += 1
             }
             for one in listed.entries {
-                if one.name.is_empty() || one.attributes & (LINK | OFFLINE | FETCHED) != 0 {
+                if one.from == one.to || one.attributes & (LINK | OFFLINE | FETCHED) != 0 {
                     skipped += 1
                 } else if one.attributes & DIRECTORY != 0 {
-                    let path = within(home, one.name)
+                    let path = within(home, name_in(listed, one).to_owned())
                     next.push((folders.len(), path.clone()))
                     folders.push(path)
                 } else if one.size > 0 {
-                    files.push(Copy { path: within(home, one.name), size: one.size })
+                    files.push(Copy { path: within(home, name_in(listed, one).to_owned()), size: one.size })
                 }
             }
             .Some(next)
@@ -219,28 +219,56 @@ priv fn all_files(root: str, stop: () -> bool, tell: (TwinProgress) -> ()) -> (V
     (move files, skipped)
 }
 
-/// Parts `files`, which are of one size, by a checksum of their first `most` bytes or of all. One that cannot
-/// be read goes to none, and is counted in `skipped`.
-priv fn part(files: Vec<u64>, all: Vec<Copy>, most: Option<u32>, mut skipped: u64, stop: () -> bool) -> Vec<Vec<u64>> needs { FilesSys } fails { WalkError } {
+/// How many files are read at once. A fast disk has much more to give than one thread takes, and a slow one
+/// is not made slower by a few.
+priv const READERS: u64 = 6
+
+/// So many files, or so many bytes of them, are read between two reports.
+priv const BATCH_FILES: u64 = 512
+priv const BATCH_BYTES: u64 = 268_435_456
+
+/// The checksums of the first `most` bytes of the files `wanted`, or of all of them, each in the place of its
+/// file. None for one that cannot be read. `tell` hears how many of the files are done.
+priv fn checksums(wanted: Vec<u64>, all: Vec<Copy>, most: Option<u32>, halt: std.sync.Shared<std.sync.Atomic<u64>>, tell: (TwinProgress) -> ()) -> Vec<Option<[u8; 32]>> needs { FilesSys, std.tasks.Tasks } fails { WalkError } {
+    let sums: Vec<Option<[u8; 32]>> = Vec.filled(all.len(), .None)
+    let from: u64 = 0
+    while from < wanted.len() {
+        let (to, bytes) = (from, 0u64)
+        while to < wanted.len() && to - from < BATCH_FILES && bytes < BATCH_BYTES {
+            let size = all[wanted[to]].size
+            bytes += if most is .Some(least) { std.num.min(size, least.to_u64()) } else { size }
+            to += 1
+        }
+        let made = std.tasks.for_n_bounded(to - from, READERS, { i =>
+            checksum(all[wanted[from + i]].path, most, { => is_set(halt) })
+        })
+        if is_set(halt) {
+            fail .Cancelled
+        }
+        for i in 0..made.len() {
+            sums[wanted[from + i]] = made[i]
+        }
+        tell(TwinProgress { files: all.len(), done: .Some(to + all.len() - wanted.len()), path: all[wanted[to - 1]].path.clone() })
+        from = to
+    }
+    sums
+}
+
+/// Parts `files` by their checksum in `sums`. One without goes to none, and is counted in `skipped`.
+priv fn part(files: Vec<u64>, sums: Vec<Option<[u8; 32]>>, mut skipped: u64) -> Vec<Vec<u64>> {
     let parts: Vec<Vec<u64>> = []
     let places: Map<str, u64> = Map.new()
     for file in files {
-        if stop() {
-            fail .Cancelled
-        }
-        let sum = checksum(all[file].path, most, stop)
-        if sum is .Some(known) {
-            let key = std.enc.hex_32(known)
-            if places.lookup(key) is .Some(at) {
-                parts[at].push(file)
-            } else {
-                places.insert(key, parts.len())
-                parts.push([file])
-            }
-        } else if stop() {
-            fail .Cancelled
-        } else {
+        let .Some(known) = sums[file] else {
             skipped += 1
+            continue
+        }
+        let key = std.enc.hex_32(known)
+        if places.lookup(key) is .Some(at) {
+            parts[at].push(file)
+        } else {
+            places.insert(key, parts.len())
+            parts.push([file])
         }
     }
     parts
@@ -248,7 +276,7 @@ priv fn part(files: Vec<u64>, all: Vec<Copy>, most: Option<u32>, mut skipped: u6
 
 /// Compares every file in the folder `root` and the folders in it. With `near`, pictures and videos that only
 /// look alike are found too. The copies come first, the largest at the top. `halt` is set to give up.
-pub fn find_twins(root: str, near: bool, programs: bloodtray.engine.Programs, halt: std.sync.Shared<std.sync.Atomic<u64>>, tell: (TwinProgress) -> ()) -> TwinReport needs { FilesSys, std.sys.Clock, std.sys.Fs, std.sys.Process } fails { WalkError } {
+pub fn find_twins(root: str, near: bool, programs: bloodtray.engine.Programs, halt: std.sync.Shared<std.sync.Atomic<u64>>, tell: (TwinProgress) -> ()) -> TwinReport needs { FilesSys, std.sys.Clock, std.sys.Fs, std.sys.Process, std.tasks.Tasks } fails { WalkError } {
     let (files, skipped) = all_files(root, { => is_set(halt) }, tell)?
     let report = TwinReport { checked: files.len(), skipped }
     let order: Vec<u64> = [i for i in 0..files.len()]
@@ -256,39 +284,50 @@ pub fn find_twins(root: str, near: bool, programs: bloodtray.engine.Programs, ha
         let size = files[b].size.cmp(files[a].size)
         if size is .Equal { std.text.cmp(files[a].path, files[b].path) } else { size }
     }
-    // One of each that there is, in the order of their sizes.
-    let single: Vec<u64> = []
-    let told = std.sys.Clock.now()
+    // The files of each size, and all those that are not the only one of theirs.
+    let sizes: Vec<Vec<u64>> = []
+    let shared: Vec<u64> = []
     let from: u64 = 0
     while from < order.len() {
         let to = from + 1
         while to < order.len() && files[order[to]].size == files[order[from]].size {
             to += 1
         }
-        let now = std.sys.Clock.now()
-        if now >= told + TELL_NS {
-            told = now
-            tell(TwinProgress { files: files.len(), done: .Some(from), path: files[order[from]].path.clone() })
+        let same = order.slice(from, to)
+        if to - from > 1 {
+            shared.append_copy(same)
         }
-        if to - from == 1 {
-            single.push(order[from])
-        } else {
-            let size = files[order[from]].size
-            for same in part(order.slice(from, to), files, .Some(HEAD), mut report.skipped, { => is_set(halt) })? {
-                let parts: Vec<Vec<u64>> = if same.len() == 1 || size <= HEAD.to_u64() {
-                    [same.clone()]
-                } else {
-                    part(same, files, .None, mut report.skipped, { => is_set(halt) })?
-                }
-                for twins in parts {
-                    single.push(twins[0])
-                    if twins.len() > 1 {
-                        report.groups.push(Twins { exact: true, size, paths: [files[one].path.clone() for one in twins] })
-                    }
-                }
+        sizes.push(same)
+        from = to
+    }
+    // Their starts, and then the whole of those that start alike and go on after it.
+    let heads = checksums(shared, files, .Some(HEAD), halt, tell)?
+    let sets: Vec<Vec<u64>> = []
+    let whole: Vec<u64> = []
+    for same in sizes {
+        if same.len() == 1 {
+            sets.push(same.clone())
+            continue
+        }
+        for set in part(same, heads, mut report.skipped) {
+            if set.len() > 1 && files[set[0]].size > HEAD.to_u64() {
+                whole.append_copy(set)
+            }
+            sets.push(set.clone())
+        }
+    }
+    let sums = checksums(whole, files, .None, halt, tell)?
+    // One of each that there is, in the order of their sizes.
+    let single: Vec<u64> = []
+    for set in sets {
+        let size = files[set[0]].size
+        let parts: Vec<Vec<u64>> = if set.len() == 1 || size <= HEAD.to_u64() { [set.clone()] } else { part(set, sums, mut report.skipped) }
+        for twins in parts {
+            single.push(twins[0])
+            if twins.len() > 1 {
+                report.groups.push(Twins { exact: true, size, paths: [files[one].path.clone() for one in twins] })
             }
         }
-        from = to
     }
     if near {
         let looks = find_alike(files, single, programs, halt, mut report.skipped, tell)?
@@ -305,7 +344,7 @@ priv fn is_set(halt: std.sync.Shared<std.sync.Atomic<u64>>) -> bool {
 }
 
 /// Those of the files `single` that look alike.
-priv fn find_alike(files: Vec<Copy>, single: Vec<u64>, programs: bloodtray.engine.Programs, halt: std.sync.Shared<std.sync.Atomic<u64>>, mut skipped: u64, tell: (TwinProgress) -> ()) -> Vec<Twins> needs { std.sys.Fs, std.sys.Process } fails { WalkError } {
+priv fn find_alike(files: Vec<Copy>, single: Vec<u64>, programs: bloodtray.engine.Programs, halt: std.sync.Shared<std.sync.Atomic<u64>>, mut skipped: u64, tell: (TwinProgress) -> ()) -> Vec<Twins> needs { std.sys.Fs, std.sys.Process, std.tasks.Tasks } fails { WalkError } {
     let (process, random) = std.sys.Fs.temp_seed(programs.temp)
     let folder = within(programs.temp, "bloodtray-twins-$process-${random % 1_000_000_000}")
     if (try std.sys.Fs.make_dir_all(folder)).is_err() {
